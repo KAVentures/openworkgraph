@@ -39,6 +39,7 @@ _STRONG_CUE_RE = re.compile(
     r"hallo|liebe|lieber|kära|käre|moin|servus|tjena|tja|hejsan|hey|yo|good\s+morning|guten\s+morgen|god\s+morgon|"
     r"happy\s+(?:birthday|bday)(?:\s+to)?|grattis(?:\s+på\s+födelsedagen)?|alles\s+gute(?:\s+zum\s+geburtstag)?|according\s+to|enligt|"
     r"hos|bei|treffen\s+mit|träff\s+med|träffa|facetime|skype|whatsapp|"
+    r"(?:handover|letter)\s+to|(?:gift|card|feedback)\s+for|farewell|birthday|wedding|funeral|onboarding|payslip|contract|pick\s+up|termin\s+mit|"
     r"gratulerar|willkommen|välkommen|welcome|hejdå|tschüss|tschüs|vi\s+ses|bye|see\s+you|congrats|congratulations|"
     r"skriv\s+till|schreib\s+an|"
     r"to(?=\s*:)|by|reviewer|reviewers|approver|author|requester|reporter|"

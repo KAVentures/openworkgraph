@@ -9158,3 +9158,15 @@ def test_work_item_people_cues_protect_names():
                   "Assign to Me", "Rechnung von Deutsche Telekom", "Faktura från Fortum Värme", "Review by Rotten Tomatoes"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_lowercase_names_after_event_hr_and_gift_words_are_protected():
+    for title, name in (("Gift for erik", "erik"), ("Card for anna lindqvist", "lindqvist"), ("Birthday erik", "erik"),
+                        ("Wedding anna lindqvist", "lindqvist"), ("Payslip erik", "erik"), ("Handover to erik", "erik"),
+                        ("Letter to anna lindqvist", "lindqvist"), ("Termin mit erik", "erik"), ("Pick up erik", "erik")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("contract renewal", "birthday party", "wedding dress", "funeral home", "pick up groceries",
+                  "gift for mom", "card for mark", "letter to santa", "payslip november", "wedding mark"):
+        for out in _both(title):
+            assert out == title, (title, out)
