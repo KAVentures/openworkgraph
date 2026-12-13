@@ -240,7 +240,7 @@ _LIST_BEFORE_OTHERS = re.compile(
 # A two- or three-word name directly before a one-to-one meeting word, as
 # calendars title them: "Quirin Habermehl 1:1", "Ylvi Brennecke sync".
 _NAME_BEFORE_MEETING = re.compile(
-    r"(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]+(?i:1:1|1-1|1on1|sync|catch-?up|check-?in|coffee|fika|"
+    r"(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=(?:[ \t]+[A-Za-z]{1,2}\d{1,2})?[ \t]+(?i:1:1|1-1|1on1|sync|catch-?up|check-?in|coffee|fika|"
     r"intro|one-on-one|avstämning)(?=$|[\s.,;:!)\]|–—-]))"
 )
 # A listed given name, optionally with a listed surname, before a meeting, report or
@@ -248,7 +248,7 @@ _NAME_BEFORE_MEETING = re.compile(
 # "anna lindqvist sync", "Erik Termin", "Anna Möte", "Sarah Report", "Sofia Q3 review".
 _GIVEN_NAME_BEFORE_MEETING = re.compile(
     r"(?:^|(?<=[\n|]))[ \t]*([A-ZÀ-ÖØ-Þa-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,40})(?:[ \t]+(?P<last>[A-ZÀ-ÖØ-Þa-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,40}))?"
-    r"(?=(?:[ \t]+[A-Z]{1,2}\d{1,2})?[ \t]+(?i:1:1|1-1|1on1|sync|catch-?up|check-?in|coffee|fika|intro|one-on-one|avstämning|meeting|möte|"
+    r"(?=(?:[ \t]+[A-Za-z]{1,2}\d{1,2})?[ \t]+(?i:1:1|1-1|1on1|sync|catch-?up|check-?in|coffee|fika|intro|one-on-one|avstämning|meeting|möte|"
     r"call|samtal|anruf|termin|besprechung|lunch|review|feedback|update|report|rapport|onboarding|interview|"
     r"frage|fråga|birthday|bday|wedding|farewell|payslip|cv|resume|contract|födelsedag|geburtstag|bröllop|hochzeit|"
     r"lönespec|avtackning)(?=[ \t]*(?:$|[\n|–—-])))"

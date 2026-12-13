@@ -9196,3 +9196,13 @@ def test_known_names_before_event_words_and_digit_labels():
                          ("Anna Lindqvist Q3", "Q3")):
         for out in _both(title):
             assert label in out, (title, out)
+
+
+def test_a_label_between_a_name_and_its_meeting_word_keeps_the_name_protected():
+    for title, name in (("Ylvi Brennecke Q3 sync", "Brennecke"), ("Ylvi Brennecke H1 1:1", "Brennecke"),
+                        ("anna q3 review", "anna")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("Sales Team Q3 sync", "Product Launch Q3 review", "Board Meeting H2 review"):
+        for out in _both(title):
+            assert out == title, (title, out)
