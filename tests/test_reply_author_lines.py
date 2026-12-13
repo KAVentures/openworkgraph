@@ -7809,3 +7809,30 @@ def test_repository_notices_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_ride_and_delivery_notices_hide_the_full_name():
+    for title in (
+        "Your driver Quirin Habermehl is arriving",
+        "Quirin Habermehl is your driver",
+        "Ihr Fahrer Ylvi Brennecke ist unterwegs",
+        "Din förare Quirin Habermehl är på väg",
+        "Your trip with Quirin Habermehl - Uber",
+        "Your driver Jan Habermehl is arriving",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out and "Ylvi" not in out and "Brennecke" not in out, (title, out)
+            assert "Jan " not in out, (title, out)
+    for title in (
+        "Pizza Hut is on the way",
+        "Amazon Fresh is on the way",
+        "Black Friday is arriving",
+        "Winter Storm is arriving",
+        "Your host Superhost Program",
+        "Your host Airbnb Plus",
+        "Your host Seaside Apartments",
+        "Your host Berlin Apartments",
+        "Your Order is on the way",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
