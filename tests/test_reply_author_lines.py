@@ -9306,3 +9306,14 @@ def test_lowercase_payment_and_call_back_notes_hide_known_names():
     for title in ("pay rent", "transfer to sweden", "call back later", "pay mark"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_lowercase_notes_follow_ups_and_visits_hide_known_names():
+    for title, name in (("note to erik", "erik"), ("sms till anna", "anna"),
+                        ("follow up with erik berg", "berg"), ("visit anna lindqvist", "lindqvist"),
+                        ("nachricht an erik", "erik"), ("dejt med anna", "anna")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("note to self", "visit paris", "check in with team", "stay with me"):
+        for out in _both(title):
+            assert out == title, out

@@ -172,6 +172,9 @@ _LOWER_CUE_PAIR = re.compile(
     # Payments and call-backs: "venmo erik", "swish till anna", "call back erik", "zurückrufen anna".
     r"venmo|swish(?:\s+till)?|swisha|betala|pay|paypal|send\s+money\s+to|transfer\s+to|överföring\s+till|überweisung\s+an|"
     r"(?:photos|pictures|profile)\s+of|anrufen|zurückrufen|call\s+back|ring\s+tillbaka|"
+    # Notes, follow-ups and visits: "note to erik", "sms till anna", "follow up with erik", "visit anna".
+    r"note\s+to|sms\s+till|(?:nachricht|antwort)\s+an|(?:meddelande|svar)\s+till|(?:follow|catch|check)[\s-]?(?:up|in)\s+with|"
+    r"dejt\s+med|visit|stay\s+with|sleepover\s+(?:at|with|hos)|övernattning\s+hos|"
     r"bröllop|hochzeit|begravning|beerdigung|taufe|dop|kalas|geburtstag|födelsedag|lönespec|lohnabrechnung|anställningsavtal|arbeitsvertrag|"
     r"kündigung|zeugnis|bewerbung|ansökan|avtackning|hämta|abholen|skjutsa|urlaub|semester|impfung|zahnarzt|tandläkare|"
     r"(?:present|kort)\s+till|(?:geschenk|karte|rezept)\s+für|recept\s+för|"
