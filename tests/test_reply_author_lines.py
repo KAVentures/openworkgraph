@@ -7769,3 +7769,20 @@ def test_on_call_and_shift_notices_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_time_off_requests_hide_the_person():
+    for title in (
+        "Quirin Habermehl requested time off",
+        "Ylvi Brennecke requested PTO",
+        "Ylvi Brennecke hat Urlaub beantragt",
+        "Quirin Habermehl hat Elternzeit beantragt",
+        "Quirin Habermehl har ansökt om ledighet",
+        "Ylvi Brennecke har ansökt om föräldraledighet",
+        "Quirin Habermehl a demandé un congé",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in ("Your Manager requested time off", "Engineering requested time off"):
+        for out in _both(title):
+            assert out == title, (title, out)
