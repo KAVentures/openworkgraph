@@ -8114,3 +8114,23 @@ def test_outgoing_calls_and_shared_contacts_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_german_and_swedish_signature_notices_hide_the_signer():
+    for title in (
+        "Unterzeichnet von Ylvi Brennecke",
+        "Signerat av Quirin Habermehl",
+        "Quirin Habermehl hat das Dokument unterschrieben",
+        "Warten auf Unterschrift von Ylvi Brennecke",
+        "Väntar på underskrift från Quirin Habermehl",
+        "Ylvi Brennecke hat unterschrieben",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Unterzeichnet von Deutsche Bank",
+        "Signerat av Skatteverket Sverige",
+        "Die Geschäftsführung hat unterschrieben",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
