@@ -181,6 +181,8 @@ _LOWER_CUE_PAIR = re.compile(
     # Lessons, care and therapy: "terapi med erik", "nachhilfe mit anna", "barnvakt erik".
     r"(?:terapi|therapy|therapie|klavierstunde|pianolektion|fahrstunde|nachhilfe|läxhjälp|tutoring|beratung|rådgivning)\s+(?:med|mit|with|bei)|"
     r"barnvakt|babysitter|psykolog|psychologe|psychologin|"
+    # Birthdays and retirements: "födelsedag för erik", "retirement party for anna".
+    r"(?:födelsedag|pensionsfest|pension)\s+för|retirement\s+(?:party\s+)?for|"
     r"(?:mentorship|mentoring|coaching)\s+(?:with|mit|med)|(?:zoom|videosamtal|video-?call)\s+(?:with|mit|med)|e-?mail\s+an|mail\s+(?:till|an)|"
     r"bröllop|hochzeit|begravning|beerdigung|taufe|dop|kalas|geburtstag|födelsedag|lönespec|lohnabrechnung|anställningsavtal|arbeitsvertrag|"
     r"kündigung|zeugnis|bewerbung|ansökan|avtackning|hämta|abholen|skjutsa|urlaub|semester|impfung|zahnarzt|tandläkare|"

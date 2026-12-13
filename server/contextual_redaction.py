@@ -197,6 +197,8 @@ STRONG_CUES = (
     r"(?:afterwork|aw|drinks|bier|spaziergang|promenad|laufen|joggen|kino|bio|frukost|spieleabend|spelkväll|gym|yoga|klettern|wandern|vandring|skidor|ski\s+fahren|segeln|segling)\s+(?:med|mit)|mentorship\s+(?:with|mit|med)|"
     # Lessons, care and therapy: "Klavierstunde mit Ylvi Brennecke", "Therapie bei Quirin Habermehl", "Barnvakt Ylvi Brennecke".
     r"(?:musiklektion|klavierstunde|pianolektion|gitarrenunterricht|fahrstunde|körlektion|terapi|beratung|rådgivning|babysitting)\s+(?:med|mit|för|with)|"
+    # Birthdays and retirements: "Födelsedag för Ylvi Brennecke", "Pensionierung von Quirin Habermehl".
+    r"födelsedag\s+för|pensionierung\s+von|pensionsfest\s+för|retirement\s+(?:party\s+)?for|ruhestand\s+von|verabschiedung\s+von|elternabend\s+bei|"
     r"(?:physio|massage|friseur|therapie|coaching)\s+bei|frisör\s+hos|barnvakt|psykolog|sjukgymnast|tierarzt|"
     r"zoom\s+(?:mit|med|with)|mentoring\s+(?:with|mit|med)|coaching(?:samtal)?\s+(?:with|mit|med)|"
     r"session\s+with|intro\s+with|check-?in\s+with|lunch\s+med|fika\s+med|kaffe\s+med|"

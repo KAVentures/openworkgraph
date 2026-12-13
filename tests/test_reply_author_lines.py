@@ -9404,3 +9404,24 @@ def test_lowercase_lesson_care_and_therapy_notes_hide_known_names():
     for title in ("therapy with dogs", "nachhilfe mit mathe", "babysitter needed", "psykolog online"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_birthday_retirement_and_farewell_titles_hide_the_person():
+    for title, name in (("Födelsedag för Ylvi Brennecke", "Brennecke"), ("Pensionierung von Quirin Habermehl", "Habermehl"),
+                        ("Retirement party for Ylvi Brennecke", "Brennecke"), ("Verabschiedung von Quirin Habermehl", "Habermehl")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Verabschiedung von Haushalt 2027", "Retirement Planning for Freelancers", "Födelsedag för Sverige",
+                  "Elternabend bei Klasse 3b"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_lowercase_birthday_and_retirement_notes_hide_known_names():
+    for title, name in (("födelsedag för erik", "erik"), ("retirement party for anna lindqvist", "lindqvist"),
+                        ("pensionsfest för anna", "anna")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("retirement party for everyone", "födelsedag för sverige"):
+        for out in _both(title):
+            assert out == title, out
