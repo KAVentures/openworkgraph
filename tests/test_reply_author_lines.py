@@ -8276,3 +8276,27 @@ def test_job_applicants_and_sitters_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_course_instructors_and_lecturers_hide_the_person():
+    for title in (
+        "Instructor: Quirin Habermehl",
+        "Lecturer: Ylvi Brennecke",
+        "Tutor: Quirin Habermehl",
+        "Dozentin: Ylvi Brennecke",
+        "Kursleiterin: Quirin Habermehl",
+        "Kursledare: Ylvi Brennecke",
+        "Klasslärare: Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Instructor: Online Course",
+        "Instructor: LinkedIn Learning",
+        "Lecturer: Guest Speaker",
+        "Tutor: AI Assistant",
+        "Kursleiter: Wird bekannt gegeben",
+        "Kursledare: Folkuniversitetet",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
