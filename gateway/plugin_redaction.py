@@ -162,7 +162,9 @@ _GREETING_GENERIC = frozenset(
 _LOWER_CUE_PAIR = re.compile(
     r"(?i:(?<![\w])(?:(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|dm|möte|samtal)\s+"
     r"(?:with|from|to|med|från)|(?:edited|shared|sent|created|added|invited|modified|updated|uploaded|posted|reviewed|approved|signed|seen)\s+by|"
-    r"cc|bcc|attendee|assigned\s+to|assignee|owner|contact|dear|hi|hello|hej|ring|patient|candidate|w/)"
+    r"cc|bcc|attendee|assigned\s+to|assignee|owner|contact|dear|hi|hello|hej|ring|patient|candidate|w/|"
+    # Lowercase chat: "ask erik", "talk to anna", "thanks erik", "from anna:".
+    r"ask|tell|(?:talk|send)\s+to|thanks|thank\s+you|thx|tack|danke|ping|text|remind|from)"
     r"\s*:?\s+)(?P<first>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)\s+(?P<last>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)(?![\w'’-])"
 )
 

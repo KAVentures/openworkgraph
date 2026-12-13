@@ -8930,3 +8930,13 @@ def test_meeting_word_then_given_name_protects_the_name():
                   "Meeting Hope", "Report Card"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_lowercase_chat_requests_protect_known_names():
+    for title, name in (("ask erik about the budget", "erik"), ("talk to anna tomorrow", "anna"),
+                        ("send to erik", "erik"), ("thanks erik", "erik"), ("from anna: budget", "anna")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("ask max", "talk to hope", "from june", "from home", "send to printer", "thank you all"):
+        for out in _both(title):
+            assert out == title, (title, out)
