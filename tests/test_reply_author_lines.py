@@ -9340,3 +9340,13 @@ def test_video_call_and_mail_titles_hide_the_person():
                   "Mail an Geschäftsführung"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_leisure_titles_hide_the_person():
+    for title, name in (("Afterwork med Ylvi Brennecke", "Brennecke"), ("Kino mit Quirin Habermehl", "Habermehl"),
+                        ("Mentorship with Ylvi Brennecke", "Brennecke"), ("Konzert mit Erik Berg", "Berg")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Konzert mit Berliner Philharmoniker", "Kino mit Freunden", "Drinks med Sales Team"):
+        for out in _both(title):
+            assert out == title, out
