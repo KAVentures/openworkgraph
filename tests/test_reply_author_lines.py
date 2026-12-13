@@ -8950,3 +8950,13 @@ def test_given_name_before_speech_verb_is_protected():
     for title in ("Mark said yes", "Google says no", "Simon says", "Everyone said yes", "Python says hello"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_swedish_and_german_chat_requests_protect_known_names():
+    for title, name in (("fråga erik om budgeten", "erik"), ("skicka till erik", "erik"), ("sprich mit anna", "anna"),
+                        ("mejla erik", "erik"), ("von anna: budget", "anna"), ("påminn erik", "erik")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("fråga max", "skicka till skrivaren", "von hier", "från början", "von berlin"):
+        for out in _both(title):
+            assert out == title, (title, out)

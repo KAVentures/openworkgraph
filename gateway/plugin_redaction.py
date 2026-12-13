@@ -164,7 +164,8 @@ _LOWER_CUE_PAIR = re.compile(
     r"(?:with|from|to|med|från)|(?:edited|shared|sent|created|added|invited|modified|updated|uploaded|posted|reviewed|approved|signed|seen)\s+by|"
     r"cc|bcc|attendee|assigned\s+to|assignee|owner|contact|dear|hi|hello|hej|ring|patient|candidate|w/|"
     # Lowercase chat: "ask erik", "talk to anna", "thanks erik", "from anna:".
-    r"ask|tell|(?:talk|send)\s+to|thanks|thank\s+you|thx|tack|danke|ping|text|remind|from)"
+    r"ask|tell|(?:talk|send)\s+to|thanks|thank\s+you|thx|tack|danke|ping|text|remind|from|"
+    r"fråga|frag|frage|(?:skicka|schick|schicke)\s+(?:till|an)|(?:prata|snacka)\s+med|(?:sprich|rede)\s+mit|mejla|maila|maile|ruf|ringa|från|von|påminn|erinnere)"
     r"\s*:?\s+)(?P<first>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)\s+(?P<last>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)(?![\w'’-])"
 )
 

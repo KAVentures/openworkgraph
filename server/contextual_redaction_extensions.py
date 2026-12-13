@@ -35,6 +35,7 @@ _STRONG_CUE_RE = re.compile(
     r"dear|hi|hello|hej|möte|samtal|ring|patient|candidate|"
     # Lowercase chat: "ask erik", "talk to anna", "thanks erik", "from anna:".
     r"ask|tell|talk|send|thanks|thank\s+you|thx|tack|danke|ping|text|remind|from|"
+    r"fråga|frag|frage|(?:skicka|schick|schicke)\s+(?:till|an)|(?:prata|snacka)\s+med|(?:sprich|rede)\s+mit|mejla|maila|maile|ruf|ringa|från|von|påminn|erinnere|"
     r"(?:edited|shared|sent|created|added|invited|modified|updated|uploaded|posted|reviewed|approved|signed|seen)\s+by)"
     r"\s*:?\s+(?:with|from|to|med|från)?\s*$",
     re.I,
