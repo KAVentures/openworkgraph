@@ -9102,3 +9102,14 @@ def test_joined_known_names_and_relatives_are_protected():
                   "my son", "my partner portal", "my wife mark"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_bare_meeting_words_and_to_label_protect_names_in_both_paths():
+    for title, name in (("1:1 erik", "erik"), ("lunch anna lindqvist", "lindqvist"), ("dm erik", "erik"),
+                        ("möte anna lindqvist", "lindqvist"), ("to: anna lindqvist", "lindqvist"), ("to: erik", "erik")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("chat history", "call center", "lunch menu", "reply all", "to: all staff", "to: me", "call mark",
+                  "go to erik", "1:1 notes"):
+        for out in _both(title):
+            assert out == title, (title, out)
