@@ -834,7 +834,9 @@ _PROFILE_TITLE_RE = re.compile(
     # Bluesky and Mastodon profiles: "Ylvi Brennecke (@ylvi.bsky.social) — Bluesky".
     r"(?P<site2> / (?:X|Twitter)| • Instagram.*| \| Threads| on (?:Threads|TikTok)| \| TikTok| [—–-] (?:Bluesky|Mastodon))$"
     # Name first, then the handle: "Quirin Habermehl (quirinh) · GitHub".
-    r"|^(?P<name3>[A-ZÀ-ÖØ-ÞĀ-ɏ][^()@\n]{1,60}) \((?P<handle3>[A-Za-z0-9][A-Za-z0-9-]{0,38})\)(?P<site3> · (?:GitHub|GitLab)| [-–|] (?:eBay|Etsy|Vinted|Tradera))$"
+    r"|^(?P<name3>[A-ZÀ-ÖØ-ÞĀ-ɏ][^()@\n]{1,60}) \((?P<handle3>[A-Za-z0-9][A-Za-z0-9-]{0,38})\)(?P<site3> · (?:GitHub|GitLab)| [-–|] (?:eBay|Etsy|Vinted|Tradera)"
+    # Instagram and Pinterest profiles: "Quirin Habermehl (quirinh) • Instagram photos and videos".
+    r"| • Instagram photos and videos| - Profile \| Pinterest)$"
 )
 _PERSON_SEGMENT_RE = re.compile(
     # A payment app puts the transfer verb before the payee: "Paid Quirin Habermehl - Venmo".
@@ -2584,6 +2586,15 @@ class Detector:
                 w.casefold() in _APP_SEGMENT_WORDS or w.casefold() in ORGANIZATIONS
                 for w in (profile.group("name") or profile.group("name2") or profile.group("name3")).split()):
             profile = None
+        # Brands and topics have Instagram and Pinterest accounts too: "National
+        # Geographic (natgeo) • Instagram photos and videos" stays readable.
+        if profile and profile.group("name3") and re.search(r"Instagram|Pinterest", profile.group("site3")) and any(
+                w.casefold() in COMMON_TITLE_WORDS or w.casefold() in PLACE_ORG_NOUNS or w.casefold() in LOWERCASE_COMMON_WORDS
+                or w.casefold() in _PLACE_WORDS or w.casefold() in _CITY_SURNAMES
+                or (re.search(r"(?:ing|tion|ics|ogy|ism|ment|ness|ity|ies|al|ic)$", w.casefold())
+                    and w.casefold() not in SURNAMES and not self._first(w))
+                for w in profile.group("name3").split()):
+            profile = None
         if profile:
             name = profile.group("name") or profile.group("name2") or profile.group("name3")
             handle = profile.group("handle") or profile.group("handle2") or profile.group("handle3")
@@ -2662,7 +2673,7 @@ class Detector:
                     # unlisted two-word name counts too: "Quirin Habermehl - Workable".
                     ats_app = bool(re.fullmatch(
                         r"(?i)greenhouse|lever|ashby|teamtailor|recruitee|workable|smartrecruiters|jobvite|icims|personio|"
-                        r"sales\s+navigator|calendly|cal\.com|savvycal|tidycal|zcal|researchgate|orcid|strava|garmin\s+connect|xing|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase", app.group(0)))
+                        r"sales\s+navigator|calendly|cal\.com|savvycal|tidycal|zcal|researchgate|orcid|google\s+scholar|strava|garmin\s+connect|xing|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase", app.group(0)))
                     hr_person = hr_app and len(words) >= 2 and (
                         self._surname(words[-1])
                         or (ats_app and len(words) == 2

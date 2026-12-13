@@ -9247,3 +9247,16 @@ def test_names_beside_their_handles_and_personal_links_are_protected():
                   "Release Notes - docs.github.io"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_instagram_pinterest_and_scholar_profile_titles_hide_the_person():
+    for title in ("Ylvi Brennecke (ylvib) • Instagram photos and videos",
+                  "Ylvi Brennecke (ylvib) - Profile | Pinterest",
+                  "Ylvi Brennecke - Google Scholar"):
+        for out in _both(title):
+            assert "Ylvi" not in out and "Brennecke" not in out and "ylvib" not in out, out
+    for title in ("National Geographic (natgeo) • Instagram photos and videos",
+                  "Travel Photography (tp) - Profile | Pinterest",
+                  "Machine Learning - Google Scholar"):
+        for out in _both(title):
+            assert out == title, out
