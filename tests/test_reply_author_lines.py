@@ -7713,3 +7713,26 @@ def test_shared_calendars_and_document_activity_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_assignments_and_approvals_hide_the_person():
+    for title in (
+        "Ylvi Brennecke assigned BUG-12 to you",
+        "Quirin Habermehl assigned the onboarding checklist to you",
+        "Ylvi Brennecke har tilldelat dig en uppgift",
+        "Ylvi Brennecke hat deinen Antrag genehmigt",
+        "Quirin Habermehl har godkänt din begäran",
+        "Quirin Habermehl hat deine Spesenabrechnung abgelehnt",
+        "Ylvi Brennecke har avslagit ditt utlägg",
+        "Ylvi Brennecke hat Ihren Urlaubsantrag freigegeben",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Jira assigned BUG-12 to you",
+        "Product Team assigned BUG-12 to you",
+        "Finance hat deinen Antrag genehmigt",
+        "Die Personalabteilung hat deinen Antrag genehmigt",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
