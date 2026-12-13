@@ -9113,3 +9113,18 @@ def test_bare_meeting_words_and_to_label_protect_names_in_both_paths():
                   "go to erik", "1:1 notes"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_letters_greetings_messages_and_tickets_protect_names():
+    for title in ("Letter to Ylvi Brennecke", "Letter from Ylvi Brennecke", "Email to Ylvi Brennecke",
+                  "Message to Ylvi Brennecke", "Grüße an Ylvi Brennecke", "Hälsningar till Ylvi Brennecke",
+                  "Mejl från Ylvi Brennecke", "Mail von Ylvi Brennecke", "Brev från Ylvi Brennecke",
+                  "Träff med Ylvi Brennecke", "Proposal for Ylvi Brennecke", "Ticket for Ylvi Brennecke",
+                  "RIP Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out, (title, out)
+    for title in ("Message to All Staff", "Email to Customer Support", "Grüße an Alle", "Mail von Amazon",
+                  "Mejl från Skatteverket", "Proposal for New Office", "Ticket for Summer Festival", "Note to Self",
+                  "Quote for Kitchen Renovation", "Goodbye Blue Sky", "RIP Windows XP", "Letter to the Editor"):
+        for out in _both(title):
+            assert out == title, (title, out)
