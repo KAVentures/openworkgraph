@@ -9394,3 +9394,13 @@ def test_lesson_care_and_therapy_titles_hide_the_person():
                   "Call with Berlin Mitte", "Physio bei Praxis Nord", "Rådgivning med Skatteverket"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_lowercase_lesson_care_and_therapy_notes_hide_known_names():
+    for title, name in (("terapi med erik", "erik"), ("nachhilfe mit anna lindqvist", "lindqvist"),
+                        ("barnvakt erik", "erik"), ("therapy with anna", "anna"), ("psykolog erik berg", "berg")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("therapy with dogs", "nachhilfe mit mathe", "babysitter needed", "psykolog online"):
+        for out in _both(title):
+            assert out == title, out
