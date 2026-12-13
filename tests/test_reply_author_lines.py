@@ -8436,3 +8436,23 @@ def test_wedding_roles_and_godparents_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_private_sale_buyers_hide_the_person():
+    for title in (
+        "Sold to Ylvi Brennecke",
+        "Verkauft an Quirin Habermehl",
+        "Såld till Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Sold to Highest Bidder",
+        "Sold to Real Madrid",
+        "Sold to Microsoft",
+        "Verkauft an Investor",
+        "Verkauft an Deutsche Telekom",
+        "Sold to Private Equity Firm",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
