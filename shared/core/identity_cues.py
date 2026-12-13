@@ -243,6 +243,14 @@ _NAME_BEFORE_MEETING = re.compile(
     r"(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]+(?i:1:1|1-1|1on1|sync|catch-?up|check-?in|coffee|fika|"
     r"intro|one-on-one|avstämning)(?=$|[\s.,;:!)\]|–—-]))"
 )
+# A listed given name alone before a meeting or report word, starting the title:
+# "Erik sync", "Anna 1:1", "Erik Termin", "Anna Möte", "Sarah Report".
+_GIVEN_NAME_BEFORE_MEETING = re.compile(
+    r"(?:^|(?<=[\n|]))[ \t]*([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40})"
+    r"(?=[ \t]+(?i:1:1|1-1|1on1|sync|catch-?up|check-?in|coffee|fika|intro|one-on-one|avstämning|meeting|möte|"
+    r"call|samtal|anruf|termin|besprechung|lunch|review|feedback|update|report|rapport|onboarding|interview|"
+    r"frage|fråga)(?=[ \t]*(?:$|[\n|–—-])))"
+)
 # An agenda line: a time or time range, a name, then the call app in
 # parentheses: "09:00 Ylvi Brennecke (Zoom)", "10:00–10:30 Quirin Habermehl (Teams)".
 _AGENDA_CALL = re.compile(
@@ -336,6 +344,16 @@ def _listed_given_name(word: str) -> bool:
         return False
     folded = word.casefold()
     return folded in FIRST_NAMES and folded not in STOPWORDS
+
+
+def _unambiguous_given_name(word: str) -> bool:
+    """A listed given name that is not also a common word ("Hope", "Mark", "Bill", "Ruby")."""
+    try:
+        from server.contextual_redaction import AMBIGUOUS_NAMES, COMMON_TITLE_WORDS
+    except Exception:
+        return False
+    folded = word.casefold()
+    return _listed_given_name(word) and folded not in AMBIGUOUS_NAMES and folded not in COMMON_TITLE_WORDS
 
 
 def _listed_surname(word: str) -> bool:
@@ -709,6 +727,10 @@ def redact_explicit_person_cues(
     text = _NAME_BEFORE_MEETING.sub(
         lambda match: match.group(0) if any(w.casefold() in _MEETING_TOPIC_WORDS for w in match.group(1).split())
         else speaker(match), text)
+    text = _GIVEN_NAME_BEFORE_MEETING.sub(
+        lambda match: match.group(0)[:-len(match.group(1))] + person_token(match.group(1))
+        if _unambiguous_given_name(match.group(1)) and match.group(1).casefold() not in blocked()
+        and match.group(1).casefold() not in _MEETING_TOPIC_WORDS else match.group(0), text)
     if "\n" in text:
         text = _THANKS_SIGNATURE.sub(replace, text)
 

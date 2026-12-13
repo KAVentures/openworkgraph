@@ -8908,3 +8908,14 @@ def test_possessive_brands_stay_readable():
     for title, name in (("Wendy's Birthday", "Wendy"), ("Anna's notes", "Anna")):
         for out in _both(title):
             assert name not in out, (title, out)
+
+
+def test_given_name_meeting_titles_protect_the_name():
+    for title in ("Erik sync", "Maria 1:1", "Anna Möte", "Sarah Report", "Thomas Update", "Erik Meeting"):
+        name = title.split()[0]
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("Hope Meeting", "Ruby Meeting", "Mark Review", "Bill Update", "June Report", "Design Review",
+                  "Weekly Meeting", "Python Review"):
+        for out in _both(title):
+            assert out == title, (title, out)
