@@ -9350,3 +9350,13 @@ def test_leisure_titles_hide_the_person():
     for title in ("Konzert mit Berliner Philharmoniker", "Kino mit Freunden", "Drinks med Sales Team"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_lowercase_leisure_video_and_mail_notes_hide_known_names():
+    for title, name in (("afterwork med erik", "erik"), ("kino mit anna lindqvist", "lindqvist"),
+                        ("zoom with erik", "erik"), ("mail till anna", "anna"), ("e-mail an erik berg", "berg")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("kino mit freunden", "zoom with team", "bio med barnen", "e-mail an alle"):
+        for out in _both(title):
+            assert out == title, out
