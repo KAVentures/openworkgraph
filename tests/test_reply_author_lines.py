@@ -8070,3 +8070,23 @@ def test_gaming_and_streaming_presence_hides_the_player():
         for out in _both(title):
             assert out == title, (title, out)
     assert redact_contextually("Bohemian Rhapsody is now playing on Spotify") == "Bohemian Rhapsody is now playing on Spotify"
+
+
+def test_lawsuits_and_complaints_hide_the_person():
+    for title in (
+        "Stämning mot Ylvi Brennecke",
+        "Lawsuit against Quirin Habermehl",
+        "Anmälan mot Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Klage gegen Meta Platforms",
+        "Lawsuit against Meta Platforms",
+        "Case against Big Tech",
+        "Complaint against Deutsche Bahn",
+        "Anmälan mot Region Stockholm",
+        "Case against Climate Change",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
