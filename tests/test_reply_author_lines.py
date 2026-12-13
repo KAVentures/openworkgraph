@@ -9038,3 +9038,15 @@ def test_visits_and_messenger_calls_protect_known_names():
                   "Skype Translator Preview", "WhatsApp Web", "Skype for Business"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_notices_starting_with_a_known_name_are_protected():
+    for title, name in (("erik joined the call", "erik"), ("anna is online", "anna"), ("erik liked your photo", "erik"),
+                        ("anna lindqvist sent you a message", "lindqvist"), ("erik berg mentioned you", "berg"),
+                        ("Erik is online", "Erik"), ("anna shared a file", "anna")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("anna also replied to you", "mark joined the call", "bill sent you a reminder", "you joined the call",
+                  "github sent you a notification", "Support replied to your ticket", "team shared a file"):
+        for out in _both(title):
+            assert out == title, (title, out)

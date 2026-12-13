@@ -266,6 +266,15 @@ _GIVEN_NAME_SAID = re.compile(
     r"sagte|sagt|schrieb|schreibt|fragte|fragt|meinte|meint|antwortete|"
     r"sa|säger|skrev|frågade|undrar|svarade|tycker|tror|bekräftade)(?=[ \t:,]|$))"
 )
+# A known given name, optionally with a known surname, starting a title or line before
+# a chat or social notice: "erik joined the call", "anna lindqvist sent you a message".
+_GIVEN_NAME_NOTICE = re.compile(
+    r"(?:^|(?<=[\n|]))[ \t]*(?P<first>[A-ZÀ-ÖØ-Þa-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,40})(?:[ \t]+(?P<last>[A-ZÀ-ÖØ-Þa-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,40}))?"
+    r"(?=[ \t]+(?:sent\s+you|mentioned\s+you|commented\s+on|liked\s+your|loved\s+your|reacted\s+to|"
+    r"is\s+(?:now\s+)?(?:online|presenting|sharing)|joined\s+the|left\s+the|shared\s+(?:a|an|the|your)|"
+    r"invited\s+you|added\s+you|tagged\s+you|followed\s+you|started\s+following|accepted\s+your|declined\s+your|"
+    r"assigned\s+you|messaged\s+you|called\s+you|replied\s+to)(?=[ \t]|$))"
+)
 # A lowercase possessive of a known given name before a noun: "erik's notes", "anna's birthday".
 # A bare -s ("toms shoes") or apostrophe ("Mats' bil") is too often a word or brand.
 _GIVEN_NAME_POSSESSIVE = re.compile(
@@ -762,6 +771,15 @@ def redact_explicit_person_cues(
             return match.group(0)
         return person_token(name) + mark
     text = _GIVEN_NAME_POSSESSIVE.sub(possessive, text)
+    def notice(match: re.Match[str]) -> str:
+        first, last = match.group("first"), match.group("last")
+        if not _unambiguous_given_name(first) or first.casefold() in blocked():
+            return match.group(0)
+        if last is not None and (not _listed_surname(last) or last.casefold() in blocked()):
+            return match.group(0)
+        name = first if last is None else match.group(0)[match.start("first") - match.start():]
+        return match.group(0)[:match.start("first") - match.start()] + person_token(name)
+    text = _GIVEN_NAME_NOTICE.sub(notice, text)
     text = _GIVEN_NAME_SAID.sub(
         lambda match: match.group(0)[:-len(match.group(1))] + person_token(match.group(1))
         if _unambiguous_given_name(match.group(1)) and match.group(1).casefold() not in blocked() else match.group(0),
