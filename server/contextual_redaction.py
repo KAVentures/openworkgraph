@@ -815,7 +815,7 @@ _PEOPLE_APP_RE = re.compile(
     # A Sales Navigator page is a lead or an account: "Quirin Habermehl - Sales Navigator".
     r"sales\s+navigator)(?![\w])"
 )
-_TITLE_SEGMENT_SPLIT_RE = re.compile(r"(\s+[|\-–—·]\s+)")
+_TITLE_SEGMENT_SPLIT_RE = re.compile(r"(\s+[|\-–—·•∙⋅｜―‒]\s+)")
 # Profile page titles that carry both the handle and the display name:
 # "ybrennecke (Ylvi Brennecke) · GitHub", "Ylvi Brennecke (@ybrennecke) / X".
 _PROFILE_TITLE_RE = re.compile(
@@ -1615,7 +1615,7 @@ _TOKEN_RE = re.compile(r"(?<![0-9A-Za-z_])(?:OWNER(?:_EMAIL|_PHONE)?|PERSON|[A-Z
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
 # "+4790012345" is a phone number; "45355.5868055556" and "3.14159265358979" are decimals.
 _LONG_ID_RE = re.compile(r"(?<![\w+-])(?<!\d\.)\d{10,}(?![\w-])(?!\.\d)")
-_SEGMENT_SPLIT_RE = re.compile(r"\s+[-–—|·]\s+|\s*[|·]\s*|:\s+")
+_SEGMENT_SPLIT_RE = re.compile(r"\s+[-–—|·•∙⋅｜―‒]\s+|\s*[|·•∙⋅｜]\s*|:\s+")
 
 
 @dataclass(frozen=True)

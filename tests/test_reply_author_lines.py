@@ -8867,3 +8867,14 @@ def test_mentions_and_reviewer_lists_protect_people():
                   "Reviewers: Frontend, Backend", "@dependabot please rebase"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_bullet_separates_title_segments():
+    for title, name in (("Erik • WhatsApp", "Erik"), ("Ylvi Brennecke • WhatsApp", "Brennecke"),
+                        ("Dinner • Erik • Friday", "Erik"), ("Erik ∙ WhatsApp", "Erik"), ("Erik ｜ WhatsApp", "Erik"),
+                        ("Erik ― WhatsApp", "Erik")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("General • Discord", "Product Updates • Slack", "Apple • Banana • Cherry", "Max • 5 min read"):
+        for out in _both(title):
+            assert out == title, (title, out)
