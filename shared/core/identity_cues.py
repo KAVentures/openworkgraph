@@ -475,7 +475,7 @@ _SINGLE_HEALTH_NAME = re.compile(
 )
 _TITLE_WISH = re.compile(r"[ \t]*(?:Happy[ \t]+Birthday|Get[ \t]+Well(?:[ \t]+Soon)?|Farewell|Good[ \t]+Luck)\b")
 _GENERIC_GREETING = frozenset(
-    "mom mum dad mama mamma papa pappa mommy mummy daddy opa oma omi opi mutti vati grandma grandpa granny grandad granddad nana nan uncle aunt auntie onkel tante mormor morfar farmor farfar moster faster morbror farbror babe baby honey sweetie darling älskling schatz too forever moon aboard "
+    "mom mum dad mama mamma papa pappa mommy mummy daddy opa oma omi opi mutti vati grandma grandpa granny grandad granddad nana nan uncle aunt auntie onkel tante mormor morfar farmor farfar moster faster morbror farbror mate mates pal pals dude bro diary sir sirs madam madame sweetheart hun colleague colleagues babe baby honey sweetie darling älskling schatz too forever moon aboard "
     "alla all back everyone everybody team world there kollegor vänner tillbaka welt mundo monde världen verden wereld google siri alexa cortana jude folks guys kollegen kolleginnen leute freunde amigos amigas todos todas tous collègues alle iedereen allemaal zusammen "
     # Birthday and congratulation wishes also go to parties, countries and teams.
     "party parties celebration cake sverige sweden norge norway danmark denmark suomi finland deutschland "

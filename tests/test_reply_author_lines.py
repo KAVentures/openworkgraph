@@ -8774,3 +8774,11 @@ def test_rule_and_search_matches_are_not_dating_matches():
     for title in ("You matched with Ylvi!", "New match: Ylvi", "Matched with Quirin Habermehl"):
         for out in _both(title):
             assert "Ylvi" not in out and "Habermehl" not in out, (title, out)
+
+
+def test_everyday_greeting_words_stay_readable():
+    for title in ("Cheers Mate", "Dear Diary", "Dear Sir or Madam", "Hey Bro", "Hi Sweetheart"):
+        for out in _both(title):
+            assert out == title, (title, out)
+    for out in _both("Cheers Ylvi Brennecke"):
+        assert "Ylvi" not in out and "Brennecke" not in out
