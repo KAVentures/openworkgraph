@@ -9328,3 +9328,15 @@ def test_call_back_text_and_visit_titles_hide_the_person():
     for title in ("Visit New York", "Note to Legal Team", "Call back Customer Service", "Party at Golden Gate"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_video_call_and_mail_titles_hide_the_person():
+    for title, name in (("Rückruf an Ylvi Brennecke", "Brennecke"), ("Mail till Ylvi Brennecke", "Brennecke"),
+                        ("Zoom with Quirin Habermehl", "Habermehl"), ("Videosamtal med Quirin Habermehl", "Habermehl"),
+                        ("E-Mail an Ylvi Brennecke", "Brennecke")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Rückruf Produkt Serie", "Meeting with Kundenservice Berlin", "Call with Kundtjänst Stockholm", "Zoom with Product Team",
+                  "Mail an Geschäftsführung"):
+        for out in _both(title):
+            assert out == title, out
