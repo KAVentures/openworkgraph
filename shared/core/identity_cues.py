@@ -438,7 +438,9 @@ _LOCATION_NON_NAMES = frozenset(
 _DATING_NON_NAMES = frozenset(
     "dating app apps destiny night nights ideas idea friends tinder hinge bumble grindr happn badoo okcupid feeld "
     "raya match group premium gold platinum plus login sign profile settings safety help center blog stories "
-    "spark sparks".split()
+    "spark sparks pattern patterns regex regexp rule rules exact filter filters query criteria condition conditions "
+    "record records entry entries result results keyword keywords expression string value values row rows partial "
+    "fuzzy wildcard selector".split()
 )
 _HEALTH_NON_NAMES = frozenset(
     "policy policies guidelines guide rules overview info information form forms template templates request requests "

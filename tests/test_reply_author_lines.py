@@ -8765,3 +8765,12 @@ def test_deadline_dates_are_not_romantic_dates():
     for title in ("Date with Ylvi", "First date with Ylvi Brennecke", "Dejt med Ylvi"):
         for out in _both(title):
             assert "Ylvi" not in out, (title, out)
+
+
+def test_rule_and_search_matches_are_not_dating_matches():
+    for title in ("Matched with Pattern", "Matched with Regex", "Matched with Rule", "New match: Exact"):
+        for out in _both(title):
+            assert out == title, (title, out)
+    for title in ("You matched with Ylvi!", "New match: Ylvi", "Matched with Quirin Habermehl"):
+        for out in _both(title):
+            assert "Ylvi" not in out and "Habermehl" not in out, (title, out)
