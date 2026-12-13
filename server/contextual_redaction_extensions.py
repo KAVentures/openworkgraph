@@ -46,7 +46,8 @@ _STRONG_CUE_RE = re.compile(
     r"note\s+to|sms\s+till|(?:nachricht|antwort)\s+an|(?:meddelande|svar)\s+till|(?:follow|catch|check)[\s-]?(?:up|in)\s+with|"
     r"dejt\s+med|visit|stay\s+with|sleepover\s+(?:at|with|hos)|övernattning\s+hos|"
     # Leisure, video calls and mail: "afterwork med erik", "kino mit anna", "zoom with erik", "mail till anna".
-    r"(?:afterwork|aw|bier|kino|bio|spaziergang|joggen|laufen|konzert|konsert|concert)\s+(?:med|mit|with)|"
+    r"(?:afterwork|aw|bier|kino|bio|spaziergang|joggen|laufen|konzert|konsert|concert|spelkväll|spieleabend|game\s+night|yoga|"
+    r"klettern|climbing|wandern|vandring|hiking|skidor|skiing|segeln|segling|sailing|grillen)\s+(?:med|mit|with|bei)|grillfest\s+hos|"
     r"(?:mentorship|mentoring|coaching)\s+(?:with|mit|med)|(?:zoom|videosamtal|video-?call)\s+(?:with|mit|med)|e-?mail\s+an|mail\s+(?:till|an)|"
     r"bröllop|hochzeit|begravning|beerdigung|taufe|dop|kalas|geburtstag|födelsedag|lönespec|lohnabrechnung|anställningsavtal|arbeitsvertrag|"
     r"kündigung|zeugnis|bewerbung|ansökan|avtackning|hämta|abholen|skjutsa|urlaub|semester|impfung|zahnarzt|tandläkare|"

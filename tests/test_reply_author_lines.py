@@ -9372,3 +9372,13 @@ def test_sport_game_night_and_breakfast_titles_hide_the_person():
                   "Frukost med Styrelsen"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_lowercase_sport_and_game_night_notes_hide_known_names():
+    for title, name in (("wandern mit erik", "erik"), ("spelkväll med anna lindqvist", "lindqvist"),
+                        ("hiking with erik", "erik"), ("segling med anna", "anna")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("wandern mit hund", "hiking with friends", "skidor med familjen"):
+        for out in _both(title):
+            assert out == title, out
