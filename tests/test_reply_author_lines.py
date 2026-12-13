@@ -9026,3 +9026,15 @@ def test_pickups_parties_and_graduations_protect_known_names():
                   "Pick up Kids", "Pick up Groceries"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_visits_and_messenger_calls_protect_known_names():
+    for title, name in (("hos erik", "erik"), ("bei anna", "anna"), ("treffen mit erik", "erik"),
+                        ("träff med anna", "anna"), ("facetime erik", "erik"), ("skype anna", "anna"),
+                        ("Skype Anna", "Anna"), ("WhatsApp Erik", "Erik"), ("hos anna berg", "berg")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("hos tandläkaren", "bei bedarf", "hos oss", "whatsapp web", "skype call", "WhatsApp Pay India",
+                  "Skype Translator Preview", "WhatsApp Web", "Skype for Business"):
+        for out in _both(title):
+            assert out == title, (title, out)

@@ -38,6 +38,7 @@ _STRONG_CUE_RE = re.compile(
     r"(?:coffee|dinner|breakfast|brunch|drinks|walk|gym|run|kaffee|mittagessen|abendessen|frühstück|middag|frukost|kaffe|promenad|träning)\s+(?:with|mit|med)|"
     r"hallo|liebe|lieber|kära|käre|moin|servus|tjena|tja|hejsan|hey|yo|good\s+morning|guten\s+morgen|god\s+morgon|"
     r"happy\s+(?:birthday|bday)(?:\s+to)?|grattis(?:\s+på\s+födelsedagen)?|alles\s+gute(?:\s+zum\s+geburtstag)?|according\s+to|enligt|"
+    r"hos|bei|treffen\s+mit|träff\s+med|träffa|facetime|skype|whatsapp|"
     r"fråga|frag|frage|(?:skicka|schick|schicke)\s+(?:till|an)|(?:prata|snacka)\s+med|(?:sprich|rede)\s+mit|mejla|maila|maile|ruf|ringa|från|von|påminn|erinnere|"
     r"(?:edited|shared|sent|created|added|invited|modified|updated|uploaded|posted|reviewed|approved|signed|seen)\s+by)"
     r"\s*:?\s+(?:with|from|to|med|från)?\s*$",
