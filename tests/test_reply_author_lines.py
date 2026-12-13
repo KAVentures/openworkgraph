@@ -9063,3 +9063,16 @@ def test_known_given_names_as_tags_and_file_name_parts_are_protected():
                   "print(anna)", "users[erik]", "anna_karenina.pdf", "romeo_and_juliet.pdf", "Lisa (Anna) - Wikipedia"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_swedish_and_german_notices_starting_with_a_known_name_are_protected():
+    for title, name in (("erik har skickat ett meddelande", "erik"), ("anna gick med i samtalet", "anna"),
+                        ("anna är online", "anna"), ("erik lämnade chatten", "erik"), ("erik hat dich erwähnt", "erik"),
+                        ("anna ist online", "anna"), ("anna lindqvist hat dir geschrieben", "lindqvist"),
+                        ("Erik har skickat ett meddelande", "Erik")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("ingen har svarat", "man hat die wahl", "sie hat dir geschrieben", "mark hat dir geschrieben",
+                  "Berlin hat die meisten", "Paris ist online", "Stockholm har delat"):
+        for out in _both(title):
+            assert out == title, (title, out)

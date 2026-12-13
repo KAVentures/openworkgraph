@@ -267,13 +267,20 @@ _GIVEN_NAME_SAID = re.compile(
     r"sa|säger|skrev|frågade|undrar|svarade|tycker|tror|bekräftade)(?=[ \t:,]|$))"
 )
 # A known given name, optionally with a known surname, starting a title or line before
-# a chat or social notice: "erik joined the call", "anna lindqvist sent you a message".
+# a chat or social notice: "erik joined the call", "anna lindqvist sent you a message",
+# "erik har skickat ett meddelande", "anna hat dich erwähnt".
 _GIVEN_NAME_NOTICE = re.compile(
     r"(?:^|(?<=[\n|]))[ \t]*(?P<first>[A-ZÀ-ÖØ-Þa-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,40})(?:[ \t]+(?P<last>[A-ZÀ-ÖØ-Þa-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,40}))?"
     r"(?=[ \t]+(?:sent\s+you|mentioned\s+you|commented\s+on|liked\s+your|loved\s+your|reacted\s+to|"
     r"is\s+(?:now\s+)?(?:online|presenting|sharing)|joined\s+the|left\s+the|shared\s+(?:a|an|the|your)|"
     r"invited\s+you|added\s+you|tagged\s+you|followed\s+you|started\s+following|accepted\s+your|declined\s+your|"
-    r"assigned\s+you|messaged\s+you|called\s+you|replied\s+to)(?=[ \t]|$))"
+    r"assigned\s+you|messaged\s+you|called\s+you|replied\s+to|"
+    r"har\s+(?:skickat|nämnt\s+dig|delat|bjudit\s+in\s+dig|ringt|gillat|reagerat|svarat|lagt\s+till\s+dig)|"
+    r"skickade\s+(?:dig|ett|en)|nämnde\s+dig|gick\s+med\s+i|lämnade\s+(?:chatten|gruppen|samtalet|mötet|kanalen)|"
+    r"är\s+(?:nu\s+)?online|delade\s+(?:en|ett|din|ditt)|bjöd\s+in\s+dig|ringde(?=[ \t]*$)|gillade\s+(?:din|ditt|dina)|"
+    r"reagerade\s+på|svarade\s+på|lade\s+till\s+dig|"
+    r"hat\s+(?:dir|dich|Ihnen|Sie|eine|einen|ein|den|die|das|deine|deinen|dein|angerufen)|ist\s+(?:jetzt\s+)?online|"
+    r"ist\s+(?:dem|der)\s+\w+\s+beigetreten|gefällt\s+(?:dein|deine|Ihr|Ihre))(?=[ \t]|$))"
 )
 # A known given name alone in brackets, after a closing dash, or as the first or last
 # part of a file name: "Q3 plan (anna)", "Budget - erik", "erik_cv.pdf", "notes_anna.docx".
