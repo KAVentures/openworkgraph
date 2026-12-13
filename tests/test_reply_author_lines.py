@@ -8635,3 +8635,36 @@ def test_salon_staff_and_pet_owners_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_tradespeople_and_advisers_hide_the_person():
+    for title in (
+        "Electrician: Ylvi Brennecke",
+        "Elektriker: Quirin Habermehl",
+        "Plumber: Quirin Habermehl",
+        "Rörmokare: Ylvi Brennecke",
+        "Installateur: Ylvi Brennecke",
+        "Accountant: Quirin Habermehl",
+        "Steuerberater: Quirin Habermehl",
+        "Notar: Ylvi Brennecke",
+        "Apotheker: Quirin Habermehl",
+        "Optiker: Ylvi Brennecke",
+        "Physiotherapeutin: Ylvi Brennecke",
+        "Dolmetscher: Quirin Habermehl",
+        "Tolk: Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Optiker: Fielmann",
+        "Apotheker: Notdienstapotheke",
+        "Steuerberater: ETL Global",
+        "Accountant: Big Four Firm",
+        "Electrician: Emergency Call-out",
+        "Tolk: Arabiska",
+        "Dolmetscher: Englisch Deutsch",
+        "Interpreter: Python 3.12",
+        "Interpreter: CPython Default",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
