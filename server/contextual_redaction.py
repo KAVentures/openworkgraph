@@ -198,6 +198,8 @@ STRONG_CUES = (
     # Lessons, care and therapy: "Klavierstunde mit Ylvi Brennecke", "Therapie bei Quirin Habermehl", "Barnvakt Ylvi Brennecke".
     r"(?:musiklektion|klavierstunde|pianolektion|gitarrenunterricht|fahrstunde|körlektion|terapi|beratung|rådgivning|babysitting)\s+(?:med|mit|för|with)|"
     # Birthdays and retirements: "Födelsedag för Ylvi Brennecke", "Pensionierung von Quirin Habermehl".
+    # Memorials: "Zum Gedenken an Ylvi Brennecke", "Dödsruna Quirin Habermehl".
+    r"(?:zum\s+)?gedenken\s+an|dödsruna|"
     r"födelsedag\s+för|pensionierung\s+von|pensionsfest\s+för|retirement\s+(?:party\s+)?for|ruhestand\s+von|verabschiedung\s+von|elternabend\s+bei|"
     r"(?:physio|massage|friseur|therapie|coaching)\s+bei|frisör\s+hos|barnvakt|psykolog|sjukgymnast|tierarzt|"
     r"zoom\s+(?:mit|med|with)|mentoring\s+(?:with|mit|med)|coaching(?:samtal)?\s+(?:with|mit|med)|"
@@ -427,7 +429,7 @@ WEAK_CUES = (
     # Swedish to-do verbs: "Hämta Anna på förskolan", "Träffa Erik Berg"; listed names only.
     r"hämta|träffa|mejla|maila|skjutsa|pick\s+up|abholen|skype|whatsapp|uncle|aunt|auntie|"
     # English to-do verbs: "Email Anna Lindqvist", "Ask Erik about budget", "Intro Anna to Erik".
-    r"email|e-mail|thank|intro|introduce|ask|(?:fundraiser|spendenaktion|insamling|cagnotte|recaudación)\s+(?:for|für|för|pour|para)|location\s+of|standort\s+von|playlist\s+by|wiedergabeliste\s+von|spellista\s+av|made\s+for|(?:photos|pictures|profile)\s+of|pay|(?:konsert|konzert|concert)\s+(?:med|mit|with)|grillen\s+bei|grillfest\s+hos|visit|stay\s+with|sleepover\s+(?:at|with|hos)|(?:dinner|party)\s+at|(?:fest|middag|kalas)\s+hos|(?:party|abendessen|feier)\s+bei|message\s+de|mensaje\s+de|messaggio\s+da|bericht\s+van|fotos\s+von|bilder\s+(?:på|von|av)|"
+    r"email|e-mail|thank|intro|introduce|ask|(?:fundraiser|spendenaktion|insamling|cagnotte|recaudación)\s+(?:for|für|för|pour|para)|location\s+of|standort\s+von|playlist\s+by|wiedergabeliste\s+von|spellista\s+av|made\s+for|(?:photos|pictures|profile)\s+of|pay|thinking\s+of|prayers\s+for|(?:konsert|konzert|concert)\s+(?:med|mit|with)|grillen\s+bei|grillfest\s+hos|visit|stay\s+with|sleepover\s+(?:at|with|hos)|(?:dinner|party)\s+at|(?:fest|middag|kalas)\s+hos|(?:party|abendessen|feier)\s+bei|message\s+de|mensaje\s+de|messaggio\s+da|bericht\s+van|fotos\s+von|bilder\s+(?:på|von|av)|"
     # Funerals and baptisms: "Begravning Anna Lindqvist", "Beerdigung Thomas Schneider"; listed names only.
     r"begräbnis|beerdigung|begravning|trauerfeier|taufe|dop|"
     # Leave: "Urlaub Thomas Schneider", "Semester Anna Lindqvist"; listed names only.

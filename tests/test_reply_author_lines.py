@@ -9425,3 +9425,13 @@ def test_lowercase_birthday_and_retirement_notes_hide_known_names():
     for title in ("retirement party for everyone", "födelsedag för sverige"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_memorial_titles_hide_the_person():
+    for title, name in (("Zum Gedenken an Ylvi Brennecke", "Brennecke"), ("Dödsruna Quirin Habermehl", "Habermehl"),
+                        ("Prayers for Anna Lindqvist", "Lindqvist"), ("Thinking of Erik", "Erik")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Prayers for Paris", "Prayers for Sri Lanka", "Thinking of Moving Abroad", "Zum Gedenken an Opfer"):
+        for out in _both(title):
+            assert out == title, out
