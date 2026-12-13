@@ -8046,3 +8046,27 @@ def test_marketplace_notices_hide_the_person():
     for title in ("eBay made an offer on your item", "Someone bought your item", "Buyer: Top Rated", "Säljare: Elgiganten Sverige"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_gaming_and_streaming_presence_hides_the_player():
+    for title in (
+        "Quirin Habermehl is now playing Minecraft",
+        "Quirin Habermehl spielt jetzt Fortnite",
+        "Ylvi Brennecke spelar nu Minecraft",
+        "Ylvi Brennecke is live on Twitch",
+        "Quirin Habermehl unlocked an achievement",
+        "Quirin Habermehl wants to play",
+        "Quirin Habermehl gifted you a game",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Everyone is now playing",
+        "Game Night is now playing",
+        "Hotel California is now playing",
+        "Lofi Radio is live on YouTube",
+        "Steam Summer Sale gifted you a coupon",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
+    assert redact_contextually("Bohemian Rhapsody is now playing on Spotify") == "Bohemian Rhapsody is now playing on Spotify"
