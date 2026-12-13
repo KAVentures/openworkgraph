@@ -7836,3 +7836,31 @@ def test_ride_and_delivery_notices_hide_the_full_name():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_personal_service_roles_hide_the_person():
+    for title in (
+        "Your trainer Quirin Habermehl",
+        "Your tutor Ylvi Brennecke is online",
+        "Dein Trainer Quirin Habermehl",
+        "Din tränare Ylvi Brennecke",
+        "Your therapist Quirin Habermehl",
+        "Your agent Ylvi Brennecke will contact you",
+        "Ihr Berater Quirin Habermehl",
+        "Din handläggare Ylvi Brennecke",
+        "Your account manager Ylvi Brennecke",
+        "Ihre Vermieterin Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Your trainer Peloton Studio",
+        "Your agent Customer Service",
+        "Ihr Berater Deutsche Bank",
+        "Ihr Berater Online Banking",
+        "Din handläggare Försäkringskassan",
+        "Your advisor Wealth Management",
+        "Your Trainer Dashboard",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
