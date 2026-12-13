@@ -23,6 +23,15 @@ _SELF_NAME_CUE = re.compile(
     # The given name, and a surname on the same line: "Best regards, Quirin Habermehl".
     r"[ \t]*[,:\-]?\s*([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{2,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})?)(?![\w'’-])"
 )
+# A typing or recording indicator by a listed given name: "Erik typing…", "Anna schreibt…",
+# "Anna and Erik are typing", "Sarah is recording audio".
+_TYPING_INDICATOR = re.compile(
+    r"(?<![\w'’-])([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40})"
+    r"(?:[ \t]+(?:and|och|und|&)[ \t]+([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40}|PERSON_[0-9A-F]{6,}))?"
+    r"(?=[ \t]+(?i:(?:is|are)\s+typing|(?:typing|skriver|schreibt|schreiben|tippt|tippen)(?=\s*(?:…|\.\.\.))|"
+    r"(?:is|are)\s+recording(?:\s+(?:audio|a\s+voice\s+message|a\s+video))?|nimmt\s+eine\s+sprachnachricht\s+auf|"
+    r"spelar\s+in\s+(?:ljud|ett\s+röstmeddelande)))"
+)
 # Warm, informal sign-offs: "Kram, Ylvi", "Love, Quirin", "Take care Anna".
 # Only a listed name counts ("Love Actually" is a film, "Sorry, Wrong Number" a message).
 _WARM_SIGNOFF_CUE = re.compile(
@@ -114,7 +123,7 @@ _MEETING_PARTICIPANT = re.compile(
     r"|[ \t]+\d{1,2}:\d\d[ \t]*(?:AM|PM|am|pm)(?=[ \t]*$)"
     r"|[ \t]+(?:[—–-][ \t]+)?(?i:today|yesterday|idag|igår|heute|gestern)[ \t]+(?i:at|kl\.?|um)[ \t]+\d{1,2}[:.]\d\d"
     r"|[ \t]+[•·][ \t]+\d{1,3}[smhdw](?=[ \t]*$)|[ \t]+in[ \t]+#[\w-]+:)"
-    r"|(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]+(?i:is\s+typing|is\s+presenting|is\s+sharing|"
+    r"|(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]+(?i:is\s+typing|typing(?=\s*(?:…|\.\.\.))|is\s+presenting|is\s+sharing|"
     r"is\s+speaking|raised\s+(?:their|a|her|his)\s+hand|has\s+joined|has\s+left|joined\s+the|left\s+the|"
     r"skriver|tippt|schreibt|écrit\s+un|está\s+escribiendo|écrit(?=\s*(?:\.\.\.|…))|sta\s+scrivendo|is\s+aan\s+het\s+typen|pisze(?=\s*(?:\.\.\.|…))|está\s+digitando|yazıyor|"
     # Chat membership, presence and media notices in German and Swedish.
@@ -599,6 +608,15 @@ def redact_explicit_person_cues(
             return match.group(0)[:-len(name)] + person_token(first) + name[len(first):]
         return match.group(0)[:-len(name)] + person_token(name)
     text = _WARM_SIGNOFF_CUE.sub(warm_signoff, text)
+    def typing(match: re.Match[str]) -> str:
+        out = match.group(0)
+        for key in (2, 1):  # right to left keeps earlier offsets valid
+            name = match.group(key)
+            if name and _listed_given_name(name) and name.casefold() not in blocked():
+                start = match.start(key) - match.start()
+                out = out[:start] + person_token(name) + out[start + len(name):]
+        return out
+    text = _TYPING_INDICATOR.sub(typing, text)
     def sender_list(match: re.Match[str]) -> str:
         items = re.split(r"(,[ \t]+|[ \t]\.\.[ \t]+)", match.group(1))
         names = items[0::2]

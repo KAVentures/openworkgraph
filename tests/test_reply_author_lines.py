@@ -8887,3 +8887,14 @@ def test_tagged_single_names_in_chat_apps():
     for title in ("General (DM) - Acme - Slack", "Support (External) | Microsoft Teams", "Slackbot (DM) - Acme - Slack"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_typing_and_recording_indicators_protect_people():
+    for title, names in (("Erik typing…", ("Erik",)), ("Anna schreibt…", ("Anna",)),
+                         ("Anna and Erik are typing", ("Anna", "Erik")), ("Sarah is recording audio", ("Sarah",)),
+                         ("Ylvi Brennecke typing…", ("Ylvi", "Brennecke"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), (title, out)
+    for title in ("Someone is typing", "Several people are typing", "Zoom is recording", "Google schreibt…"):
+        for out in _both(title):
+            assert out == title, (title, out)
