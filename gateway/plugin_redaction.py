@@ -160,13 +160,14 @@ _GREETING_GENERIC = frozenset(
 # "meeting with anna berg": a lower-case listed given name and surname right
 # after a strong person cue (the same rule as local AI-context cleaning).
 _LOWER_CUE_PAIR = re.compile(
-    r"(?i:(?<![\w])(?:(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|dm|möte|samtal)\s+"
+    r"(?i:(?<![\w])(?:(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|1on1|1-1|one-on-one|dm|möte|samtal)\s+"
     r"(?:with|from|to|med|från)|(?:edited|shared|sent|created|added|invited|modified|updated|uploaded|posted|reviewed|approved|signed|seen)\s+by|"
     r"cc|bcc|attendee|assigned\s+to|assignee|owner|contact|dear|hi|hello|hej|ring|patient|candidate|w/|"
     # Lowercase chat: "ask erik", "talk to anna", "thanks erik", "from anna:".
     r"ask|tell|(?:talk|send)\s+to|thanks|thank\s+you|thx|tack|danke|ping|text|remind|from|"
     r"(?:coffee|dinner|breakfast|brunch|drinks|walk|gym|run|kaffee|mittagessen|abendessen|frühstück|middag|frukost|kaffe|promenad|träning)\s+(?:with|mit|med)|"
     r"hallo|liebe|lieber|kära|käre|moin|servus|tjena|tja|hejsan|hey|yo|good\s+morning|guten\s+morgen|god\s+morgon|"
+    r"happy\s+(?:birthday|bday)(?:\s+to)?|grattis(?:\s+på\s+födelsedagen)?|alles\s+gute(?:\s+zum\s+geburtstag)?|according\s+to|enligt|"
     r"fråga|frag|frage|(?:skicka|schick|schicke)\s+(?:till|an)|(?:prata|snacka)\s+med|(?:sprich|rede)\s+mit|mejla|maila|maile|ruf|ringa|från|von|påminn|erinnere)"
     r"\s*:?\s+)(?P<first>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)\s+(?P<last>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)(?![\w'’-])"
 )

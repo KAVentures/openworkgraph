@@ -31,12 +31,13 @@ _TOKEN_SLASH_BEFORE_RE = re.compile(rf"\b({_WORD})\s*/\s*({_TOKEN})\b")
 _SEGMENT_SPLIT_RE = re.compile(r"\s+[-–—|·]\s+|\s*[|·]\s*|:\s+")
 _SEARCH_TITLE_RE = re.compile(r"\s[-–—]\s(?:Google Search|Sök på Google)(?:\s[-–—].*)?$", re.I)
 _STRONG_CUE_RE = re.compile(
-    r"(?<![\w:])(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|dm|cc|bcc|attendee|assigned|assignee|owner|contact|w/|"
+    r"(?<![\w:])(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|1on1|1-1\s+with|one-on-one|dm|cc|bcc|attendee|assigned|assignee|owner|contact|w/|"
     r"dear|hi|hello|hej|möte|samtal|ring|patient|candidate|"
     # Lowercase chat: "ask erik", "talk to anna", "thanks erik", "from anna:".
     r"ask|tell|talk|send|thanks|thank\s+you|thx|tack|danke|ping|text|remind|from|"
     r"(?:coffee|dinner|breakfast|brunch|drinks|walk|gym|run|kaffee|mittagessen|abendessen|frühstück|middag|frukost|kaffe|promenad|träning)\s+(?:with|mit|med)|"
     r"hallo|liebe|lieber|kära|käre|moin|servus|tjena|tja|hejsan|hey|yo|good\s+morning|guten\s+morgen|god\s+morgon|"
+    r"happy\s+(?:birthday|bday)(?:\s+to)?|grattis(?:\s+på\s+födelsedagen)?|alles\s+gute(?:\s+zum\s+geburtstag)?|according\s+to|enligt|"
     r"fråga|frag|frage|(?:skicka|schick|schicke)\s+(?:till|an)|(?:prata|snacka)\s+med|(?:sprich|rede)\s+mit|mejla|maila|maile|ruf|ringa|från|von|påminn|erinnere|"
     r"(?:edited|shared|sent|created|added|invited|modified|updated|uploaded|posted|reviewed|approved|signed|seen)\s+by)"
     r"\s*:?\s+(?:with|from|to|med|från)?\s*$",

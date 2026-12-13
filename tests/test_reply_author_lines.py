@@ -8989,3 +8989,16 @@ def test_given_name_possessives_are_protected():
     for title in ("max's notes", "the users' guide", "wendy's menu", "carls jr", "toms shoes", "Mats' bil"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_birthday_according_and_one_on_one_cues_protect_names():
+    for title, name in (("happy birthday anna", "anna"), ("happy bday erik", "erik"), ("grattis erik", "erik"),
+                        ("alles gute zum geburtstag anna", "anna"), ("according to anna", "anna"),
+                        ("enligt erik", "erik"), ("1on1 with anna", "anna"), ("1-1 with erik", "erik"),
+                        ("According to Ylvi Brennecke", "Brennecke"), ("1on1 with Ylvi Brennecke", "Brennecke")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("happy birthday everyone", "happy birthday to you", "according to plan", "According to Wikipedia",
+                  "According to Google Search", "enligt avtal", "grattis sverige", "1on1 notes"):
+        for out in _both(title):
+            assert out == title, (title, out)
