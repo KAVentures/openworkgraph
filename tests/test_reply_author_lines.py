@@ -8251,3 +8251,28 @@ def test_visitors_and_emergency_contacts_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_job_applicants_and_sitters_hide_the_person():
+    for title in (
+        "Ylvi Brennecke applied for Senior Engineer",
+        "Quirin Habermehl applied to your Backend role",
+        "Quirin Habermehl hat sich beworben",
+        "Ylvi Brennecke hat sich auf die Stelle beworben",
+        "Ylvi Brennecke har sökt tjänsten",
+        "Your sitter Ylvi Brennecke",
+        "Your dog walker Quirin Habermehl",
+        "Your nanny: Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Google applied for a patent",
+        "Discount applied to your order",
+        "Settings applied to All Devices",
+        "Deutsche Bank hat sich beworben",
+        "Your sitter app",
+        "Your pet sitter booking confirmed",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
