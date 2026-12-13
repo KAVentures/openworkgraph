@@ -7890,3 +7890,26 @@ def test_social_and_match_notices_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_school_absence_and_pickup_notices_hide_the_child():
+    for title in (
+        "Absence notice: Ylvi Brennecke",
+        "Frånvaroanmälan: Quirin Habermehl",
+        "Quirin Habermehl was absent today",
+        "Ylvi Brennecke fehlt heute",
+        "Ylvi Brennecke was picked up by grandma",
+        "Ylvi Brennecke blev hämtad 15:30",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Absence notice: Class 5B",
+        "Absence notice: Spring Term",
+        "Server Room was absent today",
+        "Package was picked up",
+        "Your Order was picked up",
+        "Der Müll wurde abgeholt",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
