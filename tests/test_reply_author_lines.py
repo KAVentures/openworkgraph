@@ -8980,3 +8980,12 @@ def test_lowercase_social_plans_protect_known_names():
     for title in ("coffee with milk", "dinner with friends", "kaffee mit milch", "walk with me", "dinner with hope"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_given_name_possessives_are_protected():
+    for title, name in (("erik's notes", "erik"), ("anna's birthday", "anna"), ("sarah's slides", "sarah")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("max's notes", "the users' guide", "wendy's menu", "carls jr", "toms shoes", "Mats' bil"):
+        for out in _both(title):
+            assert out == title, (title, out)

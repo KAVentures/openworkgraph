@@ -266,6 +266,12 @@ _GIVEN_NAME_SAID = re.compile(
     r"sagte|sagt|schrieb|schreibt|fragte|fragt|meinte|meint|antwortete|"
     r"sa|säger|skrev|frågade|undrar|svarade|tycker|tror|bekräftade)(?=[ \t:,]|$))"
 )
+# A lowercase possessive of a known given name before a noun: "erik's notes", "anna's birthday".
+# A bare -s ("toms shoes") or apostrophe ("Mats' bil") is too often a word or brand.
+_GIVEN_NAME_POSSESSIVE = re.compile(
+    r"(?<![\w'’@./-])(?P<name>[a-zà-öø-ÿ][a-zà-öø-ÿ-]{1,40})(?P<mark>['’]s)"
+    r"(?=[ \t]+[a-zà-öø-ÿ])"
+)
 # An agenda line: a time or time range, a name, then the call app in
 # parentheses: "09:00 Ylvi Brennecke (Zoom)", "10:00–10:30 Quirin Habermehl (Teams)".
 _AGENDA_CALL = re.compile(
@@ -369,6 +375,14 @@ def _unambiguous_given_name(word: str) -> bool:
         return False
     folded = word.casefold()
     return _listed_given_name(word) and folded not in AMBIGUOUS_NAMES and folded not in COMMON_TITLE_WORDS
+
+
+def _possessive_brand(word: str) -> bool:
+    try:
+        from server.contextual_redaction import _POSSESSIVE_BRANDS
+    except Exception:
+        return False
+    return word.casefold() in _POSSESSIVE_BRANDS
 
 
 def _listed_surname(word: str) -> bool:
@@ -742,6 +756,12 @@ def redact_explicit_person_cues(
     text = _NAME_BEFORE_MEETING.sub(
         lambda match: match.group(0) if any(w.casefold() in _MEETING_TOPIC_WORDS for w in match.group(1).split())
         else speaker(match), text)
+    def possessive(match: re.Match[str]) -> str:
+        name, mark = match.group("name"), match.group("mark")
+        if not _unambiguous_given_name(name) or name.casefold() in blocked() or _possessive_brand(name + "'s"):
+            return match.group(0)
+        return person_token(name) + mark
+    text = _GIVEN_NAME_POSSESSIVE.sub(possessive, text)
     text = _GIVEN_NAME_SAID.sub(
         lambda match: match.group(0)[:-len(match.group(1))] + person_token(match.group(1))
         if _unambiguous_given_name(match.group(1)) and match.group(1).casefold() not in blocked() else match.group(0),
