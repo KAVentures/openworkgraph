@@ -9128,3 +9128,18 @@ def test_letters_greetings_messages_and_tickets_protect_names():
                   "Quote for Kitchen Renovation", "Goodbye Blue Sky", "RIP Windows XP", "Letter to the Editor"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_welcomes_goodbyes_congratulations_and_write_to_protect_names():
+    for title, name in (("Gratulerar Ylvi Brennecke", "Brennecke"),
+                        ("Tschüss Ylvi Brennecke", "Brennecke"), ("Skriv till Ylvi Brennecke", "Brennecke"),
+                        ("Möte hos Ylvi Brennecke", "Brennecke"), ("Handläggare Ylvi Brennecke", "Brennecke"),
+                        ("welcome erik", "erik"), ("hejdå anna", "anna"), ("congrats erik", "erik"),
+                        ("vi ses anna lindqvist", "lindqvist"), ("möte hos anna lindqvist", "lindqvist")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("Willkommen Zurück", "Willkommen Bei Amazon", "Gratulerar Sverige", "Skriv till Kundtjänst",
+                  "Möte hos Tandläkaren", "welcome back", "welcome page", "see you soon", "congrats team",
+                  "welcome to the team", "welcome mark", "bye bill"):
+        for out in _both(title):
+            assert out == title, (title, out)

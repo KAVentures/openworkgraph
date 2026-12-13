@@ -161,7 +161,7 @@ _GREETING_GENERIC = frozenset(
 # after a strong person cue (the same rule as local AI-context cleaning).
 _LOWER_CUE_PAIR = re.compile(
     r"(?i:(?<![\w])(?:(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|1on1|1-1|one-on-one|dm|möte|samtal)(?:\s+"
-    r"(?:with|from|to|med|från))?|to(?=\s*:)|(?:edited|shared|sent|created|added|invited|modified|updated|uploaded|posted|reviewed|approved|signed|seen)\s+by|"
+    r"(?:with|from|to|med|från|hos))?|to(?=\s*:)|(?:edited|shared|sent|created|added|invited|modified|updated|uploaded|posted|reviewed|approved|signed|seen)\s+by|"
     r"cc|bcc|attendee|assigned\s+to|assignee|owner|contact|dear|hi|hello|hej|ring|patient|candidate|w/|"
     # Lowercase chat: "ask erik", "talk to anna", "thanks erik", "from anna:".
     r"ask|tell|(?:talk|send)\s+to|thanks|thank\s+you|thx|tack|danke|ping|text|remind|from|"
@@ -169,6 +169,8 @@ _LOWER_CUE_PAIR = re.compile(
     r"hallo|liebe|lieber|kära|käre|moin|servus|tjena|tja|hejsan|hey|yo|good\s+morning|guten\s+morgen|god\s+morgon|"
     r"happy\s+(?:birthday|bday)(?:\s+to)?|grattis(?:\s+på\s+födelsedagen)?|alles\s+gute(?:\s+zum\s+geburtstag)?|according\s+to|enligt|"
     r"hos|bei|treffen\s+mit|träff\s+med|träffa|facetime|skype|whatsapp|"
+    r"gratulerar|willkommen|välkommen|welcome|hejdå|tschüss|tschüs|vi\s+ses|bye|see\s+you|congrats|congratulations|"
+    r"skriv\s+till|schreib\s+an|"
     r"by|reviewer|reviewers|approver|author|requester|reporter|"
     r"(?:my|min|mitt|mina|meine|mein)\s+(?:wife|husband|son|daughter|boss|partner|girlfriend|boyfriend|friend|colleague|brother|sister|"
     r"fru|man|dotter|chef|sambo|bror|syster|kollega|vän|kompis|flickvän|pojkvän|frau|mann|sohn|tochter|chefin|freund|freundin|bruder|schwester|kollege|kollegin)|"
