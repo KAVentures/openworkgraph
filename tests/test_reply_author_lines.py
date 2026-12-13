@@ -8960,3 +8960,13 @@ def test_swedish_and_german_chat_requests_protect_known_names():
     for title in ("fråga max", "skicka till skrivaren", "von hier", "från början", "von berlin"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_lowercase_greetings_protect_known_names():
+    for title, name in (("hallo anna", "anna"), ("liebe anna", "anna"), ("kära erik", "erik"), ("moin erik", "erik"),
+                        ("hey erik", "erik"), ("god morgon anna", "anna")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("moin zusammen", "hey max", "hallo welt", "liebe grüße", "good morning everyone", "hey there"):
+        for out in _both(title):
+            assert out == title, (title, out)
