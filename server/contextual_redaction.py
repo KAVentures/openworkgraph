@@ -1792,6 +1792,9 @@ class Detector:
             if text[words[end].end:words[end].end + 1].isdigit():
                 # "Erik Q3 review", "Anna H1 goals": a letter glued to a number is a label, not a surname.
                 break
+            if (len(nxt) == 1 and text[words[end].end:words[end].end + 1] in ("+", "#")) or re.fullmatch(r"[A-Z]-\w+", nxt):
+                # "Erik C++ course", "Anna C# notes", "Erik T-Mobile contract", "Anna X-Ray results".
+                break
             if self._surname(nxt) or (self._first(nxt) and not self._ambiguous(nxt)):
                 end += 1
             elif _ARABIC_ARTICLE_SURNAME_RE.fullmatch(nxt):

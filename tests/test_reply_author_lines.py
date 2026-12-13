@@ -9206,3 +9206,13 @@ def test_a_label_between_a_name_and_its_meeting_word_keeps_the_name_protected():
     for title in ("Sales Team Q3 sync", "Product Launch Q3 review", "Board Meeting H2 review"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_letter_prefix_and_symbol_words_are_not_surname_initials():
+    for title in ("Erik C++ course", "Anna C# notes", "Erik F# notes", "Erik T-Mobile contract", "Anna X-Ray results",
+                  "Erik U-Bahn", "Anna S-Bahn"):
+        for out in _both(title):
+            assert out == title, (title, out)
+    for title, name in (("Erik B", "Erik"), ("Anna-Lena Berg", "Berg"), ("Jean-Pierre Dubois", "Dubois")):
+        for out in _both(title):
+            assert name not in out, (title, out)
