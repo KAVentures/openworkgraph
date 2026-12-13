@@ -9050,3 +9050,16 @@ def test_notices_starting_with_a_known_name_are_protected():
                   "github sent you a notification", "Support replied to your ticket", "team shared a file"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_known_given_names_as_tags_and_file_name_parts_are_protected():
+    for title, name in (("Re: Q3 plan (anna)", "anna"), ("Q3 plan [erik]", "erik"), ("Budget - anna", "anna"),
+                        ("erik_cv.pdf", "erik"), ("notes_erik.docx", "erik"), ("cv_anna_2026.pdf", "anna"),
+                        ("Slides by anna", "anna"), ("Reviewer: erik", "erik")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("Q3 plan (draft)", "Q3 plan (mark)", "Budget - final", "Budget - april", "data_final.csv",
+                  "report_june.pdf", "setup-guide.md", "max_values.csv", "by tomorrow", "by mark", "erik.pdf",
+                  "print(anna)", "users[erik]", "anna_karenina.pdf", "romeo_and_juliet.pdf", "Lisa (Anna) - Wikipedia"):
+        for out in _both(title):
+            assert out == title, (title, out)

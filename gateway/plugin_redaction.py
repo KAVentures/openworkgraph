@@ -169,6 +169,7 @@ _LOWER_CUE_PAIR = re.compile(
     r"hallo|liebe|lieber|kära|käre|moin|servus|tjena|tja|hejsan|hey|yo|good\s+morning|guten\s+morgen|god\s+morgon|"
     r"happy\s+(?:birthday|bday)(?:\s+to)?|grattis(?:\s+på\s+födelsedagen)?|alles\s+gute(?:\s+zum\s+geburtstag)?|according\s+to|enligt|"
     r"hos|bei|treffen\s+mit|träff\s+med|träffa|facetime|skype|whatsapp|"
+    r"by|reviewer|reviewers|approver|author|requester|reporter|"
     r"fråga|frag|frage|(?:skicka|schick|schicke)\s+(?:till|an)|(?:prata|snacka)\s+med|(?:sprich|rede)\s+mit|mejla|maila|maile|ruf|ringa|från|von|påminn|erinnere)"
     r"\s*:?\s+)(?P<first>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)\s+(?P<last>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)(?![\w'’-])"
 )

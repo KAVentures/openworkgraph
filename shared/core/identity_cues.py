@@ -275,6 +275,20 @@ _GIVEN_NAME_NOTICE = re.compile(
     r"invited\s+you|added\s+you|tagged\s+you|followed\s+you|started\s+following|accepted\s+your|declined\s+your|"
     r"assigned\s+you|messaged\s+you|called\s+you|replied\s+to)(?=[ \t]|$))"
 )
+# A known given name alone in brackets, after a closing dash, or as the first or last
+# part of a file name: "Q3 plan (anna)", "Budget - erik", "erik_cv.pdf", "notes_anna.docx".
+_PERSONAL_FILE_WORD = (
+    r"(?:cv|resume|lebenslauf|notes|anteckningar|notizen|payslip|lönespec|contract|avtal|vertrag|review|feedback|"
+    r"1on1|1-1|onboarding|timesheet|tidrapport|zeugnis|betyg|intyg|ansökan|bewerbung)"
+)
+_FILE_EXT = r"\.(?:pdf|docx?|xlsx?|pptx?|odt|ods|md|txt|csv|pages|numbers|key)(?![\w.])"
+_GIVEN_NAME_TAG = re.compile(
+    r"(?:(?<=[ \t][(\[])|(?<=^[(\[]))(?P<b>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,40})(?=[)\]])"
+    r"|(?<=[ \t][-–—][ \t])(?P<d>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,40})(?=[ \t]*$)"
+    r"|(?<![\w./-])(?P<f1>[a-zà-öø-ÿ]{2,40})(?=[_-](?i:" + _PERSONAL_FILE_WORD + r")(?:[_-][\w-]{1,40})?" + _FILE_EXT + r")"
+    r"|(?<![\w./-])(?i:" + _PERSONAL_FILE_WORD + r")[_-](?P<f2>[a-zà-öø-ÿ]{2,40})(?=(?:[_-][\w-]{1,40})?" + _FILE_EXT + r")",
+    re.MULTILINE,
+)
 # A lowercase possessive of a known given name before a noun: "erik's notes", "anna's birthday".
 # A bare -s ("toms shoes") or apostrophe ("Mats' bil") is too often a word or brand.
 _GIVEN_NAME_POSSESSIVE = re.compile(
@@ -780,6 +794,14 @@ def redact_explicit_person_cues(
         name = first if last is None else match.group(0)[match.start("first") - match.start():]
         return match.group(0)[:match.start("first") - match.start()] + person_token(name)
     text = _GIVEN_NAME_NOTICE.sub(notice, text)
+    def tag(match: re.Match[str]) -> str:
+        group = next(g for g in ("b", "d", "f1", "f2") if match.group(g) is not None)
+        name = match.group(group)
+        if not _unambiguous_given_name(name) or name.casefold() in blocked():
+            return match.group(0)
+        start = match.start(group) - match.start()
+        return match.group(0)[:start] + person_token(name) + match.group(0)[start + len(name):]
+    text = _GIVEN_NAME_TAG.sub(tag, text)
     text = _GIVEN_NAME_SAID.sub(
         lambda match: match.group(0)[:-len(match.group(1))] + person_token(match.group(1))
         if _unambiguous_given_name(match.group(1)) and match.group(1).casefold() not in blocked() else match.group(0),
