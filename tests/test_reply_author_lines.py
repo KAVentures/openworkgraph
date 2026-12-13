@@ -8223,3 +8223,31 @@ def test_referrals_guest_lists_parcel_neighbours_and_guides_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_visitors_and_emergency_contacts_hide_the_person():
+    for title in (
+        "Visitor: Ylvi Brennecke",
+        "Besucher: Quirin Habermehl",
+        "Besökare: Ylvi Brennecke",
+        "Your visitor Ylvi Brennecke has arrived",
+        "Your guest Quirin Habermehl checked in",
+        "Quirin Habermehl is at reception",
+        "Ylvi Brennecke wartet am Empfang",
+        "Quirin Habermehl väntar i receptionen",
+        "Nödkontakt: Quirin Habermehl",
+        "Angehörige: Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Visitor: Parking Garage",
+        "Visitor: Pass Required",
+        "Besucher: Anmeldung erforderlich",
+        "Your guest network",
+        "Your guest Wi-Fi password",
+        "Package is at reception",
+        "Visitor Center Hours",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
