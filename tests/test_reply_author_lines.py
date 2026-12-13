@@ -8001,3 +8001,32 @@ def test_device_status_lines_hide_the_owner_and_keep_the_apostrophe():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_subscriber_and_supporter_notices_hide_the_person():
+    for title in (
+        "Quirin Habermehl subscribed to your newsletter",
+        "New subscriber: Ylvi Brennecke",
+        "Neuer Abonnent: Quirin Habermehl",
+        "Ny prenumerant: Ylvi Brennecke",
+        "Quirin Habermehl hat deinen Kanal abonniert",
+        "Ylvi Brennecke prenumererar nu på din kanal",
+        "Quirin Habermehl unsubscribed",
+        "Quirin Habermehl became a patron",
+        "Quirin Habermehl tipped you $5",
+        "Ylvi Brennecke sent a Super Chat",
+        "New follower: Quirin Habermehl",
+        "Neuer Follower: Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "New subscriber: Premium Plan",
+        "Neuer Abonnent: Spiegel Plus",
+        "Weekly Digest unsubscribed",
+        "New member: Design Team",
+        "Ny medlem: Klubb Stockholm",
+        "Someone tipped you $5",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
