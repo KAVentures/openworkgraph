@@ -8970,3 +8970,13 @@ def test_lowercase_greetings_protect_known_names():
     for title in ("moin zusammen", "hey max", "hallo welt", "liebe grüße", "good morning everyone", "hey there"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_lowercase_social_plans_protect_known_names():
+    for title, name in (("coffee with anna", "anna"), ("dinner with sarah", "sarah"), ("kaffee mit anna", "anna"),
+                        ("mittagessen mit erik", "erik"), ("middag med erik", "erik")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("coffee with milk", "dinner with friends", "kaffee mit milch", "walk with me", "dinner with hope"):
+        for out in _both(title):
+            assert out == title, (title, out)
