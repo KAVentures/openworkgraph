@@ -8827,3 +8827,12 @@ def test_praise_and_apologies_protect_listed_names():
                   "Sorry, Something Went Wrong", "Kudos Bars"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_git_branch_names_are_not_surnames():
+    for title in ("Merge with Main", "Compare with Main", "Sync with Main", "Pull from Main", "Rebase onto Main"):
+        for out in _both(title):
+            assert out == title, (title, out)
+    for title, name in (("Meeting with Anna Main", "Anna"), ("Sync with Anna", "Anna")):
+        for out in _both(title):
+            assert name not in out, (title, out)

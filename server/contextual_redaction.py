@@ -516,6 +516,12 @@ def _grouped_alternation(alt: str) -> str:
     return "|".join(groups + rest)
 
 
+# "Merge with Main", "Compare with Head": a git branch or ref, not the surname Main.
+_GIT_BRANCH_RE = re.compile(
+    r"(?i:\b(?:merge[ds]?|merging|compare|comparing|sync(?:ed|ing)?|diff|rebase[ds]?|rebasing|pull(?:ed|ing)?|"
+    r"push(?:ed|ing)?|update[ds]?|updating|branch(?:ed)?|checkout|cherry-pick(?:ed)?|reset)\s+"
+    r"(?:with|into|from|onto|against|off|to)\s+(?:the\s+)?)(Main|Head|HEAD|Master)\b"
+)
 _STRONG_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{{=«»„“”‘’]))(?:{_grouped_alternation(STRONG_CUES)})\s*[:–—]?\s*$", re.IGNORECASE)
 _WEAK_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{{=«»„“”‘’]))(?:{_grouped_alternation(WEAK_CUES)})\s*:?\s*$", re.IGNORECASE)
 # Written in lowercase mid-sentence in Dutch, French and Spanish ("Beste mevrouw Jansen").
@@ -1992,6 +1998,7 @@ class Detector:
     def _blocked_ranges(self, text: str) -> list[tuple[int, int]]:
         ranges = [(m.start(), m.end()) for m in _TOKEN_RE.finditer(text)]
         ranges += [(m.start(), m.end()) for m in _URL_RE.finditer(text)]
+        ranges += [(m.start(1), m.end(1)) for m in _GIT_BRANCH_RE.finditer(text)]
         low = text.casefold()
         for phrase in self._never:
             for m in re.finditer(rf"(?<!\w){re.escape(phrase)}(?!\w)", low):
