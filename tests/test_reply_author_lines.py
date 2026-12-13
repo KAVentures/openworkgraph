@@ -8668,3 +8668,33 @@ def test_tradespeople_and_advisers_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_parent_class_and_workplace_representatives_hide_the_person():
+    for title in (
+        "Elternvertreterin: Ylvi Brennecke",
+        "Elternsprecher: Quirin Habermehl",
+        "Klassförälder: Ylvi Brennecke",
+        "Room parent: Quirin Habermehl",
+        "Class rep: Ylvi Brennecke",
+        "Klassensprecher: Quirin Habermehl",
+        "Elevrådsrepresentant: Ylvi Brennecke",
+        "Shop steward: Quirin Habermehl",
+        "Betriebsrat: Ylvi Brennecke",
+        "Skyddsombud: Quirin Habermehl",
+        "Fackombud: Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Elternvertreterin: Gesucht",
+        "Klassförälder: Vakant",
+        "Room parent: Volunteers needed",
+        "Skyddsombud: Saknas",
+        "Betriebsrat: IG Metall",
+        "Betriebsrat: Sprechstunde Montag",
+        "Fackombud: Unionen Klubben",
+        "Class rep: Year Nine",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
