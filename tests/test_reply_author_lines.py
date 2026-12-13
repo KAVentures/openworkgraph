@@ -8134,3 +8134,30 @@ def test_german_and_swedish_signature_notices_hide_the_signer():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_travel_companions_seats_and_roommates_hide_the_person():
+    for title in (
+        "Travelling with Ylvi Brennecke",
+        "Reise mit Quirin Habermehl",
+        "Seat 14A: Quirin Habermehl",
+        "Sitzplatz: Ylvi Brennecke",
+        "Roommate: Quirin Habermehl",
+        "Mitbewohnerin: Ylvi Brennecke",
+        "Rumskamrat: Quirin Habermehl",
+        "Carpool with Ylvi Brennecke",
+        "Fahrgemeinschaft mit Quirin Habermehl",
+        "Samåkning med Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Trip with Lonely Planet",
+        "Reise mit Deutsche Bahn",
+        "Reise mit Kindern",
+        "Traveling with Kids",
+        "Seat 14A: Window Seat",
+        "Carpool with Coworkers",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
