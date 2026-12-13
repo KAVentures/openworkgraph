@@ -832,6 +832,10 @@ _PERSON_SEGMENT_RE = re.compile(
     r"(?:\s+(?:[a-z]{1,3}\s+)?[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)?){1,3})"
     r"(?P<tail>\s+\((?:Guest|External|Gast|Extern|Externe?|Invité|Invitado|Ospite|Gäst|DM|Contact|Kontakt|Lead|Customer|Kunde|Kund|Requester|End\s+user|\d{4}-\d{4}-\d{4}-\d{3}[\dX])\))?"
 )
+_TAGGED_SINGLE_NAME_RE = re.compile(
+    r"(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]{1,30})"
+    r"\s+\((?:DM|Guest|External|Gast|Extern|Externe?|Invité|Invitado|Ospite|Gäst)\)"
+)
 _APP_SEGMENT_WORDS = frozenset(
     "chat chats activity calendar files general channel channels home feed notifications jobs messaging network "
     "threads mentions direct messages saved later huddle huddles meeting meetings call calls contacts settings "
@@ -2609,6 +2613,15 @@ class Detector:
                     # Directories add the town: "Quirin Habermehl, Berlin - Telefonbuch".
                     if directory_app:
                         seg_text = re.sub(r",\s+[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+(?:[\s-][A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+)?$", "", seg_text)
+                    # A one-to-one tag names a person even by a given name alone: "Ylvi (DM) - Acme - Slack".
+                    single = _TAGGED_SINGLE_NAME_RE.fullmatch(seg_text)
+                    if (single and not bad_word(single.group("name")) and single.group("name").casefold() not in _ROLE_WORDS
+                            and not single.group("name").casefold().endswith("bot")
+                            and single.group("name").casefold() not in _HANDLE_BOTS):
+                        seg = parts[i]
+                        start = seg.find(single.group("name"))
+                        parts[i] = seg[:start] + self.person_token(single.group("name")) + seg[start + len(single.group("name")):]
+                        continue
                     m = _PERSON_SEGMENT_RE.fullmatch(seg_text)
                     words = re.split(r"[\s-]+", m.group("name")) if m else []
                     if not m or any(w.casefold() in reply_blocked or w.casefold() in _APP_SEGMENT_WORDS
