@@ -9143,3 +9143,18 @@ def test_welcomes_goodbyes_congratulations_and_write_to_protect_names():
                   "welcome to the team", "welcome mark", "bye bill"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_work_item_people_cues_protect_names():
+    for title in ("Approval from Ylvi Brennecke", "Comments from Ylvi Brennecke",
+                  "Update from Ylvi Brennecke", "Questions for Ylvi Brennecke", "Reply from Ylvi Brennecke",
+                  "Handover to Ylvi Brennecke", "Delegate to Ylvi Brennecke", "Paid by Ylvi Brennecke",
+                  "Refund to Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out, (title, out)
+    for title in ("Update from Product Team", "Comments from Legal Team", "Paid by Credit Card",
+                  "Invoice from Amazon Web Services", "Forward to Next Step", "Escalate to Tier Two",
+                  "Organized by Date Created", "Introduction to Quantum Mechanics", "Intro to Data Science",
+                  "Assign to Me", "Rechnung von Deutsche Telekom", "Faktura från Fortum Värme", "Review by Rotten Tomatoes"):
+        for out in _both(title):
+            assert out == title, (title, out)
