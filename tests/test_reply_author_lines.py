@@ -9272,3 +9272,14 @@ def test_money_transfer_and_profile_cues_hide_the_person():
     for title in ("Pay Period Ending", "Profile of Cognitive Function", "Send money to Germany"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_portfolio_and_personal_site_titles_hide_the_owner():
+    for title, name in (("Ylvi Brennecke - Portfolio", "Brennecke"),
+                        ("Personal Blog | Quirin Habermehl", "Habermehl"),
+                        ("Ylvi Brennecke – Personal Website", "Brennecke")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Product Portfolio - Roadmap", "Portfolio – Brand Identity", "Portfolio - Q3 Planning"):
+        for out in _both(title):
+            assert out == title, out

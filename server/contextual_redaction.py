@@ -997,6 +997,8 @@ _POSSESSIVE_LEAD_WORDS = frozenset(
 # "CV_Ylvi_Brennecke.pdf", "Payslip_Quirin_Habermehl_Nov2026.pdf".
 _HR_DOCS = (
     r"offer\s+letter|offer|cv|resume|résumé|curriculum\s+vitae|lebenslauf|cover\s+letter|anschreiben|"
+    # A personal site is titled by its owner: "Ylvi Brennecke - Portfolio", "Personal Website | Quirin Habermehl".
+    r"portfolio|personal\s+(?:website|homepage|site|blog)|"
     r"payslip|pay\s+slip|salary\s+slip|lohnabrechnung|gehaltsabrechnung|lönespecifikation|lönespec|lönebesked|payroll|"
     r"kaufvertrag|köpekontrakt|köpeavtal|purchase\s+agreement|bürgschaft|borgensåtagande|"
     r"personal\s+space|persönlicher\s+bereich|personligt\s+utrymme|"
