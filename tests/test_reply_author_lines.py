@@ -9360,3 +9360,15 @@ def test_lowercase_leisure_video_and_mail_notes_hide_known_names():
     for title in ("kino mit freunden", "zoom with team", "bio med barnen", "e-mail an alle"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_sport_game_night_and_breakfast_titles_hide_the_person():
+    for title, name in (("Segeln mit Ylvi Brennecke", "Brennecke"), ("Spelkväll med Ylvi Brennecke", "Brennecke"),
+                        ("Frukost med Quirin Habermehl", "Habermehl"), ("Grillen bei Erik", "Erik"),
+                        ("Wandern mit Quirin Habermehl", "Habermehl")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Segeln mit Hamburger Segelclub", "Wandern mit Alpenverein Sektion München", "Wandern mit Hund",
+                  "Frukost med Styrelsen"):
+        for out in _both(title):
+            assert out == title, out
