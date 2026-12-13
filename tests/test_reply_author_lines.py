@@ -7955,3 +7955,28 @@ def test_fitness_notices_hide_the_athlete():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_smart_home_and_family_notices_hide_the_person():
+    for title in (
+        "Quirin Habermehl arrived home",
+        "Quirin Habermehl unlocked the front door",
+        "Quirin Habermehl kom hem",
+        "Ylvi Brennecke asked to buy an app",
+        "Quirin Habermehl möchte eine App kaufen",
+        "Ylvi Brennecke vill köpa en app",
+        "Ylvi Brennecke joined your family",
+        "Quirin Habermehl ist deiner Familie beigetreten",
+        "Ylvi Brennecke gick med i din familj",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Front Door unlocked",
+        "Everyone arrived home",
+        "Delivery Driver arrived home",
+        "Auto Lock locked the door",
+        "Smart Lock unlocked the front door",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
