@@ -852,7 +852,7 @@ _ROLE_TAG = (r"(?:[ \t]*\((?i:organi[sz]er|host|optional|required|external|ext|g
 _PARTICIPANT_LIST = re.compile(
     r"(?im:^(?P<label>[ \t]*(?:attendees|participants|invitees|guests|"
     r"deltagare|inbjudna|deltakere|deltagere|teilnehmer(?:innen)?|participantes|deelnemers|"
-    r"osallistujat|cc|bcc)(?:[ \t]*\(\d{1,3}\))?[ \t]*:[ \t]*)"
+    r"osallistujat|cc|bcc|reviewers|approvers|assignees|granskare|gutachter(?:innen)?)(?:[ \t]*\(\d{1,3}\))?[ \t]*:[ \t]*)"
     r"(?P<items>" + _NAME_ITEM + _ROLE_TAG + r"(?:" + _LIST_SEP + _NAME_ITEM + _ROLE_TAG + r")+)[ \t]*\.?[ \t]*$)"
 )
 

@@ -8856,3 +8856,14 @@ def test_city_given_names_are_places_only_after_travel_words():
                         ("Helena Q3 review", "Helena")):
         for out in _both(title):
             assert name not in out, (title, out)
+
+
+def test_mentions_and_reviewer_lists_protect_people():
+    for title, name in (("@Ylvi please review", "Ylvi"), ("@quirin can you check", "quirin"), ("fyi @ylvi", "ylvi"),
+                        ("Assigned @Ylvi", "Ylvi"), ("FYI Erik", "Erik"), ("Reviewers: Ylvi, Quirin", "Quirin")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("@here can you", "@channel please read", "@media please", "FYI: New Policy", "CC License",
+                  "Reviewers: Frontend, Backend", "@dependabot please rebase"):
+        for out in _both(title):
+            assert out == title, (title, out)
