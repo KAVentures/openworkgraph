@@ -7736,3 +7736,36 @@ def test_assignments_and_approvals_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_on_call_and_shift_notices_hide_the_person():
+    for title in (
+        "Ylvi Brennecke is on call",
+        "Quirin Habermehl is now on call",
+        "Rufbereitschaft: Ylvi Brennecke",
+        "Jour: Quirin Habermehl",
+        "Ylvi Brennecke hat Rufbereitschaft",
+        "Quirin Habermehl har jour",
+        "Quirin Habermehl wants to swap shifts",
+        "Ylvi Brennecke picked up your shift",
+        "Schichttausch mit Quirin Habermehl",
+        "Quirin Habermehl acknowledged the incident",
+        "Eskaliert an Ylvi Brennecke",
+        "Eskalerat till Quirin Habermehl",
+        "Ylvi Brennecke hat deine Schicht übernommen",
+        "Quirin Habermehl har tagit ditt pass",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Who is on call",
+        "Platform Team is on call",
+        "Rufbereitschaft: Team Nord",
+        "Jour: Akutmottagning Södersjukhuset",
+        "Rufbereitschaft: Notaufnahme Klinikum",
+        "Eskaliert an Tier 2 Support",
+        "PagerDuty acknowledged the incident",
+        "Jour fixe am Montag",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
