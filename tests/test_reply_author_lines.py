@@ -9317,3 +9317,14 @@ def test_lowercase_notes_follow_ups_and_visits_hide_known_names():
     for title in ("note to self", "visit paris", "check in with team", "stay with me"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_call_back_text_and_visit_titles_hide_the_person():
+    for title, name in (("Call back Ylvi Brennecke", "Brennecke"), ("SMS till Ylvi Brennecke", "Brennecke"),
+                        ("Catch up with Quirin Habermehl", "Habermehl"), ("Text from Quirin Habermehl", "Habermehl"),
+                        ("Visit Erik Berg", "Berg"), ("Fest hos Erik", "Erik")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Visit New York", "Note to Legal Team", "Call back Customer Service", "Party at Golden Gate"):
+        for out in _both(title):
+            assert out == title, out
