@@ -7686,3 +7686,30 @@ def test_invitation_replies_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_shared_calendars_and_document_activity_hide_the_person():
+    for title in (
+        "Calendar of Quirin Habermehl",
+        "Kalender von Ylvi Brennecke",
+        "Kalender för Quirin Habermehl",
+        "Ylvi Brennecke har redigerat Q4 Plan",
+        "Quirin Habermehl is editing",
+        "Ylvi Brennecke bearbeitet gerade",
+        "Quirin Habermehl redigerar",
+        "Quirin Habermehl hat einen Kommentar hinterlassen",
+        "Ylvi Brennecke lämnade en kommentar",
+        "Ylvi Brennecke har kommenterat",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Calendar of Upcoming Events",
+        "Calendar of Saints",
+        "Kalender von Bayern München",
+        "Kalender för Region Stockholm",
+        "Everyone is editing",
+        "Product Team hat kommentiert",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
