@@ -8797,11 +8797,13 @@ def test_wishes_and_signoffs_protect_listed_names():
 
 
 def test_warm_signoffs_protect_the_writer():
-    for title, name in (("Kram, Ylvi", "Ylvi"), ("Love, Quirin Habermehl", "Habermehl"), ("Take care Sarah", "Sarah"),
+    for title, name in (("Kram, Anna", "Anna"), ("Love, Ylvi Lindqvist", "Lindqvist"), ("Take care Sarah", "Sarah"),
                         ("Bis bald Erik", "Erik"), ("Hugs Anna", "Anna"), ("Vi ses Erik", "Erik")):
         for out in _both(title):
             assert name not in out, (title, out)
-    for title in ("Love Actually", "Take Care Package", "Kram Mamma", "Hugs Everyone", "See You Soon", "Love Island"):
+    for title in ("Love Actually", "Take Care Package", "Kram Mamma", "Hugs Everyone", "See You Soon", "Love Island",
+                  "Love, Actually", "See you, Space Cowboy", "Take care, Stay Safe", "Sorry, Wrong Number",
+                  "Thanks, Bye", "Thank You, Come Again", "Danke, Tschüss"):
         for out in _both(title):
             assert out == title, (title, out)
 
@@ -8812,5 +8814,16 @@ def test_thanks_without_comma_protect_listed_names():
         for out in _both(title):
             assert name not in out, (title, out)
     for title in ("Thank You Next", "Thank You Card", "Danke Schön", "Vielen Dank Für Ihre Bestellung", "Thanks Everyone"):
+        for out in _both(title):
+            assert out == title, (title, out)
+
+
+def test_praise_and_apologies_protect_listed_names():
+    for title in ("Sorry Anna", "Well done Sarah", "Gut gemacht Erik", "Bra jobbat Anna", "Glückwunsch Anna", "Förlåt Anna"):
+        name = title.split()[-1]
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("Sorry, Wrong Number", "Well Done Steak", "Sorry Not Sorry", "Great Job Everyone",
+                  "Sorry, Something Went Wrong", "Kudos Bars"):
         for out in _both(title):
             assert out == title, (title, out)

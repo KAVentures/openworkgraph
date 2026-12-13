@@ -24,13 +24,15 @@ _SELF_NAME_CUE = re.compile(
     r"[ \t]*[,:\-]?\s*([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{2,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})?)(?![\w'’-])"
 )
 # Warm, informal sign-offs: "Kram, Ylvi", "Love, Quirin", "Take care Anna".
-# Without a comma only a listed given name counts ("Love Actually" is a film).
+# Only a listed name counts ("Love Actually" is a film, "Sorry, Wrong Number" a message).
 _WARM_SIGNOFF_CUE = re.compile(
     r"(?i:(?<![\w-])(?:(?:lots\s+of\s+|much\s+|all\s+my\s+)?love|kram(?:ar)?|stor\s+kram|puss\s+och\s+kram|hugs|"
     r"xoxo|bussi|tsch[üu]ss?|bis\s+bald|vi\s+ses|ha\s+det\s+bra|see\s+you|talk\s+soon|take\s+care|"
     r"pass\s+auf\s+dich\s+auf|umarmung(?:en)?|dicke\s+umarmung|"
     r"thank\s+you(?:\s+so\s+much)?|thanks(?:\s+a\s+lot|\s+so\s+much)?|many\s+thanks|thx|"
-    r"danke(?:\s+sch[öo]n)?|vielen\s+dank|tack(?:\s+s[åa]\s+mycket)?|tusen\s+tack))"
+    r"danke(?:\s+sch[öo]n)?|vielen\s+dank|tack(?:\s+s[åa]\s+mycket)?|tusen\s+tack|"
+    r"sorry|well\s+done|great\s+job|good\s+job|nice\s+work|gut\s+gemacht|bra\s+jobbat|glückwunsch|kudos|"
+    r"entschuldigung|förlåt))"
     r"[ \t]*(,?)[ \t]*([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{2,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})?)(?![\w'’-])"
 )
 # A signature as the last line of a message after a dash ("...\n— Quirin
@@ -327,6 +329,15 @@ def _listed_given_name(word: str) -> bool:
     return folded in FIRST_NAMES and folded not in STOPWORDS
 
 
+def _listed_surname(word: str) -> bool:
+    try:
+        from server.contextual_redaction import SURNAMES, STOPWORDS
+    except Exception:
+        return False
+    folded = word.casefold()
+    return folded in SURNAMES and folded not in STOPWORDS
+
+
 _GREETING_TITLES = frozenset(
     "herr frau fru fröken mr mrs ms miss dr prof monsieur madame mademoiselle señor señora signor signora".split()
 )
@@ -496,7 +507,7 @@ _SINGLE_HEALTH_NAME = re.compile(
 _TITLE_WISH = re.compile(r"[ \t]*(?:Happy[ \t]+Birthday|Get[ \t]+Well(?:[ \t]+Soon)?|Farewell|Good[ \t]+Luck)\b")
 _GENERIC_GREETING = frozenset(
     "mom mum dad mama mamma papa pappa mommy mummy daddy opa oma omi opi mutti vati grandma grandpa granny grandad granddad nana nan uncle aunt auntie onkel tante mormor morfar farmor farfar moster faster morbror farbror mate mates pal pals dude bro diary sir sirs madam madame sweetheart hun colleague colleagues babe baby honey sweetie darling älskling schatz too forever moon aboard "
-    "alla all back everyone everybody team world there kollegor vänner tillbaka welt mundo monde världen verden wereld google siri alexa cortana jude folks guys kollegen kolleginnen leute freunde amigos amigas todos todas tous collègues alle iedereen allemaal zusammen grüße grüsse gruß gruss kundtjänst kundservice kundendienst kundenservice kundsupport helpdesk servicedesk "
+    "alla all back everyone everybody team world there kollegor vänner tillbaka welt mundo monde världen verden wereld google siri alexa cortana jude folks guys kollegen kolleginnen leute freunde amigos amigas todos todas tous collègues alle iedereen allemaal zusammen grüße grüsse gruß gruss kundtjänst kundservice kundendienst kundenservice kundsupport helpdesk servicedesk bye goodbye tschüss tschüs please come "
     # Birthday and congratulation wishes also go to parties, countries and teams.
     "party parties celebration cake sverige sweden norge norway danmark denmark suomi finland deutschland "
     "germany france españa spain winners winner graduates class song songs card cards gift gifts wishes video "
@@ -581,7 +592,8 @@ def redact_explicit_person_cues(
         if (_UNIT_NAME_RE.search(name) or first.casefold() in _GENERIC_GREETING
                 or first.casefold() in _SIGNOFF_GROUP_WORDS or first.casefold() in blocked()):
             return match.group(0)
-        if not match.group(1) and not _listed_given_name(first):
+        # Only a listed name counts: "Love, Actually", "See you, Space Cowboy" are not writers.
+        if not (_listed_given_name(first) or (len(name.split()) > 1 and _listed_surname(name.split()[-1]))):
             return match.group(0)
         if len(name.split()) > 1 and name.split()[-1].casefold() in blocked():
             return match.group(0)[:-len(name)] + person_token(first) + name[len(first):]
