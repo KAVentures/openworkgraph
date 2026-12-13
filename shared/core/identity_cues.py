@@ -257,6 +257,15 @@ _MEETING_BEFORE_GIVEN_NAME = re.compile(
     r"besprechung|lunch|review|feedback|update|report|rapport|onboarding|offboarding)[ \t]*[:–—-]?[ \t]+"
     r"([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40})(?=[ \t]*(?:$|[\n|]|[–—-][ \t]))"
 )
+# A known given name starting a title or line before a speech verb (not mid-text, where
+# "Anna said ok" may refer back to one of two Annas and stays readable):
+# "Erik said it is fine", "anna wrote back", "Anna sagte ja", "Erik sa ok".
+_GIVEN_NAME_SAID = re.compile(
+    r"(?:^|(?<=[\n|]))[ \t]*(?!(?i:simon[ \t]+says))([A-ZÀ-ÖØ-Þa-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,40})"
+    r"(?=[ \t]+(?:said|says|wrote|writes|asked|asks|replied|answered|thinks|mentioned|suggested|confirmed|"
+    r"sagte|sagt|schrieb|schreibt|fragte|fragt|meinte|meint|antwortete|"
+    r"sa|säger|skrev|frågade|undrar|svarade|tycker|tror|bekräftade)(?=[ \t:,]|$))"
+)
 # An agenda line: a time or time range, a name, then the call app in
 # parentheses: "09:00 Ylvi Brennecke (Zoom)", "10:00–10:30 Quirin Habermehl (Teams)".
 _AGENDA_CALL = re.compile(
@@ -733,6 +742,10 @@ def redact_explicit_person_cues(
     text = _NAME_BEFORE_MEETING.sub(
         lambda match: match.group(0) if any(w.casefold() in _MEETING_TOPIC_WORDS for w in match.group(1).split())
         else speaker(match), text)
+    text = _GIVEN_NAME_SAID.sub(
+        lambda match: match.group(0)[:-len(match.group(1))] + person_token(match.group(1))
+        if _unambiguous_given_name(match.group(1)) and match.group(1).casefold() not in blocked() else match.group(0),
+        text)
     text = _MEETING_BEFORE_GIVEN_NAME.sub(
         lambda match: match.group(0)[:-len(match.group(1))] + person_token(match.group(1))
         if _unambiguous_given_name(match.group(1)) and match.group(1).casefold() not in blocked()

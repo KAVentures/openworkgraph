@@ -8940,3 +8940,13 @@ def test_lowercase_chat_requests_protect_known_names():
     for title in ("ask max", "talk to hope", "from june", "from home", "send to printer", "thank you all"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_given_name_before_speech_verb_is_protected():
+    for title, name in (("Erik said it is fine", "Erik"), ("anna wrote back", "anna"), ("Anna sagte ja", "Anna"),
+                        ("Erik sa ok", "Erik")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("Mark said yes", "Google says no", "Simon says", "Everyone said yes", "Python says hello"):
+        for out in _both(title):
+            assert out == title, (title, out)
