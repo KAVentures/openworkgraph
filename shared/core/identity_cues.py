@@ -188,7 +188,9 @@ _MEETING_PARTICIPANT = re.compile(
     r"hat\s+(?:(?:dir|ihnen|eine?n?)\s+)?(?:\w+\s+)?(?:datei|dokument|beitrag|foto|link|ordner)\s+geteilt|"
     r"added\s+you\s+to|removed\s+you\s+from|assigned\s+you|requested\s+your\s+review|"
     r"merged\s+(?:pull\s+request|merge\s+request|PR|commit)|pushed\s+to|opened\s+(?:issue|pull\s+request|PR|a\s+pull\s+request)|"
-    r"paid\s+you|requested\s+\$|sent\s+you\s+\$|is\s+your\s+(?:driver|dasher|courier|shopper)|"
+    r"paid\s+you|requested\s+\$|sent\s+you\s+\$|sent\s+you\s+(?:money|a\s+payment)|requested\s+(?:money|a\s+payment)\s+from\s+you|"
+    r"hat\s+(?:dir|ihnen)\s+(?:(?:eine?n?|das|den|die)\s+)?\w+\s+freigegeben|"
+    r"is\s+your\s+(?:driver|dasher|courier|shopper)|"
     r"closed\s+this|reopened\s+this|"
     # A quoted message: "Ylvi Brennecke commented: Great work!", "… svarade: ok".
     r"(?:commented|replied|said|asked|asks|answered|wrote|kommenterade|svarade|skrev|sa|frågade|"

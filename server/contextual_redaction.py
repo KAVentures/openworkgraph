@@ -187,7 +187,7 @@ STRONG_CUES = (
     r"chat\s+with|chatting\s+with|meeting\s+with|meet\s+with|call\s+with|call|called|calling|"
     r"sync\s+with|coffee\s+with|lunch\s+with|dinner\s+with|catch-?up\s+with|approval\s+from|comments\s+from|update\s+from|questions\s+(?:for|from)|answer\s+to|(?:reply|response)\s+from|invite\s+from|recommendation\s+for|hand(?:over|off)\s+to|(?:delegate|assign)\s+to|(?:rejected|led|managed|paid)\s+by|refund\s+to|gratulerar|hejdå|tschüss|vi\s+ses|skriv\s+till|schreib\s+an|möte\s+hos|handläggare|sachbearbeiter(?:in)?|gr[üu](?:ß|ss)e\s+an|hälsningar\s+till|träff\s+med|(?:mail|e-?mail)\s+von|(?:mejl|mail|brev)\s+från|letter\s+(?:from|to)|(?:message|e-?mail|mail)\s+to|rip|(?:proposal|ticket)\s+for|(?:pair(?:ing|\s+programming)|demo|workshop|review|stand-?up|study\s+session|game\s+night)\s+with|visit\s+from|besök\s+(?:från|av)|besuch\s+von|1:1\s+with|1on1\s+with|1-1\s+with|one-on-one\s+with|interview\s+with|according\s+to|"
     # Money transfers: "Send money to Quirin Habermehl", "Request money from Ylvi Brennecke".
-    r"send\s+money\s+to|request\s+money\s+from|"
+    r"send\s+money\s+to|request\s+money\s+from|geld\s+senden\s+an|pengar\s+till|"
     r"session\s+with|intro\s+with|check-?in\s+with|lunch\s+med|fika\s+med|kaffe\s+med|"
     r"missed\s+call\s+from|call\s+from|voicemail\s+from|facetime|missat\s+samtal\s+från|röstmeddelande\s+från|"
     r"verpasster\s+anruf\s+von|anruf\s+von|appel\s+manqué\s+de|llamada\s+perdida\s+de|"
@@ -414,7 +414,7 @@ WEAK_CUES = (
     # Swedish to-do verbs: "Hämta Anna på förskolan", "Träffa Erik Berg"; listed names only.
     r"hämta|träffa|mejla|maila|skjutsa|pick\s+up|abholen|skype|whatsapp|uncle|aunt|auntie|"
     # English to-do verbs: "Email Anna Lindqvist", "Ask Erik about budget", "Intro Anna to Erik".
-    r"email|e-mail|thank|intro|introduce|ask|(?:fundraiser|spendenaktion|insamling|cagnotte|recaudación)\s+(?:for|für|för|pour|para)|location\s+of|standort\s+von|playlist\s+by|wiedergabeliste\s+von|spellista\s+av|made\s+for|(?:photos|pictures|profile)\s+of|pay|fotos\s+von|bilder\s+(?:på|von|av)|"
+    r"email|e-mail|thank|intro|introduce|ask|(?:fundraiser|spendenaktion|insamling|cagnotte|recaudación)\s+(?:for|für|för|pour|para)|location\s+of|standort\s+von|playlist\s+by|wiedergabeliste\s+von|spellista\s+av|made\s+for|(?:photos|pictures|profile)\s+of|pay|message\s+de|mensaje\s+de|messaggio\s+da|bericht\s+van|fotos\s+von|bilder\s+(?:på|von|av)|"
     # Funerals and baptisms: "Begravning Anna Lindqvist", "Beerdigung Thomas Schneider"; listed names only.
     r"begräbnis|beerdigung|begravning|trauerfeier|taufe|dop|"
     # Leave: "Urlaub Thomas Schneider", "Semester Anna Lindqvist"; listed names only.

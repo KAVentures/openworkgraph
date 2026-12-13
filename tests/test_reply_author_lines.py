@@ -9283,3 +9283,15 @@ def test_portfolio_and_personal_site_titles_hide_the_owner():
     for title in ("Product Portfolio - Roadmap", "Portfolio – Brand Identity", "Portfolio - Q3 Planning"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_payment_and_share_notices_hide_the_sender():
+    for title, name in (("Ylvi Brennecke sent you money", "Brennecke"),
+                        ("Ylvi Brennecke hat Ihnen eine Datei freigegeben", "Brennecke"),
+                        ("Geld senden an Quirin Habermehl", "Habermehl"),
+                        ("Message de Erik Berg", "Berg")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Message de Paris Match", "Message de Bienvenue"):
+        for out in _both(title):
+            assert out == title, out
