@@ -9182,3 +9182,17 @@ def test_lowercase_names_after_swedish_and_german_event_words_are_protected():
                   "hochzeit berlin", "geburtstag oma", "semester mark", "dop paris"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_known_names_before_event_words_and_digit_labels():
+    for title, name in (("erik sync", "erik"), ("anna 1:1", "anna"), ("erik birthday", "erik"), ("anna cv", "anna"),
+                        ("anna lindqvist sync", "lindqvist"), ("Anna Lindqvist birthday", "Lindqvist")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("sales sync", "team birthday", "mark sync", "april birthday", "anna also sync", "product review"):
+        for out in _both(title):
+            assert out == title, (title, out)
+    for title, label in (("Anna H1 goals", "H1"), ("Erik Q3 review", "Q3"), ("Anna B2B sales", "B2B"),
+                         ("Anna Lindqvist Q3", "Q3")):
+        for out in _both(title):
+            assert label in out, (title, out)

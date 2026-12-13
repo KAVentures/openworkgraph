@@ -1789,6 +1789,9 @@ class Detector:
         end = j + 1
         while end < len(words) and end - j < 3 and text[words[end - 1].end:words[end].start] == " ":
             nxt = words[end].text
+            if text[words[end].end:words[end].end + 1].isdigit():
+                # "Erik Q3 review", "Anna H1 goals": a letter glued to a number is a label, not a surname.
+                break
             if self._surname(nxt) or (self._first(nxt) and not self._ambiguous(nxt)):
                 end += 1
             elif _ARABIC_ARTICLE_SURNAME_RE.fullmatch(nxt):

@@ -243,13 +243,15 @@ _NAME_BEFORE_MEETING = re.compile(
     r"(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]+(?i:1:1|1-1|1on1|sync|catch-?up|check-?in|coffee|fika|"
     r"intro|one-on-one|avstämning)(?=$|[\s.,;:!)\]|–—-]))"
 )
-# A listed given name alone before a meeting or report word, starting the title:
-# "Erik sync", "Anna 1:1", "Erik Termin", "Anna Möte", "Sarah Report".
+# A listed given name, optionally with a listed surname, before a meeting, report or
+# life-event word, starting the title in any case: "Erik sync", "Anna 1:1", "erik birthday",
+# "anna lindqvist sync", "Erik Termin", "Anna Möte", "Sarah Report", "Sofia Q3 review".
 _GIVEN_NAME_BEFORE_MEETING = re.compile(
-    r"(?:^|(?<=[\n|]))[ \t]*([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40})"
-    r"(?=[ \t]+(?i:1:1|1-1|1on1|sync|catch-?up|check-?in|coffee|fika|intro|one-on-one|avstämning|meeting|möte|"
+    r"(?:^|(?<=[\n|]))[ \t]*([A-ZÀ-ÖØ-Þa-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,40})(?:[ \t]+(?P<last>[A-ZÀ-ÖØ-Þa-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,40}))?"
+    r"(?=(?:[ \t]+[A-Z]{1,2}\d{1,2})?[ \t]+(?i:1:1|1-1|1on1|sync|catch-?up|check-?in|coffee|fika|intro|one-on-one|avstämning|meeting|möte|"
     r"call|samtal|anruf|termin|besprechung|lunch|review|feedback|update|report|rapport|onboarding|interview|"
-    r"frage|fråga)(?=[ \t]*(?:$|[\n|–—-])))"
+    r"frage|fråga|birthday|bday|wedding|farewell|payslip|cv|resume|contract|födelsedag|geburtstag|bröllop|hochzeit|"
+    r"lönespec|avtackning)(?=[ \t]*(?:$|[\n|–—-])))"
 )
 # The meeting word first, then a listed given name ending the title: "Meeting Erik", "Termin Anna".
 _MEETING_BEFORE_GIVEN_NAME = re.compile(
@@ -830,10 +832,16 @@ def redact_explicit_person_cues(
         lambda match: match.group(0)[:-len(match.group(1))] + person_token(match.group(1))
         if _unambiguous_given_name(match.group(1)) and match.group(1).casefold() not in blocked()
         and match.group(1).casefold() not in _MEETING_TOPIC_WORDS else match.group(0), text)
-    text = _GIVEN_NAME_BEFORE_MEETING.sub(
-        lambda match: match.group(0)[:-len(match.group(1))] + person_token(match.group(1))
-        if _unambiguous_given_name(match.group(1)) and match.group(1).casefold() not in blocked()
-        and match.group(1).casefold() not in _MEETING_TOPIC_WORDS else match.group(0), text)
+    def before_meeting(match: re.Match[str]) -> str:
+        first, last = match.group(1), match.group("last")
+        if (not _unambiguous_given_name(first) or first.casefold() in blocked()
+                or first.casefold() in _MEETING_TOPIC_WORDS):
+            return match.group(0)
+        if last is not None and (not _listed_surname(last) or last.casefold() in blocked()):
+            return match.group(0)
+        start = match.start(1) - match.start()
+        return match.group(0)[:start] + person_token(match.group(0)[start:])
+    text = _GIVEN_NAME_BEFORE_MEETING.sub(before_meeting, text)
     if "\n" in text:
         text = _THANKS_SIGNATURE.sub(replace, text)
 
