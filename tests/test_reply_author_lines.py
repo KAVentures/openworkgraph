@@ -7786,3 +7786,26 @@ def test_time_off_requests_hide_the_person():
     for title in ("Your Manager requested time off", "Engineering requested time off"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_repository_notices_hide_the_person():
+    for title in (
+        "Ylvi Brennecke opened an issue",
+        "Ylvi Brennecke opened a pull request",
+        "Ylvi Brennecke starred your repository",
+        "Quirin Habermehl forked your repository",
+        "Ylvi Brennecke left review comments",
+        "Merged by Quirin Habermehl",
+        "Reverted by Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Merged by GitHub Actions",
+        "Merged by Release Bot",
+        "Merged by Merge Queue",
+        "Reverted by Auto Revert",
+        "Renovate Bot opened a pull request",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
