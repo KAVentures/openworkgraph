@@ -9382,3 +9382,15 @@ def test_lowercase_sport_and_game_night_notes_hide_known_names():
     for title in ("wandern mit hund", "hiking with friends", "skidor med familjen"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_lesson_care_and_therapy_titles_hide_the_person():
+    for title, name in (("Klavierstunde mit Ylvi Brennecke", "Brennecke"), ("Therapie bei Quirin Habermehl", "Habermehl"),
+                        ("Terapi med Ylvi Brennecke", "Brennecke"), ("Barnvakt Ylvi Brennecke", "Brennecke"),
+                        ("Frisör hos Quirin Habermehl", "Habermehl")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Friseur bei Salon Schick", "Fahrstunde mit Fahrschule Meyer", "Meeting with Stockholm City",
+                  "Call with Berlin Mitte", "Physio bei Praxis Nord", "Rådgivning med Skatteverket"):
+        for out in _both(title):
+            assert out == title, out
