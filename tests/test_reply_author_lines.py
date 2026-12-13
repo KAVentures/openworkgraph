@@ -9216,3 +9216,11 @@ def test_letter_prefix_and_symbol_words_are_not_surname_initials():
     for title, name in (("Erik B", "Erik"), ("Anna-Lena Berg", "Berg"), ("Jean-Pierre Dubois", "Dubois")):
         for out in _both(title):
             assert name not in out, (title, out)
+
+
+def test_a_middle_initial_keeps_the_surname_protected():
+    for title, name in (("Erik B. Berg", "Berg"), ("Anna M. Lindqvist", "Lindqvist"), ("Meeting with Erik B. Berg", "Berg")):
+        for out in _both(title):
+            assert name not in out and "PERSON_" in out, (title, out)
+    for out in _both("Erik B. The end"):
+        assert out.endswith(". The end"), out

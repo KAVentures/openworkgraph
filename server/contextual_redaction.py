@@ -1795,6 +1795,11 @@ class Detector:
             if (len(nxt) == 1 and text[words[end].end:words[end].end + 1] in ("+", "#")) or re.fullmatch(r"[A-Z]-\w+", nxt):
                 # "Erik C++ course", "Anna C# notes", "Erik T-Mobile contract", "Anna X-Ray results".
                 break
+            if (len(nxt) == 1 and nxt.isupper() and end + 1 < len(words)
+                    and text[words[end].end:words[end + 1].start] == ". " and self._surname(words[end + 1].text)):
+                # A middle initial before a listed surname: "Erik B. Berg", "Anna M. Lindqvist".
+                end += 2
+                break
             if self._surname(nxt) or (self._first(nxt) and not self._ambiguous(nxt)):
                 end += 1
             elif _ARABIC_ARTICLE_SURNAME_RE.fullmatch(nxt):
