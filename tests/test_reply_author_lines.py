@@ -8728,3 +8728,25 @@ def test_funerals_and_memorials_hide_the_person_and_keep_family_words():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_anniversaries_and_dates_hide_the_person():
+    for title in (
+        "Anniversary with Ylvi Brennecke",
+        "Jahrestag mit Quirin Habermehl",
+        "Hochzeitstag mit Ylvi Brennecke",
+        "Årsdag med Ylvi Brennecke",
+        "Date night with Quirin Habermehl",
+        "Date mit Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Date with Destiny",
+        "Date night with Netflix",
+        "Jahrestag mit Freunden",
+        "Date with Benefits Plan",
+        "Start date with Company",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
