@@ -8898,3 +8898,13 @@ def test_typing_and_recording_indicators_protect_people():
     for title in ("Someone is typing", "Several people are typing", "Zoom is recording", "Google schreibt…"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_possessive_brands_stay_readable():
+    for title in ("Wendy's", "Wendy's Menu", "Macy's Sale", "Trader Joe's", "Amy's Kitchen", "Anna's Linens",
+                  "Denny's - Breakfast"):
+        for out in _both(title):
+            assert out == title, (title, out)
+    for title, name in (("Wendy's Birthday", "Wendy"), ("Anna's notes", "Anna")):
+        for out in _both(title):
+            assert name not in out, (title, out)

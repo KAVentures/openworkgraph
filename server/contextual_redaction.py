@@ -555,8 +555,18 @@ _PERSON_NAMED_BRANDS = frozenset({
     "simpson thacher", "wachtell lipton", "cravath swaine", "gernandt danielsson", "setterwalls advokatbyrå",
     "lindahl advokatbyrå", "delphi advokatbyrå", "hengeler mueller", "gleiss lutz", "noerr partnerschaft",
     "egon zehnder", "korn ferry",
-    "heidrick struggles",
+    "heidrick struggles", "trader joe's", "amy's kitchen", "anna's linens",
 })
+# One-word brands spelled as a possessive name: "Wendy's", "Macy's Sale". Only on
+# their own or before a shop word, so "Wendy's Birthday" is still a person.
+_POSSESSIVE_BRANDS = frozenset(
+    "wendy's macy's denny's arby's hardee's applebee's chili's kohl's dillard's lowe's claire's "
+    "kellogg's levi's sainsbury's dunkin' carl's".split()
+)
+_POSSESSIVE_BRAND_NEXT_RE = re.compile(
+    r"\s*(?:$|[-–—|·•:,]|(?i:menu|coupons?|deals?|near\s+me|locations?|order|careers?|jobs|store|stores|sale|"
+    r"app|delivery|hours|breakfast|catalog(?:ue)?|weekly\s+ad|gift\s+cards?|rewards)(?![\w]))"
+)
 _HONORIFIC_BRANDS = frozenset({
     "dr oetker", "dr pepper", "dr martens", "dr who", "dr dre", "dr seuss", "dr phil", "dr house", "dr strange",
     "dr no", "dr evil", "dr jekyll", "dr frankenstein", "dr doolittle", "dr zhivago", "dr hauschka", "dr scholl",
@@ -1823,6 +1833,9 @@ class Detector:
             two = f"{one} {_base(words[i + 1].text)}" if i + 1 < len(words) else ""
             if two in _PERSON_NAMED_BRANDS:
                 taken[i] = taken[i + 1] = True
+            elif (words[i].text.replace("’", "'").casefold() in _POSSESSIVE_BRANDS
+                  and _POSSESSIVE_BRAND_NEXT_RE.match(text, words[i].end)):
+                taken[i] = True
 
         def free(i: int) -> bool:
             return not taken[i] and not in_blocked[i]
