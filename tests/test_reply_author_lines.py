@@ -9170,3 +9170,15 @@ def test_lowercase_names_after_event_hr_and_gift_words_are_protected():
                   "gift for mom", "card for mark", "letter to santa", "payslip november", "wedding mark"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_lowercase_names_after_swedish_and_german_event_words_are_protected():
+    for title, name in (("Bröllop erik", "erik"), ("Geburtstag anna lindqvist", "lindqvist"), ("Lönespec erik", "erik"),
+                        ("Arbeitsvertrag anna lindqvist", "lindqvist"), ("Hämta erik", "erik"),
+                        ("Geschenk für erik", "erik"), ("Tandläkare erik", "erik"), ("Kort till anna", "anna")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("semester planering", "urlaub mallorca", "hämta paket", "rezept für pasta", "kalas inbjudan",
+                  "hochzeit berlin", "geburtstag oma", "semester mark", "dop paris"):
+        for out in _both(title):
+            assert out == title, (title, out)
