@@ -282,6 +282,12 @@ _GIVEN_NAME_NOTICE = re.compile(
     r"hat\s+(?:dir|dich|Ihnen|Sie|eine|einen|ein|den|die|das|deine|deinen|dein|angerufen)|ist\s+(?:jetzt\s+)?online|"
     r"ist\s+(?:dem|der)\s+\w+\s+beigetreten|gefällt\s+(?:dein|deine|Ihr|Ihre))(?=[ \t]|$))"
 )
+# Two known given names joined in lowercase: "erik + anna sync", "anna & erik", "anna och erik".
+_GIVEN_NAME_PAIR = re.compile(
+    r"(?<![\w'’@./-])(?P<a>[a-zà-öø-ÿ][a-zà-öø-ÿ-]{1,40})"
+    r"(?P<sep>[ \t]*[+/&][ \t]*|[ \t]+(?:x|and|och|und|og|y|et)[ \t]+)"
+    r"(?P<b>[a-zà-öø-ÿ][a-zà-öø-ÿ-]{1,40})(?![\w'’@/-]|\.\w)"
+)
 # A known given name alone in brackets, after a closing dash, or as the first or last
 # part of a file name: "Q3 plan (anna)", "Budget - erik", "erik_cv.pdf", "notes_anna.docx".
 _PERSONAL_FILE_WORD = (
@@ -809,6 +815,13 @@ def redact_explicit_person_cues(
         start = match.start(group) - match.start()
         return match.group(0)[:start] + person_token(name) + match.group(0)[start + len(name):]
     text = _GIVEN_NAME_TAG.sub(tag, text)
+    def pair(match: re.Match[str]) -> str:
+        a, b = match.group("a"), match.group("b")
+        if a.casefold() == b.casefold() or not all(
+                _unambiguous_given_name(w) and w.casefold() not in blocked() for w in (a, b)):
+            return match.group(0)
+        return person_token(a) + match.group("sep") + person_token(b)
+    text = _GIVEN_NAME_PAIR.sub(pair, text)
     text = _GIVEN_NAME_SAID.sub(
         lambda match: match.group(0)[:-len(match.group(1))] + person_token(match.group(1))
         if _unambiguous_given_name(match.group(1)) and match.group(1).casefold() not in blocked() else match.group(0),

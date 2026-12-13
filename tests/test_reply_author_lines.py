@@ -9089,3 +9089,16 @@ def test_shared_activities_protect_names():
                   "training with weights", "sync with github", "date with destiny", "review with mark"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_joined_known_names_and_relatives_are_protected():
+    for title, names in (("erik + anna sync", ("erik", "anna")), ("anna x erik", ("anna", "erik")),
+                         ("anna/erik catch-up", ("anna", "erik")), ("anna och erik", ("anna", "erik")),
+                         ("my wife anna", ("anna",)), ("min fru anna", ("anna",)), ("mein sohn erik", ("erik",)),
+                         ("my boss sarah", ("sarah",)), ("Uncle Erik", ("Erik",)), ("Aunt Anna", ("Anna",))):
+        for out in _both(title):
+            assert not any(name in out for name in names), (title, out)
+    for title in ("rose & lily", "max/min", "salt & pepper", "rock and roll", "mark and bill", "anna/anna",
+                  "my son", "my partner portal", "my wife mark"):
+        for out in _both(title):
+            assert out == title, (title, out)
