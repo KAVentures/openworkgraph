@@ -28,7 +28,9 @@ _SELF_NAME_CUE = re.compile(
 _WARM_SIGNOFF_CUE = re.compile(
     r"(?i:(?<![\w-])(?:(?:lots\s+of\s+|much\s+|all\s+my\s+)?love|kram(?:ar)?|stor\s+kram|puss\s+och\s+kram|hugs|"
     r"xoxo|bussi|tsch[üu]ss?|bis\s+bald|vi\s+ses|ha\s+det\s+bra|see\s+you|talk\s+soon|take\s+care|"
-    r"pass\s+auf\s+dich\s+auf|umarmung(?:en)?|dicke\s+umarmung))"
+    r"pass\s+auf\s+dich\s+auf|umarmung(?:en)?|dicke\s+umarmung|"
+    r"thank\s+you(?:\s+so\s+much)?|thanks(?:\s+a\s+lot|\s+so\s+much)?|many\s+thanks|thx|"
+    r"danke(?:\s+sch[öo]n)?|vielen\s+dank|tack(?:\s+s[åa]\s+mycket)?|tusen\s+tack))"
     r"[ \t]*(,?)[ \t]*([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{2,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})?)(?![\w'’-])"
 )
 # A signature as the last line of a message after a dash ("...\n— Quirin

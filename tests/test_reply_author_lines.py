@@ -8804,3 +8804,13 @@ def test_warm_signoffs_protect_the_writer():
     for title in ("Love Actually", "Take Care Package", "Kram Mamma", "Hugs Everyone", "See You Soon", "Love Island"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_thanks_without_comma_protect_listed_names():
+    for title in ("Thank you Erik", "Vielen Dank Erik", "Tack så mycket Erik", "Thx Erik", "Danke Anna"):
+        name = title.split()[-1]
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("Thank You Next", "Thank You Card", "Danke Schön", "Vielen Dank Für Ihre Bestellung", "Thanks Everyone"):
+        for out in _both(title):
+            assert out == title, (title, out)
