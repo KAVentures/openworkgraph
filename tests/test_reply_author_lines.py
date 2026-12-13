@@ -8698,3 +8698,33 @@ def test_parent_class_and_workplace_representatives_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_funerals_and_memorials_hide_the_person_and_keep_family_words():
+    for title in (
+        "Begravning: Ylvi Brennecke",
+        "Pallbearers: Quirin Habermehl",
+        "Sargträger: Ylvi Brennecke",
+        "Bärare: Quirin Habermehl",
+        "Rest in peace Ylvi Brennecke",
+        "Ruhe in Frieden Quirin Habermehl",
+        "Vila i frid Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Begravning: Skogskyrkogården",
+        "Obituary: Local Notices",
+        "Bärare: Ej bestämt",
+        "Vila i frid",
+        "Lieber Opa",
+        "Liebe Oma",
+        "Hej Mormor",
+        "Dear Grandma",
+        "Kära Farfar",
+        "Liebe Tante",
+        "Hi Uncle",
+        "Ruhe in Frieden lieber Opa",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
