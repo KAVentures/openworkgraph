@@ -183,6 +183,9 @@ _LOWER_CUE_PAIR = re.compile(
     r"barnvakt|babysitter|psykolog|psychologe|psychologin|"
     # Birthdays and retirements: "födelsedag för erik", "retirement party for anna".
     r"(?:födelsedag|pensionsfest|pension)\s+för|retirement\s+(?:party\s+)?for|"
+    # Memorials, condolences and get-well wishes: "rip erik", "beileid an anna", "krya på dig erik".
+    r"(?:zum\s+)?gedenken\s+an|dödsruna|prayers\s+for|thinking\s+of|rip|r\.i\.p\.?|vila\s+i\s+frid|ruhe\s+in\s+frieden|"
+    r"condolences\s+to|beileid\s+an|kondoleans(?:er)?\s+till|krya\s+på\s+dig|get\s+well\s+soon|gute\s+besserung|"
     r"(?:mentorship|mentoring|coaching)\s+(?:with|mit|med)|(?:zoom|videosamtal|video-?call)\s+(?:with|mit|med)|e-?mail\s+an|mail\s+(?:till|an)|"
     r"bröllop|hochzeit|begravning|beerdigung|taufe|dop|kalas|geburtstag|födelsedag|lönespec|lohnabrechnung|anställningsavtal|arbeitsvertrag|"
     r"kündigung|zeugnis|bewerbung|ansökan|avtackning|hämta|abholen|skjutsa|urlaub|semester|impfung|zahnarzt|tandläkare|"

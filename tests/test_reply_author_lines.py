@@ -9435,3 +9435,13 @@ def test_memorial_titles_hide_the_person():
     for title in ("Prayers for Paris", "Prayers for Sri Lanka", "Thinking of Moving Abroad", "Zum Gedenken an Opfer"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_lowercase_memorial_condolence_and_get_well_notes_hide_known_names():
+    for title, name in (("rip erik", "erik"), ("beileid an anna lindqvist", "lindqvist"),
+                        ("krya på dig erik", "erik"), ("get well soon anna", "anna"), ("gedenken an erik berg", "berg")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("rip current", "thinking of you", "get well soon card", "prayers for paris"):
+        for out in _both(title):
+            assert out == title, out
