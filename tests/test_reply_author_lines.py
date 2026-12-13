@@ -8919,3 +8919,14 @@ def test_given_name_meeting_titles_protect_the_name():
                   "Weekly Meeting", "Python Review"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_meeting_word_then_given_name_protects_the_name():
+    for title, name in (("Meeting Erik", "Erik"), ("Termin Anna", "Anna"), ("Sync - Anna - Zoom", "Anna"),
+                        ("Feedback Sarah", "Sarah"), ("Onboarding Maria", "Maria")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("Meeting Room", "Update Ruby", "Update Firefox", "Review Paris", "Onboarding Checklist",
+                  "Meeting Hope", "Report Card"):
+        for out in _both(title):
+            assert out == title, (title, out)

@@ -251,6 +251,12 @@ _GIVEN_NAME_BEFORE_MEETING = re.compile(
     r"call|samtal|anruf|termin|besprechung|lunch|review|feedback|update|report|rapport|onboarding|interview|"
     r"frage|fråga)(?=[ \t]*(?:$|[\n|–—-])))"
 )
+# The meeting word first, then a listed given name ending the title: "Meeting Erik", "Termin Anna".
+_MEETING_BEFORE_GIVEN_NAME = re.compile(
+    r"(?:^|(?<=[\n|]))[ \t]*(?i:1:1|1-1|1on1|sync|catch-?up|check-?in|fika|meeting|möte|call|samtal|termin|"
+    r"besprechung|lunch|review|feedback|update|report|rapport|onboarding|offboarding)[ \t]*[:–—-]?[ \t]+"
+    r"([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40})(?=[ \t]*(?:$|[\n|]|[–—-][ \t]))"
+)
 # An agenda line: a time or time range, a name, then the call app in
 # parentheses: "09:00 Ylvi Brennecke (Zoom)", "10:00–10:30 Quirin Habermehl (Teams)".
 _AGENDA_CALL = re.compile(
@@ -727,6 +733,10 @@ def redact_explicit_person_cues(
     text = _NAME_BEFORE_MEETING.sub(
         lambda match: match.group(0) if any(w.casefold() in _MEETING_TOPIC_WORDS for w in match.group(1).split())
         else speaker(match), text)
+    text = _MEETING_BEFORE_GIVEN_NAME.sub(
+        lambda match: match.group(0)[:-len(match.group(1))] + person_token(match.group(1))
+        if _unambiguous_given_name(match.group(1)) and match.group(1).casefold() not in blocked()
+        and match.group(1).casefold() not in _MEETING_TOPIC_WORDS else match.group(0), text)
     text = _GIVEN_NAME_BEFORE_MEETING.sub(
         lambda match: match.group(0)[:-len(match.group(1))] + person_token(match.group(1))
         if _unambiguous_given_name(match.group(1)) and match.group(1).casefold() not in blocked()
