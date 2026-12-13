@@ -23,6 +23,14 @@ _SELF_NAME_CUE = re.compile(
     # The given name, and a surname on the same line: "Best regards, Quirin Habermehl".
     r"[ \t]*[,:\-]?\s*([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{2,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})?)(?![\w'’-])"
 )
+# Warm, informal sign-offs: "Kram, Ylvi", "Love, Quirin", "Take care Anna".
+# Without a comma only a listed given name counts ("Love Actually" is a film).
+_WARM_SIGNOFF_CUE = re.compile(
+    r"(?i:(?<![\w-])(?:(?:lots\s+of\s+|much\s+|all\s+my\s+)?love|kram(?:ar)?|stor\s+kram|puss\s+och\s+kram|hugs|"
+    r"xoxo|bussi|tsch[üu]ss?|bis\s+bald|vi\s+ses|ha\s+det\s+bra|see\s+you|talk\s+soon|take\s+care|"
+    r"pass\s+auf\s+dich\s+auf|umarmung(?:en)?|dicke\s+umarmung))"
+    r"[ \t]*(,?)[ \t]*([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{2,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})?)(?![\w'’-])"
+)
 # A signature as the last line of a message after a dash ("...\n— Quirin
 # Habermehl", "...\n-- Ylvi Brennecke"), or after a mobile sign-off ("Sent
 # from my iPhone, Quirin Habermehl"), names the author. A lone dash line
@@ -565,6 +573,18 @@ def redact_explicit_person_cues(
         lambda match: match.group(0) if _UNIT_NAME_RE.search(match.group(1))
         or match.group(1).split()[0].casefold() in _GENERIC_GREETING
         or match.group(1).split()[0].casefold() in _SIGNOFF_GROUP_WORDS else replace(match), text)
+    def warm_signoff(match: re.Match[str]) -> str:
+        name = match.group(2)
+        first = name.split()[0]
+        if (_UNIT_NAME_RE.search(name) or first.casefold() in _GENERIC_GREETING
+                or first.casefold() in _SIGNOFF_GROUP_WORDS or first.casefold() in blocked()):
+            return match.group(0)
+        if not match.group(1) and not _listed_given_name(first):
+            return match.group(0)
+        if len(name.split()) > 1 and name.split()[-1].casefold() in blocked():
+            return match.group(0)[:-len(name)] + person_token(first) + name[len(first):]
+        return match.group(0)[:-len(name)] + person_token(name)
+    text = _WARM_SIGNOFF_CUE.sub(warm_signoff, text)
     def sender_list(match: re.Match[str]) -> str:
         items = re.split(r"(,[ \t]+|[ \t]\.\.[ \t]+)", match.group(1))
         names = items[0::2]

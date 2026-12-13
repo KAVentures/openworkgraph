@@ -8794,3 +8794,13 @@ def test_wishes_and_signoffs_protect_listed_names():
                   "Hälsningar Kundtjänst", "Viele Grüße Ihr Kundenservice"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_warm_signoffs_protect_the_writer():
+    for title, name in (("Kram, Ylvi", "Ylvi"), ("Love, Quirin Habermehl", "Habermehl"), ("Take care Sarah", "Sarah"),
+                        ("Bis bald Erik", "Erik"), ("Hugs Anna", "Anna"), ("Vi ses Erik", "Erik")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("Love Actually", "Take Care Package", "Kram Mamma", "Hugs Everyone", "See You Soon", "Love Island"):
+        for out in _both(title):
+            assert out == title, (title, out)
