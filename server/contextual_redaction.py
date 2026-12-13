@@ -90,6 +90,7 @@ per prince queen rain ray reed rex river rob robin rocky rod rose ruby rusty sag
 son sonny sterling summer tea tone urban van viking violet ward will young win do
 bo dag rut maj sten saga tove md numbers nor git don aria lone lon al gun mi my lo lee tor ester sol vera juni ros liv alva nova ella elsa
 paris florence jordan victoria georgia virginia austin dallas sydney madison chelsea brooklyn india asia
+fatima lorraine valencia alexandria odessa santiago helena lourdes elba
 lima sierra dakota carolina savannah phoenix denver houston charlotte lincoln jackson washington orlando
 claude julia siri alexa cortana gemini mercedes tesla jaguar porsche jenkins oracle harmony skye sky
 """.split())

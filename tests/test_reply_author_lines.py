@@ -8836,3 +8836,12 @@ def test_git_branch_names_are_not_surnames():
     for title, name in (("Meeting with Anna Main", "Anna"), ("Sync with Anna", "Anna")):
         for out in _both(title):
             assert name not in out, (title, out)
+
+
+def test_more_place_given_names_read_as_destinations():
+    for title in ("Train to Lourdes", "Trip to Valencia", "Ferry to Helena", "Flight to Odessa", "Trip to Santiago"):
+        for out in _both(title):
+            assert out == title, (title, out)
+    for title, name in (("Meeting with Helena", "Helena"), ("Lunch with Fatima", "Fatima")):
+        for out in _both(title):
+            assert name not in out, (title, out)
