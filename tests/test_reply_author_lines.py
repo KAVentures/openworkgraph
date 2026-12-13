@@ -8490,3 +8490,32 @@ def test_club_officers_members_and_volunteers_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_authorized_pickup_people_hide_the_person():
+    for title in (
+        "Authorized pickup: Quirin Habermehl",
+        "Pickup person: Ylvi Brennecke",
+        "Abholberechtigt: Quirin Habermehl",
+        "Abholberechtigte Person: Ylvi Brennecke",
+        "Wird abgeholt von Quirin Habermehl",
+        "Hämtas av Ylvi Brennecke",
+        "Hämtas idag av Quirin Habermehl",
+        "Picked up by Ylvi Brennecke",
+        "Will be picked up by Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Authorized pickup: None",
+        "Picked up by Courier",
+        "Picked up by DHL Express",
+        "Picked up by Carrier UPS",
+        "Abgeholt von Hermes Kurier",
+        "Wird abgeholt von Spedition",
+        "Hämtas av PostNord Ombud",
+        "Pickup: Store Counter",
+        "Pickup: Packstation 123",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
