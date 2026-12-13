@@ -7864,3 +7864,29 @@ def test_personal_service_roles_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_social_and_match_notices_hide_the_person():
+    for title in (
+        "Neues Match mit Ylvi Brennecke",
+        "Du hast ein Match mit Quirin Habermehl",
+        "Ny match med Ylvi Brennecke",
+        "Ylvi Brennecke wants to meet you",
+        "Quirin Habermehl added you on Snapchat",
+        "Ylvi Brennecke poked you",
+        "Quirin Habermehl waved at you",
+        "Ylvi Brennecke hat dir zugewinkt",
+        "Quirin Habermehl vinkade till dig",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Match mit Bayern München",
+        "Neues Match mit Borussia Dortmund",
+        "Neues Match mit Eintracht Frankfurt",
+        "Ny match med AIK Fotboll",
+        "Product Team wants to meet you",
+        "Nobody waved at you",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
