@@ -243,6 +243,13 @@ _NAME_BEFORE_MEETING = re.compile(
     r"(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=(?:[ \t]+[A-Za-z]{1,2}\d{1,2})?[ \t]+(?i:1:1|1-1|1on1|sync|catch-?up|check-?in|coffee|fika|"
     r"intro|one-on-one|avstämning)(?=$|[\s.,;:!)\]|–—-]))"
 )
+# A name beside its own social handle or personal link, as profile pages title
+# themselves: "Quirin Habermehl (@quirinh)", "Ylvi Brennecke - USER_1A2B3C.carrd.co".
+_NAME_BESIDE_HANDLE = re.compile(
+    r"(?<![\w'’-])(?P<name>" + _PARTICIPANT_NAME + r"|PERSON_[0-9A-F]{6,})"
+    r"(?:(?P<gap>[ \t]*\(@)(?P<handle>[A-Za-z0-9_.]{2,30})(?=\))"
+    r"|(?=[ \t]+[-–—|·•][ \t]+(?:https?://)?USER_[0-9A-F]{6,}))"
+)
 # A listed given name, optionally with a listed surname, before a meeting, report or
 # life-event word, starting the title in any case: "Erik sync", "Anna 1:1", "erik birthday",
 # "anna lindqvist sync", "Erik Termin", "Anna Möte", "Sarah Report", "Sofia Q3 review".
@@ -788,6 +795,21 @@ def redact_explicit_person_cues(
             return match.group(0)[:start] + person_token(name) + match.group(0)[start + len(name):]
 
         text = _CALENDAR_NOTICE.sub(calendar_notice, text)
+    if "(@" in text or "USER_" in text:
+        def beside_handle(match: re.Match[str]) -> str:
+            name = match.group("name")
+            if name.startswith("PERSON_"):
+                if match.group("handle") is None or match.group("handle").startswith("PERSON_"):
+                    return match.group(0)
+                return name + match.group("gap") + person_token(match.group("handle"))
+            if _UNIT_NAME_RE.search(name) or any(
+                    w.casefold() in blocked() or w.casefold() in _MEETING_TOPIC_WORDS or w.casefold() in _SYSTEM_SPEAKERS
+                    or w.casefold() in _ACTIVITY_NON_PERSONS or w.casefold() in _ROOM_WORDS for w in name.split()):
+                return match.group(0)
+            if match.group("handle") is None:
+                return person_token(name)
+            return person_token(name) + match.group("gap") + person_token(match.group("handle"))
+        text = _NAME_BESIDE_HANDLE.sub(beside_handle, text)
     text = _AGENDA_CALL.sub(
         lambda match: match.group(0) if any(w.casefold() in _MEETING_TOPIC_WORDS for w in match.group(1).split())
         else speaker(match), text)

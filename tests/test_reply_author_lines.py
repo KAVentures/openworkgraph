@@ -9235,3 +9235,15 @@ def test_personal_publishing_subdomains_in_text_are_protected():
     for title in ("docs.github.io", "www.github.io", "pages.github.io", "acme.atlassian.net", "blog.example.com"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_names_beside_their_handles_and_personal_links_are_protected():
+    for title, hidden in (("Quirin Habermehl (@quirinh)", ("Habermehl", "quirinh")),
+                          ("Taylor Swift (@taylorswift13)", ("Swift", "taylorswift13")),
+                          ("Ylvi Brennecke - ylvi.carrd.co", ("Brennecke", "ylvi."))):
+        for out in _both(title):
+            assert not any(h in out for h in hidden), (title, out)
+    for title in ("Product Hunt (@producthunt)", "Google Chrome (@googlechrome)", "Visual Studio Code (@code)",
+                  "Release Notes - docs.github.io"):
+        for out in _both(title):
+            assert out == title, (title, out)
