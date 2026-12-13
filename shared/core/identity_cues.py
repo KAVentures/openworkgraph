@@ -307,6 +307,16 @@ _GREETING_NAME_CUE = re.compile(
     r"[ \t]*[,!]?\s+@?(?:(?:Herr|Frau|Fru|Mr|Mrs|Ms|Dr|Prof|Monsieur|Madame|Señor|Señora)\.?[ \t]+)?"
     r"([A-ZÅÄÖ][a-zåäö]{2,40}(?:[ \t]+[A-ZÅÄÖ][a-zåäö]{2,40}(?=[ \t]*(?:[!,.?:;]|$|to\s+the\b|till\s+)))?)(?=[\s!,.?:;]|$)"
 )
+def _listed_given_name(word: str) -> bool:
+    """A listed given name ("Get Well Soon Erik") is a person even in a title-cased wish."""
+    try:
+        from server.contextual_redaction import FIRST_NAMES, STOPWORDS
+    except Exception:
+        return False
+    folded = word.casefold()
+    return folded in FIRST_NAMES and folded not in STOPWORDS
+
+
 _GREETING_TITLES = frozenset(
     "herr frau fru fröken mr mrs ms miss dr prof monsieur madame mademoiselle señor señora signor signora".split()
 )
@@ -476,7 +486,7 @@ _SINGLE_HEALTH_NAME = re.compile(
 _TITLE_WISH = re.compile(r"[ \t]*(?:Happy[ \t]+Birthday|Get[ \t]+Well(?:[ \t]+Soon)?|Farewell|Good[ \t]+Luck)\b")
 _GENERIC_GREETING = frozenset(
     "mom mum dad mama mamma papa pappa mommy mummy daddy opa oma omi opi mutti vati grandma grandpa granny grandad granddad nana nan uncle aunt auntie onkel tante mormor morfar farmor farfar moster faster morbror farbror mate mates pal pals dude bro diary sir sirs madam madame sweetheart hun colleague colleagues babe baby honey sweetie darling älskling schatz too forever moon aboard "
-    "alla all back everyone everybody team world there kollegor vänner tillbaka welt mundo monde världen verden wereld google siri alexa cortana jude folks guys kollegen kolleginnen leute freunde amigos amigas todos todas tous collègues alle iedereen allemaal zusammen "
+    "alla all back everyone everybody team world there kollegor vänner tillbaka welt mundo monde världen verden wereld google siri alexa cortana jude folks guys kollegen kolleginnen leute freunde amigos amigas todos todas tous collègues alle iedereen allemaal zusammen grüße grüsse gruß gruss kundtjänst kundservice kundendienst kundenservice kundsupport helpdesk servicedesk "
     # Birthday and congratulation wishes also go to parties, countries and teams.
     "party parties celebration cake sverige sweden norge norway danmark denmark suomi finland deutschland "
     "germany france españa spain winners winner graduates class song songs card cards gift gifts wishes video "
@@ -676,7 +686,8 @@ def redact_explicit_person_cues(
         # A title-cased "Happy Birthday Song" names a thing; a wish to a
         # person written in title case ends with punctuation.
         lead = match.group(0)[: match.start(1) - match.start()]
-        if _TITLE_WISH.match(lead) and not re.match(r"[ \t]*[!,.]", text[match.end():]):
+        if (_TITLE_WISH.match(lead) and not re.match(r"[ \t]*[!,.]", text[match.end():])
+                and not _listed_given_name(match.group(1).split()[0])):
             return match.group(0)
         return replace(match)
 

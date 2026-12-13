@@ -8782,3 +8782,15 @@ def test_everyday_greeting_words_stay_readable():
             assert out == title, (title, out)
     for out in _both("Cheers Ylvi Brennecke"):
         assert "Ylvi" not in out and "Brennecke" not in out
+
+
+def test_wishes_and_signoffs_protect_listed_names():
+    for title, name in (("Get Well Soon Erik", "Erik"), ("Good Luck Sarah", "Sarah"),
+                        ("Liebe Grüße Deine Anna", "Anna"), ("LG Eure Sarah", "Sarah"),
+                        ("Grüße Ihre Ylvi Brennecke", "Brennecke")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("Happy Birthday Song", "Good Luck Charm", "Liebe Grüße Euer Team",
+                  "Hälsningar Kundtjänst", "Viele Grüße Ihr Kundenservice"):
+        for out in _both(title):
+            assert out == title, (title, out)
