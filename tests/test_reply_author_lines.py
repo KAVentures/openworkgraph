@@ -8519,3 +8519,24 @@ def test_authorized_pickup_people_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_reporting_lines_hide_the_person():
+    for title in (
+        "Vorgesetzte: Quirin Habermehl",
+        "Vorgesetzter: Ylvi Brennecke",
+        "Direct report: Ylvi Brennecke",
+        "Team lead: Quirin Habermehl",
+        "Teamleader: Ylvi Brennecke",
+        "Teamleiterin: Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Team lead: Platform Team",
+        "Direct reports: 5",
+        "Teamleiterin: Offen",
+        "Vorgesetzter: Abteilungsleitung",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
