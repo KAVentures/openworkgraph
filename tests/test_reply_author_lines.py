@@ -8574,3 +8574,34 @@ def test_photo_tags_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_gifts_and_greeting_cards_hide_the_person():
+    for title in (
+        "Gift from Quirin Habermehl",
+        "Geschenk von Ylvi Brennecke",
+        "Present från Quirin Habermehl",
+        "Card for Quirin Habermehl",
+        "Birthday card for Ylvi Brennecke",
+        "Karte für Ylvi Brennecke",
+        "Geburtstagskarte für Quirin Habermehl",
+        "Kort till Quirin Habermehl",
+        "Thank-you note to Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Gift from Amazon",
+        "Gift from Santa Claus",
+        "Gift from Apple Store",
+        "Geschenk von Oma",
+        "Present från Tomten",
+        "Card for Birthday",
+        "Card for American Express",
+        "Card for Business Travel",
+        "Karte für Weihnachten",
+        "Kort till Mamma",
+        "Kort till Kollektivtrafik",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
