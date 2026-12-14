@@ -106,9 +106,9 @@ Regenerate: `python -m server.module_registry --write`.
 
 - Key: `automation-pipeline`
 - Routers: server.automation_pipeline_routes
-- Dashboard assets: [dashboard/automation_pipeline.js](../dashboard/automation_pipeline.js)
+- Dashboard assets: [dashboard/automation_pipeline.js](../dashboard/automation_pipeline.js), [dashboard/investment_stress.js](../dashboard/investment_stress.js), [dashboard/deadline_schedule_ui.js](../dashboard/deadline_schedule_ui.js), [dashboard/deadline_schedule.js](../dashboard/deadline_schedule.js), [dashboard/deadline_windows.js](../dashboard/deadline_windows.js), [dashboard/project_source_cohort.js](../dashboard/project_source_cohort.js)
 - Dashboard script: /automation-pipeline.js
-- Auxiliary static routes: none inventoried
+- Auxiliary static routes: /investment-stress.js, /deadline-schedule-ui.js, /deadline-schedule.js, /deadline-windows.js, /project-source-cohort.js
 - Dashboard mount: panel-evidence/owgPipelineCard
 - Local startup disable: not yet supported
 - Requires enabled modules: none declared

@@ -133,7 +133,8 @@ Automation Pipeline now participates in local router ownership, dashboard
 lifecycle and the existing opt-in fixed-label counters. Its project,
 portfolio and nested review endpoints retain their original ordering and
 owner-session checks. It is not disableable yet: other features refer to
-saved projects and the dashboard loads auxiliary review scripts dynamically.
+saved projects. The dynamically loaded investment, scheduling and source
+review scripts are now included in its explicit auxiliary route inventory.
 
 Communications' standalone response-comparison page and its two scripts are
 explicitly listed as auxiliary static routes, and the registry validates
@@ -223,3 +224,12 @@ producer transport. None of these three surfaces is disableable yet:
 retained controls and the process catalog's shared UI require further
 separation. No scheduled review, producer grant or consent is changed by
 the refactor.
+
+The Automation Pipeline inventory covers its primary dashboard script and
+all five transitively imported static JavaScript endpoints (investment
+stress, deadline schedule UI/calculation/windows, and project source cohort).
+The actual HTTP test verifies their content type and reachability, and a
+source-contract test checks that literal static/dynamic imports match the
+manifest. This is a fixed first-party inventory, not a general JavaScript
+dependency analyzer. Pipeline remains enabled while other product surfaces
+refer to its retained projects.

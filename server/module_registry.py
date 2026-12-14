@@ -125,12 +125,17 @@ MANIFESTS = (
     ModuleManifest(
         "automation-pipeline", "Automation opportunity pipeline",
         ("server.automation_pipeline_routes",),
-        ("dashboard/automation_pipeline.js",),
+        ("dashboard/automation_pipeline.js", "dashboard/investment_stress.js",
+         "dashboard/deadline_schedule_ui.js", "dashboard/deadline_schedule.js",
+         "dashboard/deadline_windows.js", "dashboard/project_source_cohort.js"),
         ("docs/AUTOMATION_PIPELINE.md",),
         ("tests/test_automation_pipeline.py", "tests/browser/automation_pipeline.cjs"),
         dashboard_card_id="owgPipelineCard", dashboard_panel_id="panel-evidence",
         dashboard_script_url="/automation-pipeline.js",
-        # Cross-feature project links and auxiliary routes are not isolated.
+        auxiliary_static_routes=("/investment-stress.js", "/deadline-schedule-ui.js",
+                                 "/deadline-schedule.js", "/deadline-windows.js",
+                                 "/project-source-cohort.js"),
+        # Cross-feature project and saved-process links are not isolated.
     ),
     ModuleManifest(
         "agent-procurement", "Agent procurement",
