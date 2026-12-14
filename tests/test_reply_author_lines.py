@@ -9809,3 +9809,14 @@ def test_child_activities_hide_the_child():
                   "Recital Hall Seattle", "Einschulung Geschenke Ideen"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_refunds_and_handovers_hide_the_person():
+    for title in ("Erstattung an Ylvi Brennecke", "Återbetalning till Quirin Habermehl", "Schlüsselübergabe Ylvi Brennecke",
+                  "Move-in inspection - Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Erstattung an Krankenkasse", "Återbetalning till Skatteverket", "Tenant Improvement Allowance",
+                  "Mieter Strom Tarif", "Übergabeprotokoll Wohnung Berlin"):
+        for out in _both(title):
+            assert out == title, out
