@@ -285,3 +285,36 @@ for item in MANIFESTS:
                             cwd=Path(__file__).resolve().parents[1], env=env,
                             text=True, capture_output=True, timeout=120)
     assert result.returncode == 0, result.stderr + result.stdout
+
+
+def test_nested_router_assets_and_prefixed_api_templates_are_owned():
+    from fastapi import APIRouter, FastAPI
+    monitoring = next(item for item in MANIFESTS if item.key == "automation-monitoring")
+    registry = ModuleRegistry((monitoring,))
+    parent, child = APIRouter(), APIRouter()
+    parent.add_api_route(monitoring.dashboard_script_url, lambda: "script", methods=["GET"])
+    for asset in monitoring.auxiliary_static_routes:
+        child.add_api_route(asset, lambda: "asset", methods=["GET"])
+    api = APIRouter()
+    api.add_api_route("/incidents/{incident_id}", lambda incident_id: {}, methods=["GET"])
+    child.include_router(api, prefix="/v1/automation-monitoring")
+    parent.include_router(child)
+    registry.claim(monitoring.key, monitoring.router_modules[0], parent)
+    registry.assert_complete()
+    assert registry.owner("GET", "/v1/automation-monitoring/incidents/{incident_id}") == monitoring.key
+    assert registry.owner("GET", "/incidents/{incident_id}") is None
+
+    focus = next(item for item in MANIFESTS if item.key == "focus-report")
+    focus_registry = ModuleRegistry((focus,))
+    focus_router = APIRouter()
+    focus_router.add_api_route(focus.dashboard_script_url, lambda: "script", methods=["GET"])
+    nested = APIRouter()
+    nested.add_api_route("/focus-report", lambda: {}, methods=["GET"])
+    focus_router.include_router(nested, prefix="/v1")
+    focus_registry.claim(focus.key, focus.router_modules[0], focus_router)
+    app = FastAPI()
+    stray = APIRouter()
+    stray.include_router(nested, prefix="/v1")
+    app.include_router(stray)
+    with pytest.raises(ValueError, match="remains registered"):
+        focus_registry.assert_disabled_routes_absent(app.routes, frozenset({focus.key}))

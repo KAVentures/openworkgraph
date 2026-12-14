@@ -12,6 +12,15 @@ from pathlib import Path
 from typing import Any
 
 
+def _effective_routes(routes: Any) -> Any:
+    """Resolve included routers on newer FastAPI; older versions flatten them."""
+    try:
+        from fastapi.routing import iter_route_contexts
+    except ImportError:
+        return routes
+    return iter_route_contexts(routes)
+
+
 @dataclass(frozen=True)
 class ModuleManifest:
     key: str
@@ -198,7 +207,8 @@ class ModuleRegistry:
         if router_module in self._mounted:
             raise ValueError("router already mounted")
         routes = set()
-        for route in router.routes:
+        effective_routes = tuple(_effective_routes(router.routes))
+        for route in effective_routes:
             path = getattr(route, "path", "")
             # Never collect asset loads, raw paths, or unknown endpoints.
             if isinstance(path, str) and path.startswith("/v1/"):
@@ -211,7 +221,7 @@ class ModuleRegistry:
             for expected_script in (manifest.dashboard_script_url, *manifest.auxiliary_static_routes):
                 if not any(getattr(route, "path", "") == expected_script
                            and "GET" in (getattr(route, "methods", ()) or ())
-                           for route in router.routes):
+                           for route in effective_routes):
                     raise ValueError("declared dashboard script route is missing")
         for route_key in routes:
             owner = self._route_owners.get(route_key)
@@ -248,7 +258,7 @@ class ModuleRegistry:
             for path in (manifest.dashboard_script_url, *manifest.auxiliary_static_routes):
                 if path is not None:
                     forbidden.add(("GET", path))
-        for route in application_routes:
+        for route in _effective_routes(application_routes):
             path = getattr(route, "path", "")
             methods = getattr(route, "methods", ()) or ()
             if any((method, path) in forbidden for method in methods):
