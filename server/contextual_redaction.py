@@ -198,6 +198,8 @@ STRONG_CUES = (
     # Lessons, care and therapy: "Klavierstunde mit Ylvi Brennecke", "Therapie bei Quirin Habermehl", "Barnvakt Ylvi Brennecke".
     r"(?:musiklektion|klavierstunde|pianolektion|gitarrenunterricht|fahrstunde|körlektion|terapi|beratung|rådgivning|babysitting)\s+(?:med|mit|för|with)|"
     # Birthdays and retirements: "Födelsedag för Ylvi Brennecke", "Pensionierung von Quirin Habermehl".
+    # A mail sign-off with its comma: "Best, Quirin", "Kind regards, Ylvi Brennecke".
+    r"(?:best|best\s+wishes|kind\s+regards|best\s+regards|warm\s+regards|regards|thanks|many\s+thanks|cheers|sincerely|yours)\s*,|"
     # Memorials: "Zum Gedenken an Ylvi Brennecke", "Dödsruna Quirin Habermehl".
     r"(?:zum\s+)?gedenken\s+an|dödsruna|"
     r"födelsedag\s+för|pensionierung\s+von|pensionsfest\s+för|retirement\s+(?:party\s+)?for|ruhestand\s+von|verabschiedung\s+von|elternabend\s+bei|"

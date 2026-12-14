@@ -98,10 +98,10 @@ _SYSTEM_SPEAKERS = frozenset(
 # Brennecke (she/her)", "Quirin Habermehl (Host)"), or a presence verb after
 # a two- or three-word name ("Ottilie Brandauer is typing…").
 _PARTICIPANT_TAG = (
-    r"\((?i:she/her|he/him|they/them|she/they|he/they|they/she|they/he|sie/ihr|er/ihm|hon/henne|han/honom|"
-    r"external|extern|externe?|guest|gast|gäst|invité|host|co-host|cohost|organi[sz]er|organisateur|presenter|"
+    r"[(\[](?i:she/her|he/him|they/them|she/they|he/they|they/she|they/he|sie/ihr|er/ihm|hon/henne|han/honom|"
+    r"external|extern|externe?|ext|guest|gast|gäst|invité|host|co-host|cohost|organi[sz]er|organisateur|presenter|"
     r"moderator|unverified|me|you|ich|du|jag|värd|medvärd|organisatör|presentatör|veranstalter(?:in)?|"
-    r"organisator(?:in)?|gastgeber(?:in)?|nicht\s+verifiziert|overifierad)\)"
+    r"organisator(?:in)?|gastgeber(?:in)?|nicht\s+verifiziert|overifierad)[)\]]"
 )
 _PARTICIPANT_NAME = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}){1,2}"
 _MEETING_PARTICIPANT = re.compile(

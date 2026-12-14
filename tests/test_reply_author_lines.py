@@ -9445,3 +9445,14 @@ def test_lowercase_memorial_condolence_and_get_well_notes_hide_known_names():
     for title in ("rip current", "thinking of you", "get well soon card", "prayers for paris"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_mail_signoffs_and_external_tags_hide_the_person():
+    for title in ("Best, Ylvi Brennecke", "Kind regards, Ylvi Brennecke", "Ylvi Brennecke (EXT)",
+                  "Ylvi Brennecke [EXT]", "Ylvi Brennecke [External]"):
+        for out in _both(title):
+            assert "Brennecke" not in out, out
+    for title in ("Thanks, Team", "Best, Acme Support", "Marketing Review (External)", "Sales Kickoff (EXT)",
+                  "Best Practices"):
+        for out in _both(title):
+            assert out == title, out
