@@ -9858,3 +9858,12 @@ def test_gift_titles_hide_the_recipient():
     for title in ("Birthday gift: Lego Set", "Weihnachtsgeschenk für Kollegen", "Gift for Him Ideas"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_pp_and_mfg_hide_the_signer():
+    for title in ("p.p. Quirin Habermehl", "MfG Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("MFG Process Engineer", "Mfg Date Code"):
+        for out in _both(title):
+            assert out == title, out
