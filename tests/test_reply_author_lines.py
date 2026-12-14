@@ -9580,3 +9580,16 @@ def test_errand_titles_hide_the_person():
                   "Babysitting for Dummies", "Lift from Ground Floor", "borrowed from the library"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_school_run_and_practice_titles_hide_the_person():
+    for title, name in (("Homework help for Ylvi Brennecke", "Brennecke"), ("Simskola för Ylvi Brennecke", "Brennecke"),
+                        ("Lämning av Ylvi Brennecke", "Brennecke"), ("Tutor for Quirin Habermehl", "Habermehl"),
+                        ("Fotbollsträning med Ylvi Brennecke", "Brennecke"), ("Fußballtraining mit Erik Berg", "Berg"),
+                        ("lämning av anna", "anna"), ("simskola för erik berg", "berg")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Tennistraining mit Profi Trainer", "Swimming lessons for Adults Beginners", "Tutor for Machine Learning",
+                  "Lämning av Paket", "Simskola för Vuxna", "lämning av paket"):
+        for out in _both(title):
+            assert out == title, out
