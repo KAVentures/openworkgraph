@@ -9938,3 +9938,14 @@ def test_tutors_nannies_and_lessons_hide_the_name():
     for title in ("Tutor - Calculus Notes", "Piano lessons - Price List", "Driving lessons Stockholm"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_hired_professionals_hide_the_name():
+    for title in ("Lawyer - Quirin Habermehl", "Mäklare: Ylvi Brennecke", "Accountant - Quirin Habermehl",
+                  "Wedding photographer - Ylvi Brennecke", "Realtor - Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Lawyer - Contract Review Checklist", "Accountant - Tax Return 2025", "Attorney General Opinion",
+                  "Landlord - Rent Increase Letter", "Photographer - Portfolio Website"):
+        for out in _both(title):
+            assert out == title, out
