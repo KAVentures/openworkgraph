@@ -9469,3 +9469,10 @@ def test_signoff_word_is_not_a_surname():
     for title in ("LG Smart TV", "VG Wort Abrechnung", "Best Practices"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_surname_first_name_takes_a_following_surname():
+    for out in _both("Wise, Anna Lindqvist"):
+        assert "Lindqvist" not in out and "Anna" not in out and "Wise" not in out, out
+    for out in _both("Berg, Erik Q3 review"):
+        assert out.endswith(" Q3 review") and "Berg" not in out, out

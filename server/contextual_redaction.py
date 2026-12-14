@@ -2010,7 +2010,12 @@ class Detector:
                 # A sign-off word is never the surname: "Best, Anna Lindqvist".
                 if (gap.strip() == "," and "\n" not in gap and self._first(words[i + 1].text)
                         and key not in _SIGNOFF_WORDS):
-                    add(i, i + 2)
+                    # "Wise, Anna Lindqvist": a surname after the given name belongs to the same span.
+                    if (i + 2 < len(words) and text[words[i + 1].end:words[i + 2].start] == " "
+                            and self._surname(words[i + 2].text)):
+                        add(i, i + 3)
+                    else:
+                        add(i, i + 2)
                     continue
                 nxt = words[i + 1].text
                 if gap == " " and self._first(nxt) and not self._ambiguous(nxt) and not self._surname(nxt) and (
