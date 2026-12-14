@@ -9848,3 +9848,13 @@ def test_english_absence_notes_after_a_name_hide_it():
     for title in ("Team sick", "Netflix on vacation", "Feeling sick", "Office closed on holiday"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_gift_titles_hide_the_recipient():
+    for title in ("Present åt Quirin Habermehl", "Weihnachtsgeschenk für Ylvi Brennecke",
+                  "Födelsedagspresent till Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Birthday gift: Lego Set", "Weihnachtsgeschenk für Kollegen", "Gift for Him Ideas"):
+        for out in _both(title):
+            assert out == title, out
