@@ -9746,3 +9746,13 @@ def test_bare_care_appointments_hide_names():
                   "Zahnarzt Notdienst Berlin"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_home_evenings_hide_the_host():
+    for title in ("Grillen bei Ylvi Brennecke", "Spieleabend bei Quirin Habermehl", "Nachhilfe bei Ylvi Brennecke",
+                  "Grillning hos Quirin Habermehl", "Kalas hos Ylvi Brennecke", "Übernachten bei Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Grillen bei Regen", "Nachhilfe bei Schülerhilfe", "Übernachten bei Freunden", "Grillen bei Hitze Tipps"):
+        for out in _both(title):
+            assert out == title, out
