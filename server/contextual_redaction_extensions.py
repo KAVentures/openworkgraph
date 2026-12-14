@@ -53,6 +53,14 @@ _STRONG_CUE_RE = re.compile(
     r"barnvakt|babysitter|psykolog|psychologe|psychologin|"
     # Birthdays and retirements: "födelsedag för erik", "retirement party for anna".
     r"(?:födelsedag|pensionsfest|pension)\s+för|retirement\s+(?:party\s+)?for|"
+    # Celebrations: "studentfest för anna", "graduation party for erik", "babyshower för anna".
+    r"(?:studentfest|studentmottagning|namnfest|namnsdagsfirande|babyshower|möhippa|svensexa)\s+för|(?:graduation\s+party|gender\s+reveal)\s+for|namensfeier\s+für|"
+    # Thanks with a particle: "danke an erik", "tack till anna", "congrats to erik".
+    r"(?:danke|glückwunsch)\s+an|(?:tack|grattis)\s+till|(?:thanks|thank\s+you|congrats|congratulations)\s+to|"
+    # Holidays together: "urlaub mit erik", "semester med anna lindqvist".
+    r"(?:holiday|vacation)\s+with|(?:urlaub|ferien)\s+mit|semester\s+med|hemma\s+hos|(?:sleepover|övernattning|übernachtung)\s+(?:at|hos|bei)|"
+    # Hospital visits: "krankenbesuch bei erik", "sjukhusbesök hos anna".
+    r"krankenbesuch\s+bei|sjukhusbesök\s+hos|hospital\s+visit\s+(?:to|with)|"
     # Memorials, condolences and get-well wishes: "rip erik", "beileid an anna", "krya på dig erik".
     r"(?:zum\s+)?gedenken\s+an|dödsruna|prayers\s+for|thinking\s+of|rip|r\.i\.p\.?|vila\s+i\s+frid|ruhe\s+in\s+frieden|"
     r"condolences\s+to|beileid\s+an|kondoleans(?:er)?\s+till|krya\s+på\s+dig|get\s+well\s+soon|gute\s+besserung|"

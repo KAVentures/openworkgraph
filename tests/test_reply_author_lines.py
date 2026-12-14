@@ -9496,3 +9496,74 @@ def test_celebration_titles_hide_the_person():
     for title in ("Party for Socialism Liberation", "Möhippa Planering"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_graduation_and_name_day_titles_hide_the_person():
+    for title, name in (("Graduation party for Ylvi Brennecke", "Brennecke"), ("Abschlussfeier für Quirin Habermehl", "Habermehl"),
+                        ("Studentfest för Ylvi Brennecke", "Brennecke"), ("Namnfest för Ylvi Brennecke", "Brennecke"),
+                        ("Gender reveal for Ylvi Brennecke", "Brennecke"), ("graduation party for erik", "erik"),
+                        ("studentfest för anna lindqvist", "lindqvist"), ("babyshower för anna", "anna")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Graduation party for Class of 2026", "Abschlussfeier von Klasse 10b", "Studentfest för Klass 3B",
+                  "studentfest för alla", "möhippa för tjejerna"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_thanks_to_and_welcome_name_the_person_but_not_places():
+    for title, name in (("Congrats to Ylvi Brennecke", "Brennecke"), ("Grattis till Ylvi Brennecke", "Brennecke"),
+                        ("Danke an Quirin Habermehl", "Habermehl"), ("Tack till Ylvi Brennecke", "Brennecke"),
+                        ("Willkommen Ylvi Brennecke", "Brennecke"), ("Welcome Austin!", "Austin")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Thanks to Deutsche Bahn", "Tack till Region Skåne", "Tack Region Stockholm", "Welcome Berlin",
+                  "Välkommen Stockholm", "Willkommen Zuhause", "Välkommen Hem", "Hi Berlin team"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_lowercase_thanks_to_hide_known_names():
+    for title, name in (("danke an erik", "erik"), ("tack till anna lindqvist", "lindqvist"),
+                        ("congrats to erik berg", "berg"), ("grattis till anna", "anna")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("tack till alla", "thanks to everyone", "thanks to grace and mercy", "grattis till sverige"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_holiday_titles_hide_the_person():
+    for title, name in (("Holiday with Ylvi Brennecke", "Brennecke"), ("Urlaub mit Quirin Habermehl", "Habermehl"),
+                        ("Semester med Ylvi Brennecke", "Brennecke"), ("semester med anna lindqvist", "lindqvist"),
+                        ("urlaub mit erik", "erik")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Urlaub mit Hund", "Semester med Barnen", "Urlaub mit TUI Cruises", "Vacation with Marriott Bonvoy",
+                  "semester med barnen"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_sleepover_titles_hide_the_person():
+    for title, name in (("Sleepover at Ylvi Brennecke's", "Brennecke"), ("Übernachtung bei Quirin Habermehl", "Habermehl"),
+                        ("Hemma hos Ylvi Brennecke", "Brennecke"), ("Zu Hause bei Quirin Habermehl", "Habermehl"),
+                        ("hemma hos anna", "anna"), ("sleepover at erik berg", "berg")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Overnight at Holiday Inn", "Övernattning hos Scandic Hotels", "Hemma hos Mig", "Sleepover at Grandma's"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_hospital_visit_and_care_titles_hide_the_person():
+    for title, name in (("Hospital visit Ylvi Brennecke", "Brennecke"), ("Krankenbesuch bei Quirin Habermehl", "Habermehl"),
+                        ("Sjukhusbesök hos Ylvi Brennecke", "Brennecke"), ("Gode man för Ylvi Brennecke", "Brennecke"),
+                        ("Betreuung für Anna Lindqvist", "Lindqvist"), ("Recept för Erik Berg", "Berg"),
+                        ("sjukhusbesök hos anna", "anna"), ("krankenbesuch bei erik berg", "berg")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Betreuung für Senioren Zuhause", "Recept för Kanelbullar", "Test results for Build Pipeline",
+                  "Hospital visit Policy Update", "Krankenbesuch bei Oma"):
+        for out in _both(title):
+            assert out == title, out

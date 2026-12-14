@@ -400,7 +400,7 @@ _GREETING_NAME_CUE = re.compile(
     r"get\s+well(?:\s+soon)?|krya\s+på\s+dig|gute\s+besserung|bon\s+rétablissement|que\s+te\s+mejores|"
     r"(?:my\s+|our\s+|sincere\s+|deepest\s+)?condolences(?:\s+to)?|kondoleanser(?:\s+till)?|beileid(?:\s+an)?|"
     r"farewell|good\s+luck|lycka\s+till|viel\s+glück|bonne\s+chance|herzlichen\s+glückwunsch|"
-    r"välkommen|hej|hejsan|hello|hi|hey|dear|welcome|ciao|salve|cześć|witaj|olá|ola|oi|hoi|goedemorgen|buongiorno|bom\s+dia|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|cher|chère|hola|querido|querida|estimado|estimada|beste)))"
+    r"välkommen|willkommen|hej|hejsan|hello|hi|hey|dear|welcome|ciao|salve|cześć|witaj|olá|ola|oi|hoi|goedemorgen|buongiorno|bom\s+dia|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|cher|chère|hola|querido|querida|estimado|estimada|beste)))"
     r"[ \t]*[,!]?\s+@?(?:(?:Herr|Frau|Fru|Mr|Mrs|Ms|Dr|Prof|Monsieur|Madame|Señor|Señora)\.?[ \t]+)?"
     r"([A-ZÅÄÖ][a-zåäö]{2,40}(?:[ \t]+[A-ZÅÄÖ][a-zåäö]{2,40}(?=[ \t]*(?:[!,.?:;]|$|to\s+the\b|till\s+)))?)(?=[\s!,.?:;]|$)"
 )
@@ -455,7 +455,7 @@ _THANKS_FULL_NAME_CUE = re.compile(
     r"(?i:(?<!\w)(?:thanks|thank\s+you|many\s+thanks|tack(?:\s+så\s+mycket|\s+för\s+senast|\s+för\s+idag)?|"
     r"danke(?:\s+schön|\s+für\s+heute)?|vielen\s+dank|merci|"
     r"gracias|grazie|good\s+(?:morning|afternoon|evening)|god\s+(?:morgon|kväll|eftermiddag)|guten\s+(?:morgen|tag|abend)|"
-    r"congrats|congratulations|grattis|glückwunsch))"
+    r"congrats|congratulations|grattis|glückwunsch)(?:[ \t]+(?:to|till|an))?)"
     r"[ \t]*[,!]?[ \t]+([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40}[ \t]+[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40})"
     r"(?=[ \t]*(?:[!,.?:;]|$|(?i:for|för|für|on|på|zu)\b))"
 )
@@ -610,7 +610,7 @@ _SINGLE_HEALTH_NAME = re.compile(
 _TITLE_WISH = re.compile(r"[ \t]*(?:Happy[ \t]+Birthday|Get[ \t]+Well(?:[ \t]+Soon)?|Farewell|Good[ \t]+Luck)\b")
 _GENERIC_GREETING = frozenset(
     "mom mum dad mama mamma papa pappa mommy mummy daddy opa oma omi opi mutti vati grandma grandpa granny grandad granddad nana nan uncle aunt auntie onkel tante mormor morfar farmor farfar moster faster morbror farbror mate mates pal pals dude bro diary sir sirs madam madame sweetheart hun colleague colleagues babe baby honey sweetie darling älskling schatz too forever moon aboard "
-    "alla all back everyone everybody team world there kollegor vänner tillbaka welt mundo monde världen verden wereld google siri alexa cortana jude folks guys kollegen kolleginnen leute freunde amigos amigas todos todas tous collègues alle iedereen allemaal zusammen grüße grüsse gruß gruss kundtjänst kundservice kundendienst kundenservice kundsupport helpdesk servicedesk bye goodbye tschüss tschüs please come "
+    "alla all back zuhause daheim hemma hem home bei beim im zum zur auf everyone everybody team world there kollegor vänner tillbaka welt mundo monde världen verden wereld google siri alexa cortana jude folks guys kollegen kolleginnen leute freunde amigos amigas todos todas tous collègues alle iedereen allemaal zusammen grüße grüsse gruß gruss kundtjänst kundservice kundendienst kundenservice kundsupport helpdesk servicedesk bye goodbye tschüss tschüs please come "
     # Birthday and congratulation wishes also go to parties, countries and teams.
     "party parties celebration cake sverige sweden norge norway danmark denmark suomi finland deutschland "
     "germany france españa spain winners winner graduates class song songs card cards gift gifts wishes video "
@@ -892,9 +892,19 @@ def redact_explicit_person_cues(
         # "Hallo Herr PERSON_…": the title is not the name.
         if first in _GENERIC_GREETING or first in _GREETING_TITLES:
             return match.group(0)
+        lead = match.group(0)[: match.start(1) - match.start()]
+        # "Welcome Berlin", "Välkommen Stockholm": a lone city after a welcome
+        # greets a place, unless the word is a listed given name ("Welcome Austin!").
+        # "Hi Berlin team" greets an office.
+        if (" " not in match.group(1) and not _listed_given_name(match.group(1))
+                and (re.match(r"(?i)[ \t]*(?:welcome|välkommen|willkommen)\b", lead)
+                     or re.match(r"(?i)[ \t]+(?:team|teamet|office|kontoret|büro|crew|folks|colleagues|kollegen|kollegor)\b",
+                                 text[match.end():]))):
+            from server.contextual_redaction import _CITY_SURNAMES
+            if first in _CITY_SURNAMES:
+                return match.group(0)
         # A title-cased "Happy Birthday Song" names a thing; a wish to a
         # person written in title case ends with punctuation.
-        lead = match.group(0)[: match.start(1) - match.start()]
         if (_TITLE_WISH.match(lead) and not re.match(r"[ \t]*[!,.]", text[match.end():])
                 and not _listed_given_name(match.group(1).split()[0])):
             return match.group(0)
