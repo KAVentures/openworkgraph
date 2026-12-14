@@ -191,6 +191,8 @@ _LOWER_CUE_PAIR = re.compile(
     r"(?:holiday|vacation)\s+with|(?:urlaub|ferien)\s+mit|semester\s+med|hemma\s+hos|(?:sleepover|övernattning|übernachtung)\s+(?:at|hos|bei)|"
     # Hospital visits: "krankenbesuch bei erik", "sjukhusbesök hos anna".
     r"krankenbesuch\s+bei|sjukhusbesök\s+hos|hospital\s+visit\s+(?:to|with)|"
+    # Errands for someone: "barnvakt hos anna", "borrowed from erik", "flytthjälp till anna".
+    r"babysitting\s+for|barnvakt\s+(?:hos|åt)|babysitten\s+bei|hundvakt\s+åt|flytthjälp\s+(?:till|åt|hos)|umzugshilfe\s+(?:für|bei)|borrowed\s+from|lent\s+to|lånat\s+av|utlånad\s+till|ausgeliehen\s+von|verliehen\s+an|skjuts\s+(?:med|från)|"
     # Memorials, condolences and get-well wishes: "rip erik", "beileid an anna", "krya på dig erik".
     r"(?:zum\s+)?gedenken\s+an|dödsruna|prayers\s+for|thinking\s+of|rip|r\.i\.p\.?|vila\s+i\s+frid|ruhe\s+in\s+frieden|"
     r"condolences\s+to|beileid\s+an|kondoleans(?:er)?\s+till|krya\s+på\s+dig|get\s+well\s+soon|gute\s+besserung|"

@@ -9567,3 +9567,16 @@ def test_hospital_visit_and_care_titles_hide_the_person():
                   "Hospital visit Policy Update", "Krankenbesuch bei Oma"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_errand_titles_hide_the_person():
+    for title, name in (("Babysitting for Ylvi Brennecke", "Brennecke"), ("Umzugshilfe für Quirin Habermehl", "Habermehl"),
+                        ("Hundvakt åt Ylvi Brennecke", "Brennecke"), ("Lift from Quirin Habermehl", "Habermehl"),
+                        ("Lånat av Ylvi Brennecke", "Brennecke"), ("Verliehen an Quirin Habermehl", "Habermehl"),
+                        ("barnvakt hos anna", "anna"), ("borrowed from erik berg", "berg")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Borrowed from Stadtbibliothek Köln", "Lånat av Biblioteket Malmö", "Skjuts med Uber",
+                  "Babysitting for Dummies", "Lift from Ground Floor", "borrowed from the library"):
+        for out in _both(title):
+            assert out == title, out
