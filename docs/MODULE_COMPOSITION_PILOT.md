@@ -207,3 +207,19 @@ is disabled. These are explicit local HTTP dependencies, not an exhaustive
 Python import graph or an authorization contract. The channel transport
 itself cannot be disabled by this pilot, and no existing producer is
 stopped or reconfigured automatically.
+
+## Procurement transport and workforce boundaries
+
+The local procurement surface is now composed from three separately owned
+routers: exact-revision review/journal operations, write-only monitoring
+producer intake and workforce governance. They share the original bounded
+envelope reader and dashboard-session guard without importing another
+feature's router. Existing URLs, operation names, authorization and data
+stores are unchanged. Producer authentication still precedes body parsing
+and browser-origin requests are refused. Workforce exchanges still require
+an explicit dashboard operator, and existing deletion/revocation controls
+remain available. The manifest declares the review surface's dependency on
+producer transport. None of these three surfaces is disableable yet:
+retained controls and the process catalog's shared UI require further
+separation. No scheduled review, producer grant or consent is changed by
+the refactor.

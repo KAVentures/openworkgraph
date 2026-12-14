@@ -11,8 +11,12 @@ import json
 from copy import deepcopy
 from pathlib import Path
 from fastapi.testclient import TestClient
-from server.secure_app import app
+from server.secure_app import app, _module_registry
 from server import local_auth,db
+assert _module_registry.owner("POST", "/v1/process-catalog/procurement/{operation}") == "agent-procurement"
+assert _module_registry.owner("POST", "/v1/process-catalog/procurement-producer/ingest") == "procurement-producer"
+assert _module_registry.owner("POST", "/v1/process-catalog/procurement-workforce/exchange/{action}") == "procurement-workforce"
+assert _module_registry.owner("GET", "/v1/process-catalog/procurement-workforce/overview") == "procurement-workforce"
 from test_process_shadow_review import generated_report,model
 from shared.agent_procurement import digest
 with TestClient(app) as client:

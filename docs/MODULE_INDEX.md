@@ -125,7 +125,35 @@ Regenerate: `python -m server.module_registry --write`.
 - Auxiliary static routes: none inventoried
 - Dashboard mount: not inventoried
 - Local startup disable: not yet supported
-- Requires enabled modules: none declared
+- Requires enabled modules: procurement-producer
 - Documentation: [docs/AGENT_PROCUREMENT.md](../docs/AGENT_PROCUREMENT.md), [docs/AGENT_PROCUREMENT_HTTP.md](../docs/AGENT_PROCUREMENT_HTTP.md)
 - Tests: [tests/test_agent_procurement_routes.py](../tests/test_agent_procurement_routes.py)
+- MCP tools: none owned in this slice
+
+## Procurement monitoring producer transport
+
+- Key: `procurement-producer`
+- Routers: server.agent_procurement_producer_routes
+- Dashboard assets: not inventoried
+- Dashboard script: not inventoried
+- Auxiliary static routes: none inventoried
+- Dashboard mount: not inventoried
+- Local startup disable: not yet supported
+- Requires enabled modules: none declared
+- Documentation: [docs/AGENT_PROCUREMENT_HTTP.md](../docs/AGENT_PROCUREMENT_HTTP.md)
+- Tests: [tests/test_agent_procurement_monitor_telemetry.py](../tests/test_agent_procurement_monitor_telemetry.py), [tests/test_agent_procurement_routes.py](../tests/test_agent_procurement_routes.py)
+- MCP tools: none owned in this slice
+
+## Procurement workforce governance
+
+- Key: `procurement-workforce`
+- Routers: server.agent_procurement_workforce_routes
+- Dashboard assets: not inventoried
+- Dashboard script: not inventoried
+- Auxiliary static routes: none inventoried
+- Dashboard mount: not inventoried
+- Local startup disable: not yet supported
+- Requires enabled modules: none declared
+- Documentation: [docs/AGENT_PROCUREMENT_HTTP.md](../docs/AGENT_PROCUREMENT_HTTP.md)
+- Tests: [tests/test_agent_procurement_routes.py](../tests/test_agent_procurement_routes.py), [tests/test_agent_procurement_workforce_exchange.py](../tests/test_agent_procurement_workforce_exchange.py)
 - MCP tools: none owned in this slice

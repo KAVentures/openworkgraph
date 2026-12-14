@@ -1,7 +1,6 @@
 """Local, ephemeral agent procurement reviews of exact saved process revisions."""
 from __future__ import annotations
 
-import json
 import sqlite3
 from typing import Literal
 
@@ -21,57 +20,15 @@ from shared import agent_procurement_router_monitor as monitor
 from . import agent_procurement_deployment as deployment
 from . import agent_procurement_monitor_journal as journal
 from . import agent_procurement_monitor_telemetry as telemetry
-from . import agent_procurement_workforce_overview as workforce
-from . import agent_procurement_workforce_allocation as allocation
 from . import agent_procurement_finance as finance
 from . import agent_procurement_corroboration as corroboration
 from . import agent_procurement_source_outcome as source_outcome
 from . import agent_procurement_source_finance as source_finance
-from . import agent_procurement_workforce_exchange as exchange
-from . import agent_procurement_workforce_signing as signing
-from . import agent_procurement_workforce_trust as trust
-from . import agent_procurement_workforce_inbox as inbox
-from . import agent_procurement_workforce_dossier as dossier
-from . import agent_procurement_workforce_audit_review as audit_review
-from . import agent_procurement_workforce_remediation as remediation
-from . import agent_procurement_workforce_remediation_tickets as remediation_tickets
-from . import agent_procurement_workforce_jira_handoff as jira_handoff
 from . import agent_procurement_monitor_schedule as monitor_schedule
-from .local_auth import dashboard_session_valid
+from .agent_procurement_http import _envelope, _require_dashboard
 from .local_process_catalog import catalog
 
 router = APIRouter()
-# Two 8 MiB input documents plus JSON string escaping. Limit the incoming
-# stream and separately enforce each decoded document's original byte limit.
-MAX_ENVELOPE = 2 * single.MAX_BYTES * 2 + 65536
-
-
-def _require_dashboard(request):
-    auth = str(request.headers.get("authorization") or "")
-    if not auth.lower().startswith("owg-session ") or not dashboard_session_valid(auth[len("owg-session "):].strip()):
-        raise HTTPException(403, "Local dashboard session required for agent procurement")
-
-
-async def _envelope(request, max_bytes=MAX_ENVELOPE):
-    if str(request.headers.get("content-type") or "").split(";")[0].strip().lower() != "application/json":
-        raise HTTPException(415, "Procurement request must be JSON")
-    body=bytearray()
-    async for part in request.stream():
-        if len(body)+len(part)>max_bytes:
-            raise HTTPException(413, "Procurement request exceeds the supported size")
-        body.extend(part)
-    def unique(pairs):
-        out={}
-        for key,value in pairs:
-            if key in out:raise ValueError("duplicate key")
-            out[key]=value
-        return out
-    def invalid(_):
-        raise ValueError("nonfinite number")
-    try:
-        return json.loads(body,object_pairs_hook=unique,parse_constant=invalid)
-    except (ValueError,UnicodeError,RecursionError):
-        raise HTTPException(422,"Invalid procurement request JSON") from None
 
 
 def _inspect(operation, workflow_id, revision, payload):
@@ -188,90 +145,3 @@ async def inspect_procurement(request: Request, operation: Literal["compare","fr
     _require_dashboard(request)
     result=await run_in_threadpool(_inspect,operation,workflow_id,revision,payload)
     return JSONResponse(result,headers={"Cache-Control":"no-store"})
-
-
-@router.post("/v1/process-catalog/procurement-producer/ingest")
-async def ingest_monitor_producer(request: Request):
-    # Separate write-only capability, never accepted by dashboard or MCP.
-    try:
-        if request.headers.get("origin"):
-            raise HTTPException(403,"Native producer requests only")
-        credential=await run_in_threadpool(telemetry.authenticate,request.headers.get("authorization"))
-        payload=await _envelope(request,max_bytes=512*1024)
-        result=await run_in_threadpool(telemetry.ingest,credential,payload)
-        return JSONResponse(result,headers={"Cache-Control":"no-store"})
-    except journal.JournalError as exc:
-        raise HTTPException(exc.status,str(exc)) from None
-    except sqlite3.Error:
-        raise HTTPException(503,"Local procurement storage temporarily unavailable") from None
-    except (ValueError,TypeError,KeyError,RecursionError,OverflowError):
-        raise HTTPException(422,"Invalid monitoring producer evidence") from None
-
-
-@router.get("/v1/process-catalog/procurement-workforce/overview")
-async def workforce_overview(request: Request):
-    _require_dashboard(request)
-    try:
-        result=await run_in_threadpool(workforce.overview)
-        return JSONResponse(result,headers={"Cache-Control":"no-store"})
-    except journal.JournalError as exc:
-        raise HTTPException(exc.status,str(exc)) from None
-    except (sqlite3.Error,ValueError,TypeError,KeyError,RecursionError,OverflowError):
-        raise HTTPException(503,"Local workforce monitoring overview unavailable") from None
-
-
-@router.post("/v1/process-catalog/procurement-workforce/allocation")
-async def workforce_allocation(request: Request):
-    _require_dashboard(request)
-    payload=await _envelope(request)
-    _require_dashboard(request)
-    try:
-        if not isinstance(payload,dict) or set(payload)!={"document"} or not isinstance(payload["document"],str):
-            raise ValueError("exact JSON-text document required")
-        result=await run_in_threadpool(lambda:allocation.assess(single.loads(payload["document"])))
-        return JSONResponse(result,headers={"Cache-Control":"no-store"})
-    except LookupError:
-        raise HTTPException(404,"Saved process revision not found") from None
-    except sqlite3.Error:
-        raise HTTPException(503,"Local procurement storage temporarily unavailable") from None
-    except (ValueError,TypeError,KeyError,RecursionError,OverflowError):
-        raise HTTPException(422,"Invalid, stale, overlapping or oversized workforce allocation evidence") from None
-
-
-@router.post("/v1/process-catalog/procurement-workforce/exchange/{action}")
-async def workforce_exchange(request: Request,action: Literal["export","review","identity","signed-export","signed-review","trust-status","trust-configure","registered-review","inbox-status","inbox-admit","inbox-review","inbox-forget","inbox-retire","inbox-dossier","audit-verify","audit-timeline","audit-triage","audit-reconcile","remediation-create","remediation-list","remediation-status","remediation-change","remediation-forget","remediation-continuity-preview","remediation-continuity-carry","remediation-ticket-status","remediation-ticket-bind","remediation-ticket-check","remediation-jira-preview","remediation-jira-dispatch","remediation-jira-status"]):
-    _require_dashboard(request)
-    if str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower()=="ai":
-        raise HTTPException(403,"Exchange requires explicit dashboard operator")
-    payload=await _envelope(request)
-    _require_dashboard(request)
-    try:
-        if not isinstance(payload,dict) or set(payload)!={"document"} or not isinstance(payload["document"],str):
-            raise ValueError("exact JSON-text document required")
-        document=single.loads(payload["document"])
-        fn={"export":exchange.export,"review":exchange.review,"identity":signing.identity,
-            "signed-export":signing.signed_export,"signed-review":signing.signed_review,
-            "trust-status":trust.status,"trust-configure":trust.configure,"registered-review":trust.review,"inbox-status":inbox.status,
-            "inbox-admit":inbox.admit,"inbox-review":inbox.review,"inbox-forget":inbox.forget,"inbox-retire":inbox.retire,"inbox-dossier":dossier.freeze_inbox,
-            "audit-verify":audit_review.verify,"audit-timeline":audit_review.review_timeline,
-            "audit-triage":audit_review.record_triage,
-            "audit-reconcile":audit_review.reconcile_receipts,
-            "remediation-create":audit_review.create_remediation,"remediation-list":remediation.list_registers,
-            "remediation-status":remediation.status,"remediation-change":remediation.change,
-            "remediation-forget":remediation.forget,
-            "remediation-continuity-preview":audit_review.preview_continuity,
-            "remediation-continuity-carry":audit_review.carry_continuity,
-            "remediation-ticket-status":remediation_tickets.status,
-            "remediation-ticket-bind":remediation_tickets.bind,
-            "remediation-ticket-check":remediation_tickets.check,
-            "remediation-jira-preview":jira_handoff.preview,
-            "remediation-jira-dispatch":jira_handoff.dispatch,
-            "remediation-jira-status":jira_handoff.status}[action]
-        result=await run_in_threadpool(fn,document)
-        return JSONResponse(result,headers={"Cache-Control":"no-store"})
-    except journal.JournalError as exc:
-        raise HTTPException(exc.status,str(exc)) from None
-    except sqlite3.Error:
-        raise HTTPException(503,"Local workforce evidence unavailable") from None
-    except (ValueError,TypeError,KeyError,RecursionError,OverflowError):
-        raise HTTPException(422,"Invalid or incompatible workforce exchange evidence") from None

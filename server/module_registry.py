@@ -138,6 +138,21 @@ MANIFESTS = (
         (),
         ("docs/AGENT_PROCUREMENT.md", "docs/AGENT_PROCUREMENT_HTTP.md"),
         ("tests/test_agent_procurement_routes.py",),
+        requires_enabled=("procurement-producer",),
+    ),
+    ModuleManifest(
+        "procurement-producer", "Procurement monitoring producer transport",
+        ("server.agent_procurement_producer_routes",),
+        (),
+        ("docs/AGENT_PROCUREMENT_HTTP.md",),
+        ("tests/test_agent_procurement_monitor_telemetry.py", "tests/test_agent_procurement_routes.py"),
+    ),
+    ModuleManifest(
+        "procurement-workforce", "Procurement workforce governance",
+        ("server.agent_procurement_workforce_routes",),
+        (),
+        ("docs/AGENT_PROCUREMENT_HTTP.md",),
+        ("tests/test_agent_procurement_routes.py", "tests/test_agent_procurement_workforce_exchange.py"),
     ),
 )
 

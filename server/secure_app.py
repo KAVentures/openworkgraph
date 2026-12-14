@@ -867,6 +867,10 @@ from .process_pdd_routes import router as _process_pdd_router  # noqa: E402
 app.include_router(_process_pdd_router)
 from .agent_procurement_routes import router as _agent_procurement_router  # noqa: E402
 app.include_router(_module_registry.claim("agent-procurement", "server.agent_procurement_routes", _agent_procurement_router))
+from .agent_procurement_producer_routes import router as _procurement_producer_router  # noqa: E402
+app.include_router(_module_registry.claim("procurement-producer", "server.agent_procurement_producer_routes", _procurement_producer_router))
+from .agent_procurement_workforce_routes import router as _procurement_workforce_router  # noqa: E402
+app.include_router(_module_registry.claim("procurement-workforce", "server.agent_procurement_workforce_routes", _procurement_workforce_router))
 from .automation_pipeline_routes import router as _automation_pipeline_router  # noqa: E402
 app.include_router(_module_registry.claim("automation-pipeline", "server.automation_pipeline_routes", _automation_pipeline_router))
 from .review_choice_routes import router as _review_choice_router  # noqa: E402
