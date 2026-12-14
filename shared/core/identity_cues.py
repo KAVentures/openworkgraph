@@ -402,7 +402,8 @@ _GREETING_NAME_CUE = re.compile(
     r"farewell|good\s+luck|lycka\s+till|viel\s+glück|bonne\s+chance|herzlichen\s+glückwunsch|"
     r"välkommen|willkommen|hej|hejsan|hello|hi|hey|dear|welcome|ciao|salve|cześć|witaj|olá|ola|oi|hoi|goedemorgen|buongiorno|bom\s+dia|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|cher|chère|hola|querido|querida|estimado|estimada|beste)))"
     r"[ \t]*[,!]?\s+@?(?:(?:Herr|Frau|Fru|Mr|Mrs|Ms|Dr|Prof|Monsieur|Madame|Señor|Señora)\.?[ \t]+)?"
-    r"([A-ZÅÄÖ][a-zåäö]{2,40}(?:[ \t]+[A-ZÅÄÖ][a-zåäö]{2,40}(?=[ \t]*(?:[!,.?:;]|$|to\s+the\b|till\s+)))?)(?=[\s!,.?:;]|$)"
+    r"([A-ZÅÄÖ][a-zåäö]{2,40}(?:(?:[ \t]+(?:van|von|de|del|der|den|da|du|di|la|le|ter|ten|af|av|zu)){0,3}"
+    r"[ \t]+[A-ZÅÄÖ][a-zåäö]{2,40}(?=[ \t]*(?:[!,.?:;]|$|to\s+the\b|till\s+)))?)(?=[\s!,.?:;]|$)"
 )
 def _listed_given_name(word: str) -> bool:
     """A listed given name ("Get Well Soon Erik") is a person even in a title-cased wish."""
@@ -456,7 +457,9 @@ _THANKS_FULL_NAME_CUE = re.compile(
     r"danke(?:\s+schön|\s+für\s+heute)?|vielen\s+dank|merci|"
     r"gracias|grazie|good\s+(?:morning|afternoon|evening)|god\s+(?:morgon|kväll|eftermiddag)|guten\s+(?:morgen|tag|abend)|"
     r"congrats|congratulations|grattis|glückwunsch)(?:[ \t]+(?:to|till|an))?)"
-    r"[ \t]*[,!]?[ \t]+([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40}[ \t]+[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40})"
+    r"[ \t]*[,!]?[ \t]+([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40}"
+    # A surname particle may sit between: "Thanks Quirin van Habermehl!".
+    r"(?:[ \t]+(?:van|von|de|del|der|den|da|du|di|la|le|ter|ten|af|av|zu)){0,3}[ \t]+[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40})"
     r"(?=[ \t]*(?:[!,.?:;]|$|(?i:for|för|für|on|på|zu)\b))"
 )
 # A single first name with an absence or health reason: "Ylvi (sick)",
@@ -976,7 +979,7 @@ def redact_explicit_person_cues(
         name = match.group(1)
         if _UNIT_NAME_RE.search(name) or any(
                 w.casefold() in blocked() or w.casefold() in _GENERIC_GREETING or w.casefold() in _MEETING_TOPIC_WORDS
-                for w in name.split()):
+                for w in name.split() if w[:1].isupper()):
             return match.group(0)
         return match.group(0)[:match.start(1) - match.start()] + person_token(name)
 

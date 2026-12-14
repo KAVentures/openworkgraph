@@ -1549,6 +1549,33 @@ _HONORIFIC_PARTICLE_RE = re.compile(
     r"(?P<name>(?:(?:van|von|de|del|della|der|den|da|das|dos|du|di|la|le|ter|ten|af|av|zu)\s+){1,3}"
     r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿ'’-]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿ'’-]+)?)(?![\w])"
 )
+def _sub_rescanning(pattern: re.Pattern[str], repl, text: str, group: str) -> str:
+    """Like pattern.sub, but a rejected match is retried from just after its first word.
+
+    "Dear Anna von Berg" first matches from "Dear"; a plain sub would skip the
+    whole span and never try "Anna von Berg".
+    """
+    out: list[str] = []
+    pos = keep = 0
+    while True:
+        m = pattern.search(text, pos)
+        if not m:
+            break
+        replacement = repl(m)
+        if replacement == m.group(0):
+            pos = m.end(group)
+            continue
+        out.append(text[keep:m.start()])
+        out.append(replacement)
+        keep = pos = m.end()
+    out.append(text[keep:])
+    return "".join(out)
+
+
+_GREETING_BEFORE_HONORIFIC_RE = re.compile(
+    r"(?i)(?:^|[\s,(])(?:hallo|hej|hejsan|hi|hello|hey|dear|liebe|lieber|sehr\s+geehrte[rn]?|kära|käre|moin|servus|"
+    r"grüezi|guten\s+(?:tag|morgen|abend)|god\s+(?:morgon|dag)|termin|anruf|besuch)\s*,?\s*$"
+)
 _SLASH_SIGNOFF_RE = re.compile(r"(?P<lead>(?:^|(?<=[\s,]))\s*)/(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿ]+)(?=[ \t]*(?:\n|$))")
 # "Vitamin D. Brown rice", "Plan B. Smith": a capitalised word directly before
 # the initial makes it part of a product/plan name, not a person's initial.
@@ -2833,7 +2860,7 @@ class Detector:
                 return self.person_token(m.group(0))
             return m.group(0)
 
-        out = _PARTICLE_NAME_RE.sub(particle_name, out)
+        out = _sub_rescanning(_PARTICLE_NAME_RE, particle_name, out, "first")
         if " Bey" in out or " Han" in out:
             out = _TURKISH_HONORIFIC_RE.sub(hr_name, out)
         if " ile " in out:
@@ -3045,9 +3072,17 @@ class Detector:
             lambda m: self.person_token(f"{m.group(1).capitalize()} {m.group(2).capitalize()}")
             if self._first(m.group(1).capitalize()) and self._surname(m.group(2).capitalize()) else m.group(0), out)
         if _PARTICLE_HINT_RE.search(out):
-            out = _HONORIFIC_PARTICLE_RE.sub(
-                lambda m: m.group(0) if _CAPITALISED_BEFORE_RE.search(m.string[max(0, m.start() - 40):m.start()])
-                else m.group("honorific") + self.person_token(m.group("name")), out)
+            def honorific_particle(m: re.Match[str]) -> str:
+                before = m.string[max(0, m.start() - 40):m.start()]
+                # A capitalised word before usually makes a product name, but a
+                # greeting or a person cue does not: "Hallo Frau von Brennecke",
+                # "Termin Herr van Habermehl".
+                if _CAPITALISED_BEFORE_RE.search(before) and not (
+                        _GREETING_BEFORE_HONORIFIC_RE.search(before) or _STRONG_CUE_RE.search(before)):
+                    return m.group(0)
+                return m.group("honorific") + self.person_token(m.group("name"))
+
+            out = _HONORIFIC_PARTICLE_RE.sub(honorific_particle, out)
         def initial_and_surname(m: re.Match[str]) -> str:
             before = m.string[max(0, m.start() - 60):m.start()]
             surname = m.group("surname")

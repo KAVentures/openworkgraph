@@ -9662,3 +9662,14 @@ def test_lowercase_particle_names_hide_known_people_in_both_redactors():
     for title in ("trip with everyone to berlin", "chat with the team"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_greeted_particle_names_stay_whole():
+    for title, name in (("Dear Anna von Berg,", "Berg"), ("Hej Ylvi von Brennecke,", "Brennecke"),
+                        ("Grattis Quirin af Habermehl!", "Habermehl"), ("Thanks Quirin van Habermehl!", "Habermehl"),
+                        ("Hallo Frau von Brennecke", "Brennecke"), ("Liebe Frau von Brennecke", "Brennecke")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Hej Haus der Kunst", "Visit Museum van Gogh", "Vitamin D. Brown", "Pizza Frau von Holle"):
+        for out in _both(title):
+            assert out == title, out
