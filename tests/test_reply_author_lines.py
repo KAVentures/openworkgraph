@@ -9877,3 +9877,13 @@ def test_german_and_swedish_talk_and_chase_verbs_hide_names():
     for title in ("Sprechen mit Vertrieb", "Kontakta Kundtjänst", "Kontaktieren Sie Uns", "Reden mit Kunden"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_race_bibs_results_and_personal_training_hide_the_athlete():
+    for title in ("Startnummer: Ylvi Brennecke", "Race results - Quirin Habermehl", "Personal trainer Ylvi Brennecke",
+                  "PT med Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Startnummer Abholen Berlin", "Race results Boston Marathon", "Personal trainer Near Me", "PT with Team"):
+        for out in _both(title):
+            assert out == title, out

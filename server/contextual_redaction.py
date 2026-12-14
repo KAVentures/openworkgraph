@@ -203,6 +203,8 @@ STRONG_CUES = (
     # Memorials: "Zum Gedenken an Ylvi Brennecke", "Dödsruna Quirin Habermehl".
     r"(?:zum\s+)?gedenken\s+an|dödsruna|"
     # Hen and stag parties, baby showers and housewarmings: "Möhippa för Ylvi Brennecke", "Einweihungsparty bei Quirin Habermehl".
+    # Personal training sessions: "PT med Ylvi Brennecke".
+    r"pt\s+(?:med|mit|with)|"
     # Talking to and chasing one person: "Sprechen mit Quirin Habermehl", "Nachfassen bei Ylvi Brennecke", "Kontakta Quirin Habermehl".
     r"(?:sprechen|reden|telefonieren)\s+mit|nachfassen\s+bei|nachhaken\s+bei|kontakta|kontaktieren\s*:?|"
     # Gifts for one person: "Present åt Ylvi Brennecke", "Weihnachtsgeschenk für Quirin Habermehl".
@@ -1217,6 +1219,8 @@ _HR_DOCS = (
     # Tenancy handovers: "Schlüsselübergabe Ylvi Brennecke", "Move-in inspection - Quirin Habermehl".
     r"schlüsselübergabe|nyckelöverlämning|key\s+handover|move-?(?:in|out)\s+inspection|einzugsprotokoll|auszugsprotokoll|"
     r"übergabeprotokoll|inflyttningsbesiktning|utflyttningsbesiktning|"
+    # Race bibs, results and personal training of one athlete: "Startnummer: Ylvi Brennecke", "Personal trainer Quirin Habermehl".
+    r"startnummer(?=\s*[-–—:|]|\s+(?:für|för|for)\s)|race\s+results|personal\s+trainer|"
     # A child's school start, registrations, camps and lessons: "Einschulung Quirin Habermehl", "Ridlektion Ylvi Brennecke".
     r"einschulung|skolstart|(?:kita|schul|kindergarten|vereins?|\w{2,20}verein)[-\s]?anmeldung|skolanmälan|förskoleanmälan|"
     r"sommerlager|ferienlager|sommarläger|summer\s+camp(?:\s+registration)?|camp\s+registration|"
