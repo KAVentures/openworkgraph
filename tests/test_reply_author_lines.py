@@ -9949,3 +9949,14 @@ def test_hired_professionals_hide_the_name():
                   "Landlord - Rent Increase Letter", "Photographer - Portfolio Website"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_mentors_barbers_and_teacher_meetings_hide_the_name():
+    for title in ("Mentor - Quirin Habermehl", "Hairdresser - Ylvi Brennecke", "Barber: Quirin Habermehl",
+                  "Teacher meeting - Quirin Habermehl", "Parent-teacher conference - Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Mentor Graphics Release Notes", "Barber Shop Quartet", "Teacher meeting - Agenda",
+                  "Barber - Price List"):
+        for out in _both(title):
+            assert out == title, out
