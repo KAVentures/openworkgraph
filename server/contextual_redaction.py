@@ -177,7 +177,7 @@ HONORIFICS = (
     r"(?:Ing|Avv|Arch|Geom|Egr|Lic|Licda|Dña|Dra|Mag|Mgr|PhDr|RNDr|MUDr|JUDr|Ph\.D)\.|"
     r"(?:Dr|Doktor|Mr|Mrs|Ms|Mx|Miss|Prof|Professor|Fru|Fröken|Herr|Herrn|Frau|Sir|Madam|Dame|"
     r"Mme|Mlle|Madame|Mademoiselle|Monsieur|Sr|Sra|Srta|Señor|Señora|Señorita|Doña|"
-    r"Sig|Signor|Signora|Dott|Dottssa|Mevr|Mevrouw|Dhr|Meneer|Sra|Snr|Srª|M(?=\.\s)|MM(?=\.\s)|"
+    r"Sig|Signor|Signora|Dott|Dottssa|Mevr|Mevrouw|Dhr|Meneer|Sra|Snr|Srª|M(?=\.\s)|MM(?=\.\s)|Hr(?=\.\s)|"
     # Polish and Czech forms of address: "Szanowny Panie Quirin Habermehl", "Vážený pane Habermehl".
     r"Panie|Pani|Pane|pane|Paní|paní)\.?)"
 )

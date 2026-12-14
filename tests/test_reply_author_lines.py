@@ -9820,3 +9820,11 @@ def test_refunds_and_handovers_hide_the_person():
                   "Mieter Strom Tarif", "Übergabeprotokoll Wohnung Berlin"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_hr_abbreviation_hides_the_surname_but_friday_stays():
+    for out in _both("Hr. Habermehl Rückruf"):
+        assert "Habermehl" not in out, out
+    for title in ("Mo. Di. Fr. Training", "Fr. Termin Zahnarzt", "HR. Department"):
+        for out in _both(title):
+            assert out == title, out
