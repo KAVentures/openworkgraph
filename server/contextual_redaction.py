@@ -1208,6 +1208,10 @@ _HR_DOCS = (
     r"entlass(?:ungs)?brief|(?:röntgen|mrt|ct)?-?befund|pflegegrad|pflegegutachten|pflegeantrag|reha-?antrag|therapiebericht|physio|laborwerte|laborbefund|blutwerte|blutbild|blodprov|(?:doctor(?:'s)?|dentist|gp)\s+appointment|laborergebnis(?:se)?|labbsvar|zahnarzttermin|termin\s+(?:beim\s+)?zahnarzt|tandläkartid|tandläkarbesök|physiotherapie|sjukgymnastik|fysioterapi|ergotherapie|logopädie|psychotherapie|psykoterapi|patientenakte|überweisung(?=\s+für\s)\s+für|"
     r"testamente|testament|divorce|skilsmässa|scheidung|custody\s+agreement|vårdnadsavtal|bodelning|"
     r"prenup|prenuptial\s+agreement|äktenskapsförord|ehevertrag|"
+    # A child's school start, registrations, camps and lessons: "Einschulung Quirin Habermehl", "Ridlektion Ylvi Brennecke".
+    r"einschulung|skolstart|(?:kita|schul|kindergarten|vereins?|\w{2,20}verein)[-\s]?anmeldung|skolanmälan|förskoleanmälan|"
+    r"sommerlager|ferienlager|sommarläger|summer\s+camp(?:\s+registration)?|camp\s+registration|"
+    r"reitstunde|ridlektion|schwimmkurs|swim(?:ming)?\s+lessons?|recital|klavierabend|"
     # Travel documents issued to one traveller.
     r"boarding\s+pass|boardingkort|bordkarte|carte\s+d'embarquement|tarjeta\s+de\s+embarque|e-?ticket|"
     r"(?:flight\s+|travel\s+)?itinerary|resplan|reiseplan|check-?in|incheckning|"

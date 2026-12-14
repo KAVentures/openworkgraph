@@ -9797,3 +9797,15 @@ def test_travel_bookings_hide_the_traveller_not_the_destination():
                   "Boarding pass - San Francisco", "ESTA Official Site", "Hyrbil Arlanda Billig"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_child_activities_hide_the_child():
+    for title in ("Einschulung Quirin Habermehl", "Skolstart Ylvi Brennecke", "Kita Anmeldung Quirin Habermehl",
+                  "Sommerlager Ylvi Brennecke", "Ridlektion Quirin Habermehl", "Piano recital Ylvi Brennecke",
+                  "Fußballverein Anmeldung Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Anmeldung Wohnsitz Berlin", "Kita Anmeldung München", "Swim lessons near me",
+                  "Recital Hall Seattle", "Einschulung Geschenke Ideen"):
+        for out in _both(title):
+            assert out == title, out
