@@ -203,6 +203,8 @@ STRONG_CUES = (
     # Memorials: "Zum Gedenken an Ylvi Brennecke", "Dödsruna Quirin Habermehl".
     r"(?:zum\s+)?gedenken\s+an|dödsruna|"
     # Hen and stag parties, baby showers and housewarmings: "Möhippa för Ylvi Brennecke", "Einweihungsparty bei Quirin Habermehl".
+    # Talking to and chasing one person: "Sprechen mit Quirin Habermehl", "Nachfassen bei Ylvi Brennecke", "Kontakta Quirin Habermehl".
+    r"(?:sprechen|reden|telefonieren)\s+mit|nachfassen\s+bei|nachhaken\s+bei|kontakta|kontaktieren\s*:?|"
     # Gifts for one person: "Present åt Ylvi Brennecke", "Weihnachtsgeschenk für Quirin Habermehl".
     # "Birthday gift: Lego Set" names the gift, so a separator after "gift" is not a cue.
     r"present\s+åt|julklapp\s+åt|"

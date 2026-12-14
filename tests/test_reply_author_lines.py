@@ -9867,3 +9867,13 @@ def test_pp_and_mfg_hide_the_signer():
     for title in ("MFG Process Engineer", "Mfg Date Code"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_german_and_swedish_talk_and_chase_verbs_hide_names():
+    for title in ("Sprechen mit Quirin Habermehl", "Nachfassen bei Ylvi Brennecke", "Kontakta Quirin Habermehl",
+                  "Kontaktieren: Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Sprechen mit Vertrieb", "Kontakta Kundtjänst", "Kontaktieren Sie Uns", "Reden mit Kunden"):
+        for out in _both(title):
+            assert out == title, out
