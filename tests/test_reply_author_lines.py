@@ -9593,3 +9593,15 @@ def test_school_run_and_practice_titles_hide_the_person():
                   "Lämning av Paket", "Simskola för Vuxna", "lämning av paket"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_messenger_conversation_titles_hide_the_person():
+    for title, name in (("Telegram: Quirin Habermehl", "Habermehl"), ("Threema: Ylvi Brennecke", "Brennecke"),
+                        ("iMessage with Ylvi Brennecke", "Brennecke"), ("WhatsApp chat with Quirin Habermehl", "Habermehl"),
+                        ("whatsapp chat with erik", "erik"), ("imessage with anna", "anna"), ("telegram: erik", "erik")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Signal: Safety Numbers", "Telegram: Saved Messages", "Viber: Rakuten Viber", "WhatsApp: Business Account",
+                  "iMessage with Apple Support", "telegram: saved messages"):
+        for out in _both(title):
+            assert out == title, out

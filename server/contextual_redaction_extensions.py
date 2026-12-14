@@ -65,6 +65,8 @@ _STRONG_CUE_RE = re.compile(
     r"babysitting\s+for|barnvakt\s+(?:hos|åt)|babysitten\s+bei|hundvakt\s+åt|flytthjälp\s+(?:till|åt|hos)|umzugshilfe\s+(?:für|bei)|borrowed\s+from|lent\s+to|lånat\s+av|utlånad\s+till|ausgeliehen\s+von|verliehen\s+an|skjuts\s+(?:med|från)|"
     # Kids' school and sport: "lämning av anna", "simskola för erik", "läxhjälp för anna".
     r"lämning\s+av|simskola\s+för|läxhjälp\s+för|homework\s+help\s+for|swimming\s+lessons?\s+for|(?:fotbolls|innebandy|hockey|tennis)träning\s+med|"
+    # Messenger conversations: "imessage with anna", "whatsapp chat with erik", "telegram: anna".
+    r"(?:imessage|whatsapp|signal|telegram|threema|viber|skype|facetime)\s+(?:chat\s+|call\s+)?(?:with|mit|med)|(?:whatsapp|telegram|threema|viber|imessage)\s*:|"
     # Memorials, condolences and get-well wishes: "rip erik", "beileid an anna", "krya på dig erik".
     r"(?:zum\s+)?gedenken\s+an|dödsruna|prayers\s+for|thinking\s+of|rip|r\.i\.p\.?|vila\s+i\s+frid|ruhe\s+in\s+frieden|"
     r"condolences\s+to|beileid\s+an|kondoleans(?:er)?\s+till|krya\s+på\s+dig|get\s+well\s+soon|gute\s+besserung|"
