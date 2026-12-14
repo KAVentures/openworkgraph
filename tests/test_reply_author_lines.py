@@ -9628,3 +9628,15 @@ def test_regards_passed_on_hide_the_person():
     for title in ("Regards to All Staff", "Hälsa till Familjen", "love to see it", "say hi to everyone", "grüße an alle"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_gateway_rescans_after_a_rejected_candidate():
+    from gateway.plugin_redaction import PublicRedactor
+
+    redactor = PublicRedactor(secret="x" * 32, principal="p")
+    for title, name in (("chat sync with erik berg", "berg"), ("meeting check-in with erik berg", "berg"),
+                        ("lunch catch-up with erik berg", "berg"), ("call back to anna lindqvist", "lindqvist"),
+                        ("email quick-sync with erik berg", "berg")):
+        assert name not in redactor.text(title), title
+    for title in ("chat sync with team", "meeting check-in with everyone"):
+        assert redactor.text(title) == title

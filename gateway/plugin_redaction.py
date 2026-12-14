@@ -171,7 +171,7 @@ _LOWER_CUE_PAIR = re.compile(
     r"hos|bei|treffen\s+mit|träff\s+med|träffa|facetime|skype|whatsapp|"
     # Payments and call-backs: "venmo erik", "swish till anna", "call back erik", "zurückrufen anna".
     r"venmo|swish(?:\s+till)?|swisha|betala|pay|paypal|send\s+money\s+to|transfer\s+to|överföring\s+till|überweisung\s+an|"
-    r"(?:photos|pictures|profile)\s+of|anrufen|zurückrufen|call\s+back|ring\s+tillbaka|"
+    r"(?:photos|pictures|profile)\s+of|anrufen|zurückrufen|call\s+back(?:\s+(?:to|with))?|ring\s+tillbaka(?:\s+till)?|"
     # Notes, follow-ups and visits: "note to erik", "sms till anna", "follow up with erik", "visit anna".
     r"note\s+to|sms\s+till|(?:nachricht|antwort)\s+an|(?:meddelande|svar)\s+till|(?:follow|catch|check)[\s-]?(?:up|in)\s+with|"
     r"dejt\s+med|visit|stay\s+with|sleepover\s+(?:at|with|hos)|övernattning\s+hos|"
@@ -222,6 +222,30 @@ _LOWER_CUE_PAIR = re.compile(
     r"\s*:?\s+)(?!(?:from|back|tillbaka|with|to|med|till|från|von|mit|an|for|för|of|zurück|chat|call|meeting|message|reply|email|mail|möte|samtal|dm|again|igen|nochmal|nochmals|follow-up|follow)\s)"
     r"(?P<first>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)\s+(?P<last>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)(?![\w'’-])"
 )
+
+def _sub_rescanning(pattern: re.Pattern[str], repl, text: str) -> str:
+    """Like pattern.sub, but a rejected candidate does not swallow the next cue.
+
+    In "chat sync with erik berg" the first candidate is "chat" + "sync with";
+    a plain sub would skip past it and never see "sync with erik berg".
+    """
+    out: list[str] = []
+    pos = 0
+    keep = 0
+    while True:
+        m = pattern.search(text, pos)
+        if not m:
+            break
+        replacement = repl(m)
+        if replacement == m.group(0):
+            pos = m.start("first")
+            continue
+        out.append(text[keep:m.start()])
+        out.append(replacement)
+        keep = pos = m.end()
+    out.append(text[keep:])
+    return "".join(out)
+
 
 def _listed(word: str, names) -> bool:
     """A lexicon hit with or without accents: "ayşe" and "łukasz" match "ayse" and "lukasz"."""
@@ -365,8 +389,8 @@ class PublicRedactor:
                 return m.group(0)[: m.start("first") - m.start()] + self._token("PERSON", first)
             return m.group(0)
 
-        text = _LOWER_CUE_PAIR.sub(lower_pair, text)
-        text = _LOWER_CUE_SINGLE.sub(lower_single, text)
+        text = _sub_rescanning(_LOWER_CUE_PAIR, lower_pair, text)
+        text = _sub_rescanning(_LOWER_CUE_SINGLE, lower_single, text)
         # "hej anna! anna, kan du kolla?": a later lower-case mention of a given
         # name found above is the same person (surnames are often everyday words).
         repeat = {k: v for k, v in found.items() if k not in LOWERCASE_COMMON_WORDS}
