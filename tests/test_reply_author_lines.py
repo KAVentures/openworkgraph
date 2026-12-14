@@ -9828,3 +9828,14 @@ def test_hr_abbreviation_hides_the_surname_but_friday_stays():
     for title in ("Mo. Di. Fr. Training", "Fr. Termin Zahnarzt", "HR. Department"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_vacations_hide_the_person():
+    for title in ("Vacation: Quirin Habermehl", "Urlaub Ylvi Brennecke", "Quirin Habermehl - Urlaub", "PTO - Ylvi Brennecke",
+                  "Semester: Quirin Habermehl", "Sjuk - Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Urlaub Mallorca Günstig", "Vacation Rentals Florida", "Semester Grekland Kreta", "Sjuk Sköterska Utbildning",
+                  "Spring Semester Schedule"):
+        for out in _both(title):
+            assert out == title, out
