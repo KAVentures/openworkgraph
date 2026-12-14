@@ -1,0 +1,23 @@
+# Organization aggregate disclosure minimum
+
+Administrators can raise the minimum distinct contributing actor count for
+the existing organization and team aggregate workflow reports by setting
+`aggregate_min_contributors` in the organization policy, via
+`PUT /v1/admin/policy/{organization_id}`. The endpoint replaces the policy:
+read the existing policy and preserve unrelated settings. The value is an
+integer from 3 to 1000; omission retains the legacy default of 3.
+
+The effective minimum is the maximum of the organization policy and the
+existing report minimum, including the human-access deployment setting
+`OWG_GATEWAY_AGGREGATE_MIN_ACTORS` and any stronger authorized request.
+Organization manager insights, administrator team patterns and coverage,
+and human aggregate patterns, team patterns and coverage use this floor.
+A minimum above 100 is no longer silently reduced to 100 in motif/coverage
+reports. Existing role and tenant checks remain unchanged.
+
+This is suppression of small aggregate cells, not anonymization or
+differential privacy. Contributor identifiers are not necessarily verified
+people. Repeated queries, policy changes, overlapping groups, source limits
+and other authorized data access can enable inference. This setting does
+not change raw evidence access, historical retention, collection permissions,
+or data already returned. No production policy is changed by introducing this code.

@@ -29,6 +29,7 @@ from .enrollment_links import (
     peek_enrollment_link,
     revoke_enrollment_link,
 )
+from .policy import aggregate_contributor_floor
 from .settings import GatewaySettings
 
 
@@ -148,7 +149,8 @@ def install_organization_admin(
         if not org or len(org) > 512:
             raise HTTPException(status_code=400, detail="organization_id must be 1-512 characters")
         from .manager_insights import manager_insights
-        result = manager_insights(db, organization_id=org, event_limit=event_limit)
+        result = manager_insights(db, organization_id=org, event_limit=event_limit,
+                                  min_contributors=aggregate_contributor_floor(db, org))
         from .admin_accounts import current_admin
         identity = current_admin()
         db.audit(
@@ -176,7 +178,8 @@ def install_organization_admin(
         from .team_task_discovery import team_task_discovery
         try:
             result = team_task_discovery(db, organization_id=org, since=since, until=until,
-                                         teams={team} if team else None)
+                                         teams={team} if team else None,
+                                         min_contributors=aggregate_contributor_floor(db, org))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         from .admin_accounts import current_admin
@@ -206,7 +209,8 @@ def install_organization_admin(
         from .team_capture_coverage import team_capture_coverage
         try:
             result = team_capture_coverage(db, organization_id=org, since=since, until=until,
-                                           teams={team} if team else None)
+                                           teams={team} if team else None,
+                                           min_contributors=aggregate_contributor_floor(db, org))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         from .admin_accounts import current_admin
@@ -256,6 +260,7 @@ def install_organization_admin(
                 "limited_to_event_types": list(policy.get("allowed_event_types") or []),
                 "forces_redacted_ai_context": bool(policy.get("force_redacted_ai_context", False)),
                 "server_enforces_structural_upload_ceiling": bool(policy.get("enforce_upload_ceiling", False)),
+                "aggregate_min_contributors": policy.get("aggregate_min_contributors", 3),
             },
             "never_shared": [
                 "typed text",

@@ -6,6 +6,7 @@ DEFAULT_ORGANIZATION_POLICY: dict[str, Any] = {
     # Explicit rollout after device compatibility review. Legacy ingestion
     # remains unchanged until the organization opts into server enforcement.
     "enforce_upload_ceiling": False,
+    "aggregate_min_contributors": 3,
     "share_excluded": False,
     "share_window_titles": True,
     "share_metadata": True,
@@ -75,6 +76,11 @@ def normalize_policy(value: dict[str, Any] | None) -> dict[str, Any]:
         if type(source["enforce_upload_ceiling"]) is not bool:
             raise ValueError("enforce_upload_ceiling must be a boolean")
         result["enforce_upload_ceiling"] = source["enforce_upload_ceiling"]
+    if "aggregate_min_contributors" in source:
+        floor = source["aggregate_min_contributors"]
+        if type(floor) is not int or not 3 <= floor <= 1000:
+            raise ValueError("aggregate_min_contributors must be an integer from 3 to 1000")
+        result["aggregate_min_contributors"] = floor
     for key in ("allowed_event_types", "strip_metadata_keys"):
         raw = source.get(key)
         if isinstance(raw, list):
@@ -174,3 +180,11 @@ def enforce_structural_upload(event: dict[str, Any], policy: dict[str, Any]) -> 
         safe["gateway_sync"] = dict(_DEVICE_MARKER)
         result["metadata"] = safe
     return result
+
+
+def aggregate_contributor_floor(db: Any, organization_id: str, requested: int = 3) -> int:
+    """Combine the organization and existing report floors without reducing either."""
+    floor = db.get_policy(organization_id).get("aggregate_min_contributors", 3)
+    if type(floor) is not int or not 3 <= floor <= 1000:
+        raise ValueError("invalid organization aggregate disclosure floor")
+    return max(3, floor, int(requested))

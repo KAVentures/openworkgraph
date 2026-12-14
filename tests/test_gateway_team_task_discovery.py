@@ -147,3 +147,41 @@ def test_admin_route_works_without_oidc_human_access(tmp_path):
         report = client.get("/v1/admin/team-insights/acme", headers=ADMIN, params=WINDOW)
         assert report.status_code == 200, report.text
         assert report.json()["teams"] == [] and report.json()["suppressed_teams"] == []
+
+
+def test_organization_floor_applies_to_admin_and_human_aggregate_routes(tmp_path):
+    app, client = _seeded(tmp_path)
+    try:
+        response = client.put("/v1/admin/policy/acme", headers=ADMIN,
+                              json={"policy": {"aggregate_min_contributors": 5}})
+        assert response.status_code == 200, response.text
+        assert response.json()["policy"]["aggregate_min_contributors"] == 5
+        for path in ("/v1/admin/team-insights/acme", "/v1/admin/team-coverage/acme"):
+            result = client.get(path, headers=ADMIN, params=WINDOW)
+            assert result.status_code == 200, result.text
+            assert result.json()["minimum_contributors"] == 5
+            assert result.json()["teams"] == []
+        for path in ("/v1/human/aggregate/team-patterns", "/v1/human/aggregate/team-coverage"):
+            result = client.get(path, headers=_headers("aggregate-org"), params=WINDOW)
+            assert result.status_code == 200, result.text
+            assert result.json()["minimum_contributors"] == 5
+            assert result.json()["teams"] == []
+        report = client.get("/v1/admin/manager-insights/acme", headers=ADMIN).json()
+        assert report["overview"]["minimum_contributors"] == 5
+        assert all(row["contributing_people"] >= 5 for row in report["workflows"])
+        app.state.db.set_policy("acme", {"aggregate_min_contributors": 101})
+        report = client.get("/v1/admin/manager-insights/acme", headers=ADMIN).json()
+        assert report["overview"]["minimum_contributors"] == 101
+        assert report["workflows"] == []
+        assert app.state.db.get_policy("other")["aggregate_min_contributors"] == 3
+    finally:
+        client.__exit__(None, None, None)
+
+
+def test_invalid_aggregate_floor_rejected_without_coercion():
+    import pytest
+    from gateway.policy import normalize_policy
+    for value in (True, "5", 2, 1001, 5.0, None):
+        with pytest.raises(ValueError):
+            normalize_policy({"aggregate_min_contributors": value})
+    assert normalize_policy(None)["aggregate_min_contributors"] == 3
