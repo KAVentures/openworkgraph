@@ -9928,3 +9928,13 @@ def test_tradespeople_before_a_dash_are_hidden():
                   "Au pair - Visa Requirements"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_tutors_nannies_and_lessons_hide_the_name():
+    for title in ("Nanny - Quirin Habermehl", "Tutor - Ylvi Brennecke", "Piano lesson - Ylvi Brennecke",
+                  "Fahrlehrer - Quirin Habermehl", "Driving instructor: Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Tutor - Calculus Notes", "Piano lessons - Price List", "Driving lessons Stockholm"):
+        for out in _both(title):
+            assert out == title, out
