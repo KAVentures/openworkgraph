@@ -9693,3 +9693,13 @@ def test_subject_prefixes_do_not_hide_names_on_profile_titles():
     for title in ("Re: Quarterly Review - Senior Engineer - Acme", "Fwd: Job Offer - Software Engineer"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_intro_pairs_and_linkedin_posts_hide_names():
+    for title in ("Re: Intro: Quirin Habermehl <> Ylvi Brennecke", "Quirin Habermehl's Post | LinkedIn",
+                  "Ylvi Brennecke's Recent Activity - LinkedIn"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Washington Post's Post | LinkedIn", "Re: Intro: Acme <> Globex", "Google Cloud's Post | LinkedIn"):
+        for out in _both(title):
+            assert out == title, out

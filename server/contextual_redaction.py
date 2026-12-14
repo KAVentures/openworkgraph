@@ -925,7 +925,9 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)|(?:19|20)\d{2}|Q[1-4]))*\s*(?:$|[-–—|:,(.!])))"
     # Everyday nouns need a two- or three-word name: "Apple's birthday event" is not a person.
     r"|(?<![\w'’-])(?P<full>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})(?P<fs>['’]s)"
-    r"(?=\s(?i:meeting|room|office|birthday|screen|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
+    # LinkedIn names the author of a post or activity feed: "Quirin Habermehl's Post | LinkedIn".
+    r"(?=\s(?i:(?P<li>)(?:post|posts|activity|recent\s+activity|articles|comments|reactions)(?=\s*[|\-–—]\s*LinkedIn(?![\w])|\s+on\s+LinkedIn(?![\w]))|"
+    r"meeting|room|office|birthday|screen|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
     r"tasks|out\s+of\s+office|photos?|pictures?|headshot|selfie|voicemail|(?:work\s+)?anniversary|wedding|"
     r"funeral|retirement|farewell|pr|pull\s+request|merge\s+request|commit|branch|fork|draft|slides|deck|presentation|"
     r"shop|store|closet|spreadsheet|timesheet|expense\s+report|travel|trip|leave|vacation|parental\s+leave|sick\s+leave|"
@@ -1513,10 +1515,10 @@ _PAIR_MEETING_RE = re.compile(
     r"|(?<![\w-])(?i:1:1|1-1|sync|weekly|catch-?up)(?:\s+(?i:1:1|1-1|sync))?:?\s+(?P<a2>" + _PAIR_NAME + r")(?P<mark2>" + _PAIR_MARK + r")"
     r"(?P<b2>" + _PAIR_NAME + r")(?=\s*$|\s*[-–—|(])"
     # Two full names paired on their own: "Ylvi Brennecke <> Quirin Habermehl".
-    r"|(?:^|(?<=[\n|]))[ \t]*" + _SUBJECT_PREFIX + r"(?P<a3>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")"
+    r"|(?:^|(?<=[\n|]))[ \t]*" + _SUBJECT_PREFIX + r"(?:(?i:intro(?:duction)?|introducing|vorstellung|introduktion)\s*:\s*)?" + r"(?P<a3>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")"
     r"(?P<mark3>\s*(?:<>|<->|×)\s*|\s+x\s+)(?P<b3>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")[ \t]*$"
     # A full name paired with a given name on its own: "Quirin Habermehl <> Anna", "Anna <> Quirin Habermehl".
-    r"|(?:^|(?<=[\n|]))[ \t]*" + _SUBJECT_PREFIX + r"(?P<a5>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r")?)"
+    r"|(?:^|(?<=[\n|]))[ \t]*" + _SUBJECT_PREFIX + r"(?:(?i:intro(?:duction)?|introducing|vorstellung|introduktion)\s*:\s*)?" + r"(?P<a5>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r")?)"
     r"(?P<mark5>\s*(?:<>|<->|×)\s*)(?P<b5>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r")?)[ \t]*$"
     # Calendar invitations: "Invitation: Ylvi Brennecke <> Quirin @ Thu Dec 10, 2026".
     r"|(?i:(?:updated\s+)?invitation|(?:uppdaterad\s+)?inbjudan|(?:aktualisierte\s+)?einladung|"
@@ -2480,6 +2482,11 @@ class Detector:
             if health and any(w.casefold() in LOWERCASE_COMMON_WORDS or w.casefold() in _HEALTH_NON_NAMES
                               or w.casefold() in _GENERIC_GREETING or w.casefold() in _ROLE_WORDS
                               or w.casefold() in _POSSESSIVE_PARTY_WORDS for w in words[-1:]):
+                return m.group(0)
+            # "Washington Post's Post | LinkedIn": company pages post too, so every word must read as a name.
+            if m.group("li") is not None and any(
+                    w.casefold() in COMMON_TITLE_WORDS or w.casefold() in ORGANIZATIONS or self._stop(w)
+                    or w.casefold() in _ROLE_WORDS or w.casefold() in LOWERCASE_COMMON_WORDS for w in words):
                 return m.group(0)
             if words[0].casefold() in _POSSESSIVE_LEAD_WORDS:
                 if len(words) < (2 if health else 3):
