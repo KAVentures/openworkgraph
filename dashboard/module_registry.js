@@ -5,13 +5,15 @@
   'use strict';
   const config = window.__owgDashboardModuleConfig || {};
   const declared = config.modules || {};
+  const inventoryProvided = Object.prototype.hasOwnProperty.call(config, 'modules');
   const registered = new Set();
   const reported = new Set();
 
   function register(key, build) {
     if (typeof build !== 'function' || registered.has(key)) return;
-    // Allow existing standalone browser fixtures and unconfigured static pages
-    // to mount; only the server-generated inventory permits measurement.
+    // Standalone fixtures have no inventory. The real server does; a stale
+    // cached script must not mount a card omitted by that startup policy.
+    if (inventoryProvided && !Object.prototype.hasOwnProperty.call(declared, key)) return;
     registered.add(key);
     const mount = () => build();
     if (document.readyState === 'loading') {

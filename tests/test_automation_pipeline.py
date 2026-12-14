@@ -143,6 +143,10 @@ with TestClient(app) as client:
     assert client.get("/v1/automation-pipeline", headers=bearer).status_code in (401, 403)
     assert client.post("/v1/automation-pipeline", json={"title": "x"}, headers=bearer).status_code in (401, 403)
     assert client.get("/automation-pipeline.js").status_code == 200
+    assert '"automation-pipeline": {"card": "owgPipelineCard", "panel": "panel-evidence"}' in client.get("/").text
+    from server.secure_app import _module_registry
+    assert _module_registry.owner("GET", "/v1/automation-pipeline") == "automation-pipeline"
+    assert _module_registry.owner("POST", "/v1/automation-pipeline/{idea_id}/transition") == "automation-pipeline"
     made = client.post("/v1/automation-pipeline", json={"title": "Invoices"}, headers=headers)
     assert made.status_code == 200, made.text
     idea = made.json()["idea_id"]

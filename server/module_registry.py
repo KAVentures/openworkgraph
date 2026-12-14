@@ -26,6 +26,8 @@ class ModuleManifest:
     local_disable_supported: bool = False
     # Public static script URL (distinct from its source-tree file path).
     dashboard_script_url: str | None = None
+    # Additional static routes owned by the primary router, not root-page scripts.
+    auxiliary_static_routes: tuple[str, ...] = ()
 
 
 MANIFESTS = (
@@ -54,11 +56,15 @@ MANIFESTS = (
     ModuleManifest(
         "communications", "Communications mining",
         ("server.communications_routes",),
-        ("dashboard/communications_mining.js",),
+        ("dashboard/communications_mining.js", "dashboard/communications_response_comparison.html",
+         "dashboard/communications_response_comparison.js", "dashboard/communications_response_comparison_ui.js"),
         ("docs/COMMUNICATIONS_MINING.md",),
         ("tests/test_communications_mining.py",),
         dashboard_card_id="owgCommsCard", dashboard_panel_id="panel-evidence",
         dashboard_script_url="/communications-mining.js",
+        auxiliary_static_routes=("/communications-response-comparison",
+                                 "/communications_response_comparison.js",
+                                 "/communications_response_comparison_ui.js"),
     ),
     ModuleManifest(
         "automation-monitoring", "Automation monitoring",
@@ -88,6 +94,16 @@ MANIFESTS = (
         dashboard_card_id="owgTimeAllocation", dashboard_panel_id="panel-export",
         dashboard_script_url="/time-allocation.js",
         local_disable_supported=True,
+    ),
+    ModuleManifest(
+        "automation-pipeline", "Automation opportunity pipeline",
+        ("server.automation_pipeline_routes",),
+        ("dashboard/automation_pipeline.js",),
+        ("docs/AUTOMATION_PIPELINE.md",),
+        ("tests/test_automation_pipeline.py", "tests/browser/automation_pipeline.cjs"),
+        dashboard_card_id="owgPipelineCard", dashboard_panel_id="panel-evidence",
+        dashboard_script_url="/automation-pipeline.js",
+        # Cross-feature project links and auxiliary routes are not isolated.
     ),
     ModuleManifest(
         "agent-procurement", "Agent procurement",
@@ -147,6 +163,13 @@ class ModuleRegistry:
                     raise ValueError("dashboard mount has no inventoried asset")
                 mounts.add(item.dashboard_card_id)
                 scripts.add(item.dashboard_script_url)
+            if item.auxiliary_static_routes:
+                if len(item.router_modules) != 1 or not item.dashboard_script_url:
+                    raise ValueError("auxiliary static routes need one explicit primary router")
+                for path in item.auxiliary_static_routes:
+                    if not path.startswith("/") or path.startswith("/v1/") or any(c in path for c in "{}?#") or path in scripts:
+                        raise ValueError("invalid or duplicate auxiliary static route")
+                    scripts.add(path)
             if item.local_disable_supported and item.dashboard_assets and not all(card_fields):
                 raise ValueError("disableable dashboard module has no complete mount")
         self._declared: dict[str, str] = {}
@@ -176,12 +199,14 @@ class ModuleRegistry:
                 for method in getattr(route, "methods", ()) or ():
                     routes.add((method, path))
         if self._manifests[module_key].dashboard_script_url and len(self._manifests[module_key].router_modules) == 1:
-            expected_script = self._manifests[module_key].dashboard_script_url
-            # Validate the script endpoint exists in the declared router.
-            if not any(getattr(route, "path", "") == expected_script
-                       and "GET" in (getattr(route, "methods", ()) or ())
-                       for route in router.routes):
-                raise ValueError("declared dashboard script route is missing")
+            manifest = self._manifests[module_key]
+            # Validate every explicitly inventoried static endpoint, not
+            # merely the script loaded by the primary dashboard.
+            for expected_script in (manifest.dashboard_script_url, *manifest.auxiliary_static_routes):
+                if not any(getattr(route, "path", "") == expected_script
+                           and "GET" in (getattr(route, "methods", ()) or ())
+                           for route in router.routes):
+                    raise ValueError("declared dashboard script route is missing")
         for route_key in routes:
             owner = self._route_owners.get(route_key)
             if owner is not None and owner != module_key:
@@ -213,6 +238,7 @@ def render_index() -> str:
                       "- Routers: " + ", ".join(item.router_modules),
                       "- Dashboard assets: " + (links(item.dashboard_assets) or "not inventoried"),
                       "- Dashboard script: " + (item.dashboard_script_url or "not inventoried"),
+                      "- Auxiliary static routes: " + (", ".join(item.auxiliary_static_routes) or "none inventoried"),
                       "- Dashboard mount: " + (f"{item.dashboard_panel_id}/{item.dashboard_card_id}" if item.dashboard_card_id else "not inventoried"),
                       "- Local startup disable: " + ("supported" if item.local_disable_supported else "not yet supported"),
                       "- Documentation: " + links(item.docs),

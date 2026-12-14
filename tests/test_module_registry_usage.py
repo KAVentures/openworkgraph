@@ -130,6 +130,8 @@ def test_registered_router_composition_with_real_fastapi_routes():
             router.add_api_route(path, lambda: {"ok": True}, methods=["GET"])
             if item.dashboard_script_url and len(item.router_modules) == 1:
                 router.add_api_route(item.dashboard_script_url, lambda: "script", methods=["GET"])
+                for asset in item.auxiliary_static_routes:
+                    router.add_api_route(asset, lambda: "asset", methods=["GET"])
             app.include_router(registry.claim(item.key, name, router))
             assert registry.owner("GET", path) == item.key
     registry.assert_complete()
@@ -164,7 +166,7 @@ def test_dashboard_usage_allowlist_and_v2_migration(tmp_path):
 def test_dashboard_manifest_mount_points_unique():
     from server.module_registry import dashboard_inventory
     inventory = dashboard_inventory()
-    assert set(inventory) == {"event-log", "focus-report", "communications", "automation-monitoring", "offline-work-log", "time-allocation"}
+    assert set(inventory) == {"event-log", "focus-report", "communications", "automation-monitoring", "offline-work-log", "time-allocation", "automation-pipeline"}
     assert len({item["card"] for item in inventory.values()}) == len(inventory)
     for item in MANIFESTS:
         if item.key in inventory:
@@ -215,3 +217,19 @@ def test_checked_in_module_index_matches_manifests():
     assert index.read_text(encoding="utf-8") == render_index()
     assert main(["--check"]) == 0
     assert "[docs/TIME_ALLOCATION.md](../docs/TIME_ALLOCATION.md)" in render_index()
+
+
+def test_auxiliary_static_routes_must_be_owned_by_the_declared_router():
+    from dataclasses import replace
+    communications = next(item for item in MANIFESTS if item.key == "communications")
+    registry = ModuleRegistry((communications,))
+    with pytest.raises(ValueError, match="script route is missing"):
+        registry.claim(communications.key, communications.router_modules[0],
+                       _router(communications.dashboard_script_url))
+    registry.claim(communications.key, communications.router_modules[0],
+                   _router(communications.dashboard_script_url, *communications.auxiliary_static_routes))
+    registry.assert_complete()
+    with pytest.raises(ValueError, match="auxiliary static"):
+        ModuleRegistry((replace(communications, auxiliary_static_routes=("/v1/private",)),))
+    with pytest.raises(ValueError, match="auxiliary static"):
+        ModuleRegistry((replace(communications, auxiliary_static_routes=(communications.dashboard_script_url,)),))

@@ -3412,5 +3412,6 @@
   }
 
   window.__owgPipelineModel={assessmentBody,portfolioView,shortlistRecord,shortlistCsv,comparisonRows,handoffReviewPacket,handoffDependencyReview,compareHandoffReviewPackets,compareRecordedProjects,compareProjectHandoffReadiness,portfolioHandoffRow,combinedPortfolioHandoffReview,portfolioReviewTriage,handoffInspectionWorklist,handoffInspectionSnapshotDigest,restoreHandoffInspectionKeys,pilotDispositionWorklist};
-  if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('DOMContentLoaded',build);
+  if(window.owgDashboardModules)window.owgDashboardModules.register('automation-pipeline',build);
+  else if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('DOMContentLoaded',build);
 })();

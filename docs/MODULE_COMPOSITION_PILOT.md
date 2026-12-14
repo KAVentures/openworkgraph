@@ -82,7 +82,7 @@ API counts as if they were distinct user sessions. Optional module tools and hos
 
 ## Dashboard lifecycle and interaction measurement
 
-The six inventoried dashboard cards register their existing build functions
+The seven inventoried dashboard cards register their existing build functions
 through a shared lifecycle registry, preserving their original script order,
 DOM-ready behavior, standalone test fallback and existing security checks.
 The manifest publishes fixed card and panel mount points. This is not yet a
@@ -126,3 +126,27 @@ it disables specified local product surfaces, not underlying evidence or
 other permitted ways to read it. Other modules are rejected rather than
 partially disabled until their routes, dependencies, background work, MCP and
 Gateway surfaces have been assessed. The setting is read once at startup.
+
+## Additional route and lifecycle inventory
+
+Automation Pipeline now participates in local router ownership, dashboard
+lifecycle and the existing opt-in fixed-label counters. Its project,
+portfolio and nested review endpoints retain their original ordering and
+owner-session checks. It is not disableable yet: other features refer to
+saved projects and the dashboard loads auxiliary review scripts dynamically.
+
+Communications' standalone response-comparison page and its two scripts are
+explicitly listed as auxiliary static routes, and the registry validates
+that the owning router actually provides each GET endpoint. The separately
+loaded sensitivity assets and remaining cross-feature routes still require
+inventory before a disable switch is enabled. The existing hourly/startup
+history maintenance now invokes the communications review store's own
+expiry routine, independently of dashboard access. This does not change
+the separately acknowledged retention period or make the store part of
+ordinary recorded-history deletion.
+
+When an explicit server module inventory is present, the dashboard lifecycle
+registry refuses registrations absent from that inventory (including stale
+cached scripts). Standalone test fixtures without the inventory retain their
+prior fallback. This is a presentation safeguard, not an access-control
+boundary; backend authorization and route omission remain necessary.
