@@ -9485,3 +9485,14 @@ def test_casual_greetings_hide_known_names():
     for title in ("Moin Moin Festival", "Servus TV Mediathek", "Morning Routine", "Moin Kiel Hafen"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_celebration_titles_hide_the_person():
+    for title, name in (("Möhippa för Ylvi Brennecke", "Brennecke"), ("Svensexa för Quirin Habermehl", "Habermehl"),
+                        ("Einweihungsparty bei Ylvi Brennecke", "Brennecke"), ("Babyshower för Ylvi Brennecke", "Brennecke"),
+                        ("Party for Anna Lindqvist", "Lindqvist")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Party for Socialism Liberation", "Möhippa Planering"):
+        for out in _both(title):
+            assert out == title, out
