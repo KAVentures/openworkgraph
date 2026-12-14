@@ -369,10 +369,12 @@ def _dashboard_html() -> str:
     html = DASHBOARD.read_text(encoding="utf-8")
     # Omit the inventoried module script as well as its API routes at startup.
     from .module_registry import dashboard_inventory, disabled_dashboard_scripts
+    from .procurement_surface_policy import dashboard_policy as procurement_dashboard_policy
     for script_url in disabled_dashboard_scripts(_disabled_local_modules):
         html = html.replace(f'<script src="{script_url}"></script>', "")
     module_config = json.dumps({
         "modules": dashboard_inventory(_disabled_local_modules),
+        "procurement": procurement_dashboard_policy(),
         "usageEnabled": _module_usage.configured_db() is not None,
         "offlineVoicePilot": os.environ.get("OWG_OFFLINE_VOICE_PILOT") == "1"
             and "offline-work-log" not in _disabled_local_modules,

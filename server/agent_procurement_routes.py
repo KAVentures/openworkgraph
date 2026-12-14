@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
-from typing import Literal
+from typing import Literal, get_args, get_type_hints
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -26,6 +26,7 @@ from . import agent_procurement_source_outcome as source_outcome
 from . import agent_procurement_source_finance as source_finance
 from . import agent_procurement_monitor_schedule as monitor_schedule
 from .agent_procurement_http import _envelope, _require_dashboard
+from . import procurement_surface_policy
 from .local_process_catalog import catalog
 
 router = APIRouter()
@@ -141,7 +142,14 @@ async def inspect_procurement(request: Request, operation: Literal["compare","fr
     _require_dashboard(request)
     if operation.startswith(("router-producer-","router-corroboration-","router-source-outcome-","router-source-finance-")) and str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower()=="ai":
         raise HTTPException(403,"Producer credentials require an explicit dashboard operator")
+    if not procurement_surface_policy.operation_enabled(operation):
+        raise HTTPException(404, "Procurement analysis is disabled")
     payload=await _envelope(request)
     _require_dashboard(request)
     result=await run_in_threadpool(_inspect,operation,workflow_id,revision,payload)
     return JSONResponse(result,headers={"Cache-Control":"no-store"})
+
+
+# Refuse startup if a new HTTP operation is not explicitly classified.
+procurement_surface_policy.validate_operation_inventory(
+    get_args(get_type_hints(inspect_procurement)["operation"]))

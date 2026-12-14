@@ -2119,7 +2119,12 @@
     const section=el('section');section.appendChild(el('h4','AI workforce procurement'));
     section.appendChild(el('p','Compare portable shadow evaluations, freeze a repeated trial, or review its full scheduled population. Files are inspected only on this computer and are not retained. Model identities, measurements and business outcomes remain unverified.'));
     const mode=el('select');mode.id='owgCatalogProcurementMode';mode.setAttribute('aria-label','Procurement operation');
+    const policy=window.__owgDashboardModuleConfig?.procurement;
+    const restricted=policy?.analysisEnabled===false;
+    const management=new Set(Array.isArray(policy?.managementOperations)?policy.managementOperations:[]);
+    if(restricted)section.appendChild(el('p','Optional procurement analysis is disabled on this server. Retained monitoring and producer controls remain available; existing producers are not stopped.'));
     for(const [value,label] of [['compare','Compare completed shadow reports'],['freeze','Freeze a repeated trial plan'],['review','Review a frozen trial and captures'],['operating-cost','Review human and AI operating costs'],['router-freeze','Freeze a held-out router rehearsal'],['router-review','Review held-out routing predictions'],['router-change-freeze','Freeze router version comparison'],['router-change-assess','Assess paired router version change'],['router-change-decide','Record controlled router change referral'],['router-pilot-freeze','Freeze controlled router pilot'],['router-pilot-review','Review controlled pilot observations'],['router-pilot-decide','Record pilot expansion or rollback referral'],['router-monitor-freeze','Freeze multi-window router monitoring'],['router-monitor-review','Review cumulative monitoring snapshot'],['router-monitor-decide','Record monitoring or rollback referral'],['router-journal-list','List locally retained monitoring journals'],['router-journal-append','Retain a monitoring checkpoint locally'],['router-journal-refresh','Refresh monitoring using the local clock'],['router-journal-schedule','Set journal-specific scheduled review consent'],['router-journal-detail','Inspect retained monitoring history'],['router-journal-decide','Record retained monitoring decision'],['router-journal-forget','Remove retained monitoring journal'],['router-producer-grant','Issue scoped monitoring producer credential'],['router-producer-revoke','Revoke monitoring producer credential'],['router-finance-reconcile','Reconcile declared booked financial amounts'],['nominate','Nominate a candidate before holdout'],['assess','Assess the held-out trial'],['decide','Record a pinned rehearsal decision'],['outcome-review','Review controlled sandbox outcomes'],['rollout-review','Request separate rollout review'],['deployment-review','Review monitored deployment readiness'],['deployment-decide','Record deployment review referral']]){
+      if(restricted&&!management.has(value))continue;
       const option=el('option',label);option.value=value;mode.appendChild(option);
     }
     const modeLabel=el('label','Procurement operation ');modeLabel.htmlFor=mode.id;modeLabel.appendChild(mode);
@@ -2130,7 +2135,7 @@
     const [documentLabel,documentFile]=chooser('owgCatalogProcurementDocument','Procurement JSON document');
     const [planLabel,planFile]=chooser('owgCatalogProcurementPlan','Frozen trial plan JSON');
     planLabel.hidden=true;
-    const hint=el('p','Choose an existing comparison request (see AGENT_PROCUREMENT.md).');
+    const hint=el('p',restricted?'Choose a retained monitoring or producer operation (see AGENT_PROCUREMENT_MONITOR_JOURNAL.md).':'Choose an existing comparison request (see AGENT_PROCUREMENT.md).');
     mode.addEventListener('change',()=>{
       documentFile.value='';planFile.value='';planLabel.hidden=mode.value!=='review';
       hint.textContent=mode.value==='compare'?'Choose an existing comparison request (see AGENT_PROCUREMENT.md).':
@@ -2153,6 +2158,7 @@
     const run=button('Inspect procurement evidence against saved revision',()=>locked(async()=>{
       clearProcurementReview();
       const generation=procurementGeneration,selected=record,operation=mode.value;
+      if(restricted&&!management.has(operation))return;
       const file=documentFile.files?.[0],plan=planFile.files?.[0],cap=8*1024*1024;
       if(!file||file.size>cap||(operation==='review'&&(!plan||plan.size>cap)))throw new Error('Choose the required JSON file(s), at most 8 MiB each.');
       const payload={document:await file.text()};

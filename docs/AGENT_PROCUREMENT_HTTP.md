@@ -160,3 +160,13 @@ The shared `server.agent_procurement_http` helper preserves the bounded
 strict JSON envelope and dashboard guard. No new access grants are implied;
 the three surfaces remain enabled pending separation of retained-data
 controls from optional analysis and shared process-catalog presentation.
+
+### Optional analysis startup switch
+
+`OWG_DISABLED_PROCUREMENT_ANALYSIS=1` hides optional comparisons, trial,
+selection, cost, rollout, deployment and router analysis choices and returns
+404 for those exact operation names, after the existing dashboard guard and
+before reading the document. Default is enabled. Retained journal and
+producer management operations, workforce governance, and previously
+consented monitoring schedules remain available. Existing producer grants
+are not revoked by this switch; use their explicit revocation controls.

@@ -233,3 +233,18 @@ source-contract test checks that literal static/dynamic imports match the
 manifest. This is a fixed first-party inventory, not a general JavaScript
 dependency analyzer. Pipeline remains enabled while other product surfaces
 refer to its retained projects.
+
+### Optional procurement analysis
+
+Set `OWG_DISABLED_PROCUREMENT_ANALYSIS=1` before restarting the local
+server to disable optional exact-revision comparisons, trial designs,
+selection, cost, rollout, deployment and router analysis operations.
+The shared process-catalog dashboard hides those choices using the same
+server-supplied fixed operation inventory. The HTTP handler rejects
+disabled operations before reading documents. Every operation must be
+explicitly classified; startup rejects unclassified or duplicate entries.
+Retained journal list/detail/forget, scheduling, producer grant/revoke,
+finance, corroboration and source-binding operations remain available with
+their existing authorization. Workforce governance and the native producer
+transport are unchanged. This is a granular product switch, not full
+module disabling, an AI permission, or a pause to ongoing monitoring.
