@@ -87,7 +87,7 @@ through a shared lifecycle registry, preserving their original script order,
 DOM-ready behavior, standalone test fallback and existing security checks.
 The manifest publishes fixed card and panel mount points. This is not yet a
 fully isolated plugin loader: legacy globals and cross-card dependencies
-remain. Focus Report, Time Allocation and Offline Work Declarations can be disabled at startup.
+remain. Focus Report, Time Allocation, Offline Work Declarations and Communications can be disabled at startup.
 
 For opted-in pilots only, the browser reports the first trusted click on an
 interactive control inside each visible registered card per loaded page.
@@ -138,8 +138,9 @@ saved projects and the dashboard loads auxiliary review scripts dynamically.
 Communications' standalone response-comparison page and its two scripts are
 explicitly listed as auxiliary static routes, and the registry validates
 that the owning router actually provides each GET endpoint. The separately
-loaded sensitivity assets and remaining cross-feature routes still require
-inventory before a disable switch is enabled. The existing hourly/startup
+loaded sensitivity assets are now also inventoried through the nested
+communications router. All six inventoried GET assets disappear with the
+primary router when the communications local surface is disabled. The existing hourly/startup
 history maintenance now invokes the communications review store's own
 expiry routine, independently of dashboard access. This does not change
 the separately acknowledged retention period or make the store part of
@@ -154,6 +155,21 @@ boundary; backend authorization and route omission remain necessary.
 The composition root also checks that no exact API method/template or
 explicit static route claimed by a disabled module remains registered after
 all secure-app route imports. Tests cover accidentally mounted routes and
-combined disabling of all three supported modules. This detects duplicate
+combined disabling of all four supported modules. This detects duplicate
 registration of known endpoints; it does not prove that unlisted aliases,
 other process entrypoints or alternate data-access paths are absent.
+
+Communications can now be disabled with
+`OWG_DISABLED_LOCAL_MODULES=communications`. Its local analysis/review APIs,
+primary card, response comparison page and sensitivity assets are omitted.
+Previously imported intent event logs and manually recorded pipeline ideas
+remain accessible through their own features. Saved taxonomy and unexpired
+review data are not deleted by disabling; scheduled expiry continues. To
+purge or inspect retained review data using the existing dashboard controls,
+re-enable Communications first, or turn off review-example storage before
+disabling it. This is a local product switch, not a global data-access policy.
+
+Automation Monitoring's incident batch and run-concurrency scripts are now
+inventoried and validated as auxiliary endpoints. It stays enabled because
+its signed producer report channel is not a dashboard-only surface; disabling
+that surface needs an explicit producer lifecycle and dependency contract.

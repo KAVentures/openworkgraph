@@ -184,7 +184,7 @@ def test_disable_policy_rejects_not_yet_isolated_modules():
     assert disabled == {"focus-report"}
     assert "focus-report" not in dashboard_inventory(disabled)
     assert "communications" in dashboard_inventory(disabled)
-    for value in ("event-log", "agent-procurement", "unknown", "focus-report,communications"):
+    for value in ("event-log", "agent-procurement", "unknown", "focus-report,automation-monitoring"):
         with pytest.raises(ValueError, match="unsupported"):
             parse_disabled_modules(value)
 
@@ -195,7 +195,7 @@ def test_disable_manifest_maps_only_explicit_static_script_urls():
     assert set(disabled_dashboard_scripts(disabled)) == {
         "/focus-report.js", "/time-allocation.js", "/offline-work-log.js"}
     with pytest.raises(ValueError):
-        disabled_dashboard_scripts(frozenset({"communications"}))
+        disabled_dashboard_scripts(frozenset({"automation-monitoring"}))
 
 
 def test_incomplete_or_duplicate_dashboard_manifest_rejected():
@@ -267,7 +267,7 @@ def test_combined_disable_policy_has_no_inventoried_routes(tmp_path):
     env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(tmp_path / "data"),
                WORKFLOW_OBSERVER_AUTH_DIR=str(tmp_path / "auth"),
                WORKFLOW_OBSERVER_CONFIG=str(tmp_path / "config.json"),
-               OWG_DISABLED_LOCAL_MODULES="focus-report,time-allocation,offline-work-log")
+               OWG_DISABLED_LOCAL_MODULES="focus-report,time-allocation,offline-work-log,communications")
     code = r'''
 from server.secure_app import app, _module_registry, _disabled_local_modules, _dashboard_html
 from server.module_registry import MANIFESTS

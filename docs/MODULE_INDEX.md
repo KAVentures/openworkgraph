@@ -34,11 +34,11 @@ Regenerate: `python -m server.module_registry --write`.
 
 - Key: `communications`
 - Routers: server.communications_routes
-- Dashboard assets: [dashboard/communications_mining.js](../dashboard/communications_mining.js), [dashboard/communications_response_comparison.html](../dashboard/communications_response_comparison.html), [dashboard/communications_response_comparison.js](../dashboard/communications_response_comparison.js), [dashboard/communications_response_comparison_ui.js](../dashboard/communications_response_comparison_ui.js)
+- Dashboard assets: [dashboard/communications_mining.js](../dashboard/communications_mining.js), [dashboard/communications_response_comparison.html](../dashboard/communications_response_comparison.html), [dashboard/communications_response_comparison.js](../dashboard/communications_response_comparison.js), [dashboard/communications_response_comparison_ui.js](../dashboard/communications_response_comparison_ui.js), [dashboard/communications_label_sensitivity.js](../dashboard/communications_label_sensitivity.js), [dashboard/communications_label_sensitivity_ui.js](../dashboard/communications_label_sensitivity_ui.js)
 - Dashboard script: /communications-mining.js
-- Auxiliary static routes: /communications-response-comparison, /communications_response_comparison.js, /communications_response_comparison_ui.js
+- Auxiliary static routes: /communications-response-comparison, /communications_response_comparison.js, /communications_response_comparison_ui.js, /communications-label-sensitivity.js, /communications-label-sensitivity-ui.js
 - Dashboard mount: panel-evidence/owgCommsCard
-- Local startup disable: not yet supported
+- Local startup disable: supported
 - Documentation: [docs/COMMUNICATIONS_MINING.md](../docs/COMMUNICATIONS_MINING.md)
 - Tests: [tests/test_communications_mining.py](../tests/test_communications_mining.py)
 - MCP tools: none owned in this slice
@@ -47,9 +47,9 @@ Regenerate: `python -m server.module_registry --write`.
 
 - Key: `automation-monitoring`
 - Routers: server.automation_monitoring_routes
-- Dashboard assets: [dashboard/automation_monitoring.js](../dashboard/automation_monitoring.js)
+- Dashboard assets: [dashboard/automation_monitoring.js](../dashboard/automation_monitoring.js), [dashboard/automation_incident_batch.js](../dashboard/automation_incident_batch.js), [dashboard/automation_run_concurrency.js](../dashboard/automation_run_concurrency.js)
 - Dashboard script: /automation-monitoring.js
-- Auxiliary static routes: none inventoried
+- Auxiliary static routes: /automation-incident-batch.js, /automation-run-concurrency.js
 - Dashboard mount: panel-evidence/owgMonitorCard
 - Local startup disable: not yet supported
 - Documentation: [docs/AUTOMATION_MONITORING.md](../docs/AUTOMATION_MONITORING.md)

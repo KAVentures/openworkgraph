@@ -847,7 +847,9 @@ app.include_router(_module_registry.claim("event-log", "server.event_log_relatio
 from .automation_monitoring_routes import router as _automation_monitoring_router  # noqa: E402
 app.include_router(_module_registry.claim("automation-monitoring", "server.automation_monitoring_routes", _automation_monitoring_router))
 from .communications_routes import router as _communications_router  # noqa: E402
-app.include_router(_module_registry.claim("communications", "server.communications_routes", _communications_router))
+_communications_validated = _module_registry.claim("communications", "server.communications_routes", _communications_router)
+if "communications" not in _disabled_local_modules:
+    app.include_router(_communications_validated)
 from .focus_report_routes import router as _focus_report_router  # noqa: E402
 _focus_report_validated = _module_registry.claim("focus-report", "server.focus_report_routes", _focus_report_router)
 if "focus-report" not in _disabled_local_modules:
