@@ -905,6 +905,12 @@ _APP_SEGMENT_WORDS = frozenset(
 )
 # An owner's room, calendar or notebook names them in the possessive: Zoom's
 # "Torvald Kessling's Personal Meeting Room", "Anna's Calendar".
+_MULTIWORD_PLACES = frozenset((
+    "los angeles", "san francisco", "san diego", "san jose", "san antonio", "santa monica", "santa barbara",
+    "santa cruz", "santa clara", "buenos aires", "são paulo", "sao paulo", "hong kong", "tel aviv", "new delhi",
+    "kuala lumpur", "cape town", "st louis", "saint louis", "las palmas", "palma de", "rio de", "costa rica",
+    "puerto rico", "abu dhabi", "sri lanka", "el salvador", "la paz", "san sebastián", "san sebastian",
+))
 _AT_VENUE_LEAD_WORDS = frozenset("saint st sankt san santa trader uncle aunt mother father papa mama mr mrs ms miss".split())
 _POSSESSIVE_OWNER_RE = re.compile(
     r"(?<![\w'’-])(?!(?i:apple|samsung|google|microsoft|dell|lenovo|hp|asus|acer|huawei|xiaomi|oneplus|sony|"
@@ -1205,6 +1211,10 @@ _HR_DOCS = (
     # Travel documents issued to one traveller.
     r"boarding\s+pass|boardingkort|bordkarte|carte\s+d'embarquement|tarjeta\s+de\s+embarque|e-?ticket|"
     r"(?:flight\s+|travel\s+)?itinerary|resplan|reiseplan|check-?in|incheckning|"
+    # Bookings and travel permits for one traveller: "Flight booking - Ylvi Brennecke", "ESTA application Quirin Habermehl".
+    # Places and companies follow these too ("Car rental Los Angeles"), so a dash, colon or "for" must come first.
+    r"(?:flight\s+(?:booking|confirmation|reservation)|flugbuchung|flygbokning|esta(?:\s+application)?|eta\s+application|"
+    r"car\s+rental|rental\s+car|mietwagen(?:buchung)?|hyrbil(?:sbokning)?)(?=\s*[-–—:|]|\s+(?:for|för|für)\s)|"
     # Signed agreements with one person: "Completed: Agreement with Quirin Habermehl", "Avtal Ylvi Brennecke - Scrive".
     r"(?:agreement|contract|avtal|vertrag|vereinbarung)(?=\s+(?:with|med|mit)\s)\s+(?:with|med|mit)|"
     r"(?:avtal|vertrag|agreement|contract)(?=\s+\S+\s+\S+\s*[-–—|]\s*(?:scrive|oneflow|penneo|assently|docusign|adobe\s+sign)\b)|"
@@ -2345,6 +2355,9 @@ class Detector:
         def hr_name(m: re.Match[str], fold_upper: bool = False) -> str:
             key = "name" if m.group("name") else "name2" if m.group("name2") else "name3"
             name = m.group(key)
+            # "Itinerary - Los Angeles", "Boarding pass - San Francisco": a destination, not the traveller.
+            if " ".join(name.split()[:2]).casefold() in _MULTIWORD_PLACES:
+                return m.group(0)
             # "Reisekostenabrechnung Quirin Habermehl März": a trailing month is not part of the name.
             tail = ""
             # "Uppsägning Quirin Habermehl-Rapport": a hyphenated suffix that is an

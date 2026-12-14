@@ -9786,3 +9786,14 @@ def test_bare_birthdays_hide_the_person():
                   "Lunch with Friend", "Company Birthday", "Sales Team farewell lunch"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_travel_bookings_hide_the_traveller_not_the_destination():
+    for title in ("Flight booking - Ylvi Brennecke", "ESTA application: Quirin Habermehl", "Car rental - Quirin Habermehl",
+                  "Mietwagen für Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Car rental Los Angeles", "Flight booking - Lufthansa", "Itinerary - Los Angeles",
+                  "Boarding pass - San Francisco", "ESTA Official Site", "Hyrbil Arlanda Billig"):
+        for out in _both(title):
+            assert out == title, out
