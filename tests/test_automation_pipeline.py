@@ -152,6 +152,8 @@ with TestClient(app) as client:
     from server.secure_app import _module_registry
     assert _module_registry.owner("GET", "/v1/automation-pipeline") == "automation-pipeline"
     assert _module_registry.owner("POST", "/v1/automation-pipeline/{idea_id}/transition") == "automation-pipeline"
+    assert _module_registry.owner("GET", "/v1/automation-pipeline/budget-scenario/inventory") == "pipeline-analysis"
+    assert _module_registry.owner("POST", "/v1/automation-pipeline/{idea_id}/investment-case/stress") == "pipeline-analysis"
     made = client.post("/v1/automation-pipeline", json={"title": "Invoices"}, headers=headers)
     assert made.status_code == 200, made.text
     idea = made.json()["idea_id"]
@@ -305,7 +307,9 @@ with TestClient(app) as client:
         assert client.get(base + "/" + suffix, headers=owner).status_code == 404, suffix
     for suffix in ("budget-scenario", "resource-schedule", idea + "/quality-benefit",
                    idea + "/investment-case", idea + "/investment-case/stress"):
-        assert client.post(base + "/" + suffix, headers=owner, json={}).status_code == 404, suffix
+        # A retained GET /{idea_id} can match the top-level POST path
+        # and return 405. The registry check above verifies actual omission.
+        assert client.post(base + "/" + suffix, headers=owner, json={}).status_code in (404, 405), suffix
     assert client.get(base + "/" + idea, headers=bearer).status_code == 403
     assert client.get("/automation-pipeline.js").status_code == 200
     html = client.get("/").text

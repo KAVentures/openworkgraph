@@ -30,6 +30,7 @@ async def portfolio_budget_scenario(request: Request):
     _require_dashboard(request)
     return await run_in_threadpool(_respond, scenario.solve, spec)
 
+
 @router.get("/v1/automation-pipeline/resource-schedule/inventory")
 async def resource_schedule_inventory(request: Request):
     from . import automation_resource_schedule as schedule
@@ -73,6 +74,7 @@ def dependency_schedule_review(request: Request):
     from . import automation_dependency_schedule
     return JSONResponse(automation_dependency_schedule.review(), headers={"Cache-Control": "no-store"})
 
+
 @router.get("/v1/automation-pipeline/{idea_id}/quality-benefit/inventory")
 async def quality_benefit_inventory(request: Request, idea_id: str):
     from . import automation_quality_benefit as quality
@@ -109,6 +111,7 @@ async def investment_case(request: Request, idea_id: str):
     response = await run_in_threadpool(_benefit, investment.evaluate, idea_id, spec)
     _require_dashboard(request)
     return response
+
 
 @router.post("/v1/automation-pipeline/{idea_id}/investment-case/stress")
 async def review(request: Request, idea_id: str):

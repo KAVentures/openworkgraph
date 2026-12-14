@@ -10,6 +10,7 @@ from . import automation_pipeline as pipeline
 from .local_auth import dashboard_session_valid
 from .route_json import read_json_body
 
+
 def _require_dashboard(request: Request) -> None:
     auth = str(request.headers.get("authorization") or "")
     if not auth.lower().startswith("owg-session ") or not dashboard_session_valid(auth[len("owg-session "):].strip()):
@@ -26,6 +27,7 @@ def _respond(operation: Callable[..., Any], *args: Any) -> JSONResponse:
     except pipeline.PipelineError as exc:
         status = 409 if "changed" in str(exc) else 404 if str(exc) == "unknown idea" else 422
         raise HTTPException(status, str(exc)) from None
+
 
 def _benefit(operation: Callable[..., Any], *args: Any) -> JSONResponse:
     from . import automation_benefits

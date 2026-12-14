@@ -20,7 +20,6 @@ router.include_router(investment_stress_router)
 _SCRIPT = Path(__file__).resolve().parents[1] / "dashboard" / "automation_pipeline.js"
 
 
-
 @router.get("/automation-pipeline.js")
 def automation_pipeline_script() -> FileResponse:
     return FileResponse(_SCRIPT, media_type="application/javascript")
@@ -49,10 +48,8 @@ def portfolio_rollup(request: Request):
     return _respond(pipeline.portfolio)
 
 
-
 from .deadline_schedule_routes import router as deadline_schedule_router
 router.include_router(deadline_schedule_router)
-
 
 
 @router.post("/v1/automation-pipeline")
@@ -202,8 +199,6 @@ async def move_idea(request: Request, idea_id: str):
 def delete_idea(request: Request, idea_id: str):
     _require_dashboard(request)
     return _respond(pipeline.delete, idea_id)
-
-
 
 
 @router.get("/v1/automation-pipeline/{idea_id}/realized-value")
