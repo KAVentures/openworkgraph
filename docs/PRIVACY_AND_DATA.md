@@ -177,12 +177,12 @@ Business-object references are a separate optional browser-context layer. They d
 
 | Profile | Business-object reference | Provider locator | Stored browser path |
 |---|---|---|---|
-| **Privacy-first** (default) | Off | No | Known Google Docs/Drive, GitHub, Salesforce, Jira and Linear object-ID positions are masked to `:id`. This is deliberately stricter than pre-v0.114 path behavior. |
+| **Privacy-first** (default) | Off | No | Known Google Docs/Drive, GitHub, Salesforce, Jira, Linear, HubSpot, Zendesk, ServiceNow, Asana, Outlook on the web, Slack and Microsoft Teams object-ID positions are masked to `:id` (HubSpot portal IDs to `:portal`); Notion paths, whose slugs carry page titles, are reduced to `:page` segments. This is deliberately stricter than pre-v0.114 path behavior. |
 | **Context** | On | No | Same known object-ID positions are masked; repeated observations can share an installation-keyed `owg:r:…` token. |
 | **Rich enterprise** | On | Yes, only after allowlist validation | The ordinary generic URL sanitizer still removes query/fragment/secret-like material; the separately validated minimal locator may be retained for authorized connector resolution. |
 | **Custom** | User-selected | User-selected, but only when references are on | Follows the selected switches. |
 
-The initial allowlist recognizes Google Docs/Sheets/Slides/Drive objects, known Gmail conversation routes, GitHub pull requests/issues, Salesforce records, Jira issues and Linear issues. Unknown sites and arbitrary sensitive-looking routes are not guessed; they fall back to ordinary sanitized browser evidence.
+The initial allowlist recognizes Google Docs/Sheets/Slides/Drive objects, known Gmail conversation routes, GitHub pull requests/issues, Salesforce records, Jira issues, Linear issues, HubSpot CRM records (`app.hubspot.com` and regional `app-*.hubspot.com`; legacy contact/company/deal/ticket routes map to the same record identity), Zendesk agent tickets and ServiceNow workspace records (`/now/.../record/<table>/<sys_id>`; classic `nav_to.do?uri=` links carry the record in the query and are not parsed), Notion pages (`www.notion.so`; only the trailing page ID is kept, never the title slug), Asana tasks (`app.asana.com`), Outlook on the web messages (`outlook.office.com`, `outlook.office365.com`, `outlook.live.com`; item IDs from the path only, never query parameters), Slack channels (`app.slack.com/client/<team>/<channel>`) and message permalinks (`<workspace>.slack.com/archives/<channel>/p<ts>`; message text is never read) and Microsoft Teams message and channel deep links (`teams.microsoft.com/l/message/<thread>/<id>`, `/l/channel/<thread>/<name>`; the channel display name is never kept), and SharePoint/OneDrive for Business Office web documents (`<tenant>.sharepoint.com/.../Doc.aspx`; only the single `sourcedoc` file GUID is read from the query, never file names or other parameters), and OneDrive personal documents (`onedrive.live.com/edit.aspx`; only the single `resid` item ID is read), and Confluence pages (`<site>.atlassian.net/wiki/spaces/<space>/pages/<id>`; only the numeric page ID is kept, never the space key or title), Figma files (file key only), Trello boards and cards (8-character short ID only), Freshdesk tickets and Pipedrive deals, people and organizations (numeric ID only), GitLab merge requests and issues on `gitlab.com` (namespace path and number; self-managed GitLab hosts are not guessed), Azure DevOps work items and pull requests on `dev.azure.com` (organization and number only; project and repository names are not kept), ClickUp tasks (`app.clickup.com/t/<id>`) and monday.com items (item ID only); title slugs are never kept. Equivalent Outlook, Teams and Notion hosts share one fingerprint for the same object. Unknown sites and arbitrary sensitive-looking routes are not guessed; they fall back to ordinary sanitized browser evidence.
 
 ### Resource-reference token boundaries
 
@@ -332,6 +332,12 @@ Before event evidence is written to local persistence, the sensitive-identifier 
 Current classes include:
 
 - Swedish personal identifiers
+- Norwegian fødselsnummer, Finnish henkilötunnus (check digits validated) and UK National Insurance numbers
+- identity, tax and passport numbers named by their label (BSN, PESEL, DNI/NIE, codice fiscale, Steuer-ID, AHV, kennitala, passport number, tax ID and similar); dates of birth (`DOB`, `Born`, `Date of birth`, numeric or with a month name), medical record numbers (`MRN`), vehicle identification numbers (`VIN`) and bank account and routing numbers named by their label; postal addresses (house number with a street word, Nordic, German and Dutch street names with their number), UK postcodes, Nordic postcodes before a town name and US state-and-ZIP codes (a number after `PR`, `issue`, `ticket`, `version` or `page` is not read as a house number); email addresses written as `jane [at] acme [dot] com` or `jane(at)acme.com` get the same token as the plain address; public IP addresses after a network word (`IP`, `from`, `host`, `ssh` and similar) or with a port, IPv6 addresses, MAC addresses, and IMEI, IMSI, ICCID and serial numbers named by their label (version numbers and private network addresses stay readable)
+- US Social Security numbers in dashed form (`123-45-6789`; never-issued ranges are left alone)
+- Names in Cyrillic, Greek, Arabic, Hebrew, Chinese, Japanese and Korean script after a person cue (`Chat with Иван Петров`, `Чат: Ольга Иванова`, `Meeting with 王伟`); scripts without capital letters can also mask a team name written after such a cue
+- Names inside words joined by `_` or `-`, such as file names (`Medical_Records_John_Smith.pdf`); other joined words stay as written
+- `@handles` in web page titles, control labels, and chat and mail desktop app titles (Slack, Teams, Discord, Outlook, Mail and similar); code editor titles such as `@Override` are kept
 - explicitly labelled patient/journal/case/account identifiers
 - IBANs
 - recognized payment-card numbers
@@ -416,7 +422,49 @@ This lets broad effort timing remain useful without preserving content from deli
 
 ## Browser URL handling
 
-Browser evidence removes query strings and fragments. Token-like or identifier-like path segments are normalized where possible. Authentication/recovery/invite/token-related path segments receive additional sanitization. Since v0.114, known Google Docs/Drive, GitHub, Salesforce, Jira and Linear object-ID route positions are also masked in Privacy-first and Context modes; a separately validated provider locator is available only when the Rich enterprise locator switch is explicitly enabled.
+Browser evidence removes query strings and fragments. Token-like or identifier-like path segments are normalized where possible. Authentication/recovery/invite/token-related path segments receive additional sanitization. Since v0.114, known Google Docs/Drive, GitHub, Salesforce, Jira, Linear, HubSpot, Zendesk, ServiceNow, Notion, Asana, Outlook, Slack and Microsoft Teams object-ID route positions (including Slack thread tails, ServiceNow classic `params/target` URLs, other Teams `/l/<kind>/` deep links and HubSpot portal IDs) are also masked. SharePoint and OneDrive paths keep only their route shape and file extension (site names, user principals, folder/file names and sharing-link tokens are removed); Dropbox and Box shared-link tokens and Dropbox folder paths, Box file/folder IDs and Google Drive folder IDs are masked too. Figma, Confluence (including legacy `/wiki/display/<space>/<title>` links), Trello, Miro, Airtable, Freshdesk, Pipedrive and Canva routes mask both the object ID and any title slug that follows it; LinkedIn profiles and message threads, Facebook, Instagram and X/Twitter profile handles, YouTube/TikTok/Threads `@handles` and Medium `@handles` and publication posts with their title slugs, Calendly people, Google Meet codes, Zoom recording links, Google Forms, Stripe object IDs, Salesforce Classic, ClickUp, GitLab, Bitbucket, Azure DevOps (organization, project, repository and team names as well as numbers), legacy `*.visualstudio.com` projects, Intercom inboxes and conversations, Reddit post IDs and title slugs, Pinterest profile handles, Instagram and X direct-message threads, Upwork, Fiverr, Wellfound, Linktree, about.me, Keybase, Behance and Dribbble profiles, Zoho CRM organization IDs, Personio and HiBob employee records, Front teammate inboxes and conversations, Loom, Vimeo (unlisted hashes), Grain and Otter share links, Fireflies and Fathom recordings, Todoist projects, ClickUp docs, Figma community files, Mural, Whimsical and Lucid boards, npm and Docker Hub user pages, PayPal, Wise, Revolut, Brex and Ramp transaction, card and expense IDs, Airbnb and Uber trips, DEV and CodePen profiles, LeetCode users, `/users/show/<id>` routes, Proton Mail, Fastmail, Yahoo Mail, HEY and Superhuman message IDs, Discord servers and channels, Google Chat DMs and spaces, Cal.com scheduling links, Jitsi, Whereby and Gather rooms, Amazon wish lists and shops, eBay users, Patreon, Ko-fi, Buy Me a Coffee and Gumroad creators, Google Maps places, searches and directions, Zillow addresses, Venmo, PayPal.me, Cash App and Telegram handles, Indeed resumes, DocuSign documents, Canvas grades, Google Classroom course and assignment IDs, Slack user pages, YouTube channels, Twitch, SoundCloud, Vimeo and Goodreads profiles, Google Calendar events, Gusto and Rippling employees, Datadog dashboards/notebooks/monitors (with title slugs), Smartsheet sheets, Coda docs (with title slugs), ClickUp list views, Zendesk users/organizations, Freshservice records, Outreach prospects and PagerDuty incidents/services/users, Jira Service Management and Workday IDs are masked too in Privacy-first and Context modes; On any site, the path segment after a person noun (`/employees/<id>`, `/patients/<id>`, `/doctor/<name>`, `/account/<id>`, `/journal/<id>`, `/users/<handle>`, `/customers/<id>`, `/candidates/<id>` and similar) is masked too, except route words such as `new`, `me`, `search` or `sign_in`; business objects such as tickets, orders and projects stay readable. A display-name slug right after that identifier (`/users/:id/jane-doe`) and any `@handle` segment (Mastodon, Substack and similar) are masked as well; action routes such as `edit-profile` stay readable. This person rule also applies in Rich enterprise mode (which otherwise keeps provider paths), and is skipped on code hosts (GitHub, GitLab, Bitbucket, Azure DevOps), whose `/<owner>/<repo>` routes are handled by their own provider rules. Personal-site hostnames (`janedoe.substack.com`, `janedoe.github.io`, Tumblr, WordPress.com, Blogspot, Notion sites and similar personal publishing hosts) become `_person.<host>` in the page, titles and link URLs; organisation tenants such as `acme.atlassian.net` are kept. Names, email addresses and personal identity numbers in the paths of link and frame URLs are tokenized at storage time, the same way as in the page path. a separately validated provider locator is available only when the Rich enterprise locator switch is explicitly enabled.
+
+### Browser rows already synced to an organization gateway
+
+Devices connected to an organization gateway sync hardened local rows, and the
+gateway stores them insert-or-ignore. A device that re-hardens its local rows
+after an upgrade therefore cannot replace copies the gateway already holds.
+The gateway re-applies the masking that needs no device profile itself: on
+every ingest, and once over stored rows per hardening revision, on a background thread after startup with a resumable checkpoint (recorded in
+`gateway_migrations`). This covers page sanitizing, known-provider path
+masking (skipped where the device recorded that rich locators were allowed)
+and URL-shaped titles. Names, email addresses, phone and identity numbers and
+`@handles` in browser rows are also tokenized again with the current detectors,
+since older devices used fewer of them. Tokens the gateway creates use the
+gateway's own key, so they do not link to the same person's tokens on the
+device. Desktop (non-browser) rows are not re-processed on the gateway.
+Resource references are kept as the device sent them.
+
+On the device, the re-hardening of stored rows runs for at most 20 seconds at
+startup and finishes on a background thread. Until it is done, Full AI context
+and raw export stay in the redacted representation, as during the title
+migration.
+
+URLs written inside link text, labels and window titles of any app
+("Shared: https://acme.atlassian.net/wiki/...", also without `https://` when the
+host is lowercase and has a path) get the same masking, without query or
+fragment; "ASP.NET/Core" or "node.js/v18" are left as written. The same known-provider path masking also applies to URL-valued metadata
+fields other than the page itself (`href`, `*_url`, `frame_url` and URL
+strings in lists), keyed to each URL's own host. The shipped extension does
+not send link targets, but other sensors posting browser events may.
+
+Desktop window titles from browsers get the same treatment when the title is
+really the page URL (before a page sets its title, browsers show the URL, for
+example `acme.atlassian.net/wiki/spaces/HR/pages/123/Plan?x=1 - Google
+Chrome`). Such a title keeps only the host and the sanitized path, with
+provider masking unless the rich-locator profile is on. Real titles are kept
+as captured. The gateway strips the query, fragment and token-like segments
+from such titles synced before this change; it cannot apply profile-dependent
+provider masking to rows that carry no profile marker.
+
+### Verifying browser privacy end to end
+
+`python scripts/browser_privacy_smoke.py [--profile privacy_first|context]` starts the local server the way the desktop app does (fresh temporary data directory), pairs an unpacked copy of the browser extension, drives Chromium through 20 provider URLs and then checks every stored column and the MCP `get_current_work_context` response for title slugs, IDs, query values and personal data. Page responses are served locally, so provider sites are not contacted; it validates the extension → server → storage → MCP path, not provider page behavior. In `context` mode it also requires an opaque `owg:r:` reference for each recognised provider.
 
 ## AI access switch
 
