@@ -1219,6 +1219,10 @@ _HR_DOCS = (
     # Tenancy handovers: "Schlüsselübergabe Ylvi Brennecke", "Move-in inspection - Quirin Habermehl".
     r"schlüsselübergabe|nyckelöverlämning|key\s+handover|move-?(?:in|out)\s+inspection|einzugsprotokoll|auszugsprotokoll|"
     r"übergabeprotokoll|inflyttningsbesiktning|utflyttningsbesiktning|"
+    # Customer accounts and signed-in profile pages: "Kundenkonto Ylvi Brennecke", "My account - Quirin Habermehl", "Benutzer: Ylvi Brennecke".
+    # A bare "Profile" or "User" only leads the title: in "Ylvi Brennecke | Profile | Stack Overflow" the site follows it.
+    r"kundenkonto|kundkonto|customer\s+account|versicherungsnummer|"
+    r"(?:(?:mein|meine|mitt|min|my)\s+(?:konto|account|profil|profile|sida|seite)|(?<![^\n])(?:account|profil|profile|user|benutzer(?:in)?|användare|nutzer(?:in)?))(?=\s*[-–—:|])|"
     # Race bibs, results and personal training of one athlete: "Startnummer: Ylvi Brennecke", "Personal trainer Quirin Habermehl".
     r"startnummer(?=\s*[-–—:|]|\s+(?:für|för|for)\s)|race\s+results|personal\s+trainer|"
     # A child's school start, registrations, camps and lessons: "Einschulung Quirin Habermehl", "Ridlektion Ylvi Brennecke".

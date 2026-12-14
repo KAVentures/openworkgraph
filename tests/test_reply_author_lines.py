@@ -9887,3 +9887,14 @@ def test_race_bibs_results_and_personal_training_hide_the_athlete():
     for title in ("Startnummer Abholen Berlin", "Race results Boston Marathon", "Personal trainer Near Me", "PT with Team"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_account_and_profile_pages_hide_the_account_holder():
+    for title in ("Kundenkonto Ylvi Brennecke", "Customer account - Quirin Habermehl", "My account - Ylvi Brennecke",
+                  "Mitt konto - Quirin Habermehl", "Benutzer: Ylvi Brennecke", "Profil: Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("My account - Settings", "Account: Billing Overview", "User: Admin", "Kundenkonto Erstellen Online",
+                  "Account - Sign In", "Profile - Edit Picture"):
+        for out in _both(title):
+            assert out == title, out
