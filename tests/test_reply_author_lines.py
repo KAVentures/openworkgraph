@@ -9725,3 +9725,13 @@ def test_couple_before_event_word_is_hidden():
     for title in ("Salt and Pepper Wedding", "Rustic & Boho Wedding", "Black and White Wedding"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_shorthand_meeting_titles_hide_names():
+    for title in ("mtg w/ Ylvi Brennecke", "TC w/ Quirin Habermehl", "Telko mit Ylvi Brennecke",
+                  "Möte m. Quirin Habermehl", "f/u with Ylvi Brennecke", "Call w Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Mtg w/ Legal", "Telko mit Vertrieb", "TC with Customer", "Call w Team"):
+        for out in _both(title):
+            assert out == title, out

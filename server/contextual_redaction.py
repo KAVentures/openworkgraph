@@ -321,6 +321,9 @@ STRONG_CUES = (
     # More meals and visits: "Drinks with …", "Lunch w/ …", "Mittagessen mit …", "Middag hos …".
     r"drinks\s+with|breakfast\s+with|brunch\s+with|walk\s+with|"
     r"(?:lunch|coffee|dinner|drinks|breakfast|brunch|call|sync|meeting|1:1|catch-?up|chat)\s+w/|"
+    # Shorthand meetings: "mtg w/ Ylvi Brennecke", "TC with Quirin Habermehl", "Telko mit …", "Möte m. …", "f/u with …".
+    r"(?:mtg|mtng|tc|telco|telko|f/u)\s+(?:w/|w\.?(?=\s)|with|mit|med|m\.)|(?:möte|mtg|termin|treffen|samtal|telefonat)\s+m\.|"
+    r"(?:lunch|coffee|dinner|drinks|breakfast|brunch|call|sync|meeting|1:1|catch-?up|chat)\s+w\.?(?=\s)|"
     r"mittagessen\s+mit|abendessen\s+mit|frühstück\s+mit|kaffee\s+mit|essen\s+mit|"
     r"middag\s+hos|lunch\s+hos|fika\s+hos|abendessen\s+bei|essen\s+bei|dîner\s+(?:avec|chez)|déjeuner\s+avec|"
     r"møte\s+med|møde\s+med|samtale\s+med|opkald\s+fra|anrop\s+fra|ubesvaret\s+opkald\s+fra|tapt\s+anrop\s+fra|"
