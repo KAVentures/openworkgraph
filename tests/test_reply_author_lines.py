@@ -9918,3 +9918,13 @@ def test_lawsuits_complaints_and_support_hide_the_person():
                   "Unterhalt für Kinder"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_tradespeople_before_a_dash_are_hidden():
+    for title in ("Plumber - Quirin Habermehl", "Au pair - Ylvi Brennecke", "Snickare: Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Plumber - Emergency Service", "Gardener - Spring Checklist", "Maler - Angebot Wohnzimmer",
+                  "Au pair - Visa Requirements"):
+        for out in _both(title):
+            assert out == title, out

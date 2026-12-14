@@ -205,6 +205,9 @@ STRONG_CUES = (
     # Hen and stag parties, baby showers and housewarmings: "Möhippa för Ylvi Brennecke", "Einweihungsparty bei Quirin Habermehl".
     # Personal training sessions: "PT med Ylvi Brennecke".
     r"pt\s+(?:med|mit|with)|"
+    # Tradespeople and household help before a dash: "Plumber - Quirin Habermehl", "Au pair - Ylvi Brennecke".
+    # English and Swedish only: German capitalises the nouns that follow ("Maler - Angebot Wohnzimmer").
+    r"(?:plumber|electrician|gardener|handyman|carpenter|au\s+pair|trädgårdsmästare|snickare|målare|rörmokare)\s*[-–—:]|"
     # Criminal complaints and support payments: "Strafanzeige gegen Quirin Habermehl", "Underhåll till Ylvi Brennecke".
     r"(?:straf)?anzeige\s+gegen|underhåll(?:sbidrag)?\s+(?:till|för)|unterhalt\s+(?:für|von)|"
     # Talking to and chasing one person: "Sprechen mit Quirin Habermehl", "Nachfassen bei Ylvi Brennecke", "Kontakta Quirin Habermehl".
