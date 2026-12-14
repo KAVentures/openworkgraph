@@ -2,8 +2,8 @@
 
 Administrators can raise the minimum distinct contributing actor count for
 the existing organization and team aggregate workflow reports by setting
-`aggregate_min_contributors` in the organization policy, via
-`PUT /v1/admin/policy/{organization_id}`. The endpoint replaces the policy:
+`aggregate_min_contributors` in the Gateway admin console's Policy section, or in the organization
+policy via `PUT /v1/admin/policy/{organization_id}`. The endpoint replaces the policy:
 read the existing policy and preserve unrelated settings. The value is an
 integer from 3 to 1000; omission retains the legacy default of 3.
 

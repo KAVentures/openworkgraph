@@ -169,10 +169,18 @@ def test_organization_floor_applies_to_admin_and_human_aggregate_routes(tmp_path
         report = client.get("/v1/admin/manager-insights/acme", headers=ADMIN).json()
         assert report["overview"]["minimum_contributors"] == 5
         assert all(row["contributing_people"] >= 5 for row in report["workflows"])
+        generic = client.get("/v1/human/aggregate/patterns", headers=_headers("aggregate-org"),
+                             params={**WINDOW, "min_actors": 3})
+        assert generic.status_code == 200, generic.text
+        assert generic.json()["minimum_actors"] == 5
+        assert all(row["actors"] >= 5 for row in generic.json()["patterns"])
         app.state.db.set_policy("acme", {"aggregate_min_contributors": 101})
         report = client.get("/v1/admin/manager-insights/acme", headers=ADMIN).json()
         assert report["overview"]["minimum_contributors"] == 101
         assert report["workflows"] == []
+        for path in ("/v1/admin/team-insights/acme", "/v1/admin/team-coverage/acme"):
+            result = client.get(path, headers=ADMIN, params=WINDOW).json()
+            assert result["minimum_contributors"] == 101 and result["teams"] == []
         assert app.state.db.get_policy("other")["aggregate_min_contributors"] == 3
     finally:
         client.__exit__(None, None, None)
