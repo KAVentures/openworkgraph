@@ -1007,6 +1007,12 @@ _COUPLE_EVENT_RE = re.compile(
     r"(?P<a>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r")?)"
     r"(?P<join>\s*(?:&|\+)\s*|\s+(?:and|och|und|et|y)\s+)"
     r"(?P<b>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r")?)(?![\w'’-])"
+    # The couple first: "Quirin Habermehl & Ylvi Brennecke Wedding", "Anna och Erik bröllop".
+    r"|(?<![\w'’-])(?P<a2>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r")?)"
+    r"(?P<join2>\s*(?:&|\+)\s*|\s+(?:and|och|und|et|y)\s+)"
+    r"(?P<b2>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r")?)\s+"
+    r"(?=(?i:wedding|bröllop|hochzeit|engagement(?:\s+party)?|förlovning(?:sfest)?|verlobung|"
+    r"(?:wedding\s+)?anniversary|bröllopsdag|hochzeitstag)(?![\w]))"
 )
 # Parties named by their role, not a person: "The Candidate's resume", "The Tenant's contract".
 _POSSESSIVE_PARTY_WORDS = frozenset(
@@ -2510,11 +2516,11 @@ class Detector:
                 return m.group(0)
             return lead + self.person_token(name) + suffix
 
-        out = _POSSESSIVE_OWNER_RE.sub(
-            possessive_owner, out)
-
         def couple_event(m: re.Match[str]) -> str:
-            sides = [m.group("a"), m.group("b")]
+            sides = [m.group("a") or m.group("a2"), m.group("b") or m.group("b2")]
+            owner = ""
+            if m.group("a2") and sides[1][-2:] in ("'s", "’s"):  # "Ylvi Brennecke and Quirin Habermehl's wedding"
+                sides[1], owner = sides[1][:-2], sides[1][-2:]
             for side in sides:
                 words = side.split()
                 if any(w.casefold() in reply_blocked or w.casefold() in LOWERCASE_COMMON_WORDS
@@ -2524,11 +2530,17 @@ class Detector:
                 # A lone first name must be a listed given name: "Wedding - Salt & Pepper" is not a couple.
                 if len(words) == 1 and not self._first(words[0]):
                     return m.group(0)
+            if m.group("a2"):
+                rest = m.group(0)[m.end("b2") - m.start():]
+                return self.person_token(sides[0]) + m.group("join2") + self.person_token(sides[1]) + owner + rest
             prefix = m.group(0)[:m.start("a") - m.start()]
             return prefix + self.person_token(sides[0]) + m.group("join") + self.person_token(sides[1])
 
         if "&" in out or "+" in out or re.search(r"\s(?:and|och|und|et|y)\s", out):
             out = _COUPLE_EVENT_RE.sub(couple_event, out)
+
+        out = _POSSESSIVE_OWNER_RE.sub(
+            possessive_owner, out)
 
         def channel_slug(m: re.Match[str]) -> str:
             parts = re.split(r"([-_])", m.group("slug"))
