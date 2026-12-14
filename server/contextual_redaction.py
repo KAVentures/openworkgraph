@@ -1528,6 +1528,15 @@ _PLACE_WORDS = _TEAM_WORDS | frozenset(
 # Mail and chat subject prefixes before a title: "Re: ", "AW: ", "SV: ", "[EXT] ", "(2) ".
 _SUBJECT_PREFIX = r"(?:(?:(?i:re|fwd?|aw|sv|wg|vb|vs|tr|rv|antw)\s*:|\[(?i:ext|external|extern)\]|\((?i:ext|external|extern)\)|\(\d{1,3}\))\s*)*"
 _SUBJECT_PREFIX_RE = re.compile(_SUBJECT_PREFIX)
+# Surname-first names after a meeting cue or a mail subject prefix: "Call with
+# Habermehl, Quirin", "Termin: Habermehl, Quirin", "Re: Habermehl, Quirin - Vertrag".
+_SURNAME_FIRST_CUE_RE = re.compile(
+    r"(?im)(?P<head>^[ \t]*" + _SUBJECT_PREFIX + r"(?:(?:termin|meeting|call|möte|besprechung|telefonat|samtal|1:1)[ \t]*:[ \t]*|"
+    r"(?P<with>(?:call|meeting|chat|lunch|coffee|sync|1:1|termin|treffen|besprechung|telefonat|möte|samtal|fika)[ \t]+(?:with|mit|med)[ \t]+))"
+    r"|^[ \t]*(?:(?:re|aw|sv|wg|fwd?|vs|tr|antw)[ \t]*:[ \t]*)+)"
+    r"(?P<last>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{1,40})?),[ \t]+"
+    r"(?P<first>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})(?=[ \t]*(?:$|[;<(\[])|[ \t]+[-–—|][ \t])"
+)
 _PAIR_MEETING_RE = re.compile(
     r"(?<![\w'’-])(?P<a>" + _PAIR_NAME + r")(?P<mark>" + _PAIR_MARK + r"|\s+(?:and|och|und)\s+)(?P<b>" + _PAIR_NAME + r")"
     r"(?=\s*(?:[-–—:|]\s*)?(?i:1:1|1-1|sync|catch-?up|check-?in|weekly|meeting|call|lunch|coffee|fika|intro|chat|"
@@ -2252,6 +2261,20 @@ class Detector:
 
         if "," in out and ":" in out:
             out = _SURNAME_FIRST_FIELD_RE.sub(surname_first_field, out)
+        if "," in out:
+            def surname_first_cue(m: re.Match[str]) -> str:
+                last, first = m.group("last"), m.group("first")
+                # "Re: Budget, Timeline", "Call with Sales, Marketing": topics, not a person.
+                if any(w.casefold() in surname_blocked or w.casefold() in _PLACE_WORDS or w.casefold() in LOWERCASE_COMMON_WORDS
+                       or w.casefold() in COMMON_TITLE_WORDS or w.casefold() in ORGANIZATIONS or self._stop(w)
+                       or w.casefold() in _TEAM_WORDS or w.casefold() in _CITY_SURNAMES for w in (last, first)):
+                    return m.group(0)
+                # Without "with", "Re: Stockholm, Sweden" or "Re: Salt, Pepper" is a topic: one side must be a listed name.
+                if m.group("with") is None and not (
+                        (self._first(first) and not self._ambiguous(first)) or self._surname(last)):
+                    return m.group(0)
+                return m.group("head") + self.person_token(f"{first} {last}")
+            out = _SURNAME_FIRST_CUE_RE.sub(surname_first_cue, out)
         # Field identity cues run before generic span detection so an
         # unrelated status word (e.g. "Refund Approved") isn't swallowed
         # as a third component of an uncommon name.

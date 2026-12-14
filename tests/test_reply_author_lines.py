@@ -9756,3 +9756,13 @@ def test_home_evenings_hide_the_host():
     for title in ("Grillen bei Regen", "Nachhilfe bei Schülerhilfe", "Übernachten bei Freunden", "Grillen bei Hitze Tipps"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_cued_surname_first_names_are_hidden():
+    for out in _both("Call with Habermehl, Quirin"):
+        assert "Habermehl" not in out and "Quirin" not in out, out
+    for out in _both("Re: Lindqvist, Anna - Offer"):
+        assert "Lindqvist" not in out, out
+    for title in ("Re: Stockholm, Sweden", "Re: Salt, Pepper", "Call with Sales, Marketing", "Re: Budget, Timeline"):
+        for out in _both(title):
+            assert out == title, out
