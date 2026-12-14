@@ -9907,3 +9907,14 @@ def test_medical_history_hides_the_patient():
     for title in ("Allergies: Peanuts Tree Nuts", "Medical History Museum", "Medical history form PDF"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_lawsuits_complaints_and_support_hide_the_person():
+    for title in ("Lawsuit - Ylvi Brennecke", "Strafanzeige gegen Quirin Habermehl", "Underhåll till Ylvi Brennecke",
+                  "Child support - Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Anzeige gegen Unbekannt", "Lawsuit - Apple vs Samsung", "Child support Calculator Online",
+                  "Unterhalt für Kinder"):
+        for out in _both(title):
+            assert out == title, out

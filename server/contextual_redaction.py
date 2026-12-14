@@ -205,6 +205,8 @@ STRONG_CUES = (
     # Hen and stag parties, baby showers and housewarmings: "Möhippa för Ylvi Brennecke", "Einweihungsparty bei Quirin Habermehl".
     # Personal training sessions: "PT med Ylvi Brennecke".
     r"pt\s+(?:med|mit|with)|"
+    # Criminal complaints and support payments: "Strafanzeige gegen Quirin Habermehl", "Underhåll till Ylvi Brennecke".
+    r"(?:straf)?anzeige\s+gegen|underhåll(?:sbidrag)?\s+(?:till|för)|unterhalt\s+(?:für|von)|"
     # Talking to and chasing one person: "Sprechen mit Quirin Habermehl", "Nachfassen bei Ylvi Brennecke", "Kontakta Quirin Habermehl".
     r"(?:sprechen|reden|telefonieren)\s+mit|nachfassen\s+bei|nachhaken\s+bei|kontakta|kontaktieren\s*:?|"
     # Gifts for one person: "Present åt Ylvi Brennecke", "Weihnachtsgeschenk für Quirin Habermehl".
@@ -1219,6 +1221,8 @@ _HR_DOCS = (
     # Tenancy handovers: "Schlüsselübergabe Ylvi Brennecke", "Move-in inspection - Quirin Habermehl".
     r"schlüsselübergabe|nyckelöverlämning|key\s+handover|move-?(?:in|out)\s+inspection|einzugsprotokoll|auszugsprotokoll|"
     r"übergabeprotokoll|inflyttningsbesiktning|utflyttningsbesiktning|"
+    # Lawsuits and child support about one person: "Lawsuit - Ylvi Brennecke", "Child support - Quirin Habermehl".
+    r"lawsuit(?=\s*[-–—:|])|child\s+support|underhållsbidrag|"
     # Medical history of one patient: "Medical history - Ylvi Brennecke", "Krankengeschichte Quirin Habermehl".
     # Allergy titles list allergens ("Allergies: Peanuts Tree Nuts"), so they are not a cue.
     r"medical\s+history|krankengeschichte|sjukdomshistorik|"
