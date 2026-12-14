@@ -9616,3 +9616,15 @@ def test_chained_lowercase_cues_hide_known_names_in_both_redactors():
     for title in ("thanks again everyone", "tack igen alla", "hi again team"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_regards_passed_on_hide_the_person():
+    for title, name in (("Hälsa till Ylvi Brennecke", "Brennecke"), ("Regards to Quirin Habermehl", "Habermehl"),
+                        ("Say hi to Ylvi Brennecke", "Brennecke"), ("say hi to anna", "anna"), ("grüße an erik", "erik"),
+                        ("hälsa till anna", "anna"), ("love to erik", "erik"), ("chat follow-up with erik berg", "berg"),
+                        ("thanks again to anna lindqvist", "lindqvist")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Regards to All Staff", "Hälsa till Familjen", "love to see it", "say hi to everyone", "grüße an alle"):
+        for out in _both(title):
+            assert out == title, out

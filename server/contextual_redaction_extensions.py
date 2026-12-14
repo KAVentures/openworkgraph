@@ -68,7 +68,9 @@ _STRONG_CUE_RE = re.compile(
     # Messenger conversations: "imessage with anna", "whatsapp chat with erik", "telegram: anna".
     r"(?:imessage|whatsapp|signal|telegram|threema|viber|skype|facetime)\s+(?:chat\s+|call\s+)?(?:with|mit|med)|(?:whatsapp|telegram|threema|viber|imessage)\s*:|"
     # Thanks again: "thanks again erik", "tack igen anna", "danke nochmal erik".
-    r"(?:thanks|thank\s+you|tack|danke|hi|hej)\s+(?:again|igen|nochmal|nochmals)|"
+    r"(?:thanks|thank\s+you|tack|danke|hi|hej)\s+(?:again|igen|nochmal|nochmals)(?:\s+(?:to|till|an|with|med|mit))?|"
+    # Regards passed on: "say hi to anna", "grüße an erik", "hälsa till anna", "regards to erik".
+    r"(?:say\s+)?(?:hi|hello|hej)\s+to|(?:liebe\s+|viele\s+|beste\s+|herzliche\s+)?gr[üu](?:ß|ss)e\s+an|hälsa\s+till|hälsningar\s+till|(?:best\s+|kind\s+|warm\s+)?regards\s+to|(?:send\s+)?(?:my\s+)?love\s+to|"
     # Memorials, condolences and get-well wishes: "rip erik", "beileid an anna", "krya på dig erik".
     r"(?:zum\s+)?gedenken\s+an|dödsruna|prayers\s+for|thinking\s+of|rip|r\.i\.p\.?|vila\s+i\s+frid|ruhe\s+in\s+frieden|"
     r"condolences\s+to|beileid\s+an|kondoleans(?:er)?\s+till|krya\s+på\s+dig|get\s+well\s+soon|gute\s+besserung|"
