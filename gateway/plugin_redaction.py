@@ -197,6 +197,8 @@ _LOWER_CUE_PAIR = re.compile(
     r"lämning\s+av|simskola\s+för|läxhjälp\s+för|homework\s+help\s+for|swimming\s+lessons?\s+for|(?:fotbolls|innebandy|hockey|tennis)träning\s+med|"
     # Messenger conversations: "imessage with anna", "whatsapp chat with erik", "telegram: anna".
     r"(?:imessage|whatsapp|signal|telegram|threema|viber|skype|facetime)\s+(?:chat\s+|call\s+)?(?:with|mit|med)|(?:whatsapp|telegram|threema|viber|imessage)\s*:|"
+    # Thanks again: "thanks again erik", "tack igen anna", "danke nochmal erik".
+    r"(?:thanks|thank\s+you|tack|danke|hi|hej)\s+(?:again|igen|nochmal|nochmals)|"
     # Memorials, condolences and get-well wishes: "rip erik", "beileid an anna", "krya på dig erik".
     r"(?:zum\s+)?gedenken\s+an|dödsruna|prayers\s+for|thinking\s+of|rip|r\.i\.p\.?|vila\s+i\s+frid|ruhe\s+in\s+frieden|"
     r"condolences\s+to|beileid\s+an|kondoleans(?:er)?\s+till|krya\s+på\s+dig|get\s+well\s+soon|gute\s+besserung|"
@@ -215,7 +217,7 @@ _LOWER_CUE_PAIR = re.compile(
     r"interview|stand-?up|review|demo|workshop|training|trip|resa|flight|flyg|session|sync|catch-?up|check-?in|kick-?off|onboarding)\s+(?:with|mit|med)|"
     r"fråga|frag|frage|(?:skicka|schick|schicke)\s+(?:till|an)|(?:prata|snacka)\s+med|(?:sprich|rede)\s+mit|mejla|maila|maile|ruf|ringa|från|von|påminn|erinnere)"
     # A particle after the cue is not the given name: "text from anna lindqvist", "call back erik berg".
-    r"\s*:?\s+)(?!(?:from|back|tillbaka|with|to|med|till|från|von|mit|an|for|för|of|zurück|chat|call)\s)"
+    r"\s*:?\s+)(?!(?:from|back|tillbaka|with|to|med|till|från|von|mit|an|for|för|of|zurück|chat|call|meeting|message|reply|email|mail|möte|samtal|dm|again|igen|nochmal|nochmals)\s)"
     r"(?P<first>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)\s+(?P<last>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)(?![\w'’-])"
 )
 

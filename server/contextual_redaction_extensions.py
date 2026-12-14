@@ -67,6 +67,8 @@ _STRONG_CUE_RE = re.compile(
     r"lämning\s+av|simskola\s+för|läxhjälp\s+för|homework\s+help\s+for|swimming\s+lessons?\s+for|(?:fotbolls|innebandy|hockey|tennis)träning\s+med|"
     # Messenger conversations: "imessage with anna", "whatsapp chat with erik", "telegram: anna".
     r"(?:imessage|whatsapp|signal|telegram|threema|viber|skype|facetime)\s+(?:chat\s+|call\s+)?(?:with|mit|med)|(?:whatsapp|telegram|threema|viber|imessage)\s*:|"
+    # Thanks again: "thanks again erik", "tack igen anna", "danke nochmal erik".
+    r"(?:thanks|thank\s+you|tack|danke|hi|hej)\s+(?:again|igen|nochmal|nochmals)|"
     # Memorials, condolences and get-well wishes: "rip erik", "beileid an anna", "krya på dig erik".
     r"(?:zum\s+)?gedenken\s+an|dödsruna|prayers\s+for|thinking\s+of|rip|r\.i\.p\.?|vila\s+i\s+frid|ruhe\s+in\s+frieden|"
     r"condolences\s+to|beileid\s+an|kondoleans(?:er)?\s+till|krya\s+på\s+dig|get\s+well\s+soon|gute\s+besserung|"

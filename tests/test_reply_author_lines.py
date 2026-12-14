@@ -9605,3 +9605,14 @@ def test_messenger_conversation_titles_hide_the_person():
                   "iMessage with Apple Support", "telegram: saved messages"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_chained_lowercase_cues_hide_known_names_in_both_redactors():
+    for title, name in (("skype meeting with erik", "erik"), ("text message to erik", "erik"), ("email reply to anna", "anna"),
+                        ("lunch meeting with erik", "erik"), ("thanks again erik", "erik"), ("tack igen anna", "anna"),
+                        ("danke nochmal erik berg", "berg")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("thanks again everyone", "tack igen alla", "hi again team"):
+        for out in _both(title):
+            assert out == title, out
