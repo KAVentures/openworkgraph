@@ -9476,3 +9476,12 @@ def test_surname_first_name_takes_a_following_surname():
         assert "Lindqvist" not in out and "Anna" not in out and "Wise" not in out, out
     for out in _both("Berg, Erik Q3 review"):
         assert out.endswith(" Q3 review") and "Berg" not in out, out
+
+
+def test_casual_greetings_hide_known_names():
+    for title, name in (("Servus Anna", "Anna"), ("Moin Erik", "Erik"), ("Tjenare Anna Lindqvist", "Lindqvist")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Moin Moin Festival", "Servus TV Mediathek", "Morning Routine", "Moin Kiel Hafen"):
+        for out in _both(title):
+            assert out == title, out

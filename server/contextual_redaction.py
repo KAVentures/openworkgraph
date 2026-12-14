@@ -387,7 +387,9 @@ _MESSAGE_CUE_RE = re.compile(
     r"[Tt]hanks|[Tt]hank|[Tt]ack|[Ff]råga|[Pp]åminn|w/|W/|"
     # Mail sign-offs, usually followed by a comma or a line break: "Mvh, Lotta".
     r"[Mm]vh|MVH|[Hh]älsningar|[Hh]ilsen|[Rr]egards|[Kk]ind\s+regards|[Bb]est\s+regards|[Bb]est|[Cc]heers|BR|"
-    r"[Tt]erveisin|[Gg]rüße|[Gg]ruß|[Cc]ordialement|[Ss]aludos|[Gg]roetjes|VG|MfG)\s*[:,]?\s*$"
+    r"[Tt]erveisin|[Gg]rüße|[Gg]ruß|[Cc]ordialement|[Ss]aludos|[Gg]roetjes|VG|MfG|"
+    # Casual greetings before a listed name: "Servus Anna", "Moin Erik", "Tjenare Lars".
+    r"[Mm]oin|[Ss]ervus|[Gg]rüezi|[Tt]jenare|[Mm]orning)\s*[:,]?\s*$"
 )
 # A signature line: "— Johanna" on its own line, with a listed given name.
 _DASH_SIGNATURE_RE = re.compile(
