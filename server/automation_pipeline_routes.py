@@ -86,7 +86,7 @@ async def portfolio_budget_inventory(request: Request):
 @router.post("/v1/automation-pipeline/budget-scenario")
 async def portfolio_budget_scenario(request: Request):
     from . import automation_budget_scenario as scenario
-    from .event_log_routes import _json_body
+    from .route_json import read_json_body as _json_body
     _require_dashboard(request)
     spec = await _json_body(request, "portfolio budget scenario", strict=True, limit=16384)
     _require_dashboard(request)
@@ -107,7 +107,7 @@ async def resource_schedule_inventory(request: Request):
 @router.post("/v1/automation-pipeline/resource-schedule")
 async def resource_schedule(request: Request):
     from . import automation_resource_schedule as schedule
-    from .event_log_routes import _json_body
+    from .route_json import read_json_body as _json_body
     _require_dashboard(request)
     spec = await _json_body(request, "portfolio resource schedule", strict=True, limit=32768)
     _require_dashboard(request)
@@ -308,7 +308,7 @@ async def quality_benefit_inventory(request: Request, idea_id: str):
 @router.post("/v1/automation-pipeline/{idea_id}/quality-benefit")
 async def quality_benefit_scenario(request: Request, idea_id: str):
     from . import automation_quality_benefit as quality
-    from .event_log_routes import _json_body
+    from .route_json import read_json_body as _json_body
     _require_dashboard(request)
     spec = await _json_body(request, "quality and adoption scenario", strict=True, limit=65536)
     _require_dashboard(request)
@@ -327,7 +327,7 @@ async def investment_case_inventory(request: Request, idea_id: str):
 @router.post("/v1/automation-pipeline/{idea_id}/investment-case")
 async def investment_case(request: Request, idea_id: str):
     from . import automation_investment_case as investment
-    from .event_log_routes import _json_body
+    from .route_json import read_json_body as _json_body
     _require_dashboard(request)
     spec = await _json_body(request, "phased investment business case", strict=True, limit=65536)
     _require_dashboard(request)
@@ -346,7 +346,7 @@ def realized_value(request: Request, idea_id: str):
 @router.post("/v1/automation-pipeline/{idea_id}/retained-effort/preview")
 async def preview_retained_effort(request: Request, idea_id: str):
     from . import automation_retained_effort as effort
-    from .event_log_routes import _json_body
+    from .route_json import read_json_body as _json_body
     from .event_log_workspace import EventLogWorkspaceError
     from starlette.concurrency import run_in_threadpool
     _require_dashboard(request)
@@ -361,7 +361,7 @@ async def preview_retained_effort(request: Request, idea_id: str):
 @router.post("/v1/automation-pipeline/{idea_id}/retained-effort/record")
 async def record_retained_effort(request: Request, idea_id: str):
     from . import automation_retained_effort as effort
-    from .event_log_routes import _json_body
+    from .route_json import read_json_body as _json_body
     from .event_log_workspace import EventLogWorkspaceError
     from starlette.concurrency import run_in_threadpool
     _require_dashboard(request)

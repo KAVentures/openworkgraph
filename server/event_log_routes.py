@@ -65,6 +65,8 @@ from . import event_log_waiting as waiting
 from . import event_log_workspace as workspace
 from .db import DATA_DIR
 from .local_auth import dashboard_session_valid
+# Compatibility alias for existing route adapters; new callers use the shared reader.
+from .route_json import read_json_body as _json_body
 
 router = APIRouter()
 from .capacity_transition_routes import router as capacity_transition_router
@@ -2729,27 +2731,6 @@ async def event_log_organization_cases(request: Request, log_id: str,
     return await run_in_threadpool(_respond, organization.relationship_cases, log_id, spec, case_type)
 
 
-async def _json_body(request: Request, what: str, *, strict: bool = False, limit: int = 65536) -> Any:
-    if not str(request.headers.get("content-type") or "").startswith("application/json"):
-        raise HTTPException(415, f"{what} must be JSON")
-    body = await request.body()
-    if len(body) > limit:
-        raise HTTPException(413, f"{what} is too large")
-    try:
-        if strict:
-            def pairs(items):
-                result = {}
-                for key, value in items:
-                    if key in result:
-                        raise ValueError("Repeated JSON key")
-                    result[key] = value
-                return result
-            def constant(_):
-                raise ValueError("Non-finite JSON value")
-            return json.loads(body, object_pairs_hook=pairs, parse_constant=constant)
-        return json.loads(body)
-    except (ValueError, UnicodeError, RecursionError):
-        raise HTTPException(422, f"{what} is not valid JSON") from None
 
 
 @router.post("/v1/event-logs/{log_id}/compliance")

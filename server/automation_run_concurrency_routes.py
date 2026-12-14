@@ -17,7 +17,7 @@ def script():
 @router.post("/v1/automation-monitoring/deployments/{deployment_id}/run-concurrency")
 async def review(request: Request,deployment_id: str):
     from .automation_monitoring_routes import _require_dashboard,_respond
-    from .event_log_routes import _json_body
+    from .route_json import read_json_body as _json_body
     _require_dashboard(request)
     spec=await _json_body(request,"run concurrency review",strict=True,limit=8192)
     _require_dashboard(request)

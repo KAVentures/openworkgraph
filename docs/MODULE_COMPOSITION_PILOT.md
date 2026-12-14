@@ -173,3 +173,13 @@ Automation Monitoring's incident batch and run-concurrency scripts are now
 inventoried and validated as auxiliary endpoints. It stays enabled because
 its signed producer report channel is not a dashboard-only surface; disabling
 that surface needs an explicit producer lifecycle and dependency contract.
+
+The bounded JSON reader is now a feature-neutral local HTTP adapter
+(`server/route_json.py`). Automation Monitoring, nested incident/concurrency
+routes and Automation Pipeline no longer import Event Log's private HTTP
+parser. Event Log retains the compatibility alias for remaining callers.
+Content-type and strict duplicate/nonfinite JSON checks are unchanged;
+the size cap is enforced while reading the request, rather than only after
+buffering the entire body. Tests cover chunked overflow, strict and legacy
+parsing and previously buffered requests. Existing domain-level dependencies
+on imported event logs remain intentionally intact.
