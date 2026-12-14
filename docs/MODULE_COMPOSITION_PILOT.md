@@ -150,3 +150,10 @@ registry refuses registrations absent from that inventory (including stale
 cached scripts). Standalone test fixtures without the inventory retain their
 prior fallback. This is a presentation safeguard, not an access-control
 boundary; backend authorization and route omission remain necessary.
+
+The composition root also checks that no exact API method/template or
+explicit static route claimed by a disabled module remains registered after
+all secure-app route imports. Tests cover accidentally mounted routes and
+combined disabling of all three supported modules. This detects duplicate
+registration of known endpoints; it does not prove that unlisted aliases,
+other process entrypoints or alternate data-access paths are absent.

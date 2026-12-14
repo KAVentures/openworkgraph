@@ -223,6 +223,31 @@ class ModuleRegistry:
         if self._mounted != set(self._declared):
             raise ValueError("declared module routers were not mounted")
 
+    def assert_disabled_routes_absent(self, application_routes: Any, disabled: frozenset[str]) -> None:
+        """Check exact claimed templates and inventoried static routes after composition.
+
+        This catches accidental duplicate registration outside the registry.
+        It is not a general audit of aliases, dynamic mounts or permissions.
+        The actual HTTP authorization checks remain independent.
+        """
+        self.assert_complete()
+        supported = {key for key, item in self._manifests.items() if item.local_disable_supported}
+        if not disabled <= supported:
+            raise ValueError("unsupported local module disable setting")
+        if not disabled:
+            return
+        forbidden = {route for route, owner in self._route_owners.items() if owner in disabled}
+        for key in disabled:
+            manifest = self._manifests[key]
+            for path in (manifest.dashboard_script_url, *manifest.auxiliary_static_routes):
+                if path is not None:
+                    forbidden.add(("GET", path))
+        for route in application_routes:
+            path = getattr(route, "path", "")
+            methods = getattr(route, "methods", ()) or ()
+            if any((method, path) in forbidden for method in methods):
+                raise ValueError("disabled module route remains registered")
+
 
 def render_index() -> str:
     """Generate a human-readable inventory without work evidence or authority."""

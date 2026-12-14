@@ -233,3 +233,55 @@ def test_auxiliary_static_routes_must_be_owned_by_the_declared_router():
         ModuleRegistry((replace(communications, auxiliary_static_routes=("/v1/private",)),))
     with pytest.raises(ValueError, match="auxiliary static"):
         ModuleRegistry((replace(communications, auxiliary_static_routes=(communications.dashboard_script_url,)),))
+
+
+def test_disabled_route_guard_refuses_duplicate_direct_mount():
+    from fastapi import APIRouter, FastAPI
+    focus = next(item for item in MANIFESTS if item.key == "focus-report")
+    registry = ModuleRegistry((focus,))
+    router = APIRouter()
+    router.add_api_route("/v1/focus-report", lambda: {}, methods=["GET"])
+    router.add_api_route("/focus-report.js", lambda: "script", methods=["GET"])
+    registry.claim(focus.key, focus.router_modules[0], router)
+    app = FastAPI()
+    disabled = frozenset({focus.key})
+    registry.assert_disabled_routes_absent(app.routes, disabled)
+    app.add_api_route("/v1/unrelated", lambda: {}, methods=["GET"])
+    registry.assert_disabled_routes_absent(app.routes, disabled)
+    app.add_api_route("/focus-report.js", lambda: "accidental alias", methods=["GET"])
+    with pytest.raises(ValueError, match="remains registered"):
+        registry.assert_disabled_routes_absent(app.routes, disabled)
+    # The same explicitly enabled module is not a disable violation.
+    registry.assert_disabled_routes_absent(app.routes, frozenset())
+    other = FastAPI()
+    other.include_router(router)
+    with pytest.raises(ValueError, match="remains registered"):
+        registry.assert_disabled_routes_absent(other.routes, disabled)
+
+
+def test_combined_disable_policy_has_no_inventoried_routes(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(tmp_path / "data"),
+               WORKFLOW_OBSERVER_AUTH_DIR=str(tmp_path / "auth"),
+               WORKFLOW_OBSERVER_CONFIG=str(tmp_path / "config.json"),
+               OWG_DISABLED_LOCAL_MODULES="focus-report,time-allocation,offline-work-log")
+    code = r'''
+from server.secure_app import app, _module_registry, _disabled_local_modules, _dashboard_html
+from server.module_registry import MANIFESTS
+_module_registry.assert_disabled_routes_absent(app.routes, _disabled_local_modules)
+html = _dashboard_html()
+for item in MANIFESTS:
+    if item.key in _disabled_local_modules:
+        assert '<script src="' + item.dashboard_script_url + '"></script>' not in html
+        assert '"' + item.key + '": {"card"' not in html
+    elif item.dashboard_script_url:
+        assert '<script src="' + item.dashboard_script_url + '"></script>' in html
+        assert '"' + item.key + '": {"card"' in html
+'''
+    result = subprocess.run([sys.executable, "-c", code],
+                            cwd=Path(__file__).resolve().parents[1], env=env,
+                            text=True, capture_output=True, timeout=120)
+    assert result.returncode == 0, result.stderr + result.stdout
