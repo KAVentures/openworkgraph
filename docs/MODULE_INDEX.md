@@ -13,6 +13,7 @@ Regenerate: `python -m server.module_registry --write`.
 - Auxiliary static routes: none inventoried
 - Dashboard mount: panel-evidence/owgEventLogCard
 - Local startup disable: not yet supported
+- Requires enabled modules: none declared
 - Documentation: [docs/EVENT_LOG_WORKSPACE.md](../docs/EVENT_LOG_WORKSPACE.md)
 - Tests: [tests/test_event_log_workspace.py](../tests/test_event_log_workspace.py)
 - MCP tools: none owned in this slice
@@ -26,6 +27,7 @@ Regenerate: `python -m server.module_registry --write`.
 - Auxiliary static routes: none inventoried
 - Dashboard mount: panel-export/owgFocusReport
 - Local startup disable: supported
+- Requires enabled modules: none declared
 - Documentation: [docs/FOCUS_REPORT.md](../docs/FOCUS_REPORT.md)
 - Tests: [tests/test_focus_report.py](../tests/test_focus_report.py)
 - MCP tools: none owned in this slice
@@ -39,6 +41,7 @@ Regenerate: `python -m server.module_registry --write`.
 - Auxiliary static routes: /communications-response-comparison, /communications_response_comparison.js, /communications_response_comparison_ui.js, /communications-label-sensitivity.js, /communications-label-sensitivity-ui.js
 - Dashboard mount: panel-evidence/owgCommsCard
 - Local startup disable: supported
+- Requires enabled modules: none declared
 - Documentation: [docs/COMMUNICATIONS_MINING.md](../docs/COMMUNICATIONS_MINING.md)
 - Tests: [tests/test_communications_mining.py](../tests/test_communications_mining.py)
 - MCP tools: none owned in this slice
@@ -51,9 +54,24 @@ Regenerate: `python -m server.module_registry --write`.
 - Dashboard script: /automation-monitoring.js
 - Auxiliary static routes: /automation-incident-batch.js, /automation-run-concurrency.js
 - Dashboard mount: panel-evidence/owgMonitorCard
-- Local startup disable: not yet supported
+- Local startup disable: supported
+- Requires enabled modules: automation-report-channels
 - Documentation: [docs/AUTOMATION_MONITORING.md](../docs/AUTOMATION_MONITORING.md)
 - Tests: [tests/test_automation_monitoring.py](../tests/test_automation_monitoring.py)
+- MCP tools: none owned in this slice
+
+## Automation signed report channels
+
+- Key: `automation-report-channels`
+- Routers: server.automation_report_routes
+- Dashboard assets: not inventoried
+- Dashboard script: not inventoried
+- Auxiliary static routes: none inventoried
+- Dashboard mount: not inventoried
+- Local startup disable: not yet supported
+- Requires enabled modules: none declared
+- Documentation: [docs/AUTOMATION_MONITORING.md](../docs/AUTOMATION_MONITORING.md)
+- Tests: [tests/test_automation_report_channels.py](../tests/test_automation_report_channels.py)
 - MCP tools: none owned in this slice
 
 ## Offline work declarations
@@ -65,6 +83,7 @@ Regenerate: `python -m server.module_registry --write`.
 - Auxiliary static routes: none inventoried
 - Dashboard mount: panel-export/owgOfflineWorkLog
 - Local startup disable: supported
+- Requires enabled modules: none declared
 - Documentation: [docs/OFFLINE_WORK_LOG.md](../docs/OFFLINE_WORK_LOG.md)
 - Tests: [tests/test_offline_work_dashboard.py](../tests/test_offline_work_dashboard.py)
 - MCP tools: none owned in this slice
@@ -78,6 +97,7 @@ Regenerate: `python -m server.module_registry --write`.
 - Auxiliary static routes: none inventoried
 - Dashboard mount: panel-export/owgTimeAllocation
 - Local startup disable: supported
+- Requires enabled modules: none declared
 - Documentation: [docs/TIME_ALLOCATION.md](../docs/TIME_ALLOCATION.md)
 - Tests: [tests/test_time_allocation.py](../tests/test_time_allocation.py), [tests/browser/time_allocation.cjs](../tests/browser/time_allocation.cjs)
 - MCP tools: none owned in this slice
@@ -91,6 +111,7 @@ Regenerate: `python -m server.module_registry --write`.
 - Auxiliary static routes: none inventoried
 - Dashboard mount: panel-evidence/owgPipelineCard
 - Local startup disable: not yet supported
+- Requires enabled modules: none declared
 - Documentation: [docs/AUTOMATION_PIPELINE.md](../docs/AUTOMATION_PIPELINE.md)
 - Tests: [tests/test_automation_pipeline.py](../tests/test_automation_pipeline.py), [tests/browser/automation_pipeline.cjs](../tests/browser/automation_pipeline.cjs)
 - MCP tools: none owned in this slice
@@ -104,6 +125,7 @@ Regenerate: `python -m server.module_registry --write`.
 - Auxiliary static routes: none inventoried
 - Dashboard mount: not inventoried
 - Local startup disable: not yet supported
+- Requires enabled modules: none declared
 - Documentation: [docs/AGENT_PROCUREMENT.md](../docs/AGENT_PROCUREMENT.md), [docs/AGENT_PROCUREMENT_HTTP.md](../docs/AGENT_PROCUREMENT_HTTP.md)
 - Tests: [tests/test_agent_procurement_routes.py](../tests/test_agent_procurement_routes.py)
 - MCP tools: none owned in this slice

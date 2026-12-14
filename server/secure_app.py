@@ -845,7 +845,12 @@ app.include_router(_module_registry.claim("event-log", "server.event_log_object_
 from .event_log_relationship_comparison_routes import router as _relationship_comparison_router  # noqa: E402
 app.include_router(_module_registry.claim("event-log", "server.event_log_relationship_comparison_routes", _relationship_comparison_router))
 from .automation_monitoring_routes import router as _automation_monitoring_router  # noqa: E402
-app.include_router(_module_registry.claim("automation-monitoring", "server.automation_monitoring_routes", _automation_monitoring_router))
+_monitoring_validated = _module_registry.claim("automation-monitoring", "server.automation_monitoring_routes", _automation_monitoring_router)
+if "automation-monitoring" not in _disabled_local_modules:
+    app.include_router(_monitoring_validated)
+# Keep signed producer transport and owner channel controls available.
+from .automation_report_routes import router as _automation_report_router  # noqa: E402
+app.include_router(_module_registry.claim("automation-report-channels", "server.automation_report_routes", _automation_report_router))
 from .communications_routes import router as _communications_router  # noqa: E402
 _communications_validated = _module_registry.claim("communications", "server.communications_routes", _communications_router)
 if "communications" not in _disabled_local_modules:

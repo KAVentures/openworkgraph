@@ -170,9 +170,8 @@ re-enable Communications first, or turn off review-example storage before
 disabling it. This is a local product switch, not a global data-access policy.
 
 Automation Monitoring's incident batch and run-concurrency scripts are now
-inventoried and validated as auxiliary endpoints. It stays enabled because
-its signed producer report channel is not a dashboard-only surface; disabling
-that surface needs an explicit producer lifecycle and dependency contract.
+inventoried and validated as auxiliary endpoints. Its signed producer report channel is not a dashboard-only surface.
+The following split makes dashboard disabling independent of transport.
 
 The bounded JSON reader is now a feature-neutral local HTTP adapter
 (`server/route_json.py`). Automation Monitoring, nested incident/concurrency
@@ -183,3 +182,28 @@ the size cap is enforced while reading the request, rather than only after
 buffering the entire body. Tests cover chunked overflow, strict and legacy
 parsing and previously buffered requests. Existing domain-level dependencies
 on imported event logs remain intentionally intact.
+
+## Separate monitoring and signed report transport
+
+The optional Automation Monitoring surface now owns only its dashboard,
+manual report imports, deployment analysis and incident review. A distinct
+always-available module, automation-report-channels, owns signed ingestion
+and owner-only channel creation, listing, rotation and revocation. Existing
+URLs, API-token checks, HMAC verification, replay semantics and retained
+stores are unchanged. Existing channels need no migration.
+
+Set `OWG_DISABLED_LOCAL_MODULES=automation-monitoring` to omit the local
+monitoring dashboard and its API/static routes. Existing signed producers
+continue to submit reports; the channel-control API remains owner-only.
+To manage channels with the normal UI, re-enable the monitoring module.
+This setting is not a stop-recording or data-deletion control. Revoke
+channels explicitly to stop their submissions. Historical module counters
+are not rewritten; new channel API successes use the separate fixed
+automation-report-channels label.
+
+The manifest now declares required enabled local surfaces. Startup refuses
+unknown/cyclic dependencies or an enabled module whose required surface
+is disabled. These are explicit local HTTP dependencies, not an exhaustive
+Python import graph or an authorization contract. The channel transport
+itself cannot be disabled by this pilot, and no existing producer is
+stopped or reconfigured automatically.

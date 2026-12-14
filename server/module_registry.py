@@ -37,6 +37,8 @@ class ModuleManifest:
     dashboard_script_url: str | None = None
     # Additional static routes owned by the primary router, not root-page scripts.
     auxiliary_static_routes: tuple[str, ...] = ()
+    # Other local HTTP surfaces required by this enabled feature.
+    requires_enabled: tuple[str, ...] = ()
 
 
 MANIFESTS = (
@@ -89,6 +91,16 @@ MANIFESTS = (
         dashboard_card_id="owgMonitorCard", dashboard_panel_id="panel-evidence",
         dashboard_script_url="/automation-monitoring.js",
         auxiliary_static_routes=("/automation-incident-batch.js", "/automation-run-concurrency.js"),
+        local_disable_supported=True,
+        requires_enabled=("automation-report-channels",),
+    ),
+    ModuleManifest(
+        "automation-report-channels", "Automation signed report channels",
+        ("server.automation_report_routes",),
+        (),
+        ("docs/AUTOMATION_MONITORING.md",),
+        ("tests/test_automation_report_channels.py",),
+        # Producers and owner revocation controls must remain reachable.
     ),
     ModuleManifest(
         "offline-work-log", "Offline work declarations",
@@ -133,12 +145,41 @@ MODULE_KEYS = frozenset(manifest.key for manifest in MANIFESTS)
 DASHBOARD_MODULE_KEYS = frozenset(item.key for item in MANIFESTS if item.dashboard_card_id)
 
 
+def validate_dependencies(manifests: tuple[ModuleManifest, ...],
+                          disabled: frozenset[str] = frozenset()) -> None:
+    """Validate declared local HTTP dependencies, without implicit enabling."""
+    graph = {item.key: item.requires_enabled for item in manifests}
+    if len(graph) != len(manifests):
+        raise ValueError("duplicate module keys")
+    active: set[str] = set()
+    complete: set[str] = set()
+
+    def visit(key: str) -> None:
+        if key in active:
+            raise ValueError("module dependency cycle")
+        if key in complete:
+            return
+        if key not in graph:
+            raise ValueError("unknown module dependency")
+        active.add(key)
+        for dependency in graph[key]:
+            if key not in disabled and dependency in disabled:
+                raise ValueError("enabled module requires disabled module")
+            visit(dependency)
+        active.remove(key)
+        complete.add(key)
+
+    for key in graph:
+        visit(key)
+
+
 def parse_disabled_modules(value: str) -> frozenset[str]:
     """Accept only explicitly inventoried and disable-tested local modules."""
     keys = frozenset(part.strip() for part in value.split(",") if part.strip())
     supported = frozenset(item.key for item in MANIFESTS if item.local_disable_supported)
     if not keys <= supported:
         raise ValueError("unsupported local module disable setting")
+    validate_dependencies(MANIFESTS, keys)
     return keys
 
 
@@ -282,6 +323,7 @@ def render_index() -> str:
                       "- Auxiliary static routes: " + (", ".join(item.auxiliary_static_routes) or "none inventoried"),
                       "- Dashboard mount: " + (f"{item.dashboard_panel_id}/{item.dashboard_card_id}" if item.dashboard_card_id else "not inventoried"),
                       "- Local startup disable: " + ("supported" if item.local_disable_supported else "not yet supported"),
+                      "- Requires enabled modules: " + (", ".join(item.requires_enabled) or "none declared"),
                       "- Documentation: " + links(item.docs),
                       "- Tests: " + links(item.tests),
                       "- MCP tools: " + (", ".join(item.mcp_tools) or "none owned in this slice"), ""])

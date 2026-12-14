@@ -213,3 +213,14 @@ Dashboard-session routes:
 | `POST …/channels/{id}/revoke` | Revoke the channel |
 | `GET /v1/automation-monitoring/incidents?status=&deployment_id=` | List incidents |
 | `POST …/incidents/{id}/triage` | Triage, with `status`, `note` and optional `expected_last_seen` |
+
+## Optional monitoring dashboard, independent report transport
+
+`OWG_DISABLED_LOCAL_MODULES=automation-monitoring` removes the local
+monitoring card and analysis/incident APIs at the next secure server start.
+Signed report channels and owner-only channel controls remain available
+under their existing URLs. Existing automations can continue sending
+reports. Re-enable the module to use the normal dashboard channel controls;
+revoking a channel, rather than hiding monitoring, stops that producer's
+future submissions. No deployment, receipt, secret or historical evidence
+is deleted by this startup switch.

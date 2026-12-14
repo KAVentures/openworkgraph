@@ -184,7 +184,7 @@ def test_disable_policy_rejects_not_yet_isolated_modules():
     assert disabled == {"focus-report"}
     assert "focus-report" not in dashboard_inventory(disabled)
     assert "communications" in dashboard_inventory(disabled)
-    for value in ("event-log", "agent-procurement", "unknown", "focus-report,automation-monitoring"):
+    for value in ("event-log", "agent-procurement", "unknown", "focus-report,automation-report-channels"):
         with pytest.raises(ValueError, match="unsupported"):
             parse_disabled_modules(value)
 
@@ -195,7 +195,7 @@ def test_disable_manifest_maps_only_explicit_static_script_urls():
     assert set(disabled_dashboard_scripts(disabled)) == {
         "/focus-report.js", "/time-allocation.js", "/offline-work-log.js"}
     with pytest.raises(ValueError):
-        disabled_dashboard_scripts(frozenset({"automation-monitoring"}))
+        disabled_dashboard_scripts(frozenset({"automation-report-channels"}))
 
 
 def test_incomplete_or_duplicate_dashboard_manifest_rejected():
@@ -267,7 +267,7 @@ def test_combined_disable_policy_has_no_inventoried_routes(tmp_path):
     env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(tmp_path / "data"),
                WORKFLOW_OBSERVER_AUTH_DIR=str(tmp_path / "auth"),
                WORKFLOW_OBSERVER_CONFIG=str(tmp_path / "config.json"),
-               OWG_DISABLED_LOCAL_MODULES="focus-report,time-allocation,offline-work-log,communications")
+               OWG_DISABLED_LOCAL_MODULES="focus-report,time-allocation,offline-work-log,communications,automation-monitoring")
     code = r'''
 from server.secure_app import app, _module_registry, _disabled_local_modules, _dashboard_html
 from server.module_registry import MANIFESTS
@@ -318,3 +318,22 @@ def test_nested_router_assets_and_prefixed_api_templates_are_owned():
     app.include_router(stray)
     with pytest.raises(ValueError, match="remains registered"):
         focus_registry.assert_disabled_routes_absent(app.routes, frozenset({focus.key}))
+
+
+def test_declared_dependencies_refuse_unknown_cycles_and_disabled_prerequisites():
+    from dataclasses import replace
+    from server.module_registry import validate_dependencies, parse_disabled_modules
+
+    monitoring = next(m for m in MANIFESTS if m.key == "automation-monitoring")
+    channels = next(m for m in MANIFESTS if m.key == "automation-report-channels")
+    validate_dependencies((monitoring, channels))
+    validate_dependencies((monitoring, channels), frozenset({monitoring.key}))
+    with pytest.raises(ValueError, match="requires disabled"):
+        validate_dependencies((monitoring, channels), frozenset({channels.key}))
+    with pytest.raises(ValueError, match="unknown module dependency"):
+        validate_dependencies((monitoring,))
+    with pytest.raises(ValueError, match="dependency cycle"):
+        validate_dependencies((monitoring, replace(channels, requires_enabled=(monitoring.key,))))
+    assert parse_disabled_modules("automation-monitoring") == {monitoring.key}
+    with pytest.raises(ValueError, match="unsupported"):
+        parse_disabled_modules("automation-report-channels")
