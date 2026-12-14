@@ -9766,3 +9766,12 @@ def test_cued_surname_first_names_are_hidden():
     for title in ("Re: Stockholm, Sweden", "Re: Salt, Pepper", "Call with Sales, Marketing", "Re: Budget, Timeline"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_signature_fields_hide_the_signer():
+    for title in ("Unterschrift: Ylvi Brennecke", "Underskrift: Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Unterschrift: ausstehend", "Underskrift: Digital"):
+        for out in _both(title):
+            assert out == title, out

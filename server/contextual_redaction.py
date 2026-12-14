@@ -268,7 +268,7 @@ STRONG_CUES = (
     r"leverans\s+till|levereras\s+till|swish\s+till|swish\s+från|överföring\s+till|överföring\s+från|"
     r"betalning\s+till|betalning\s+från|kortinnehavare|din\s+förare|ditt\s+bud|"
     # Signing, legal, account and event roles, written as labelled fields.
-    r"signed(?:\s+by)?\s*:|signatory\s*:|witness\s*:|beneficiary\s*:|account\s+holder\s*:|policy\s*holder\s*:|"
+    r"signed(?:\s+by)?\s*:|signatory\s*:|unterschrift\s*:|unterzeichner(?:in)?\s*:|underskrift\s*:|undertecknad\s*:|witness\s*:|beneficiary\s*:|account\s+holder\s*:|policy\s*holder\s*:|"
     r"next\s+of\s+kin\s*:|landlord\s*:|landlady\s*:|mentor\s*:|mentee\s*:|buddy\s*:|moderator\s*:|presenter\s*:|"
     r"facilitator\s*:|note\s*taker\s*:|scribe\s*:|nominee\s*:|undertecknad\s*:|vittne\s*:|"
     r"förmånstagare\s*:|kontoinnehavare\s*:|försäkringstagare\s*:|närmast\s+anhörig\s*:|anhörig\s*:|hyresvärd\s*:|"
