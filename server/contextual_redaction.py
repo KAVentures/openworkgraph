@@ -1219,6 +1219,9 @@ _HR_DOCS = (
     # Tenancy handovers: "Schlüsselübergabe Ylvi Brennecke", "Move-in inspection - Quirin Habermehl".
     r"schlüsselübergabe|nyckelöverlämning|key\s+handover|move-?(?:in|out)\s+inspection|einzugsprotokoll|auszugsprotokoll|"
     r"übergabeprotokoll|inflyttningsbesiktning|utflyttningsbesiktning|"
+    # Medical history of one patient: "Medical history - Ylvi Brennecke", "Krankengeschichte Quirin Habermehl".
+    # Allergy titles list allergens ("Allergies: Peanuts Tree Nuts"), so they are not a cue.
+    r"medical\s+history|krankengeschichte|sjukdomshistorik|"
     # Customer accounts and signed-in profile pages: "Kundenkonto Ylvi Brennecke", "My account - Quirin Habermehl", "Benutzer: Ylvi Brennecke".
     # A bare "Profile" or "User" only leads the title: in "Ylvi Brennecke | Profile | Stack Overflow" the site follows it.
     r"kundenkonto|kundkonto|customer\s+account|versicherungsnummer|"

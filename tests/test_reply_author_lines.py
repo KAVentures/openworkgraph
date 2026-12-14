@@ -9898,3 +9898,12 @@ def test_account_and_profile_pages_hide_the_account_holder():
                   "Account - Sign In", "Profile - Edit Picture"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_medical_history_hides_the_patient():
+    for title in ("Medical history - Ylvi Brennecke", "Krankengeschichte Quirin Habermehl", "Sjukdomshistorik Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Allergies: Peanuts Tree Nuts", "Medical History Museum", "Medical history form PDF"):
+        for out in _both(title):
+            assert out == title, out
