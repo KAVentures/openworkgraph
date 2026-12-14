@@ -9775,3 +9775,14 @@ def test_signature_fields_hide_the_signer():
     for title in ("Unterschrift: ausstehend", "Underskrift: Digital"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_bare_birthdays_hide_the_person():
+    for title in ("Birthday Quirin Habermehl", "Födelsedag Ylvi Brennecke", "Namnsdag Ylvi Brennecke",
+                  "Quirin Habermehl birthday", "Ylvi Brennecke 40th birthday", "Quirin Habermehl farewell lunch"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Birthday Party Ideas", "Birthday Paradox", "Birthday Wishes For Friend", "Födelsedag Tårta Recept",
+                  "Lunch with Friend", "Company Birthday", "Sales Team farewell lunch"):
+        for out in _both(title):
+            assert out == title, out
