@@ -9640,3 +9640,15 @@ def test_gateway_rescans_after_a_rejected_candidate():
         assert name not in redactor.text(title), title
     for title in ("chat sync with team", "meeting check-in with everyone"):
         assert redactor.text(title) == title
+
+
+def test_cued_particle_names_hide_unknown_people():
+    for title, name in (("Meeting with Ylvi von Brennecke", "Brennecke"), ("Chat with Quirin van der Habermehl", "Habermehl"),
+                        ("Lunch med Ylvi af Brennecke", "Brennecke"), ("Call with Quirin de la Habermehl", "Habermehl"),
+                        ("Telegram: Quirin von Habermehl", "Quirin")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Meeting with Haus der Kunst", "Visit with Museum van Gogh", "Dinner with Hotel zur Post",
+                  "Meeting with Universidad de la Habana", "Call with Banco de Chile", "Meeting with Bank of America"):
+        for out in _both(title):
+            assert out == title, out

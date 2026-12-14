@@ -2819,6 +2819,18 @@ class Detector:
                 (self._first(first) and not self._ambiguous(first)) or first.casefold() in MONTHS_DAYS)
             if given and (self._surname(last) or (arabic and self._first(first)) or spelled):
                 return self.person_token(m.group(0))
+            # Right after a strong cue an unlisted given name takes a particle
+            # surname too: "Meeting with Ylvi von Brennecke", "Chat with Quirin
+            # van der Habermehl". A lone Romance "de"/"da" still joins places
+            # ("Trip with Rio de Janeiro" stays readable).
+            if ((particles >= 2 or any(w.casefold() in _GERMANIC_PARTICLES for w in words[1:-1]))
+                    and not arabic and _STRONG_CUE_RE.search(m.string[max(0, m.start() - 256):m.start()])
+                    and all(self._plain_name_word(w) and not self._ambiguous(w)
+                            and _base(w) not in COMMON_TITLE_WORDS and _base(w) not in _PLACE_WORDS
+                            and _base(w) not in PLACE_ORG_NOUNS and _fold(_base(w)) not in _CITY_SURNAMES
+                            and _base(w) not in ORGANIZATIONS
+                            for w in words if w.casefold() not in _NAME_PARTICLES)):
+                return self.person_token(m.group(0))
             return m.group(0)
 
         out = _PARTICLE_NAME_RE.sub(particle_name, out)
