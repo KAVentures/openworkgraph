@@ -9703,3 +9703,13 @@ def test_intro_pairs_and_linkedin_posts_hide_names():
     for title in ("Washington Post's Post | LinkedIn", "Re: Intro: Acme <> Globex", "Google Cloud's Post | LinkedIn"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_flowers_and_home_visits_hide_names():
+    for title in ("Send flowers to Ylvi Brennecke", "Dinner at Quirin Habermehl's", "Party at Ylvi Brennecke's place",
+                  "Blommor till Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Shopping at Trader Joe's", "Flowers for Algernon", "Send flowers to Office", "Flowers for Mothers Day"):
+        for out in _both(title):
+            assert out == title, out

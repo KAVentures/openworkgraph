@@ -203,6 +203,8 @@ STRONG_CUES = (
     # Memorials: "Zum Gedenken an Ylvi Brennecke", "Dödsruna Quirin Habermehl".
     r"(?:zum\s+)?gedenken\s+an|dödsruna|"
     # Hen and stag parties, baby showers and housewarmings: "Möhippa för Ylvi Brennecke", "Einweihungsparty bei Quirin Habermehl".
+    # Flowers go to one person: "Send flowers to Ylvi Brennecke", "Blommor till Quirin Habermehl".
+    r"send\s+flowers\s+to|flowers\s+for|blommor\s+(?:till|åt)|"
     r"hälsa\s+till|hälsningar\s+till|(?:best\s+|kind\s+|warm\s+)?regards\s+to|say\s+(?:hi|hello)\s+to|(?:imessage|whatsapp|signal|telegram|threema|viber|skype|facetime)\s+(?:chat\s+|call\s+)?(?:with|mit|med)|(?:whatsapp|telegram|threema|viber|imessage)\s*:|homework\s+help\s+for|hausaufgabenhilfe\s+für|swimming\s+lessons?\s+for|simskola\s+för|school\s+run\s+for|lämning\s+av|lunch\s?box\s+for|tutor\s+for|(?:football|soccer|tennis|swim(?:ming)?|hockey)\s+practice\s+with|(?:fotbolls|innebandy|hockey|simträning|tennis)träning\s+med|moving\s+day\s+for|umzugshilfe\s+(?:für|bei)|flytthjälp\s+(?:till|åt|hos)|babysitting\s+for|babysitten\s+bei|barnvakt\s+(?:hos|åt)|dog\s?sitting\s+for|hundesitting\s+für|hundvakt\s+åt|lift\s+from|skjuts\s+(?:med|från)|mitfahrt\s+bei|borrowed\s+from|lent\s+to|ausgeliehen\s+von|verliehen\s+an|lånat\s+av|utlånad\s+till|hospital\s+visit(?:\s+(?:to|for|with))?|krankenbesuch\s+bei|sjukhusbesök\s+hos|visiting\s+hours\s+for|gode\s+man\s+för|legal\s+guardian\s+for|(?:sleepover|overnight|übernachtung|övernattning|playdate)\s+(?:at|bei|hos)|hemma\s+hos|zu\s+hause\s+bei|(?:holiday|vacation|getaway)\s+with|(?:urlaub|ferien|kurzurlaub)\s+mit|(?:semester|weekendresa)\s+med|graduation\s+party\s+for|abschlussfeier\s+(?:von|für)|studentfest\s+för|studentmottagning\s+för|namnsdagsfirande\s+för|namnfest\s+för|namensfeier\s+für|gender\s+reveal\s+for|babyshower\s+för|möhippa(?:\s+för)?|svensexa(?:\s+för)?|einweihungsparty\s+bei|inflyttningsfest\s+hos|"
     r"födelsedag\s+för|pensionierung\s+von|pensionsfest\s+för|retirement\s+(?:party\s+)?for|ruhestand\s+von|verabschiedung\s+von|elternabend\s+bei|"
     r"(?:physio|massage|friseur|therapie|coaching)\s+bei|frisör\s+hos|barnvakt|psykolog|sjukgymnast|tierarzt|"
@@ -892,6 +894,7 @@ _APP_SEGMENT_WORDS = frozenset(
 )
 # An owner's room, calendar or notebook names them in the possessive: Zoom's
 # "Torvald Kessling's Personal Meeting Room", "Anna's Calendar".
+_AT_VENUE_LEAD_WORDS = frozenset("saint st sankt san santa trader uncle aunt mother father papa mama mr mrs ms miss".split())
 _POSSESSIVE_OWNER_RE = re.compile(
     r"(?<![\w'’-])(?!(?i:apple|samsung|google|microsoft|dell|lenovo|hp|asus|acer|huawei|xiaomi|oneplus|sony|"
     r"nokia|motorola|nothing|fairphone|framework)['’])"
@@ -932,7 +935,10 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"funeral|retirement|farewell|pr|pull\s+request|merge\s+request|commit|branch|fork|draft|slides|deck|presentation|"
     r"shop|store|closet|spreadsheet|timesheet|expense\s+report|travel|trip|leave|vacation|parental\s+leave|sick\s+leave|"
     r"library|wish\s?list|playlist|watchlist|reading\s+list|team\s+library|(?:miro\s+)?board|whiteboard|canvas|drafts|"
-    r"personal\s+space)(?![\w]))"
+    r"personal\s+space|place|house|home|flat|apartment|cabin|summer\s+house)(?![\w]))"
+    # A visit at someone's home ends the title: "Dinner at Quirin Habermehl's", "Sleepover at Ylvi Brennecke's".
+    r"|(?:(?<=(?i:\bat)\s)|(?<=(?i:\bbei)\s)|(?<=(?i:\bhos)\s))(?P<atname>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})"
+    r"(?P<ats>['’]s)(?=\s*(?:$|[-–—|(,]))"
     # Swedish genitive without an apostrophe, only for two-word names before a
     # personal noun: "Quirin Habermehls kalender", "Ylvi Brenneckes möte".
     r"|(?<![\w'’-])(?P<sv>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")(?<!['’])(?P<svs>s)"
@@ -2473,8 +2479,8 @@ class Detector:
                 if not self._first(m.group("sv1")):
                     return m.group(0)
                 return self.person_token(m.group("sv1")) + "s"
-            name = m.group("name") or m.group("full") or m.group("sv")
-            suffix = m.group("s") or m.group("fs") or m.group("svs")
+            name = m.group("name") or m.group("full") or m.group("sv") or m.group("atname")
+            suffix = m.group("s") or m.group("fs") or m.group("svs") or m.group("ats")
             words = name.split()
             lead = ""
             # "Join Quirin Habermehl's meeting": a leading verb or determiner is not the name.
@@ -2484,7 +2490,10 @@ class Detector:
                               or w.casefold() in _POSSESSIVE_PARTY_WORDS for w in words[-1:]):
                 return m.group(0)
             # "Washington Post's Post | LinkedIn": company pages post too, so every word must read as a name.
-            if m.group("li") is not None and any(
+            # "Shopping at Trader Joe's", "Mass at St Patrick's": shops and churches take the possessive too.
+            if m.group("atname") and words[0].casefold() in _AT_VENUE_LEAD_WORDS:
+                return m.group(0)
+            if (m.group("li") is not None or m.group("atname")) and any(
                     w.casefold() in COMMON_TITLE_WORDS or w.casefold() in ORGANIZATIONS or self._stop(w)
                     or w.casefold() in _ROLE_WORDS or w.casefold() in LOWERCASE_COMMON_WORDS for w in words):
                 return m.group(0)
