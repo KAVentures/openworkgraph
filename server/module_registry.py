@@ -138,6 +138,15 @@ MANIFESTS = (
         # Cross-feature project and saved-process links are not isolated.
     ),
     ModuleManifest(
+        "pipeline-analysis", "Optional pipeline planning analysis",
+        ("server.automation_pipeline_analysis_routes",),
+        (),
+        ("docs/AUTOMATION_PIPELINE.md",),
+        ("tests/test_automation_pipeline.py",),
+        local_disable_supported=True,
+        requires_enabled=("automation-pipeline",),
+    ),
+    ModuleManifest(
         "agent-procurement", "Agent procurement",
         ("server.agent_procurement_routes",),
         (),

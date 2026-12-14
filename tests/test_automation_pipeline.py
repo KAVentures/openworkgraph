@@ -280,3 +280,44 @@ def test_pipeline_static_imports_are_covered_by_manifest():
         content = (root / path).read_text(encoding="utf-8")
         imports.update(re.findall(r"""\bimport\s*(?:\(\s*)?['"](/[^'"]+\.js)['"]""", content))
     assert imports == declared
+
+
+def test_optional_pipeline_analysis_disabled_keeps_retained_opportunity_controls(tmp_path):
+    code = r'''
+from fastapi.testclient import TestClient
+from server.secure_app import app, _module_registry, _disabled_local_modules
+from server import local_auth
+assert "pipeline-analysis" in _disabled_local_modules
+_module_registry.assert_disabled_routes_absent(app.routes, _disabled_local_modules)
+with TestClient(app) as client:
+    owner = {"Authorization": "OWG-Session " + local_auth.create_dashboard_session()}
+    bearer = {"Authorization": "Bearer " + local_auth.ensure_api_token()}
+    base = "/v1/automation-pipeline"
+    made = client.post(base, json={"title": "Synthetic retained opportunity"}, headers=owner)
+    assert made.status_code == 200, made.text
+    idea = made.json()["idea_id"]
+    assert client.get(base + "/" + idea, headers=owner).status_code == 200
+    assert client.get(base + "/portfolio", headers=owner).status_code == 200
+    assert client.get(base + "/export.csv", headers=owner).status_code == 200
+    assert client.get(base + "/benefit-overlap", headers=owner).status_code == 404
+    for suffix in ("budget-scenario/inventory", "resource-schedule/inventory",
+                   idea + "/quality-benefit/inventory", idea + "/investment-case/inventory"):
+        assert client.get(base + "/" + suffix, headers=owner).status_code == 404, suffix
+    for suffix in ("budget-scenario", "resource-schedule", idea + "/quality-benefit",
+                   idea + "/investment-case", idea + "/investment-case/stress"):
+        assert client.post(base + "/" + suffix, headers=owner, json={}).status_code == 404, suffix
+    assert client.get(base + "/" + idea, headers=bearer).status_code == 403
+    assert client.get("/automation-pipeline.js").status_code == 200
+    html = client.get("/").text
+    assert '"pipelineAnalysisEnabled": false' in html
+    assert '<script src="/automation-pipeline.js"></script>' in html
+    assert client.post(base + "/" + idea + "/delete", headers=owner).status_code == 200
+    assert client.get(base + "/" + idea, headers=owner).status_code == 404
+'''
+    env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(tmp_path / "data"),
+               WORKFLOW_OBSERVER_AUTH_DIR=str(tmp_path / "auth"),
+               WORKFLOW_OBSERVER_CONFIG=str(tmp_path / "config.json"),
+               OWG_DISABLED_LOCAL_MODULES="pipeline-analysis")
+    result = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1],
+                            env=env, text=True, capture_output=True, timeout=120)
+    assert result.returncode == 0, result.stderr + result.stdout

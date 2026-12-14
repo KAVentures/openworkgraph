@@ -116,6 +116,20 @@ Regenerate: `python -m server.module_registry --write`.
 - Tests: [tests/test_automation_pipeline.py](../tests/test_automation_pipeline.py), [tests/browser/automation_pipeline.cjs](../tests/browser/automation_pipeline.cjs)
 - MCP tools: none owned in this slice
 
+## Optional pipeline planning analysis
+
+- Key: `pipeline-analysis`
+- Routers: server.automation_pipeline_analysis_routes
+- Dashboard assets: not inventoried
+- Dashboard script: not inventoried
+- Auxiliary static routes: none inventoried
+- Dashboard mount: not inventoried
+- Local startup disable: supported
+- Requires enabled modules: automation-pipeline
+- Documentation: [docs/AUTOMATION_PIPELINE.md](../docs/AUTOMATION_PIPELINE.md)
+- Tests: [tests/test_automation_pipeline.py](../tests/test_automation_pipeline.py)
+- MCP tools: none owned in this slice
+
 ## Agent procurement
 
 - Key: `agent-procurement`

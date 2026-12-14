@@ -373,6 +373,7 @@ def _dashboard_html() -> str:
     for script_url in disabled_dashboard_scripts(_disabled_local_modules):
         html = html.replace(f'<script src="{script_url}"></script>', "")
     module_config = json.dumps({
+        "pipelineAnalysisEnabled": "pipeline-analysis" not in _disabled_local_modules,
         "modules": dashboard_inventory(_disabled_local_modules),
         "procurement": procurement_dashboard_policy(),
         "usageEnabled": _module_usage.configured_db() is not None,
@@ -873,6 +874,10 @@ from .agent_procurement_producer_routes import router as _procurement_producer_r
 app.include_router(_module_registry.claim("procurement-producer", "server.agent_procurement_producer_routes", _procurement_producer_router))
 from .agent_procurement_workforce_routes import router as _procurement_workforce_router  # noqa: E402
 app.include_router(_module_registry.claim("procurement-workforce", "server.agent_procurement_workforce_routes", _procurement_workforce_router))
+from .automation_pipeline_analysis_routes import router as _pipeline_analysis_router  # noqa: E402
+_pipeline_analysis_validated = _module_registry.claim("pipeline-analysis", "server.automation_pipeline_analysis_routes", _pipeline_analysis_router)
+if "pipeline-analysis" not in _disabled_local_modules:
+    app.include_router(_pipeline_analysis_validated)
 from .automation_pipeline_routes import router as _automation_pipeline_router  # noqa: E402
 app.include_router(_module_registry.claim("automation-pipeline", "server.automation_pipeline_routes", _automation_pipeline_router))
 from .review_choice_routes import router as _review_choice_router  # noqa: E402

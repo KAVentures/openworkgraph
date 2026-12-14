@@ -248,3 +248,19 @@ finance, corroboration and source-binding operations remain available with
 their existing authorization. Workforce governance and the native producer
 transport are unchanged. This is a granular product switch, not full
 module disabling, an AI permission, or a pause to ongoing monitoring.
+
+## Optional pipeline analysis module
+
+The retained Automation Pipeline remains available to other features.
+Its read-only budget and resource scheduling, benefit overlap/readiness,
+dependency risk, quality/adoption and investment scenarios now belong to
+a separate `pipeline-analysis` router. Set
+`OWG_DISABLED_LOCAL_MODULES=pipeline-analysis` before restarting to omit
+these HTTP endpoints and hide their controls in the shared pipeline card.
+The mandatory retained opportunity, measurement, project/source links,
+CSV export and deletion surfaces are unchanged. Static helpers remain
+servable with the shared card (they do not independently execute analysis).
+This is a narrower feature switch, not deletion, source permission or
+a general disable of the retained pipeline. The manifest declares its
+dependency on the retained pipeline; the secure composition root mounts
+the fixed analysis routes before the retained idea-ID catch-all.
