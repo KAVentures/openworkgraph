@@ -9839,3 +9839,12 @@ def test_vacations_hide_the_person():
                   "Spring Semester Schedule"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_english_absence_notes_after_a_name_hide_it():
+    for title in ("Ylvi Brennecke sick", "Quirin Habermehl on vacation", "Quirin Habermehl parental leave"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Team sick", "Netflix on vacation", "Feeling sick", "Office closed on holiday"):
+        for out in _both(title):
+            assert out == title, out
