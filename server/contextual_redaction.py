@@ -1502,6 +1502,9 @@ _PLACE_WORDS = _TEAM_WORDS | frozenset(
     "head time full part not assigned unassigned none unknown pending tbd vacant open "
     "help helpdesk network wifi wi-fi plan process manager director engineer lead owner admin user users".split()
 )
+# Mail and chat subject prefixes before a title: "Re: ", "AW: ", "SV: ", "[EXT] ", "(2) ".
+_SUBJECT_PREFIX = r"(?:(?:(?i:re|fwd?|aw|sv|wg|vb|vs|tr|rv|antw)\s*:|\[(?i:ext|external|extern)\]|\((?i:ext|external|extern)\)|\(\d{1,3}\))\s*)*"
+_SUBJECT_PREFIX_RE = re.compile(_SUBJECT_PREFIX)
 _PAIR_MEETING_RE = re.compile(
     r"(?<![\w'’-])(?P<a>" + _PAIR_NAME + r")(?P<mark>" + _PAIR_MARK + r"|\s+(?:and|och|und)\s+)(?P<b>" + _PAIR_NAME + r")"
     r"(?=\s*(?:[-–—:|]\s*)?(?i:1:1|1-1|sync|catch-?up|check-?in|weekly|meeting|call|lunch|coffee|fika|intro|chat|"
@@ -1510,10 +1513,10 @@ _PAIR_MEETING_RE = re.compile(
     r"|(?<![\w-])(?i:1:1|1-1|sync|weekly|catch-?up)(?:\s+(?i:1:1|1-1|sync))?:?\s+(?P<a2>" + _PAIR_NAME + r")(?P<mark2>" + _PAIR_MARK + r")"
     r"(?P<b2>" + _PAIR_NAME + r")(?=\s*$|\s*[-–—|(])"
     # Two full names paired on their own: "Ylvi Brennecke <> Quirin Habermehl".
-    r"|(?:^|(?<=[\n|]))[ \t]*(?P<a3>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")"
+    r"|(?:^|(?<=[\n|]))[ \t]*" + _SUBJECT_PREFIX + r"(?P<a3>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")"
     r"(?P<mark3>\s*(?:<>|<->|×)\s*|\s+x\s+)(?P<b3>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")[ \t]*$"
     # A full name paired with a given name on its own: "Quirin Habermehl <> Anna", "Anna <> Quirin Habermehl".
-    r"|(?:^|(?<=[\n|]))[ \t]*(?P<a5>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r")?)"
+    r"|(?:^|(?<=[\n|]))[ \t]*" + _SUBJECT_PREFIX + r"(?P<a5>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r")?)"
     r"(?P<mark5>\s*(?:<>|<->|×)\s*)(?P<b5>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r")?)[ \t]*$"
     # Calendar invitations: "Invitation: Ylvi Brennecke <> Quirin @ Thu Dec 10, 2026".
     r"|(?i:(?:updated\s+)?invitation|(?:uppdaterad\s+)?inbjudan|(?:aktualisierte\s+)?einladung|"
@@ -2715,6 +2718,9 @@ class Detector:
                                 self.person_token(f.group("name")) + (f.group("tail") or "") for f in found)
                             continue
                     seg_text = parts[i].strip()
+                    # "Re: Ylvi Brennecke - WhatsApp": a reply prefix is not part of the name.
+                    if i == 0:
+                        seg_text = seg_text[_SUBJECT_PREFIX_RE.match(seg_text).end():]
                     # Directories add the town: "Quirin Habermehl, Berlin - Telefonbuch".
                     if directory_app:
                         seg_text = re.sub(r",\s+[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+(?:[\s-][A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+)?$", "", seg_text)

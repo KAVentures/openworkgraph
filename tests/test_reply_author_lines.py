@@ -9673,3 +9673,14 @@ def test_greeted_particle_names_stay_whole():
     for title in ("Hej Haus der Kunst", "Visit Museum van Gogh", "Vitamin D. Brown", "Pizza Frau von Holle"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_subject_prefixes_do_not_hide_names_from_redaction():
+    for title in ("Re: Ylvi Brennecke - WhatsApp", "AW: Ylvi Brennecke x Quirin Habermehl", "[EXT] Ylvi Brennecke - WhatsApp",
+                  "SV: Ylvi Brennecke x Quirin Habermehl", "(2) Ylvi Brennecke x Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Re: Black Friday - WhatsApp", "Re: Coca Cola x Pepsi", "Re: Project Alpha x Beta Team",
+                  "(2) Family Group - WhatsApp"):
+        for out in _both(title):
+            assert out == title, out
