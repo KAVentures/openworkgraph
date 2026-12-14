@@ -9456,3 +9456,16 @@ def test_mail_signoffs_and_external_tags_hide_the_person():
                   "Best Practices"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_signoff_word_is_not_a_surname():
+    for out in _both("Best, Anna Lindqvist"):
+        assert out.startswith("Best, ") and "Lindqvist" not in out and "Anna" not in out, out
+    for out in _both("Best, Erik"):
+        assert out.startswith("Best, ") and "Erik" not in out, out
+    for title, name in (("MfG Erik Berg", "Berg"), ("VG Anna", "Anna")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("LG Smart TV", "VG Wort Abrechnung", "Best Practices"):
+        for out in _both(title):
+            assert out == title, out

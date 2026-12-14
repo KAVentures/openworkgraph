@@ -387,7 +387,7 @@ _MESSAGE_CUE_RE = re.compile(
     r"[Tt]hanks|[Tt]hank|[Tt]ack|[Ff]råga|[Pp]åminn|w/|W/|"
     # Mail sign-offs, usually followed by a comma or a line break: "Mvh, Lotta".
     r"[Mm]vh|MVH|[Hh]älsningar|[Hh]ilsen|[Rr]egards|[Kk]ind\s+regards|[Bb]est\s+regards|[Bb]est|[Cc]heers|BR|"
-    r"[Tt]erveisin|[Gg]rüße|[Gg]ruß|[Cc]ordialement|[Ss]aludos|[Gg]roetjes)\s*[:,]?\s*$"
+    r"[Tt]erveisin|[Gg]rüße|[Gg]ruß|[Cc]ordialement|[Ss]aludos|[Gg]roetjes|VG|MfG)\s*[:,]?\s*$"
 )
 # A signature line: "— Johanna" on its own line, with a listed given name.
 _DASH_SIGNATURE_RE = re.compile(
@@ -1400,6 +1400,7 @@ _AND_AFTER_TOKEN_RE = re.compile(
 )
 # Job titles and seniority after a hidden name: "PERSON_…, Senior Engineer".
 # Cities and regions that are also listed surnames; a bare one ending a title is a destination.
+_SIGNOFF_WORDS = frozenset("best cheers thanks regards love yours greetings grüße gruß hälsningar tack danke".split())
 _CITY_DISTRICT_WORDS = frozenset(
     "city mitte nord süd sud ost west zentrum altstadt innenstadt centrum center centre downtown uptown "
     "syd norr öst väst östra västra södra norra city-gross".split()
@@ -2006,7 +2007,9 @@ class Detector:
             if self._surname(w.text) and not self._ambiguous(w.text) and i + 1 < len(words):
                 gap = text[w.end:words[i + 1].start]
                 # Same line only: "Best,\nRose" is a sign-off and a name, not "Surname, First".
-                if gap.strip() == "," and "\n" not in gap and self._first(words[i + 1].text):
+                # A sign-off word is never the surname: "Best, Anna Lindqvist".
+                if (gap.strip() == "," and "\n" not in gap and self._first(words[i + 1].text)
+                        and key not in _SIGNOFF_WORDS):
                     add(i, i + 2)
                     continue
                 nxt = words[i + 1].text

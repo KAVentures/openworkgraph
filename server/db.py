@@ -442,7 +442,7 @@ def _continue_browser_hardening_in_background(config: dict[str, Any]) -> None:
 
 # Revisit existing installations too: the first pass could miss qualified
 # lowercase person searches. Keep the same checkpointed, idempotent migration.
-TITLE_PROTECTION_MIGRATION = "titles_sensitive_details_tokenized_v0108_search_names_v593_signoffs_and_external_tags"
+TITLE_PROTECTION_MIGRATION = "titles_sensitive_details_tokenized_v0108_search_names_v594_signoff_not_surname"
 
 
 def _protected_text_changed(before: dict[str, Any], after: dict[str, Any]) -> bool:
