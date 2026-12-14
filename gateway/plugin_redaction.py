@@ -220,7 +220,9 @@ _LOWER_CUE_PAIR = re.compile(
     r"fråga|frag|frage|(?:skicka|schick|schicke)\s+(?:till|an)|(?:prata|snacka)\s+med|(?:sprich|rede)\s+mit|mejla|maila|maile|ruf|ringa|från|von|påminn|erinnere)"
     # A particle after the cue is not the given name: "text from anna lindqvist", "call back erik berg".
     r"\s*:?\s+)(?!(?:from|back|tillbaka|with|to|med|till|från|von|mit|an|for|för|of|zurück|chat|call|meeting|message|reply|email|mail|möte|samtal|dm|again|igen|nochmal|nochmals|follow-up|follow)\s)"
-    r"(?P<first>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)\s+(?P<last>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)(?![\w'’-])"
+    # A surname particle may sit between the names: "anna von berg", "erik van der berg".
+    r"(?P<first>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)\s+(?P<particles>(?:(?:van|von|de|del|della|der|den|da|das|dos|du|di|la|le|ter|ten|af|av|zu)\s+){0,3})"
+    r"(?P<last>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)(?![\w'’-])"
 )
 
 def _sub_rescanning(pattern: re.Pattern[str], repl, text: str) -> str:
@@ -377,8 +379,9 @@ class PublicRedactor:
             if (f"{first} {last}".islower() and _listed(first, FIRST_NAMES) and _listed(last, SURNAMES)
                     and first not in AMBIGUOUS_NAMES and last not in AMBIGUOUS_NAMES
                     and last not in LOWERCASE_COMMON_WORDS):
-                found.setdefault(first, f"{first} {last}")
-                return m.group(0)[: m.start("first") - m.start()] + self._token("PERSON", f"{first} {last}")
+                full = f"{first} {m.group('particles')}{last}"
+                found.setdefault(first, full)
+                return m.group(0)[: m.start("first") - m.start()] + self._token("PERSON", full)
             return m.group(0)
 
         def lower_single(m: re.Match[str]) -> str:

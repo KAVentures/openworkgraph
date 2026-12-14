@@ -9652,3 +9652,13 @@ def test_cued_particle_names_hide_unknown_people():
                   "Meeting with Universidad de la Habana", "Call with Banco de Chile", "Meeting with Bank of America"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_lowercase_particle_names_hide_known_people_in_both_redactors():
+    for title, name in (("meeting with anna von berg", "berg"), ("chat with erik van der berg", "berg"),
+                        ("call with maria de la cruz", "cruz"), ("hej anna von berg", "berg")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("trip with everyone to berlin", "chat with the team"):
+        for out in _both(title):
+            assert out == title, out
