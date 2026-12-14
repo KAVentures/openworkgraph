@@ -2790,7 +2790,10 @@ class Detector:
             parts = _TITLE_SEGMENT_SPLIT_RE.split(out)
             for i in range(0, len(parts) - 2, 2):
                 role = _ROLE_SEGMENT_RE.match(parts[i + 2].strip())
-                m = _PERSON_SEGMENT_RE.fullmatch(parts[i].strip())
+                seg_text = parts[i].strip()
+                if i == 0:  # "Re: Quirin Habermehl - Senior Engineer - Acme"
+                    seg_text = seg_text[_SUBJECT_PREFIX_RE.match(seg_text).end():]
+                m = _PERSON_SEGMENT_RE.fullmatch(seg_text)
                 if not role or not m or m.group("lead"):
                     continue
                 words = re.split(r"[\s-]+", m.group("name"))

@@ -9684,3 +9684,12 @@ def test_subject_prefixes_do_not_hide_names_from_redaction():
                   "(2) Family Group - WhatsApp"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_subject_prefixes_do_not_hide_names_on_profile_titles():
+    for title in ("Re: Quirin Habermehl - Senior Engineer - Acme", "Fwd: Ylvi Brennecke | Product Manager at Acme"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Re: Quarterly Review - Senior Engineer - Acme", "Fwd: Job Offer - Software Engineer"):
+        for out in _both(title):
+            assert out == title, out
