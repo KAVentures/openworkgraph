@@ -9735,3 +9735,14 @@ def test_shorthand_meeting_titles_hide_names():
     for title in ("Mtg w/ Legal", "Telko mit Vertrieb", "TC with Customer", "Call w Team"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_bare_care_appointments_hide_names():
+    for title in ("Tandläkare Ylvi Brennecke", "Haircut Quirin Habermehl", "Frisör Ylvi Brennecke",
+                  "Vaccination Quirin Habermehl", "Intyg Ylvi Brennecke", "Arbetsgivarintyg - Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Vaccination Center", "Optiker Fielmann", "Massage Gun", "Intyg Försäkringskassan",
+                  "Zahnarzt Notdienst Berlin"):
+        for out in _both(title):
+            assert out == title, out
