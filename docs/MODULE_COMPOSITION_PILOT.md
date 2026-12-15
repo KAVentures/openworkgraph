@@ -530,3 +530,12 @@ fixtures or pages without the new registry. The three shared Gateway
 scripts still expose their previous globals for Gateway consumers. The
 registry does not grant API authority or expose provider state; these
 interfaces coordinate first-party code, not third-party sandboxing.
+
+
+The retained event-log workspace now resolves graph and catalog contracts
+rather than calling their globals directly. Source-level regression guards
+cross-check all twelve versioned contract publications against manifest
+asset ownership and ensure that the migrated consumers use old globals
+only in their explicit standalone compatibility fallbacks. These checks
+cover the current literal registration/call conventions, not arbitrary
+JavaScript expressions or all cross-module DOM interactions.

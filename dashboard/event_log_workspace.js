@@ -1,6 +1,10 @@
 /* Local event-log workspace: import CSV/XES/OCEL logs, analyse, compare with a reference model, export. */
 (() => {
   'use strict';
+  const graphContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-graph-v1'):window.owgProcessGraph;
+  const catalogContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-catalog-v1'):window.owgProcessCatalog;
   const MODEL_FORMAT='openworkgraph.reference-model.v1';
   const state={logs:[],logId:'',caseType:'',generation:0,refresh:0,follows:[],attr:{},caseActivity:'',objectTypes:[]};
   // The global case filter: follower rules plus an optional case-attribute value and/or numeric range.
@@ -6478,7 +6482,7 @@
       const parts=[table(['Objects','Events','Median events per object','Starts with','Ends with'],[[Number(type.objects).toLocaleString(),Number(type.events).toLocaleString(),type.median_events_per_object,
         Object.entries(type.start_activities).slice(0,3).map(([a,n])=>a+' ('+n+')').join(', '),Object.entries(type.end_activities).slice(0,3).map(([a,n])=>a+' ('+n+')').join(', ')]])];
       parts.push(el('p','Showing '+type.activities.length+' of '+type.activity_types+' activity types and '+type.transitions.length+' of '+type.transition_types+' transition types. Counts use the complete log for this object type; the map is bounded. A combined route may never occur in one case. '+graph.ordering,'muted'));
-      const draw=window.owgProcessGraph&&window.owgProcessGraph.drawObserved;
+      const draw=graphContract()&&graphContract().drawObserved;
       if(draw&&type.activities.length){
         try{
           const start=Object.keys(type.start_activities)[0];
@@ -7220,7 +7224,7 @@
         r.maps.forEach((m,i)=>{
           const pane=el('div');pane.style.cssText='flex:1 1 300px;min-width:0';
           pane.appendChild(el('h4',names[i]+' · '+Number(m.cases).toLocaleString()+' cases'));
-          const draw=window.owgProcessGraph&&window.owgProcessGraph.drawObserved;
+          const draw=graphContract()&&graphContract().drawObserved;
           if(draw&&m.activities.length){try{const start=Object.keys(m.start_activities)[0];pane.appendChild(draw({activities:m.activities,transitions:m.transitions,cases:start?[{path:[start]}]:[]},()=>{},()=>{}));}
             catch(_){pane.appendChild(el('div','Map unavailable for this cohort; the paths are listed below.','muted'));}}
           maps.appendChild(pane);
@@ -7343,7 +7347,7 @@
         if(!current()||ticket!==loading)return;
         pinned={workflow_id:record.workflow_id,revision:record.revision,content_sha256:record.content_sha256};
         message.textContent=record.title+' · revision '+record.revision+'. Select a graph activity to browse cases containing its literal label; that does not verify assignment to a particular graph node.';
-        if(window.owgProcessGraph)diagram.appendChild(window.owgProcessGraph.draw(record.process_model,node=>{
+        if(graphContract())diagram.appendChild(graphContract().draw(record.process_model,node=>{
           if(node.kind!=='activity')return;
           if(activityNames.includes(node.label))inspection.activity(node.label);
           else message.textContent='No displayed log activity has the exact label '+JSON.stringify(node.label)+'. Activity support is limited to the 500 listed labels.';
@@ -7769,14 +7773,14 @@
         draft.onclick=async()=>{
           try{
             if(!pinned)throw new Error('Discover again before recording an exact source.');
-            if(!window.owgProcessCatalog?.draftDiscovered)throw new Error('Process catalog unavailable. Reopen the local dashboard.');
+            if(!catalogContract()?.draftDiscovered)throw new Error('Process catalog unavailable. Reopen the local dashboard.');
             draft.disabled=true;statusLine.textContent='Recording current discovery source metadata…';
             const saved=await (await api('/v1/event-logs/'+encodeURIComponent(r.log.log_id)+'/model-discovery-draft',{
               method:'POST',headers:{'Content-Type':'application/json','X-OWG-Local-Storage-Confirmed':'true'},
               body:JSON.stringify({expected_model_sha256:r.process_model_sha256,expected_projection_sha256:pin.sha256,case_type:r.case_notion,
                 noise:r.settings.noise,activities:r.settings.activities,cohort:r.cohort})})).json();
             if(generation!==state.generation)return;
-            if(window.owgProcessCatalog.draftDiscovered({model:saved.process_model,logName:(saved.log&&saved.log.name)||'',sourceReference:saved.source_snapshot.reference}))statusLine.textContent='Source snapshot recorded. Opened in the process catalog as an unsaved draft.';
+            if(catalogContract().draftDiscovered({model:saved.process_model,logName:(saved.log&&saved.log.name)||'',sourceReference:saved.source_snapshot.reference}))statusLine.textContent='Source snapshot recorded. Opened in the process catalog as an unsaved draft.';
             else statusLine.textContent='Source snapshot recorded; existing catalog draft kept.';
           }catch(error){if(generation===state.generation)statusLine.textContent=error.message;}
           finally{draft.disabled=!pinned;}
@@ -8173,7 +8177,7 @@
         const evidenceURL=endpoint.pathname+endpoint.search;
         const arrows=r.edges.filter(e=>e.dependency!==null);
         statusLine.textContent=arrows.length+' arrows kept between '+r.activities.length+' activities, covering '+Math.round((r.coverage.transitions_on_kept_arrows_share||0)*100)+'% of recorded transitions; '+r.splits.length+' splits, '+r.joins.length+' joins, '+r.loops.length+' loops.'+(r.cases_before_filter?' Filtered from '+Number(r.cases_before_filter).toLocaleString()+' cases.':'');
-        const draw=window.owgProcessGraph&&window.owgProcessGraph.drawObserved;
+        const draw=graphContract()&&graphContract().drawObserved;
         if(draw&&r.activities.length){try{const drawing=draw({activities:r.activities,transitions:arrows,cases:[]},()=>{},()=>{});drawing.id='owgHeuristicsDrawing';graphHost.appendChild(drawing);}
           catch(_){graphHost.appendChild(el('div','The graph could not be drawn; the arrows are listed below.','muted'));}}
         const gates=[...r.splits.map(s=>['Split after',s]),...r.joins.map(j=>['Join before',j])];
@@ -12489,7 +12493,7 @@
       lastCaption=(document.querySelector('#owgEventLogPick option:checked')?.textContent||'Event log')+' · activities '+acts.node.value+'%, paths '+paths.node.value+'%'+(r.activity_mapping?' · grouped by '+r.activity_mapping.name:'')+
         '\nShowing '+c.activities_shown+' activities ('+pct(c.event_share_shown)+' of events) and '+c.transition_types_shown+' of '+c.transition_types_total+' paths. Derived from the supplied log; not a verified business workflow.';
       status.textContent='Showing '+c.activities_shown+' activities ('+pct(c.event_share_shown)+' of events) and '+c.transition_types_shown+' of '+c.transition_types_total+' paths ('+pct(c.transition_share_shown)+' of transitions).'+(c.activity_limit_reached?' The map shows at most 64 activities.':'');
-      const draw=window.owgProcessGraph&&window.owgProcessGraph.drawObserved;
+      const draw=graphContract()&&graphContract().drawObserved;
       graphHost.replaceChildren();player.reset();
       if(draw&&r.activities.length){
         try{const start=Object.keys(r.start_activities)[0];const drawing=draw({activities:r.activities,transitions:r.transitions,cases:start?[{path:[start]}]:[]},()=>{},()=>{});drawing.id='owgMapDrawing';graphHost.appendChild(drawing);player.load(drawing,Number(acts.node.value)/100);}

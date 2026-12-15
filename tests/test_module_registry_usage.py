@@ -602,3 +602,61 @@ def test_companion_inventory_validates_source_and_exclusive_slot():
                        (("/prediction-calibration.js", "dashboard/prediction_calibration.js"),)):
         with pytest.raises(ValueError, match="dashboard companion"):
             ModuleRegistry((event, replace(simulation, companion_scripts=companions)))
+
+
+def test_dashboard_contract_providers_match_manifest_asset_ownership():
+    """Static first-party guard, not a general JavaScript dependency parser."""
+    import re
+    from collections import Counter
+
+    root = Path(__file__).resolve().parents[1]
+    registry = (root / "dashboard/module_registry.js").read_text(encoding="utf-8")
+    specs = re.findall(r"\['([a-z0-9-]+-v\d+)',\s*\['([a-z0-9-]+)',\s*\[", registry)
+    assert specs
+    assert len({name for name, _ in specs}) == len(specs)
+    expected = dict(specs)
+    publications = []
+    resolutions = []
+    for item in MANIFESTS:
+        assets = {*item.dashboard_assets, *(asset for _, asset in item.companion_scripts)}
+        for asset in sorted(assets):
+            if not asset.endswith(".js"):
+                continue
+            source = (root / asset).read_text(encoding="utf-8")
+            for owner, name in re.findall(
+                r"publishContract\?\.\('([a-z0-9-]+)','([a-z0-9-]+-v\d+)',", source
+            ):
+                assert owner == item.key, (asset, owner, item.key)
+                assert expected.get(name) == owner, (asset, name, owner)
+                publications.append(name)
+            for name in re.findall(r"resolveContract\('([a-z0-9-]+-v\d+)'\)", source):
+                assert name in expected, (asset, name)
+                resolutions.append(name)
+    assert Counter(publications) == Counter(expected.keys())
+    assert set(resolutions) == set(expected)
+
+
+def test_migrated_dashboard_consumers_only_use_legacy_globals_in_compatibility_fallbacks():
+    """Prevent reintroducing direct global calls in the migrated consumers."""
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    migrated = {
+        "dashboard/process_designer.js": ("owgDecisionLedger", "owgProcessCatalog", "owgAgentStarter"),
+        "dashboard/process_decisions.js": ("__owgProcessDesignModel",),
+        "dashboard/process_case_join.js": ("owgProcessMining", "owgProcessCSVMapping"),
+        "dashboard/process_mining.js": ("owgProcessDesigner", "owgProcessCatalog",
+                                        "owgProcessCSVMapping", "owgProcessCaseJoin",
+                                        "owgProcessGraph", "owgOpportunityReview"),
+        "dashboard/process_catalog.js": ("owgProcessDesigner", "owgProcessMining",
+                                         "owgProcessGraph", "owgProcessRuleEditor",
+                                         "owgProcessDecisionEditor"),
+        "dashboard/event_log_workspace.js": ("owgProcessGraph", "owgProcessCatalog"),
+    }
+    for asset, globals_ in migrated.items():
+        source = (root / asset).read_text(encoding="utf-8")
+        for name in globals_:
+            fallback = rf"\?window\.owgDashboardModules\.resolveContract\('[a-z0-9-]+-v\d+'\):window\.{name};"
+            source, count = re.subn(fallback, "", source)
+            assert count == 1, (asset, name)
+            assert not re.search(rf"\bwindow\.{name}\b", source), (asset, name)
