@@ -43,6 +43,22 @@ const path=require('node:path');
    await page.locator('#owgMonitorResults [role=alert]').waitFor();
    const alert=await page.locator('#owgMonitorResults [role=alert]').textContent();
    assert.match(alert,/Success rate dropped/);assert.match(alert,/More runs were handed to a person/);
+   // A real retained handoff incident is acknowledged without resolution or rerun.
+   await page.locator('#owgMonitorIncidents').click();
+   const batch=page.locator('#owgMonitorBatchAck');await batch.waitFor({state:'visible'});
+   await batch.locator('summary').click();
+   await batch.getByRole('button',{name:'Select up to 50 visible open incidents'}).click();
+   assert.equal(await batch.locator('#owgMonitorBatchApply').isDisabled(),true);
+   await batch.getByRole('textbox',{name:'Shared acknowledgement note'}).fill('Review started');
+   await batch.locator('#owgMonitorBatchPreview').click();
+   await batch.locator('#owgMonitorBatchStatus').filter({hasText:'Review the listed records'}).waitFor();
+   assert.equal(await batch.locator('#owgMonitorBatchApply').isDisabled(),true);
+   await batch.locator('#owgMonitorBatchConfirm').check();
+   await batch.locator('#owgMonitorBatchApply').click();
+   await page.waitForFunction(()=>!document.querySelector('#owgMonitorBatchAck'));
+   const triaged=await page.evaluate(async()=>(await(await fetch('/v1/automation-monitoring/incidents')).json()).incidents);
+   const handoff=triaged.find(i=>i.kind==='run_handoffs');assert.ok(handoff);assert.equal(handoff.status,'acknowledged');
+   assert.equal(handoff.notes.at(-1).note,'Review started');
    const text=await page.locator('#owgMonitorResults').textContent();
    assert.match(text,/Recent20/);assert.match(text,/100\.0%/);assert.match(text,/Attach the starter/);
 
@@ -74,9 +90,43 @@ const path=require('node:path');
    assert.equal(await page.locator('#owgMonitorPortfolio').textContent(),'');
    await page.locator('#owgMonitorPortfolioShow').click();
    await page.locator('#owgMonitorPortfolio').getByText(/Recent window: 7 days/).waitFor();
-   await page.locator('#owgMonitorPortfolio').getByRole('button',{name:'Open selected release inventory'}).click();
+   // The panel already shows this declaration, so wait for the reload's release response first;
+   // otherwise the next clicks race the re-render and can land on shifting controls.
+   await Promise.all([
+     page.waitForResponse(r=>r.request().method()==='GET'&&/\/deployments\/[^/]+\/release$/.test(new URL(r.url()).pathname)),
+     page.locator('#owgMonitorPortfolio').getByRole('button',{name:'Open selected release inventory'}).click()]);
    await page.locator('#owgMonitorReleasePanel').getByText(/Latest declaration: pilot_reported/).waitFor();
 
+
+   await page.locator('#owgMonitorConcurrency').click();
+   await page.locator('#owgConcurrencyStart').fill(report.runs[0].started_at.slice(0,10));
+   const concurrencyEnd=new Date(Math.max(...report.runs.map(r=>Date.parse(r.finished_at)))+86400000).toISOString().slice(0,10);
+   await page.locator('#owgConcurrencyEnd').fill(concurrencyEnd);
+   await page.locator('#owgConcurrencySpec').fill(report.deployment.workflow_spec_sha256);
+   await page.locator('#owgConcurrencyCapacity').fill('1');
+   await page.locator('#owgConcurrencyView').selectOption('runs');
+   const [concurrencyResponse]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/run-concurrency')),page.locator('#owgConcurrencyRun').click()]);
+   assert.equal(concurrencyResponse.status(),200,await concurrencyResponse.text());
+   const concurrencyReport=await concurrencyResponse.json();
+   assert.equal(concurrencyReport.summary.measured_intervals,60);
+   assert.equal(concurrencyReport.summary.peak_concurrent_runs,5);
+   assert.equal(concurrencyReport.summary.reported_run_elapsed_sum_us,'18000000000');
+   assert.equal(concurrencyReport.summary.excluded_records,0);
+   assert.equal(concurrencyReport.next_offset,50);
+   await page.locator('#owgConcurrencyStatus').filter({hasText:'Retained concurrency reviewed'}).waitFor();
+   const [nextConcurrency]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/run-concurrency')),page.getByRole('button',{name:'Next concurrency page',exact:true}).click()]);
+   const nextPage=await nextConcurrency.json();assert.equal(nextPage.review_sha256,concurrencyReport.review_sha256);assert.equal(nextPage.rows.length,10);
+   await page.locator('#owgConcurrencyCapacity').fill('2');
+   assert.ok(await page.locator('#owgConcurrencyDownload').isDisabled());
+   assert.equal(await page.locator('#owgConcurrencyResult').textContent(),'');
+   await page.locator('#owgConcurrencyView').selectOption('uncertainty');
+   const [boundsResponse]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/run-concurrency')),page.locator('#owgConcurrencyRun').click()]);
+   assert.equal(boundsResponse.status(),200,await boundsResponse.text());
+   const boundsReport=await boundsResponse.json();
+   assert.equal(boundsReport.uncertainty_summary.unresolved_records,0);
+   assert.equal(boundsReport.uncertainty_summary.peak_lower_runs,5);
+   assert.equal(boundsReport.uncertainty_summary.peak_upper_runs,5);
+   await page.getByRole('table',{name:'Conditional envelope intervals'}).waitFor();
 
    await page.locator('#owgMonitorRecoveryPatterns').click();
    await page.locator('#owgRecoveryStart').fill(report.runs[0].started_at.slice(0,10));
