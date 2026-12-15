@@ -59,6 +59,7 @@ from . import event_log_waiting as waiting
 from . import event_log_workspace as workspace
 from .db import DATA_DIR
 from .local_auth import dashboard_session_valid
+from .event_log_http import require_event_log_dashboard
 # Compatibility alias for existing route adapters; new callers use the shared reader.
 from .route_json import read_json_body as _json_body
 
@@ -82,9 +83,7 @@ def _source_identity_mapping(
 
 
 def _require_dashboard(request: Request) -> None:
-    auth = str(request.headers.get("authorization") or "")
-    if not auth.lower().startswith("owg-session ") or not dashboard_session_valid(auth[len("owg-session "):].strip()):
-        raise HTTPException(403, "Local dashboard session required for event logs")
+    require_event_log_dashboard(request, dashboard_session_valid)
 
 
 def _respond(operation: Callable[..., Any], *args: Any, **kwargs: Any) -> JSONResponse:

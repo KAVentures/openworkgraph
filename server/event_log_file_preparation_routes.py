@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .db import DATA_DIR
 from .local_auth import dashboard_session_valid
+from .event_log_http import require_event_log_dashboard
 
 router = APIRouter()
 XLSX_MAX_BYTES = 64 * 1024 * 1024
@@ -21,9 +22,7 @@ SQLITE_MAX_BYTES = 256 * 1024 * 1024
 
 
 def _require_dashboard(request: Request) -> None:
-    auth = str(request.headers.get("authorization") or "")
-    if not auth.lower().startswith("owg-session ") or not dashboard_session_valid(auth[len("owg-session "):].strip()):
-        raise HTTPException(403, "Local dashboard session required for event logs")
+    require_event_log_dashboard(request, dashboard_session_valid)
 
 
 

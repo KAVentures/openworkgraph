@@ -326,3 +326,10 @@ requiring an invented dashboard card. The replay page's security headers
 are unchanged. Tests cover ownership, authorization, session revocation
 and temporary export cleanup. This module depends on retained event logs
 and is not independently disableable until shared UI isolation is ready.
+
+The retained workspace and four extracted event-log adapters now delegate
+the same dashboard-session scheme/token check to `server/event_log_http.py`.
+Each adapter still passes the existing live validator; it does not cache
+authorization or introduce a new grant. The helper is independent of
+feature routers, and tests preserve the previous error and token parsing
+contract.
