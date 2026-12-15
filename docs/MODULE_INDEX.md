@@ -396,3 +396,17 @@ Regenerate: `python -m server.module_registry --write`.
 - Documentation: [docs/MODULE_COMPOSITION_PILOT.md](../docs/MODULE_COMPOSITION_PILOT.md)
 - Tests: [tests/test_module_registry_usage.py](../tests/test_module_registry_usage.py)
 - MCP tools: none owned in this slice
+
+## Local process mining workbench dashboard
+
+- Key: `process-mining`
+- Routers: existing registrar; dashboard-only inventory
+- Dashboard assets: [dashboard/process_mining.js](../dashboard/process_mining.js)
+- Dashboard script: /process-mining.js
+- Auxiliary static routes: none inventoried
+- Dashboard mount: panel-evidence/owgProcessCSV
+- Local startup disable: not yet supported
+- Requires enabled modules: none declared
+- Documentation: [docs/MODULE_COMPOSITION_PILOT.md](../docs/MODULE_COMPOSITION_PILOT.md)
+- Tests: [tests/test_module_registry_usage.py](../tests/test_module_registry_usage.py)
+- MCP tools: none owned in this slice
