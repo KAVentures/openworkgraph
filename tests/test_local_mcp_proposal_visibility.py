@@ -20,6 +20,9 @@ with TestClient(app) as c:
     # Non-proposal AI and ordinary dashboard reads receive no marker.
     assert VIS not in c.get('/v1/ai-access',headers=AI).headers
     assert VIS not in c.get('/v1/ai-access',headers={**H,VIS:"check"}).headers
+    mixed=c.get('/v1/ai-access',headers={**CHECK,"X-OpenWorkGraph-Overview-State":"begin"})
+    assert mixed.status_code==403,mixed.text
+    assert VIS not in mixed.headers and "X-OpenWorkGraph-Overview-State" not in mixed.headers
     first=c.get('/v1/ai-access',headers=CHECK)
     assert first.status_code==200, first.text
     assert re.fullmatch(r"[a-f0-9]{64}",first.headers[VIS])

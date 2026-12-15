@@ -19,6 +19,8 @@ import json
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from shared.work_text_context import cut_at_word
+
 MAX_DAYS = 92
 MAX_APPS = 50
 MAX_TITLES = 20
@@ -93,7 +95,7 @@ def report(*, start: str, end: str, tz: str = "UTC", include_titles: bool = Fals
         engaged[app] += float(activity.get("engaged_seconds") or 0) * share
         idle[app] += float(activity.get("idle_seconds") or 0) * share
         if include_titles and title:
-            titles[(app, title[:200])] += (hi - lo).total_seconds()
+            titles[(app, cut_at_word(title, 200))] += (hi - lo).total_seconds()
         cursor = lo
         while cursor < hi:
             local = cursor.astimezone(zone)

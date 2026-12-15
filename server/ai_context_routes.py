@@ -29,7 +29,8 @@ from shared.local_proposal_limits import (
 from . import ai_context
 from .contextual_redaction import lexicon_stats
 from .contextual_redaction_extensions import install as install_redaction_extensions
-from .secure_app import app
+from .secure_app import app, _api_authenticated
+from . import overview_policy
 
 
 # Add conservative edge-case coverage without changing the canonical evidence
@@ -77,7 +78,14 @@ def _is_ai_request(request: Request) -> bool:
     return str(request.headers.get(ai_context.AI_CONTEXT_HEADER) or "").strip().lower() == "ai"
 
 
-async def _ai_context_middleware(request: Request, call_next):
+def _overview_rejected() -> JSONResponse:
+    return JSONResponse(
+        {"detail": "OpenWorkGraph overview policy changed or could not be confirmed."},
+        status_code=403, headers={"Cache-Control": "no-store"},
+    )
+
+
+async def _proposal_context_middleware(request: Request, call_next):
     if not _is_ai_request(request) or not request.url.path.startswith("/v1/"):
         return await call_next(request)
 
@@ -208,6 +216,96 @@ async def _ai_context_middleware(request: Request, call_next):
             )
         return projected
     return JSONResponse(safe, status_code=response.status_code, headers=headers)
+
+
+async def _ai_context_middleware(request: Request, call_next):
+    if not _is_ai_request(request) or not request.url.path.startswith("/v1/"):
+        return await call_next(request)
+
+    # Each fence attests to a different evidence contract. Never return a
+    # proposal marker for an overview-fenced request (or vice versa).
+    if (request.method == "GET"
+            and request.url.path in {"/v1/workflow-evidence", "/v1/ai-access"}
+            and request.headers.get(_PROPOSAL_VISIBILITY_HEADER) == "check"):
+        if request.headers.get(overview_policy.HEADER) is not None:
+            return _overview_rejected()
+        return await _proposal_context_middleware(request, call_next)
+
+    expected = request.headers.get(overview_policy.HEADER)
+    policy = None
+    client = ""
+    if expected is not None:
+        # The opt-in fence is read-only and available only to an already
+        # authenticated local caller. It is not a replacement for route auth.
+        if request.method != "GET" or not _api_authenticated(request):
+            return _overview_rejected()
+        client = request.headers.get(overview_policy.CLIENT_HEADER, "")
+        try:
+            policy = overview_policy.read_overview_policy(client)
+            if expected == "begin":
+                if request.url.path != "/v1/history/ai-access":
+                    return _overview_rejected()
+            elif not overview_policy.matches(policy, expected):
+                return _overview_rejected()
+        except Exception:
+            return _overview_rejected()
+
+    token = ai_context.enter_ai_request()
+    try:
+        response = await call_next(request)
+    finally:
+        ai_context.exit_ai_request(token)
+
+    content_type = str(response.headers.get("content-type") or "")
+    level = policy.detail["detail_level"] if policy is not None else ai_context.effective_detail()["detail_level"]
+    if "application/json" not in content_type:
+        if policy is not None:
+            return _overview_rejected()
+        # Full is an explicit local user choice, so existing binary/text routes
+        # remain usable there. Redacted must never pass an uninspected body
+        # through -- including 4xx/5xx error pages that may echo sensitive text.
+        if level == ai_context.DETAIL_FULL:
+            response.headers[ai_context.DETAIL_HEADER] = level
+            return response
+        status_code = response.status_code if response.status_code >= 400 else 406
+        return JSONResponse(
+            {"detail": "OpenWorkGraph withheld a non-JSON AI context response because it could not be redacted safely."},
+            status_code=status_code,
+            headers={ai_context.DETAIL_HEADER: ai_context.DETAIL_REDACTED},
+        )
+
+    try:
+        chunks = [chunk async for chunk in response.body_iterator]
+        body = b"".join(c if isinstance(c, bytes) else str(c).encode("utf-8") for c in chunks)
+        payload: Any = json.loads(body.decode("utf-8")) if body else None
+        if policy is None:
+            safe, level = ai_context.redact_for_ai(payload)
+        else:
+            # Render with the exact captured policy, not a separately
+            # refreshed setting that might temporarily differ.
+            safe, level = ai_context.redact_for_ai(payload, detail=policy.detail)
+    except Exception:
+        return JSONResponse(
+            {"detail": "OpenWorkGraph could not prepare this AI context safely."},
+            status_code=500,
+            headers={ai_context.DETAIL_HEADER: ai_context.DETAIL_REDACTED},
+        )
+    headers = {
+        k: v for k, v in response.headers.items()
+        if k.lower() not in {"content-length", "content-type"}
+    }
+    headers[ai_context.DETAIL_HEADER] = level
+    prepared = JSONResponse(safe, status_code=response.status_code, headers=headers)
+    if policy is not None:
+        try:
+            current = overview_policy.read_overview_policy(client)
+            if not overview_policy.matches(current, policy.marker) or level != policy.detail["detail_level"]:
+                return _overview_rejected()
+        except Exception:
+            return _overview_rejected()
+        prepared.headers[overview_policy.HEADER] = policy.marker
+        prepared.headers["Cache-Control"] = "no-store"
+    return prepared
 
 
 def get_ai_context() -> JSONResponse:

@@ -97,7 +97,7 @@ def config_path() -> Path:
 
 def _read_config() -> dict[str, Any]:
     try:
-        value = json.loads(config_path().read_text(encoding="utf-8"))
+        value = _presentation.read_json_cached(config_path())
         return value if isinstance(value, dict) else {}
     except Exception:
         return {}
@@ -199,8 +199,7 @@ def effective_detail() -> dict[str, Any]:
 
     settings = user_settings()
     lock = organization_lock()
-    # While the one-time v0.108 title protection is still running, older rows
-    # may hold names; Full would return them as stored, so it waits.
+    # Full must wait for all historical evidence-protection migrations.
     migrating = not evidence_protection_complete()
     level = DETAIL_REDACTED if lock or migrating else settings["detail"]
     return {
@@ -382,10 +381,10 @@ def _annotate_representation(value: Any, level: str) -> Any:
 
 
 def redact_for_ai(value: Any, *, detail: dict[str, Any] | None = None) -> tuple[Any, str]:
-    """Return (payload, detail_level) using one effective settings snapshot.
+    """Return (payload, detail_level), optionally using a captured policy.
 
-    The proposal middleware passes the snapshot it will compare at release.
-    Other callers continue to resolve current settings at projection time.
+    Only server-side callers may supply a policy snapshot; clients cannot
+    select or override redaction settings through request arguments.
     """
     from shared.core.personal_chat_privacy import suppress_personal_chat_evidence
     # The never-capture rule also protects pre-upgrade retained evidence and
@@ -397,8 +396,7 @@ def redact_for_ai(value: Any, *, detail: dict[str, Any] | None = None) -> tuple[
     # Full detail is not a request for raw pointer coordinates (#634).
     from .privacy_pipeline import summarize_pointer_trajectories
     value = summarize_pointer_trajectories(value)
-    if detail is None:
-        detail = effective_detail()
+    detail = effective_detail() if detail is None else detail
     if detail["detail_level"] == DETAIL_FULL:
         return _annotate_representation(value, DETAIL_FULL), DETAIL_FULL
     safe = redact_contextually(value, {

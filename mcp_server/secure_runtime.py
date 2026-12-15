@@ -5,6 +5,8 @@ import hashlib
 import json
 import os
 import re
+from dataclasses import dataclass
+from functools import wraps
 from typing import Any
 
 import httpx
@@ -41,6 +43,89 @@ def detail_level() -> str | None:
         return None
     # Report the least-redacted level the AI actually received.
     return "full" if "full" in levels else "redacted"
+
+
+@dataclass
+class _OverviewTransportState:
+    client: str
+    marker: str | None = None
+    detail: str | None = None
+    failed: bool = False
+
+
+_OVERVIEW_STATE: contextvars.ContextVar[_OverviewTransportState | None] = contextvars.ContextVar(
+    "owg_overview_transport_state", default=None,
+)
+_OVERVIEW_HEADER = "X-OpenWorkGraph-Overview-State"
+_OVERVIEW_CLIENT_HEADER = "X-OpenWorkGraph-Overview-Client"
+
+
+def _overview_rejected(state: _OverviewTransportState) -> None:
+    state.failed = True
+    raise ToolError("OpenWorkGraph could not confirm a consistent overview policy. No assembled overview was released. Retry or update the local service.")
+
+
+def overview_transport_fence(function):
+    """Keep a single policy marker local to one overview invocation.
+
+    A missing or mismatched response marker poisons the invocation even if an
+    optional lookup catches its exception. Never leak a marker to tool output.
+    """
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        state = _OverviewTransportState(_client_id())
+        token = _OVERVIEW_STATE.set(state)
+        try:
+            result = function(*args, **kwargs)
+            if state.failed:
+                _overview_rejected(state)
+            return result
+        finally:
+            _OVERVIEW_STATE.reset(token)
+    return wrapped
+
+
+def secure_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    try:
+        headers = _headers()
+        state = _OVERVIEW_STATE.get()
+        guarded = state is not None and (state.marker is not None or path != "/v1/ai-access")
+        if guarded:
+            if state.failed or (state.marker is None and path != "/v1/history/ai-access"):
+                _overview_rejected(state)
+            headers[_OVERVIEW_HEADER] = state.marker or "begin"
+            headers[_OVERVIEW_CLIENT_HEADER] = state.client
+        with httpx.Client(timeout=15, headers=headers) as client:
+            response = client.get(f"{API_URL}{path}", params=params)
+            if guarded:
+                marker = response.headers.get(_OVERVIEW_HEADER)
+                detail = response.headers.get("X-OpenWorkGraph-Detail-Level")
+                if (not isinstance(marker, str) or not re.fullmatch(r"[0-9a-f]{64}", marker)
+                        or detail not in ("full", "redacted")
+                        or (state.marker is not None and marker != state.marker)
+                        or (state.detail is not None and detail != state.detail)
+                        or (state.marker is None and not response.is_success)):
+                    _overview_rejected(state)
+                state.marker, state.detail = marker, detail
+            response.raise_for_status()
+            # The unguarded access preflight is not evidence; do not let an
+            # earlier detail setting affect the guarded overview's projection.
+            if state is None or guarded:
+                _record_detail(response)
+            payload = response.json()
+            if path == "/v1/history/ai-access" and isinstance(payload, dict):
+                # Only this authenticated endpoint can supply the equality
+                # marker. Never accept a similarly named body field.
+                payload["history_state_fingerprint"] = response.headers.get("X-OpenWorkGraph-History-State")
+            return payload
+    except httpx.TimeoutException as exc:
+        # Do not reflect arbitrary query text, URLs, credentials or titles.
+        # The endpoint alone is enough to explain this recoverable failure.
+        raise ToolError(
+            "OpenWorkGraph local evidence lookup exceeded 15 seconds "
+            f"({path}). Narrow the date range or requested evidence window "
+            "and retry. No absence of work was established."
+        ) from exc
 
 
 def _secure_get_response(
@@ -80,14 +165,13 @@ def _secure_get_response(
         ) from exc
 
 
-def secure_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-    return _secure_get_response(path, params).json()
-
-
 def secure_get_proposal(
     path: str, params: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], str, str, dict[str, Any]]:
     """Read exact response metadata and the query actually sent to the API."""
+    overview = _OVERVIEW_STATE.get()
+    if overview is not None:
+        _overview_rejected(overview)
     if path not in {"/v1/workflow-evidence", "/v1/ai-access"}:
         raise ValueError("Unsupported proposal visibility endpoint")
     try:
@@ -121,7 +205,8 @@ def secure_post(path: str, payload: dict[str, Any]) -> dict[str, Any]:
     with httpx.Client(timeout=15, headers=_headers()) as client:
         response = client.post(f"{API_URL}{path}", json=payload)
         response.raise_for_status()
-        _record_detail(response)
+        if _OVERVIEW_STATE.get() is None:
+            _record_detail(response)
         return response.json()
 
 
