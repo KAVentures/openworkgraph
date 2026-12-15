@@ -6,7 +6,9 @@ import pytest
 from fastapi import APIRouter, FastAPI
 
 from server.core_module_registry import (
-    AGENT_MODULES, CoreRouterManifest, agent_router_modules, include_core_routers,
+    AGENT_MODULES, SOURCE_MODULES, DECLARATION_MODULES, CORE_MODULES,
+    CoreRouterManifest, agent_router_modules, source_router_modules, declaration_router_modules,
+    include_core_routers,
     route_counts, validate_core_manifests,
 )
 from server.module_registry import _effective_routes
@@ -63,7 +65,36 @@ def test_core_composition_refuses_duplicates_and_drift_before_mounting():
 def test_core_modules_do_not_expand_optional_measurement_or_disable_allowlists():
     from server.module_registry import MODULE_KEYS, parse_disabled_modules
 
-    for manifest in AGENT_MODULES:
+    for manifest in CORE_MODULES:
         assert manifest.key not in MODULE_KEYS
         with pytest.raises(ValueError, match="unsupported"):
             parse_disabled_modules(manifest.key)
+
+
+def test_source_and_declaration_slices_preserve_combined_route_order_and_inventory():
+    from server.local_source_routes import router as legacy
+
+    app = FastAPI()
+    framework = route_counts(app.routes)
+    items = tuple(source_router_modules())
+    include_core_routers(app, SOURCE_MODULES, items)
+    expected = Counter(route for module in SOURCE_MODULES for route in module.routes)
+    assert len(SOURCE_MODULES) == 6
+    assert len(expected) == 123
+    assert route_counts(legacy.routes) == expected
+    assert route_counts(app.routes) == framework + expected
+    assert [row for _, router in items for row in _ordered(router.routes)] == _ordered(legacy.routes)
+    include_core_routers(app, DECLARATION_MODULES, declaration_router_modules())
+    expected.update(route for module in DECLARATION_MODULES for route in module.routes)
+    assert route_counts(app.routes) == framework + expected
+    validate_core_manifests(CORE_MODULES)
+    assert len(CORE_MODULES) == 17
+
+
+def test_core_declarations_preserve_recovery_and_connector_callback_routes():
+    claims = {route: module.key for module in CORE_MODULES for route in module.routes}
+    assert claims[("GET", "/v1/connector-oauth/callback")] == "connector-oauth"
+    assert claims[("POST", "/v1/open-work/dispatch/grants/revoke")] == "open-work-handoff"
+    assert claims[("DELETE", "/v1/open-work/declarations")] == "open-work-declarations"
+    assert claims[("GET", "/open_work_dependencies.js")] == "open-work-declarations"
+    assert claims[("DELETE", "/v1/local-source/stripe")] == "local-source"

@@ -824,11 +824,14 @@ include_core_routers(app, AGENT_MODULES, agent_router_modules())
 # production secure API as well as unit-test imports. This must run before
 # the AI-context middleware import that transforms all MCP-visible JSON.
 from . import workflow_evidence_routes as _workflow_evidence_routes  # noqa: E402,F401
-from .local_source_routes import router as _local_source_router  # noqa: E402
-app.include_router(_local_source_router)
+from .core_module_registry import (  # noqa: E402
+    CORE_MODULES, SOURCE_MODULES, DECLARATION_MODULES,
+    source_router_modules, declaration_router_modules, validate_core_manifests,
+)
+validate_core_manifests(CORE_MODULES)
+include_core_routers(app, SOURCE_MODULES, source_router_modules())
 # Explicit local human-reviewed Open Work declarations; no MCP/AI bearer rights.
-from .open_work_declaration_routes import router as _open_work_declaration_router  # noqa: E402
-app.include_router(_open_work_declaration_router)
+include_core_routers(app, DECLARATION_MODULES, declaration_router_modules())
 from .module_registry import ModuleRegistry, parse_disabled_modules  # noqa: E402
 from .module_composition import LEGACY_LOCAL_ROUTERS, local_router_modules  # noqa: E402
 

@@ -693,3 +693,16 @@ retained for standalone callers. This does not alter authorization,
 startup disable switches or opt-in usage counter labels; mandatory
 recovery and policy handlers cannot be disabled through the optional
 module settings.
+
+
+### Mandatory source and declaration composition
+
+Seven further mandatory route groups cover local sources, retained Jira,
+scheduling, Open Work handoff, connector OAuth, enterprise connectors and
+reviewed Open Work declarations. They add 176 distinct method/path
+pairs to the mandatory inventory (202 across 17 core groups).
+Production mounts these explicit slices; standalone source-router callers
+retain the historical combined surface. The prefixed Jira router retains
+its router-level authorization dependency. Disconnect, deletion, grant
+revocation and OAuth callback routes remain mandatory. No usage counters
+or optional disable labels are added for these groups.
