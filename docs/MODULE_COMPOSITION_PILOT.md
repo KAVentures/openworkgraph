@@ -571,3 +571,22 @@ and a pre-registration snapshot of framework routes. Counts are
 including additive modules. The existing handlers and middleware are
 unchanged; no routes are moved or disabled. Remote MCP mounts, middleware,
 semantic path overlap and actual authorization are outside this inventory.
+
+
+## First independently disableable Gateway feature
+
+The human-enterprise application accepts a startup-only allowlist setting
+`OWG_GATEWAY_DISABLED_HUMAN_MODULES=analysis-revision-comparison`.
+The default is empty (all existing features enabled). The factory can
+also receive an explicit frozen disabled-module set for embedding/tests.
+Unknown keys and mandatory features are rejected, and an enabled module
+cannot depend on a disabled module. The revision/portfolio/history
+comparison router is omitted (four method/template pairs); capability
+metadata and the shared analyses portal hide and guard the matching
+controls. Publication access, export, deletion, retention, identity,
+case data and saved-query recovery are unchanged. Comparison operations
+are read-only apart from their existing audit records; no separate saved
+comparison state needs recovery. No database rows are removed by this
+setting. Restart/reload to apply it. This is a startup composition
+control, not an additional user permission mechanism. Other Gateway
+modules remain mandatory until their complete surfaces are isolated.

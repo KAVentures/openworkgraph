@@ -17,6 +17,7 @@ class GatewayModule:
     source: str
     routes: tuple[tuple[str, str], ...]
     requires: tuple[str, ...] = ()
+    startup_disable_supported: bool = False
 
 
 GATEWAY_MODULES = (
@@ -138,7 +139,7 @@ GATEWAY_MODULES = (
         ("POST", "/v1/human/analysis-portfolio/compare"),
         ("GET", "/v1/human/analyses/{view_id}/history-review"),
         ("POST", "/v1/human/analyses/{view_id}/history-review"),
-    ), ("analysis-publications",)),
+    ), ("analysis-publications",), startup_disable_supported=True),
     GatewayModule("analysis-case-data", "gateway/analysis_case_routes.py", (
         ("GET", "/analysis-cases-client.js"),
         ("POST", "/v1/human/analyses/{view_id}/case-data"),
@@ -219,3 +220,24 @@ class GatewayRegistry:
 
 ENTERPRISE_MODULES = frozenset({"connector-jobs", "connector-events"})
 HUMAN_MODULES = frozenset(module.key for module in GATEWAY_MODULES) - ENTERPRISE_MODULES
+
+
+DISABLEABLE_HUMAN_MODULES = frozenset(
+    module.key for module in GATEWAY_MODULES if module.startup_disable_supported
+)
+
+
+def validate_disabled_human_modules(disabled: frozenset[str]) -> frozenset[str]:
+    """Accept only tested optional leaf modules; never silently disable a dependent."""
+    if not disabled <= DISABLEABLE_HUMAN_MODULES:
+        raise ValueError("unsupported Gateway human module disable setting")
+    for module in GATEWAY_MODULES:
+        if module.key not in disabled and disabled.intersection(module.requires):
+            raise ValueError("enabled Gateway module requires disabled module")
+    return disabled
+
+
+def parse_disabled_human_modules(value: str) -> frozenset[str]:
+    return validate_disabled_human_modules(frozenset(
+        part.strip() for part in value.split(",") if part.strip()
+    ))

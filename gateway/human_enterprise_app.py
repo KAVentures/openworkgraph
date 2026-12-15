@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from typing import Any
 from contextlib import asynccontextmanager
 
@@ -11,7 +12,9 @@ from .hardening import HardeningSettings, PooledGatewayDB
 from .human_access import HumanAccessSettings, install_human_access
 from .identity_routes import install_roster_mapping
 from .settings import PRODUCT_VERSION, GatewaySettings
-from .module_registry import ENTERPRISE_MODULES, HUMAN_MODULES
+from .module_registry import (
+    ENTERPRISE_MODULES, HUMAN_MODULES, parse_disabled_human_modules, validate_disabled_human_modules,
+)
 from .route_inventory import assert_route_inventory
 
 GATEWAY_VERSION = PRODUCT_VERSION
@@ -29,7 +32,11 @@ def create_human_enterprise_app(
     human_access: HumanAccessSettings | None = None,
     db: PooledGatewayDB | None = None,
     verifier: Any | None = None,
+    disabled_modules: frozenset[str] | None = None,
 ) -> FastAPI:
+    disabled = (parse_disabled_human_modules(os.getenv("OWG_GATEWAY_DISABLED_HUMAN_MODULES", ""))
+                if disabled_modules is None else validate_disabled_human_modules(disabled_modules))
+    comparison_enabled = "analysis-revision-comparison" not in disabled
     settings = settings or GatewaySettings.from_env()
     hardening = hardening or HardeningSettings.from_env()
     human_access = human_access or HumanAccessSettings.from_env()
@@ -80,9 +87,11 @@ def create_human_enterprise_app(
     extend_lifespan(app,startup=analysis_sessions.initialize)
     analysis_signin, analysis_human = build_analysis_signin_router(app,analysis_sessions,human_access,app.state.human_principal_dependency)
     registry.include(app, "analysis-signin", analysis_signin)
-    registry.include(app, "analysis-publications", build_router(analysis_store, analysis_human))
-    from .analysis_revision_comparison_routes import build_router as build_comparison_router
-    registry.include(app, "analysis-revision-comparison", build_comparison_router(analysis_store, analysis_human))
+    registry.include(app, "analysis-publications", build_router(
+        analysis_store, analysis_human, comparison_enabled=comparison_enabled))
+    if comparison_enabled:
+        from .analysis_revision_comparison_routes import build_router as build_comparison_router
+        registry.include(app, "analysis-revision-comparison", build_comparison_router(analysis_store, analysis_human))
     app.state.analysis_publications = analysis_store
     from .analysis_case_data import CaseData
     from .analysis_case_routes import build_router as build_case_router
@@ -109,6 +118,7 @@ def create_human_enterprise_app(
         payload = dict(previous_capabilities() if previous_capabilities else {})
         payload["human_access"] = {
             "shared_analyses": {
+                "revision_comparison_enabled": comparison_enabled,
                 "explicit_group_scopes_required": True,
                 "explicit_view_membership_required": True,
                 "minimized_numeric_snapshots_only": True,
@@ -179,8 +189,9 @@ def create_human_enterprise_app(
         app.state.conversation_mcp = remote_mcp
         app.mount("/", transport)
 
-    registry.assert_present(app, set(ENTERPRISE_MODULES | HUMAN_MODULES))
-    assert_route_inventory(app, "human")
+    registry.assert_present(app, set((ENTERPRISE_MODULES | HUMAN_MODULES) - disabled))
+    assert_route_inventory(app, "human", disabled=disabled)
+    app.state.gateway_disabled_human_modules = disabled
     return app
 
 

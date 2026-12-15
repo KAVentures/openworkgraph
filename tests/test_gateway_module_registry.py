@@ -122,3 +122,45 @@ def test_gateway_real_factories_have_complete_static_route_ownership():
                     and method in (getattr(route, "methods", ()) or ())]
         assert len(matching) == 1
         assert matching[0].endpoint.__module__ == source
+
+
+def test_gateway_optional_comparison_disable_preserves_all_other_route_owners():
+    from gateway.module_registry import parse_disabled_human_modules
+    from gateway.route_inventory import expected_route_owners
+
+    disabled = parse_disabled_human_modules(" analysis-revision-comparison ")
+    assert disabled == frozenset({"analysis-revision-comparison"})
+    full = expected_route_owners("human")
+    reduced = expected_route_owners("human", disabled=disabled)
+    assert len(full) - len(reduced) == 4
+    assert reduced == {route: owner for route, owner in full.items()
+                       if owner != "analysis-revision-comparison"}
+    for forbidden in ("core", "identity", "analysis-publications", "analysis-case-data", "unknown"):
+        with pytest.raises(ValueError, match="unsupported"):
+            parse_disabled_human_modules(forbidden)
+    with pytest.raises(ValueError, match="only to human"):
+        expected_route_owners("enterprise", disabled=disabled)
+
+
+def test_real_human_gateway_can_disable_comparison_without_disabling_publications(tmp_path):
+    from fastapi.testclient import TestClient
+    from gateway.human_enterprise_app import create_human_enterprise_app
+    from gateway.settings import GatewaySettings
+    from gateway.route_inventory import expected_route_owners
+
+    disabled = frozenset({"analysis-revision-comparison"})
+    settings = GatewaySettings(database_url="sqlite:///" + str(tmp_path / "gateway.db"),
+                               admin_token="test-admin", enrollment_token="test-enroll")
+    app = create_human_enterprise_app(settings=settings, disabled_modules=disabled)
+    assert app.state.gateway_disabled_human_modules == disabled
+    assert app.state.gateway_route_owners == expected_route_owners("human", disabled=disabled)
+    assert "analysis-revision-comparison" not in app.state.gateway_module_registry.mounted
+    with TestClient(app) as client:
+        caps = client.get("/v1/capabilities").json()
+        assert caps["human_access"]["shared_analyses"]["revision_comparison_enabled"] is False
+        page = client.get("/analyses")
+        assert page.status_code == 200
+        assert '"revision_comparison_enabled": false' in page.text
+        assert client.get("/v1/human/analyses/00000000-0000-0000-0000-000000000001/compare").status_code == 404
+        assert client.post("/v1/human/analysis-portfolio/compare", json={}).status_code == 404
+        assert client.get("/v1/human/analyses").status_code in {401, 503}

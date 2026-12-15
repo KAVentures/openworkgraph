@@ -10,7 +10,9 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
-from .module_registry import GATEWAY_MODULES, ENTERPRISE_MODULES, _route_counts
+from .module_registry import (
+    GATEWAY_MODULES, ENTERPRISE_MODULES, _route_counts, validate_disabled_human_modules,
+)
 
 
 @dataclass(frozen=True)
@@ -192,11 +194,14 @@ DIRECT_GROUPS = (
 LAYERS = ("core", "enterprise", "human")
 
 
-def expected_route_owners(layer: str, *, groups: tuple[GatewayRouteGroup, ...] = DIRECT_GROUPS
-                          ) -> dict[tuple[str, str], str]:
+def expected_route_owners(layer: str, *, groups: tuple[GatewayRouteGroup, ...] = DIRECT_GROUPS,
+                          disabled: frozenset[str] = frozenset()) -> dict[tuple[str, str], str]:
     """Resolve the explicit ownership chain, rejecting accidental replacement."""
     if layer not in LAYERS:
         raise ValueError("unknown Gateway application layer")
+    validate_disabled_human_modules(disabled)
+    if disabled and layer != "human":
+        raise ValueError("Gateway disable setting applies only to human layer")
     selected = set(LAYERS[:LAYERS.index(layer) + 1])
     owners: dict[tuple[str, str], str] = {}
     seen: set[str] = set()
@@ -219,7 +224,7 @@ def expected_route_owners(layer: str, *, groups: tuple[GatewayRouteGroup, ...] =
             owners[route] = group.key
     for module in GATEWAY_MODULES:
         active = layer != "core" and (module.key in ENTERPRISE_MODULES or layer == "human")
-        if active:
+        if active and module.key not in disabled:
             for route in module.routes:
                 if route in owners:
                     raise ValueError("Gateway additive route ownership collision")
@@ -232,13 +237,13 @@ def capture_framework_routes(app: Any) -> None:
     app.state.gateway_framework_routes = _route_counts(app.routes)
 
 
-def assert_route_inventory(app: Any, layer: str) -> None:
+def assert_route_inventory(app: Any, layer: str, *, disabled: frozenset[str] = frozenset()) -> None:
     """Fail closed on missing, unexpected or duplicated exact HTTP templates.
 
     Mounts (including the separately authenticated remote MCP transport) and
     middleware are not method/path routes and are outside this check.
     """
-    owners = expected_route_owners(layer)
+    owners = expected_route_owners(layer, disabled=disabled)
     expected = Counter(app.state.gateway_framework_routes)
     if set(expected) & owners.keys():
         raise ValueError("Gateway product route collides with framework route")
