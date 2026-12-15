@@ -16,7 +16,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from shared.compact_mcp_catalog import PROCESS_INTELLIGENCE_TOOLS
+from shared.compact_mcp_catalog import (
+    GOVERNANCE_TOOLS, OPEN_WORK_TOOLS, PROCESS_INTELLIGENCE_TOOLS,
+)
 
 
 def _effective_routes(routes: Any) -> Any:
@@ -533,7 +535,15 @@ class ModuleRegistry:
             raise ValueError("duplicate module keys")
         scripts: set[str] = set()
         mounts: set[str] = set()
+        mcp_claims: set[str] = set()
+        optional_mcp_tools = GOVERNANCE_TOOLS | OPEN_WORK_TOOLS | PROCESS_INTELLIGENCE_TOOLS
         for item in manifests:
+            for tool in item.mcp_tools:
+                if tool not in optional_mcp_tools or tool in mcp_claims:
+                    raise ValueError("invalid or duplicate optional MCP tool ownership")
+                mcp_claims.add(tool)
+            if item.mcp_tools and item.local_disable_supported:
+                raise ValueError("MCP-owning module needs an integrated disable policy")
             card_fields = (item.dashboard_card_id, item.dashboard_panel_id, item.dashboard_script_url)
             if item.dashboard_only:
                 if (item.router_modules or item.local_disable_supported or not all(card_fields)

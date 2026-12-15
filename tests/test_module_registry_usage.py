@@ -670,3 +670,22 @@ def test_process_intelligence_manifest_owns_exact_optional_mcp_catalog():
     assert not set(manifest.mcp_tools) & MCP_TOOLS
     claims = [tool for item in MANIFESTS for tool in item.mcp_tools]
     assert len(claims) == len(set(claims))
+
+
+def test_manifest_mcp_ownership_rejects_conflicts_core_claims_and_ungated_disable():
+    from dataclasses import replace
+
+    process = next(item for item in MANIFESTS if item.key == "process-intelligence")
+    focus = next(item for item in MANIFESTS if item.key == "focus-report")
+    tool = process.mcp_tools[0]
+    for broken in (
+        replace(process, mcp_tools=(tool, tool)),
+        replace(process, mcp_tools=("get_current_work_context",)),
+        replace(process, mcp_tools=("invented_tool",)),
+    ):
+        with pytest.raises(ValueError, match="MCP tool ownership"):
+            ModuleRegistry((broken,))
+    with pytest.raises(ValueError, match="MCP tool ownership"):
+        ModuleRegistry((process, replace(focus, local_disable_supported=False, mcp_tools=(tool,))))
+    with pytest.raises(ValueError, match="integrated disable policy"):
+        ModuleRegistry((replace(process, local_disable_supported=True),))

@@ -69,7 +69,9 @@ async def _listed_tools(tmp_path: Path, *, governance: bool, open_work: bool = F
         async with ClientSession(read, write) as session:
             await session.initialize()
             listed = await session.list_tools()
-            return {tool.name for tool in listed.tools}
+            names = {tool.name for tool in listed.tools}
+            assert len(listed.tools) == len(names)
+            return names
 
 
 def test_compact_stdio_exposes_exact_default_tool_surface(tmp_path):

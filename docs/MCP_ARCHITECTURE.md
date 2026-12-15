@@ -367,3 +367,9 @@ place. The context index describes optional groups only when advertised
 by that session; it does not disclose shared log IDs, work content or
 permissions. Existing optional clients still see the full enabled group;
 this is ownership and navigation, not a new dynamically loaded tool API.
+
+Manifest validation rejects duplicate optional tool ownership and claims on
+unknown or default-core tools. A module that declares optional MCP tools
+cannot independently disable its local REST routes until a unified disable
+policy exists. The local default-only usage counter allowlist remains
+unchanged; optional tool activity is not newly collected by this change.
