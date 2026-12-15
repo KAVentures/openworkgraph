@@ -55,6 +55,14 @@ MANIFESTS = (
         # by this initial local route-group inventory.
     ),
     ModuleManifest(
+        "event-log-model-review", "Process model verification and conversion",
+        ("server.event_log_model_review_routes",),
+        (),
+        ("docs/EVENT_LOG_WORKSPACE.md",),
+        ("tests/test_event_log_petri_soundness.py", "tests/test_event_log_model_review_routes.py"),
+        # Shared event-log dashboard controls are not yet independently isolated.
+    ),
+    ModuleManifest(
         "focus-report", "Focus report",
         ("server.focus_report_routes",),
         ("dashboard/focus_report.js",),

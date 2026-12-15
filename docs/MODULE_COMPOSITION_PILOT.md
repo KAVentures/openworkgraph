@@ -264,3 +264,16 @@ This is a narrower feature switch, not deletion, source permission or
 a general disable of the retained pipeline. The manifest declares its
 dependency on the retained pipeline; the secure composition root mounts
 the fixed analysis routes before the retained idea-ID catch-all.
+
+## Event-log process model review boundary
+
+Eleven stateless PNML verification, acceptance, mutation, release,
+language-comparison, test-generation and model-conversion endpoints now
+belong to the separate `event-log-model-review` manifest and router.
+The secure app mounts their original fixed URLs before the retained
+event-log router. The existing dashboard-session check, streaming input
+bounds, framing, status codes, and no-store responses are preserved.
+The module has no new retained store, background task or MCP grant.
+The shared event-log workspace still provides its controls; therefore
+the new surface is not yet a startup-disable target. Tests assert exact
+route ownership and owner-session refusal across every extracted endpoint.
