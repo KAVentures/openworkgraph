@@ -89,3 +89,36 @@ test('body-observing companions share one observer and isolate callback failures
   assert.equal(errors.length,1);
   assert.equal(errors[0].message,'test failure');
 });
+
+
+test('versioned process contracts enforce ownership and expose only declared functions',()=>{
+  const {publishContract,resolveContract}=registry({
+    features:{'process-mining':true,'process-catalog':true}
+  });
+  const api={open:()=>1,reset:()=>2,hasDraft:()=>false,reviewedDraft:()=>3,privateState:{secret:'not exported'}};
+  assert.equal(publishContract('process-catalog','process-designer-v1',api),false);
+  assert.equal(publishContract('process-mining','unknown-v1',api),false);
+  assert.equal(publishContract('process-mining','process-designer-v1',{open:()=>1}),false);
+  assert.equal(resolveContract('process-designer-v1'),undefined);
+  assert.equal(publishContract('process-mining','process-designer-v1',api),true);
+  const contract=resolveContract('process-designer-v1');
+  assert.equal(contract.open(),1);
+  assert.deepEqual(Object.keys(contract),['open','reset','hasDraft','reviewedDraft']);
+  assert.equal(Object.isFrozen(contract),true);
+  assert.equal(contract.privateState,undefined);
+  api.open=()=>9;
+  assert.equal(contract.open(),1);
+  assert.equal(publishContract('process-mining','process-designer-v1',api),false);
+  assert.equal(resolveContract('process-designer-v1'),contract);
+});
+
+test('disabled or unknown features cannot publish process contracts',()=>{
+  const {publishContract,resolveContract}=registry({features:{'process-mining':false}});
+  assert.equal(publishContract('process-mining','agent-starter-v1',{prepare(){}}),false);
+  assert.equal(publishContract('process-catalog','process-catalog-v1',{}),false);
+  assert.equal(resolveContract('agent-starter-v1'),undefined);
+  assert.equal(resolveContract('process-catalog-v1'),undefined);
+  assert.equal(resolveContract('unknown-v1'),undefined);
+  const standalone=registry(undefined);
+  assert.equal(standalone.publishContract('process-mining','agent-starter-v1',{prepare(){}}),true);
+});
