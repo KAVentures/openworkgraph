@@ -644,7 +644,7 @@ def test_live_reconstruction_binds_review_after_identity_and_candidate_evidence(
     from server import work_resumption
     source = inspect.getsource(work_resumption.resumption_candidates)
     timeline = source.index('result["identity_timelines"] = timelines')
-    candidates = source.index('result["candidates_total"] = len(candidates)')
+    candidates = source.index('result["candidates_total"] = candidates_total')
     final_queue = source.rindex('result["event_assignment_review"] = build_review_queue(result)')
     assert timeline < candidates < final_queue
     # The empty-session early return must also bind a review to its final notice.
