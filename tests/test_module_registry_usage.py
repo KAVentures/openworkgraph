@@ -195,6 +195,8 @@ def test_disable_manifest_maps_only_explicit_static_script_urls():
     disabled = parse_disabled_modules("focus-report,time-allocation,offline-work-log")
     assert set(disabled_dashboard_scripts(disabled)) == {
         "/focus-report.js", "/time-allocation.js", "/offline-work-log.js"}
+    assert set(disabled_dashboard_scripts(frozenset({"event-log-simulation"}))) == {
+        "/event-log-simulation.js", "/simulation-report-compare.js"}
     with pytest.raises(ValueError):
         disabled_dashboard_scripts(frozenset({"automation-report-channels"}))
 
@@ -540,8 +542,13 @@ def test_required_dashboard_only_inventory_cannot_claim_or_disable_api_routes():
     assert {item.key for item in cards} == expected
     registry = ModuleRegistry(cards)
     registry.assert_complete()
-    registry.assert_enabled_routes_present(
-        _router(*(item.dashboard_script_url for item in cards)).routes, frozenset())
+    paths = [url for item in cards
+             for url in (item.dashboard_script_url, *(url for url, _ in item.companion_scripts))]
+    registry.assert_enabled_routes_present(_router(*paths).routes, frozenset())
+    assert "/process-designer.js" in paths
+    with pytest.raises(ValueError, match="missing from application"):
+        registry.assert_enabled_routes_present(
+            _router(*(url for url in paths if url != "/process-designer.js")).routes, frozenset())
     for item in cards:
         assert item.key in dashboard_inventory()
         assert registry.owner("GET", item.dashboard_script_url) is None
