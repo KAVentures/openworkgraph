@@ -297,3 +297,31 @@ Regenerate: `python -m server.module_registry --write`.
 - Documentation: [docs/AUTOMATION_PIPELINE.md](../docs/AUTOMATION_PIPELINE.md)
 - Tests: [tests/test_review_choice_workbench.py](../tests/test_review_choice_workbench.py)
 - MCP tools: none owned in this slice
+
+## Process intelligence and agent sharing controls
+
+- Key: `process-intelligence`
+- Routers: server.process_intelligence_routes
+- Dashboard assets: not inventoried
+- Dashboard script: not inventoried
+- Auxiliary static routes: none inventoried
+- Dashboard mount: not inventoried
+- Local startup disable: not yet supported
+- Requires enabled modules: event-log
+- Documentation: [docs/PROCESS_INTELLIGENCE_FOR_AGENTS.md](../docs/PROCESS_INTELLIGENCE_FOR_AGENTS.md), [docs/EVENT_LOG_WORKSPACE.md](../docs/EVENT_LOG_WORKSPACE.md)
+- Tests: [tests/test_module_registry_usage.py](../tests/test_module_registry_usage.py)
+- MCP tools: none owned in this slice
+
+## Microsoft 365 operator audit and recovery
+
+- Key: `m365-operator-audit`
+- Routers: server.m365_operator_audit_routes
+- Dashboard assets: not inventoried
+- Dashboard script: not inventoried
+- Auxiliary static routes: none inventoried
+- Dashboard mount: not inventoried
+- Local startup disable: not yet supported
+- Requires enabled modules: none declared
+- Documentation: [docs/MODULE_COMPOSITION_PILOT.md](../docs/MODULE_COMPOSITION_PILOT.md)
+- Tests: [tests/test_m365_operator_audit_routes.py](../tests/test_m365_operator_audit_routes.py)
+- MCP tools: none owned in this slice
