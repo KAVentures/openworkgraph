@@ -24,11 +24,15 @@ canonical = matrix.canonical
 digest = matrix.digest
 
 
-def _context(args, intake_pin, extras=()):
+def _context_full(args, intake_pin, extras=()):
     result, material, returned = intakeop._material(*args, extras=extras)
     original, report, value, spec, plan, packets = material
     validator.validate(result, intake_pin, plan=plan, spec=spec, queue_value=value)
-    return result
+    return result, material
+
+
+def _context(args, intake_pin, extras=()):
+    return _context_full(args, intake_pin, extras)[0]
 
 
 def _save_value(value, target, expected, limit, verify):
@@ -184,18 +188,23 @@ def amendment_retain(args, intake_pin, declaration_path, declaration_pin, change
     return receipt
 
 
-def _material(args, intake_pin, declaration_path, declaration_pin, index_path, index_pin, extras=()):
+def _material(args, intake_pin, declaration_path, declaration_pin, index_path, index_pin, extras=(), *, include_batch=False):
     raw, declared = source._read_canonical(declaration_path, declaration_pin, review.MAX_BYTES)
     index_raw, index = source._read_canonical(index_path, index_pin, INDEX_LIMIT)
     needed = {row['reason_bytes_sha256'] for row in declared['questions'] if row['state'] != review.STATES[0]}
     paths = _paths(index, index_pin, declaration_pin, needed)
-    result = _context(args, intake_pin, [declaration_path, index_path, *paths.values(), *extras])
+    protected = [declaration_path, index_path, *paths.values(), *extras]
+    if include_batch:
+        result, batch_material = _context_full(args, intake_pin, protected)
+    else:
+        result = _context(args, intake_pin, protected)
     reasons = _read_reasons(paths)
     report = review.project(result, intake_pin, declared, declaration_pin, reasons)
     require(storage._private_bytes(Path(declaration_path), review.MAX_BYTES) == raw
             and storage._private_bytes(Path(index_path), INDEX_LIMIT) == index_raw
             and _read_reasons(paths) == reasons, 'Original retained human review source changed')
-    return report, result, declared, reasons
+    retained = report, result, declared, reasons
+    return (retained, batch_material) if include_batch else retained
 
 
 def preview(*args, target=None, confirmed=False):

@@ -168,6 +168,122 @@ def test_local_supplement_only_for_human_requested_original_packet(review_source
     assert intakeop.retain(*intake_args, target=output, expected=reconciled[intake_model.PIN],
                            verify=True, confirmed=True) == reconciled
     assert str(tmp_path).encode() not in output.read_bytes()
+    # Continue with exact human claim and citation disposition against the
+    # actual source-reproduced intake, not a mocked source context.
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_review as human
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_comparison as compare
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_review_operator as humanop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_comparison_operator as compareop
+    human_pin = reconciled[intake_model.PIN]
+    reason_file = tmp_path / 'human-clarification-reason.txt'
+    reason_file.write_bytes(b'Human requests additional original source evidence.')
+    reason_file.chmod(0o600)
+    reason_digest = sha256(reason_file.read_bytes()).hexdigest()
+    human_bindings = []
+    for ordinal, state, citation_state in (
+            (1, 'request_additional_evidence', 'declared_insufficient'),
+            (2, 'retain_for_human_inspection', 'declared_relevant')):
+        blank = human.template(reconciled, human_pin, 'human-review-' + str(ordinal),
+                               'reviewer-' + str(ordinal), '2026-01-09')
+        row = blank['claims'][0]
+        changes = [{'claim_sha256': row['claim_sha256'],
+                    'previous_declaration_row_sha256': human.digest(row), 'state': state,
+                    'reason_bytes_sha256': reason_digest, 'citations': [
+                        {'citation_row_sha256': citation['citation_row_sha256'], 'state': citation_state}
+                        for citation in row['citations']]}]
+        declaration = human.apply_decisions(reconciled, human_pin, blank, human.digest(blank), changes)
+        declaration_file, declaration_digest = save(tmp_path / ('human-review-' + str(ordinal) + '.json'), declaration)
+        bindings = [(reason_digest, reason_file)]
+        reason_index = humanop.reason_index(declaration, declaration_digest, bindings)
+        index_file, index_digest = save(tmp_path / ('human-reasons-' + str(ordinal) + '.json'), reason_index)
+        expected = human.project(reconciled, human_pin, declaration, declaration_digest,
+                                 {reason_digest: reason_file.read_bytes()})
+        verified = humanop.preview(intake_args, human_pin, declaration_file, declaration_digest,
+                                   index_file, index_digest, confirmed=True)
+        assert verified == expected
+        assert verified['claims_with_dispositions_count'] == 1
+        assert not verified['question_answered']
+        human_bindings.append((declaration_file, declaration_digest, index_file, index_digest,
+                               verified[human.PIN]))
+    comparison_index = compareop.specification(human_pin, human_bindings)
+    comparison_path, comparison_pin = save(tmp_path / 'clarification-comparison-index.json', comparison_index)
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_session_operator as session
+    session_spec = session.specification(intake_args, human_pin)
+    session_path, session_pin = save(tmp_path / 'clarification-session.json', session_spec)
+    assert session.arguments(session_spec, session_pin) == (intake_args, human_pin)
+    compared = session.execute(session_path, session_pin, 'comparison',
+                               (comparison_path, comparison_pin), confirmed=True)
+    assert compared == compareop.preview(intake_args, human_pin, comparison_path, comparison_pin, confirmed=True)
+    comparison_output = tmp_path / 'human-clarification-comparison.json'
+    assert session.execute(session_path, session_pin, 'comparison', (comparison_path, comparison_pin),
+                           target=comparison_output, output_pin=compared[compare.PIN], confirmed=True) == compared
+    assert compared['claims_with_different_declared_states_count'] == 1
+    assert compared['citations_with_different_declared_states_count'] == 1
+    assert compared['shared_reason_digest_count'] == 1
+    assert not compared['consensus_selected']
+    assert not compared['reviewer_independence_verified']
+    assert not compared['question_answered']
+    assert str(tmp_path).encode() not in compare.canonical(compared)
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_trace_operator as traceop
+    trace_args = (session_path, session_pin, *human_bindings[0])
+    choices = traceop.candidates(*trace_args, confirmed=True)
+    question = choices['questions'][0]
+    claim = question['possible_exact_same_item_reviewed_claims'][0]
+    association = {'question_sha256': question['question_sha256'],
+                   'question_link_row_sha256': question['question_link_row_sha256'],
+                   'claim_sha256': claim['claim_sha256'],
+                   'reviewed_claim_row_sha256': claim['reviewed_claim_row_sha256'],
+                   'declared_association_state': 'inspect_together'}
+    trace_spec, trace_receipt = traceop.spec_preview(trace_args, [association], confirmed=True)
+    trace_path, trace_pin = save(tmp_path / 'human-clarification-trace-spec.json', trace_spec)
+    trace_report = traceop.preview(trace_args, trace_path, trace_pin, confirmed=True)
+    assert trace_report[trace.PIN] == trace_receipt['trace_sha256']
+    assert trace_report['explicit_association_count'] == 1
+    assert not trace_report['question_answered']
+    assert trace_report['questions'][0]['explicitly_associated_cited_source_reference_sha256s']
+    trace_target = tmp_path / 'human-clarification-trace.json'
+    assert traceop.retain(trace_args, trace_path, trace_pin, trace_target,
+                          trace_report[trace.PIN], confirmed=True) == trace_report
+    assert str(tmp_path).encode() not in trace_target.read_bytes()
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_dossier as dossier
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_inspection as inspection
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_dossier_operator as dossierop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_inspection_operator as inspectionop
+    dossier_args = (trace_args, trace_path, trace_pin, trace_report[trace.PIN])
+    selected = [trace_report['questions'][0]['item_id']]
+    policy, dossier_receipt = dossierop.spec_preview(*dossier_args, selected, 'exact_retained_source',
+                                                     'include_untrusted_proposal_text', dossier.MAX_BYTES,
+                                                     confirmed=True)
+    policy_path, policy_pin = save(tmp_path / 'source-dossier-policy.json', policy)
+    package_args = (*dossier_args, policy_path, policy_pin)
+    receipt = inspectionop.preview(*package_args, maximum=inspection.MAX_PACKAGE_BYTES, confirmed=True)
+    assert receipt['dossier_sha256'] == dossier_receipt['dossier_sha256']
+    assert receipt['clarification_review_sha256'] == human_bindings[0][-1]
+    assert receipt['trace_sha256'] == trace_report[trace.PIN]
+    assert receipt['included_claim_count'] == 1
+    assert receipt['included_question_count'] == 1
+    assert not receipt['question_answered']
+    package_root = tmp_path / 'source-clarification-inspection'
+    assert inspectionop.retain(*package_args, maximum=inspection.MAX_PACKAGE_BYTES, target=package_root,
+                               expected=receipt[inspection.PIN], confirmed=True) == receipt
+    assert set(path.name for path in package_root.iterdir()) == set(inspection.LIMITS)
+    assert str(tmp_path).encode() not in (package_root / inspection.HTML).read_bytes()
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_question_context as question_context
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_question_context_operator as question_contextop
+    question_policy, question_receipt = question_contextop.spec_preview(
+        session_path, session_pin, [question['question_sha256']], question_context.QUESTION_MODES[1],
+        question_context.REASON_MODES[1], question_context.MAX_BYTES, confirmed=True)
+    question_policy_path, question_policy_pin = save(tmp_path / 'original-question-context-policy.json', question_policy)
+    question_value = question_contextop.preview(session_path, session_pin, question_policy_path,
+                                                question_policy_pin, confirmed=True)
+    assert question_value[question_context.PIN] == question_receipt['question_context_sha256']
+    assert question_value['questions'][0]['question_text']
+    assert question_value['reasons'][0]['declared_reason_text'] == reason.read_text()
+    assert not question_value['question_answered']
+    reason_file.write_bytes(b'Changed human reason')
+    with pytest.raises(ValueError):
+        compareop.preview(intake_args, human_pin, comparison_path, comparison_pin, confirmed=True)
     report_path.write_bytes(report_path.read_bytes() + b' ')
     with pytest.raises(ValueError):
         intakeop.preview(*intake_args, confirmed=True)
