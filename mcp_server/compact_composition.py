@@ -6,6 +6,9 @@ remain authoritative. Settings are snapshotted for the advertised menu.
 """
 from __future__ import annotations
 
+import os
+from shared.compact_mcp_catalog import process_intelligence_profile
+
 from . import compact as _compact
 from . import secure_runtime as _secure_runtime
 from .automation_guidance import register_automation_guidance
@@ -30,9 +33,12 @@ mcp = _compact.mcp
 _governance = _compact._experimental_governance_enabled()
 _open_work = experimental_tools_enabled()
 _process_intelligence = process_intelligence_tools_enabled()
+_process_profile = os.getenv("OWG_PROCESS_INTELLIGENCE_PROFILE", "full") if _process_intelligence else "full"
+if _process_intelligence:
+    process_intelligence_profile(_process_profile)  # fail fast on invalid operator settings
 register_history_tools(mcp, _secure_runtime)
 register_context_index(mcp, governance=_governance, open_work=_open_work,
-                       process_intelligence=_process_intelligence)
+                       process_intelligence=_process_intelligence, process_profile=_process_profile)
 register_automation_guidance(mcp)
 register_workflow_evidence_tools(mcp, _secure_runtime)
 register_record_graph_tools(mcp, _secure_runtime)
@@ -42,6 +48,6 @@ if _open_work:
     register_dispatch_tools(mcp, _secure_runtime)
 # Existing owner-controlled process-sharing catalog gate.
 if _process_intelligence:
-    register_process_intelligence_tools(mcp, _secure_runtime)
+    register_process_intelligence_tools(mcp, _secure_runtime, profile=_process_profile)
 
 __all__ = ["mcp"]

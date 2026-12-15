@@ -373,3 +373,29 @@ unknown or default-core tools. A module that declares optional MCP tools
 cannot independently disable its local REST routes until a unified disable
 policy exists. The local default-only usage counter allowlist remains
 unchanged; optional tool activity is not newly collected by this change.
+
+
+### Bounded process intelligence profiles
+
+After the existing owner-controlled process-sharing catalog gate is enabled,
+operators may choose a narrower startup tool profile via
+`OWG_PROCESS_INTELLIGENCE_PROFILE`. The default `full` retains all 64
+historical process tools. The other fixed profiles are:
+
+| Profile | Optional process tools | Scope |
+|---|---:|---|
+| starter | 8 | Orientation and baseline |
+| performance | 12 | Timing, bottlenecks and cohorts |
+| model-review | 12 | Models, conformance and reference nets |
+| simulation | 11 | Scenario comparison and benefit estimates |
+| monitoring | 12 | Signal preview and process trends |
+| case-review | 11 | Authorized case review |
+
+The 21-tool default with sharing off remains unchanged; the starter profile
+adds only eight tools (29 total without other experimental groups).
+`openworkgraph://index` links to `openworkgraph://process-tool-index`, which
+lists the actual advertised tools and available operator profile choices.
+Unadvertised tools are not registered or callable; switching profiles needs
+an explicit operator configuration change and connector restart. There is
+no generic tool-dispatch endpoint. Per-call permissions, existing log
+sharing, small-group restrictions and tag consent remain unchanged.

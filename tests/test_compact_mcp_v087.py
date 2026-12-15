@@ -40,7 +40,7 @@ EXPERIMENTAL_GOVERNANCE_TOOLS = {
 
 
 async def _listed_tools(tmp_path: Path, *, governance: bool, open_work: bool = False,
-                        process_intelligence: bool = False) -> set[str]:
+                        process_intelligence: bool = False, process_profile: str = "full") -> set[str]:
     env = os.environ.copy()
     env.update({
         "PYTHONPATH": str(ROOT),
@@ -58,6 +58,7 @@ async def _listed_tools(tmp_path: Path, *, governance: bool, open_work: bool = F
         env.pop("OWG_OPEN_WORK_EXPERIMENTAL_TOOLS", None)
 
     env["OWG_PROCESS_INTELLIGENCE_TOOLS"] = "1" if process_intelligence else "0"
+    env["OWG_PROCESS_INTELLIGENCE_PROFILE"] = process_profile
 
     params = StdioServerParameters(
         command=sys.executable,
@@ -405,9 +406,8 @@ def test_optional_compact_groups_have_disjoint_exact_tool_inventories():
     source = (ROOT / "mcp_server/process_intelligence_tools.py").read_text(encoding="utf-8")
     actual = {node.name for node in ast.walk(ast.parse(source))
               if isinstance(node, ast.FunctionDef)
-              and any(isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute)
-                      and isinstance(d.func.value, ast.Name) and d.func.value.id == "mcp"
-                      and d.func.attr == "tool" for d in node.decorator_list)}
+              and any(isinstance(d, ast.Call) and isinstance(d.func, ast.Name)
+                      and d.func.id == "_profile_tool" for d in node.decorator_list)}
     assert actual == PROCESS_INTELLIGENCE_TOOLS
 
 
@@ -445,3 +445,81 @@ def test_index_only_describes_advertised_optional_groups():
     assert "list_process_logs" in enabled.read()
     assert "get_case_context" not in enabled.read()
     assert "get_action_policy_advisory" not in enabled.read()
+
+
+def test_process_intelligence_profiles_are_bounded_and_keep_common_navigation():
+    import pytest
+    from shared.compact_mcp_catalog import (
+        PROCESS_INTELLIGENCE_PROFILES, PROCESS_INTELLIGENCE_TOOLS,
+        process_intelligence_index, expected_compact_tools, MCP_TOOLS,
+    )
+
+    assert PROCESS_INTELLIGENCE_PROFILES["full"] == PROCESS_INTELLIGENCE_TOOLS
+    for name, tools in PROCESS_INTELLIGENCE_PROFILES.items():
+        assert tools <= PROCESS_INTELLIGENCE_TOOLS
+        assert {"list_process_logs", "get_process_brief", "get_process_data_quality",
+                "list_process_filter_sets"} <= tools
+        if name != "full":
+            assert len(tools) <= 12
+            assert "tag_process_cases" not in tools
+        index = process_intelligence_index(name)
+        assert f"Current startup profile: {name} ({len(tools)} tools)." in index
+        assert all(f"`{tool}`" in index for tool in tools)
+    assert expected_compact_tools(process_profile="starter") == MCP_TOOLS
+    with pytest.raises(ValueError, match="unknown process intelligence"):
+        expected_compact_tools(process_intelligence=True, process_profile="invalid")
+
+
+def test_starter_process_catalog_is_exact_and_still_requires_sharing(tmp_path):
+    from shared.compact_mcp_catalog import expected_compact_tools
+
+    listed = asyncio.run(_listed_tools(tmp_path, governance=False,
+        process_intelligence=True, process_profile="starter"))
+    assert listed == expected_compact_tools(process_intelligence=True, process_profile="starter")
+    assert len(listed) == 29
+    assert "tag_process_cases" not in listed
+    blocked = asyncio.run(_listed_tools(tmp_path, governance=False,
+        process_intelligence=False, process_profile="starter"))
+    assert blocked == DEFAULT_TOOLS
+
+
+def test_process_profile_registrar_matches_actual_tools_without_work_access():
+    from mcp_server.process_intelligence_tools import register_process_intelligence_tools
+    from shared.compact_mcp_catalog import PROCESS_INTELLIGENCE_PROFILES
+
+    class FakeMCP:
+        def __init__(self):
+            self.tools = {}
+            self.resources = {}
+            self.prompts = {}
+
+        def tool(self, **options):
+            def register(fn):
+                assert fn.__name__ not in self.tools
+                self.tools[fn.__name__] = fn
+                return fn
+            return register
+
+        def resource(self, uri):
+            def register(fn):
+                self.resources[uri] = fn
+                return fn
+            return register
+
+        def prompt(self):
+            def register(fn):
+                self.prompts[fn.__name__] = fn
+                return fn
+            return register
+
+    servers = [FakeMCP() for _ in PROCESS_INTELLIGENCE_PROFILES]
+    for server, (name, tools) in zip(servers, PROCESS_INTELLIGENCE_PROFILES.items()):
+        register_process_intelligence_tools(server, None, profile=name)
+        assert set(server.tools) == tools
+        assert "openworkgraph://process-tool-index" in server.resources
+        assert f"Current startup profile: {name}" in server.resources["openworkgraph://process-tool-index"]()
+        assert "investigate_process" in server.prompts
+        assert ("propose_process_monitors" in server.prompts) == (
+            {"get_process_signals", "preview_process_signal"} <= tools)
+        assert ("evaluate_process_change" in server.prompts) == (
+            {"simulate_process_scenario", "compare_process_scenarios"} <= tools)
