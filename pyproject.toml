@@ -9,7 +9,7 @@ classifiers = [
 ]
 dependencies = [
   "fastapi>=0.116,<1",
-  # fastapi native telemetry uses the pre-1.46 get_logger signature.
+  # fastapi's built-in telemetry calls the pre-1.46 get_logger signature; 1.46.0 breaks every request.
   "opentelemetry-api<1.46",
   "uvicorn[standard]>=0.35,<1",
   "httpx>=0.28,<1",

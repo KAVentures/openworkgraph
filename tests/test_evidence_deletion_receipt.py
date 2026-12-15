@@ -85,6 +85,15 @@ with connect() as conn:
     conn.execute("INSERT INTO events(event_id, observed_at, device_id, session_id, event_type) VALUES ('bypass','2026-09-23T08:05:30+00:00','d1','run1','screen_click')")
 after = verify_range('2026-09-23T08:05:00+00:00', '2026-09-23T08:06:00+00:00')
 assert after['verified_clean'] is False and after['remaining_in_deleted_stores']['events'] == 1
+# A corrupted retained outbox row cannot be assigned a reliable timestamp.
+# Even an otherwise empty requested range must not receive a clean receipt.
+import sqlite3
+with sqlite3.connect(DATA / 'collector_outbox.db') as queue:
+    queue.execute("INSERT INTO pending_events(event_id,payload_json) VALUES ('unknown','{')")
+uncertain = verify_range('2026-09-24T08:05:00+00:00', '2026-09-24T08:06:00+00:00')
+assert not any(uncertain['remaining_in_deleted_stores'].values()), uncertain
+assert uncertain['unclassifiable_collector_outbox_rows'] == 1
+assert uncertain['verified_clean'] is False
 print('ok')
 '''
 
