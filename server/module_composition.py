@@ -10,11 +10,10 @@ from collections.abc import Iterator
 from types import ModuleType
 
 
-# These three core surfaces have not yet migrated to the manifest inventory.
+# These two core surfaces have not yet migrated to the manifest inventory.
 LEGACY_LOCAL_ROUTERS = frozenset((
     "server.process_intelligence_routes",
     "server.m365_operator_audit_routes",
-    "server.review_choice_routes",
 ))
 
 
