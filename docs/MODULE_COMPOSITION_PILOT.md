@@ -292,3 +292,10 @@ session revocation. Timestamp preview enforces its existing 256 KiB cap
 during streaming. The shared import UI remains enabled, so this is not
 yet a startup-disable target. Tests exercise exact ownership, unauthorized
 requests, successful responses, session revocation and preview size limits.
+
+All eleven stateless process-model review endpoints also revalidate the
+owner session immediately before returning a successful result. Regression
+tests use synthetic framed input and stubbed computations that revoke the
+session while running. They verify the result is withheld, not that running
+computation is interrupted or that transport is transactionally synchronized
+with revocation. No domain calculation or storage policy changes.

@@ -41,6 +41,8 @@ async def event_log_petri_soundness(request: Request):
         result = await run_in_threadpool(soundness.analyze, bytes(data))
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(422, str(exc)) from None
+    # A long analysis can overlap session revocation.
+    _require_dashboard(request)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -79,6 +81,8 @@ async def event_log_petri_release(request: Request, action: str):
                                          bytes(data[offset:offset+m]), bytes(data[offset+m:]), spec)
     except (workspace.EventLogWorkspaceError, UnicodeError, RecursionError) as exc:
         raise HTTPException(422, str(exc)) from None
+    # A long analysis can overlap session revocation.
+    _require_dashboard(request)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -109,6 +113,8 @@ async def event_log_petri_mutation_review(request: Request):
         result = await run_in_threadpool(mutation.review, bytes(data[4+n:]), spec)
     except (workspace.EventLogWorkspaceError, UnicodeError) as exc:
         raise HTTPException(422, str(exc)) from None
+    # A long analysis can overlap session revocation.
+    _require_dashboard(request)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -130,6 +136,8 @@ async def event_log_petri_test_generation(request: Request,
                                          {"max_cases": max_cases, "max_depth": max_depth})
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(422, str(exc)) from None
+    # A long analysis can overlap session revocation.
+    _require_dashboard(request)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -180,6 +188,8 @@ async def event_log_petri_acceptance(request: Request):
                                          bytes(data[offset+m:]) or None)
     except (workspace.EventLogWorkspaceError, UnicodeError) as exc:
         raise HTTPException(422, str(exc)) from None
+    # A long analysis can overlap session revocation.
+    _require_dashboard(request)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -234,6 +244,8 @@ async def event_log_petri_policy_review(request: Request):
                                          bytes(data[offset+m:]) or None)
     except (workspace.EventLogWorkspaceError, UnicodeError) as exc:
         raise HTTPException(422, str(exc)) from None
+    # A long analysis can overlap session revocation.
+    _require_dashboard(request)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -265,6 +277,8 @@ async def event_log_petri_language_comparison(request: Request):
         result = await run_in_threadpool(language.compare, bytes(data[4:4+size]), bytes(data[4+size:]))
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(422, str(exc)) from None
+    # A long analysis can overlap session revocation.
+    _require_dashboard(request)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -282,6 +296,8 @@ async def inspect_bpmn_replay_processes(request: Request):
         result = await run_in_threadpool(importer.inspect_processes, bytes(data))
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(422, str(exc)) from None
+    # A long analysis can overlap session revocation.
+    _require_dashboard(request)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -299,6 +315,8 @@ async def convert_bpmn_replay_model(request: Request, process_id: str | None = Q
         result = await run_in_threadpool(importer.to_pnml, bytes(data), process_id)
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(422, str(exc)) from None
+    # A long analysis can overlap session revocation.
+    _require_dashboard(request)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -316,6 +334,8 @@ async def convert_ptml_process_tree(request: Request):
         result = await run_in_threadpool(ptml_import.to_pnml, bytes(data))
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(422, str(exc)) from None
+    # A long analysis can overlap session revocation.
+    _require_dashboard(request)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -331,4 +351,6 @@ async def convert_process_tree_notation(request: Request):
         result = await run_in_threadpool(ptml_import.notation_to_pnml, spec["notation"])
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(422, str(exc)) from None
+    # A long analysis can overlap session revocation.
+    _require_dashboard(request)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
