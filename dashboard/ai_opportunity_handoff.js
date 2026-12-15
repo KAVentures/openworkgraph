@@ -1,7 +1,7 @@
 /* Human-reviewed external AI handoff: only create an unassessed local idea. */
 export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
   const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
-  const field=(label,control)=>{const n=el('label',label+' ');n.append(control);return n;};
+  const field=(label,control)=>{const n=el('label',label+' ');if(control.tagName==='SELECT')control.setAttribute('aria-label',label);n.append(control);return n;};
   const file=()=>{const n=el('input');n.type='file';n.accept='.json,application/json';return n;};
   const sources=file();sources.multiple=true;
   const proposal=file(),title=el('input'),description=el('textarea');
@@ -96,7 +96,12 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
   }
   function acceptPrepared(response){
     const compact=response.compaction,compactDownload=response.compact_download;
-      preparedPacket=response;firstWorkflow?.refresh();knowledgePanel?.refresh();proposalInspector?.refresh();jointRevision?.refresh();evidenceRefresh?.refresh();knowledgePublication?.refresh();claimReview?.refresh();evidenceCollection?.refresh();crossPacket?.refresh();
+      preparedPacket=response;
+      // Every validated packet installation restores downloads, including fresh and checkpoint selection.
+      // Keep them disabled while a request owns the editor lock.
+      downloadPacket.disabled=downloadGuide.disabled=busy;
+      downloadCompact.disabled=downloadCompactGuide.disabled=busy||!compactDownload;
+      firstWorkflow?.refresh();knowledgePanel?.refresh();proposalInspector?.refresh();jointRevision?.refresh();evidenceRefresh?.refresh();knowledgePublication?.refresh();claimReview?.refresh();evidenceCollection?.refresh();crossPacket?.refresh();
       packetStatus.textContent='Packet ready: '+response.event_count+' events, '+response.coverage_gap_count+' coverage gaps, '+response.packet_bytes+' bytes. SHA-256: '+response.packet_sha256+'. Review before sharing with your chosen AI. No upload or inference occurred.'+(compact?(compact.available?' Optional compact representation saves '+compact.bytes_saved+' evidence bytes; token savings unmeasured.':' Compaction does not reduce evidence bytes.'):'')+(compactDownload?' Compact external handoff saves '+compactDownload.total_bytes_saved+' combined evidence/instruction bytes. Use the matching compact instructions; token savings and model quality remain unverified.':'');
   }
   prepare.onclick=async()=>{

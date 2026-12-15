@@ -804,11 +804,22 @@ def people_and_devices(db: GatewayDB, organization_id: str) -> dict[str, Any]:
         )
         activity = _all(
             db, conn,
-            "SELECT device_id, COUNT(*) AS events, MAX(ingested_at) AS last_evidence FROM evidence_events WHERE organization_id = ? GROUP BY device_id",
+            """SELECT actor_id, device_id, COUNT(*) AS events, MAX(ingested_at) AS last_evidence
+               FROM evidence_events WHERE organization_id = ? GROUP BY actor_id, device_id""",
             (org,),
         )
         sync_reports = db.current_sync_health(conn, org)
-    by_device = {a["device_id"]: a for a in activity}
+    # A computer may be reassigned without rewriting its historical actor.
+    # Preserve the legacy device-wide totals, but provide an explicitly
+    # actor-scoped view for the currently enrolled identity. One grouped
+    # query supplies both views, with no evidence payloads disclosed.
+    by_actor_device = {(a["actor_id"], a["device_id"]): a for a in activity}
+    by_device = {}
+    for a in activity:
+        aggregate = by_device.setdefault(a["device_id"], {"events": 0, "last_evidence": None})
+        aggregate["events"] += int(a["events"])
+        if a["last_evidence"] and (not aggregate["last_evidence"] or a["last_evidence"] > aggregate["last_evidence"]):
+            aggregate["last_evidence"] = a["last_evidence"]
     employees = list_employees(db, org)
     by_actor = {e["actor_id"]: e for e in employees}
     by_id = {e["employee_id"]: e for e in employees}
@@ -818,12 +829,17 @@ def people_and_devices(db: GatewayDB, organization_id: str) -> dict[str, Any]:
     status_time = datetime.now(timezone.utc)
     for d in devices:
         act = by_device.get(d["device_id"]) or {}
+        actor_act = by_actor_device.get((d["actor_id"], d["device_id"])) or {}
         item = {
             "device_id": d["device_id"],
             "actor_id": d["actor_id"],
             "joined_at": d["created_at"],
             "last_evidence_at": act.get("last_evidence"),
             "events": int(act.get("events") or 0),
+            "evidence_scope": "device_history_all_actors",
+            "actor_evidence_events": int(actor_act.get("events") or 0),
+            "actor_last_evidence_at": actor_act.get("last_evidence"),
+            "actor_evidence_scope": "current_actor_device_history",
             "identity_source": d.get("identity_source") or "self_reported",
             "recorder_status": recorder_status(d if d.get('received_at') else None,
                 enrolled_at=d['created_at'],identity_linked_at=d.get('linked_at'),now=status_time),

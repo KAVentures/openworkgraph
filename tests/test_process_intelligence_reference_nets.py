@@ -71,3 +71,17 @@ with TestClient(app) as client:
 '''
     env = {**os.environ, 'WORKFLOW_OBSERVER_DATA': str(tmp_path / 'data'), 'WORKFLOW_OBSERVER_AUTH_DIR': str(tmp_path / 'auth')}
     subprocess.run([sys.executable, '-c', code, net], env=env, check=True, timeout=60)
+
+
+def test_reference_deviations_of_one_group():
+    log = _import([["A", "B", "C"]] * 6 + [["A", "C"]] * 6)
+    net_id = nets.save(log, "Approved", _sequence_net(["A", "B", "C"]).decode())["net_id"]
+    sharing.set_share(log, "aggregates")
+    group = {"without_activity": "B"}
+    everyone = sharing.reference_deviations(log, net_id)
+    skipped = sharing.reference_deviations(log, net_id, case_filter=group)
+    assert everyone["cases"] == 12 and "case_filter" not in everyone
+    assert skipped["cases"] == 6 and skipped["case_filter"] == group
+    assert skipped["fitness"]["fitting_cases"] == 0
+    with pytest.raises(workspace.EventLogWorkspaceError):
+        sharing.reference_deviations(log, net_id, case_filter={"case_ids": ["c0"]})

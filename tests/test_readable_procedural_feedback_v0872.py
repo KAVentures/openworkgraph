@@ -392,7 +392,12 @@ def test_compact_current_context_default_is_small_on_representative_payload(monk
         for i in range(6)
     ]
 
+    policy_reads = []
+
     def fake_get(path: str, params: dict | None = None):
+        if path == "/v1/history/ai-access":
+            policy_reads.append(path)
+            return {"access": {"mode": "off"}, "history_state_fingerprint": "a" * 64}
         if path == "/v1/workflow-trace":
             return {
                 "rows": rows,
@@ -411,6 +416,7 @@ def test_compact_current_context_default_is_small_on_representative_payload(monk
 
     monkeypatch.setattr(compact.secure_runtime, "secure_get", fake_get)
     result = compact.get_current_work_context()
+    assert len(policy_reads) == 3
     encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     assert len(encoded) <= 8192
     assert result["trace"]["rows_are_compact_overview"] is True

@@ -179,21 +179,18 @@ def _purge_discovery_evidence(*, force: bool = False) -> dict[str, Any]:
     removable_references: set[str] = set()
     with connect() as conn:
         rows = conn.execute(
-            "SELECT event_id, metadata_json FROM events WHERE observed_at >= ? AND observed_at < ?",
+            "SELECT metadata_json FROM events WHERE observed_at >= ? AND observed_at < ?",
             (start.isoformat(), end.isoformat()),
         ).fetchall()
-        event_ids = [str(row["event_id"]) for row in rows]
-        candidate_references: set[str] = set()
-        for row in rows:
-            candidate_references.update(
-                _LOCAL_REFERENCE_RE.findall(str(row["metadata_json"] or ""))
-            )
-        for offset in range(0, len(event_ids), 500):
-            chunk = event_ids[offset:offset + 500]
-            placeholders = ",".join("?" for _ in chunk)
-            conn.execute(f"DELETE FROM context_events WHERE event_id IN ({placeholders})", tuple(chunk))
-            conn.execute(f"DELETE FROM normalized_events WHERE event_id IN ({placeholders})", tuple(chunk))
-            conn.execute(f"DELETE FROM events WHERE event_id IN ({placeholders})", tuple(chunk))
+    candidate_references: set[str] = set()
+    for row in rows:
+        candidate_references.update(_LOCAL_REFERENCE_RE.findall(str(row["metadata_json"] or "")))
+    # Use the same deletion path as a manual range deletion, so run memory, PR
+    # watches, screenshots, collector copies, the outbox, work text, caches and
+    # the audit/receipt are all covered and late deliveries stay tombstoned.
+    from .evidence_delete_routes import delete_evidence_range
+    deletion = delete_evidence_range(start.isoformat(), end.isoformat(), reason="discovery_purge")
+    with connect() as conn:
         # Keep a resolver entry if the same file/resource reference is still
         # present in retained canonical evidence outside this Discovery window.
         for reference in candidate_references:
@@ -204,13 +201,17 @@ def _purge_discovery_evidence(*, force: bool = False) -> dict[str, Any]:
             if retained is None:
                 removable_references.add(reference)
     deleted_reference_entries = forget_references(removable_references)
-    marked = mark_purged(len(event_ids))
+    marked = mark_purged(int(deletion["deleted_events"]))
     return {
         "purged": True,
         "purged_at": marked.get("purged_at"),
-        "deleted_event_rows": len(event_ids),
+        "deleted_event_rows": int(deletion["deleted_events"]),
         "deleted_local_reference_entries": deleted_reference_entries,
-        "scope": "canonical events observed inside the Discovery Mode window",
+        "deletion": {key: deletion[key] for key in (
+            "deleted_work_text_snapshots", "jsonl_events_removed", "collector_outbox_events_removed",
+            "gateway_local_rows_marked_never_share", "screenshots_removed", "verification", "receipt")
+            if key in deletion},
+        "scope": "local evidence overlapping the Discovery Mode window, through the same path as a manual range deletion",
         "agent_session_message_retention": "separate existing opt-in policy",
     }
 
