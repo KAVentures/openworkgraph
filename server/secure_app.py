@@ -368,10 +368,9 @@ def _connection_override_script() -> str:
 def _dashboard_html() -> str:
     html = DASHBOARD.read_text(encoding="utf-8")
     # Omit the inventoried module script as well as its API routes at startup.
-    from .module_registry import dashboard_inventory, disabled_dashboard_scripts
+    from .module_registry import dashboard_inventory, dashboard_scripts_html
     from .procurement_surface_policy import dashboard_policy as procurement_dashboard_policy
-    for script_url in disabled_dashboard_scripts(_disabled_local_modules):
-        html = html.replace(f'<script src="{script_url}"></script>', "")
+    html = dashboard_scripts_html(html, _disabled_local_modules)
     module_config = json.dumps({
         "pipelineAnalysisEnabled": "pipeline-analysis" not in _disabled_local_modules,
         "modules": dashboard_inventory(_disabled_local_modules),
@@ -877,7 +876,9 @@ _offline_work_validated = _module_registry.claim("offline-work-log", "server.off
 if "offline-work-log" not in _disabled_local_modules:
     app.include_router(_offline_work_validated)
 from .process_pdd_routes import router as _process_pdd_router  # noqa: E402
-app.include_router(_process_pdd_router)
+_pdd_validated = _module_registry.claim("process-pdd", "server.process_pdd_routes", _process_pdd_router)
+if "process-pdd" not in _disabled_local_modules:
+    app.include_router(_pdd_validated)
 from .agent_procurement_routes import router as _agent_procurement_router  # noqa: E402
 app.include_router(_module_registry.claim("agent-procurement", "server.agent_procurement_routes", _agent_procurement_router))
 from .agent_procurement_producer_routes import router as _procurement_producer_router  # noqa: E402

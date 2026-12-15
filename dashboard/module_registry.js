@@ -46,5 +46,9 @@
   }
 
   document.addEventListener('click', reportInteraction, {capture:true, passive:true});
-  window.owgDashboardModules = Object.freeze({register});
+  // Static fixtures without server inventory preserve their previous behavior.
+  function enabled(key) {
+    return !inventoryProvided || Object.prototype.hasOwnProperty.call(declared, key);
+  }
+  window.owgDashboardModules = Object.freeze({register, enabled});
 })();

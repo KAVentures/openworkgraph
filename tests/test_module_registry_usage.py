@@ -167,7 +167,7 @@ def test_dashboard_usage_allowlist_and_v2_migration(tmp_path):
 def test_dashboard_manifest_mount_points_unique():
     from server.module_registry import dashboard_inventory
     inventory = dashboard_inventory()
-    assert set(inventory) == {"event-log", "focus-report", "communications", "automation-monitoring", "offline-work-log", "time-allocation", "automation-pipeline"}
+    assert set(inventory) == {"event-log", "focus-report", "communications", "automation-monitoring", "offline-work-log", "time-allocation", "automation-pipeline", "process-pdd"}
     assert len({item["card"] for item in inventory.values()}) == len(inventory)
     for item in MANIFESTS:
         if item.key in inventory:
@@ -268,7 +268,7 @@ def test_combined_disable_policy_has_no_inventoried_routes(tmp_path):
     env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(tmp_path / "data"),
                WORKFLOW_OBSERVER_AUTH_DIR=str(tmp_path / "auth"),
                WORKFLOW_OBSERVER_CONFIG=str(tmp_path / "config.json"),
-               OWG_DISABLED_LOCAL_MODULES="focus-report,time-allocation,offline-work-log,communications,automation-monitoring")
+               OWG_DISABLED_LOCAL_MODULES="focus-report,time-allocation,offline-work-log,communications,automation-monitoring,process-pdd")
     code = r'''
 from server.secure_app import app, _module_registry, _disabled_local_modules, _dashboard_html
 from server.module_registry import MANIFESTS
@@ -351,3 +351,57 @@ def test_standalone_assets_do_not_require_a_dashboard_card():
     registry.assert_complete()
     with pytest.raises(ValueError, match="auxiliary static"):
         ModuleRegistry((replace(review, dashboard_assets=()),))
+
+
+def test_dashboard_slots_preserve_default_script_order_and_omit_disabled():
+    import re
+    from server.module_registry import dashboard_scripts_html, parse_disabled_modules
+    source = (Path(__file__).resolve().parents[1] / "dashboard/index.html").read_text(encoding="utf-8")
+    scripts = lambda page: re.findall(r'<script src="([^"]+)"></script>', page)
+    assert scripts(dashboard_scripts_html(source)) == scripts(source)
+    disabled = parse_disabled_modules("focus-report,process-pdd")
+    expected = [url for url in scripts(source) if url not in {"/focus-report.js", "/process-pdd.js"}]
+    assert scripts(dashboard_scripts_html(source, disabled)) == expected
+    assert "<!-- owg-module:" not in dashboard_scripts_html(source, disabled)
+
+
+def test_dashboard_slots_refuse_missing_duplicate_or_mismatched_declarations():
+    from server.module_registry import dashboard_scripts_html
+    source = (Path(__file__).resolve().parents[1] / "dashboard/index.html").read_text(encoding="utf-8")
+    slot = '<!-- owg-module:focus-report -->\n<script src="/focus-report.js"></script>\n<!-- /owg-module -->'
+    assert slot in source
+    for damaged in (source.replace(slot, ""), source + slot,
+                    source.replace("/focus-report.js", "/unknown.js"),
+                    source + '<script src="/focus-report.js"></script>',
+                    source.replace("owg-module:focus-report", "owg-module:unknown")):
+        with pytest.raises(ValueError):
+            dashboard_scripts_html(damaged)
+
+
+def test_disabled_document_export_does_not_remove_saved_catalog(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(tmp_path / "data"),
+               WORKFLOW_OBSERVER_AUTH_DIR=str(tmp_path / "auth"),
+               WORKFLOW_OBSERVER_CONFIG=str(tmp_path / "config.json"),
+               OWG_DISABLED_LOCAL_MODULES="process-pdd")
+    code = r'''
+from fastapi.testclient import TestClient
+from server.secure_app import app
+from server import local_auth
+with TestClient(app) as client:
+    owner = {"Authorization": "OWG-Session " + local_auth.create_dashboard_session()}
+    assert client.get("/process-pdd.js").status_code == 404
+    assert client.post("/v1/process-design/pdd-package", json={}, headers=owner).status_code == 404
+    assert client.get("/v1/process-catalog", headers=owner).status_code == 200
+    html = client.get("/").text
+    assert '<script src="/process-pdd.js"></script>' not in html
+    assert '"process-pdd": {"card"' not in html
+    assert '<script src="/process-catalog.js"></script>' in html
+'''
+    result = subprocess.run([sys.executable, "-c", code],
+                            cwd=Path(__file__).resolve().parents[1], env=env,
+                            text=True, capture_output=True, timeout=120)
+    assert result.returncode == 0, result.stderr + result.stdout

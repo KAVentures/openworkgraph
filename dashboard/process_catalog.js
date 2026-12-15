@@ -1166,7 +1166,7 @@
     if(record.process_model?.decision_tables?.length)actions.appendChild(el('p','Decision-table projects need separately reviewed current-source '+(record.process_model.decision_tables.some(t=>t.hit_policy==='FIRST')?'UNIQUE/FIRST bindings, declared FIRST row precedence':'UNIQUE bindings')+' and UTC effective dates before execution.'));
     actions.appendChild(project);
     ['json','bpmn','pdd',...(record.process_model?.decision_tables?.length?['dmn']:[])].forEach(format=>actions.appendChild(button('Export saved '+format.toUpperCase(),()=>download(format))));
-    actions.appendChild(button('Add screenshots to saved PDD',()=>{
+    if(window.owgDashboardModules?.enabled('process-pdd')!==false)actions.appendChild(button('Add screenshots to saved PDD',()=>{
       window.dispatchEvent(new CustomEvent('owg-process-pdd-source',{detail:{workflow_id:record.workflow_id,revision:record.revision,content_sha256:record.content_sha256}}));
     }));
     actions.appendChild(button('Compare next CSV with this saved revision',()=>{

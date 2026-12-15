@@ -7,6 +7,7 @@ claim that every capability of that product area has been isolated.
 from __future__ import annotations
 
 import argparse
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -191,6 +192,16 @@ MANIFESTS = (
         requires_enabled=("automation-pipeline",),
     ),
     ModuleManifest(
+        "process-pdd", "Process document package",
+        ("server.process_pdd_routes",),
+        ("dashboard/process_pdd.js",),
+        ("docs/PDD_PACKAGE.md",),
+        ("tests/test_process_pdd_package.py", "tests/test_process_pdd_catalog.py", "tests/browser/process_pdd.cjs"),
+        dashboard_card_id="owgPddCard", dashboard_panel_id="panel-evidence",
+        dashboard_script_url="/process-pdd.js",
+        local_disable_supported=True,
+    ),
+    ModuleManifest(
         "agent-procurement", "Agent procurement",
         ("server.agent_procurement_routes",),
         (),
@@ -272,6 +283,41 @@ def dashboard_inventory(disabled: frozenset[str] = frozenset()) -> dict[str, dic
         for item in MANIFESTS
         if item.key not in disabled and item.dashboard_card_id is not None and item.dashboard_panel_id is not None
     }
+
+
+# Static slots retain their legacy script as a fallback for direct-file fixtures.
+# The served dashboard derives its actual enabled script tags from manifests.
+_SCRIPT_SLOT = re.compile(
+    r'<!-- owg-module:([a-z0-9-]+) -->\s*'
+    r'<script src="([^"]+)"></script>\s*<!-- /owg-module -->'
+)
+
+
+def dashboard_scripts_html(html: str, disabled: frozenset[str] = frozenset()) -> str:
+    """Render inventoried script slots in their original dependency order.
+
+    Reject drift rather than silently loading a missing, duplicated or unknown
+    module. Only static, first-party manifest paths are emitted. This does not
+    alter or reorder the uninventoried legacy shell scripts.
+    """
+    scripts = {item.key: item.dashboard_script_url for item in MANIFESTS if item.dashboard_script_url}
+    seen: set[str] = set()
+
+    def render(match: re.Match[str]) -> str:
+        key, fallback = match.groups()
+        if key in seen or key not in scripts or fallback != scripts[key]:
+            raise ValueError("invalid or duplicate dashboard module slot")
+        seen.add(key)
+        return "" if key in disabled else f'<script src="{scripts[key]}"></script>'
+
+    rendered = _SCRIPT_SLOT.sub(render, html)
+    if seen != set(scripts) or "<!-- owg-module:" in rendered or "<!-- /owg-module -->" in rendered:
+        raise ValueError("incomplete dashboard module slots")
+    for key, url in scripts.items():
+        expected = 0 if key in disabled else 1
+        if rendered.count(f'<script src="{url}"></script>') != expected:
+            raise ValueError("dashboard module script loaded outside its slot")
+    return rendered
 
 
 class ModuleRegistry:

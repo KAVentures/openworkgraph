@@ -200,6 +200,20 @@ Regenerate: `python -m server.module_registry --write`.
 - Tests: [tests/test_automation_pipeline.py](../tests/test_automation_pipeline.py)
 - MCP tools: none owned in this slice
 
+## Process document package
+
+- Key: `process-pdd`
+- Routers: server.process_pdd_routes
+- Dashboard assets: [dashboard/process_pdd.js](../dashboard/process_pdd.js)
+- Dashboard script: /process-pdd.js
+- Auxiliary static routes: none inventoried
+- Dashboard mount: panel-evidence/owgPddCard
+- Local startup disable: supported
+- Requires enabled modules: none declared
+- Documentation: [docs/PDD_PACKAGE.md](../docs/PDD_PACKAGE.md)
+- Tests: [tests/test_process_pdd_package.py](../tests/test_process_pdd_package.py), [tests/test_process_pdd_catalog.py](../tests/test_process_pdd_catalog.py), [tests/browser/process_pdd.cjs](../tests/browser/process_pdd.cjs)
+- MCP tools: none owned in this slice
+
 ## Agent procurement
 
 - Key: `agent-procurement`

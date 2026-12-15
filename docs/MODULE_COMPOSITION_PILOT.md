@@ -349,3 +349,19 @@ with no feature-router imports or change to conflict precedence.
 Tests cover exact ownership, authorization, pre-write revocation and
 response withholding. The module remains enabled pending separation of
 management controls and the shared dashboard.
+
+## Manifest-driven dashboard script composition
+
+The root dashboard now has explicit named module slots. The served page
+derives each enabled script tag from its manifest, rejects unknown,
+duplicate, absent or mismatched slots and preserves existing script order.
+Direct-file fixtures retain the original script tags inside the slot
+markers. Legacy shell scripts are intentionally unchanged; this is a
+progressive migration rather than a new dynamic third-party loader.
+
+The local process-document package is now a registered and independently
+disableable module. With `OWG_DISABLED_LOCAL_MODULES=process-pdd`, the
+package route, static script and card are omitted; the saved catalog
+no longer offers its screenshot-package action. Standard saved process
+exports and deletion are retained. The export route rechecks the owner
+session before returning a generated archive.
