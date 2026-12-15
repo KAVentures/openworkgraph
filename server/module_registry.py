@@ -418,6 +418,56 @@ class ModuleRegistry:
         self._route_owners.update(dict.fromkeys(routes, module_key))
         return router
 
+    def compose(self, modules: Any, disabled: frozenset[str], *,
+                legacy: frozenset[str] = frozenset()) -> Any:
+        """Yield validated first-party routers in the explicit composition order.
+
+        The caller supplies static module objects, never request/config import
+        paths. Disabled modules are still inventoried to detect stray mounts.
+        Legacy core modules are explicitly allowlisted and always mounted.
+        """
+        supported = {key for key, item in self._manifests.items() if item.local_disable_supported}
+        if not disabled <= supported:
+            raise ValueError("unsupported local module disable setting")
+        validate_dependencies(tuple(self._manifests.values()), disabled)
+        if legacy & self._declared.keys():
+            raise ValueError("legacy router also declared by a manifest")
+        seen_legacy: set[str] = set()
+        for module in modules:
+            name = module.__name__
+            if name in legacy:
+                if name in seen_legacy:
+                    raise ValueError("legacy router repeated")
+                seen_legacy.add(name)
+                yield module.router
+                continue
+            key = self._declared.get(name)
+            if key is None:
+                raise ValueError("router absent from local composition inventory")
+            router = self.claim(key, name, module.router)
+            if key not in disabled:
+                yield router
+        self.assert_complete()
+        if seen_legacy != legacy:
+            raise ValueError("legacy router missing from local composition")
+
+    def assert_enabled_routes_present(self, application_routes: Any, disabled: frozenset[str]) -> None:
+        """Catch missing enabled API templates and inventoried static assets."""
+        self.assert_complete()
+        expected = {route for route, key in self._route_owners.items() if key not in disabled}
+        for key, manifest in self._manifests.items():
+            if key not in disabled:
+                for path in (manifest.dashboard_script_url, *manifest.auxiliary_static_routes):
+                    if path is not None:
+                        expected.add(("GET", path))
+        present = {
+            (method, getattr(route, "path", ""))
+            for route in _effective_routes(application_routes)
+            for method in (getattr(route, "methods", ()) or ())
+        }
+        if not expected <= present:
+            raise ValueError("enabled module route missing from application")
+
     def owner(self, method: str, route_template: str) -> str | None:
         """Look up a registered template; never pass a raw request URL here."""
         return self._route_owners.get((method, route_template))

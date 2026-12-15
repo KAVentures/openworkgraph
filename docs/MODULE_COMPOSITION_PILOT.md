@@ -392,3 +392,20 @@ their worker, or any ServiceNow feed. Those shared profile/worker boundaries
 still need provider lifecycle inventory. Configuration uses bounded stream
 reading and rechecks authorization before mutation; manual reads recheck
 before releasing the receipt (not rollback of completed retained writes).
+
+## Central local router composition
+
+The secure app uses one manifest-driven composition loop for the inventoried
+local router group and three explicitly allowlisted unmigrated core routers.
+The static first-party import sequence is defined in
+`server/module_composition.py`; each import is yielded at its former mount
+position, retaining route precedence and package-build visibility.
+The registry resolves ownership from manifests and applies the startup
+disable policy centrally, refusing unknown, duplicate or omitted routers.
+After all imports, startup verifies both absence of disabled templates
+and presence of enabled API templates and inventoried static assets.
+No arbitrary plugin import paths, new permissions or third-party code
+loading are accepted. This covers the migrated local group, not every
+legacy registrar, hosted Gateway or MCP server. Disabled module Python
+code is still imported for route inventory; full import isolation is
+a separate remaining boundary.

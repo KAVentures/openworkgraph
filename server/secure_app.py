@@ -830,82 +830,14 @@ app.include_router(_local_source_router)
 from .open_work_declaration_routes import router as _open_work_declaration_router  # noqa: E402
 app.include_router(_open_work_declaration_router)
 from .module_registry import ModuleRegistry, parse_disabled_modules  # noqa: E402
+from .module_composition import LEGACY_LOCAL_ROUTERS, local_router_modules  # noqa: E402
+
 _disabled_local_modules = parse_disabled_modules(os.environ.get("OWG_DISABLED_LOCAL_MODULES", ""))
 _module_registry = ModuleRegistry()
-from .sap_o2c_routes import router as _sap_o2c_management_router  # noqa: E402
-app.include_router(_module_registry.claim("sap-o2c-management", "server.sap_o2c_routes", _sap_o2c_management_router))
-from .sap_o2c_read_routes import router as _sap_o2c_read_router  # noqa: E402
-_sap_o2c_validated = _module_registry.claim("sap-o2c", "server.sap_o2c_read_routes", _sap_o2c_read_router)
-if "sap-o2c" not in _disabled_local_modules:
-    app.include_router(_sap_o2c_validated)
-from .event_log_model_review_routes import router as _event_log_model_review_router  # noqa: E402
-app.include_router(_module_registry.claim("event-log-model-review", "server.event_log_model_review_routes", _event_log_model_review_router))
-from .event_log_file_preparation_routes import router as _event_log_file_preparation_router  # noqa: E402
-app.include_router(_module_registry.claim("event-log-file-preparation", "server.event_log_file_preparation_routes", _event_log_file_preparation_router))
-from .event_log_simulation_routes import router as _event_log_simulation_router  # noqa: E402
-_simulation_validated = _module_registry.claim("event-log-simulation", "server.event_log_simulation_routes", _event_log_simulation_router)
-if "event-log-simulation" not in _disabled_local_modules:
-    app.include_router(_simulation_validated)
-from .event_log_object_review_routes import router as _event_log_object_review_router  # noqa: E402
-app.include_router(_module_registry.claim("event-log-object-review", "server.event_log_object_review_routes", _event_log_object_review_router))
-from .event_log_cost_review_routes import router as _event_log_cost_review_router  # noqa: E402
-app.include_router(_module_registry.claim("event-log-cost-review", "server.event_log_cost_review_routes", _event_log_cost_review_router))
-from .event_log_routes import router as _event_log_router  # noqa: E402
-app.include_router(_module_registry.claim("event-log", "server.event_log_routes", _event_log_router))
-# Owner-chosen, per-log read-only process intelligence for connected AI agents.
-from .process_intelligence_routes import router as _process_intelligence_router  # noqa: E402
-app.include_router(_process_intelligence_router)
-from .m365_operator_audit_routes import router as _m365_operator_audit_router  # noqa: E402
-app.include_router(_m365_operator_audit_router)
-# R24 cross-object lead time analysis uses the same dashboard-only event-log guard.
-from .event_log_object_lead_time_routes import router as _object_lead_time_router  # noqa: E402
-app.include_router(_module_registry.claim("event-log", "server.event_log_object_lead_time_routes", _object_lead_time_router))
-# R24 same-pair co-attached events are a separate local-only session-scoped read.
-from .event_log_object_binding_routes import router as _object_binding_router  # noqa: E402
-app.include_router(_module_registry.claim("event-log", "server.event_log_object_binding_routes", _object_binding_router))
-from .event_log_relationship_comparison_routes import router as _relationship_comparison_router  # noqa: E402
-app.include_router(_module_registry.claim("event-log", "server.event_log_relationship_comparison_routes", _relationship_comparison_router))
-from .automation_monitoring_routes import router as _automation_monitoring_router  # noqa: E402
-_monitoring_validated = _module_registry.claim("automation-monitoring", "server.automation_monitoring_routes", _automation_monitoring_router)
-if "automation-monitoring" not in _disabled_local_modules:
-    app.include_router(_monitoring_validated)
-# Keep signed producer transport and owner channel controls available.
-from .automation_report_routes import router as _automation_report_router  # noqa: E402
-app.include_router(_module_registry.claim("automation-report-channels", "server.automation_report_routes", _automation_report_router))
-from .communications_routes import router as _communications_router  # noqa: E402
-_communications_validated = _module_registry.claim("communications", "server.communications_routes", _communications_router)
-if "communications" not in _disabled_local_modules:
-    app.include_router(_communications_validated)
-from .focus_report_routes import router as _focus_report_router  # noqa: E402
-_focus_report_validated = _module_registry.claim("focus-report", "server.focus_report_routes", _focus_report_router)
-if "focus-report" not in _disabled_local_modules:
-    app.include_router(_focus_report_validated)
-from .offline_work_routes import router as _offline_work_router  # noqa: E402
-_offline_work_validated = _module_registry.claim("offline-work-log", "server.offline_work_routes", _offline_work_router)
-if "offline-work-log" not in _disabled_local_modules:
-    app.include_router(_offline_work_validated)
-from .process_pdd_routes import router as _process_pdd_router  # noqa: E402
-_pdd_validated = _module_registry.claim("process-pdd", "server.process_pdd_routes", _process_pdd_router)
-if "process-pdd" not in _disabled_local_modules:
-    app.include_router(_pdd_validated)
-from .agent_procurement_routes import router as _agent_procurement_router  # noqa: E402
-app.include_router(_module_registry.claim("agent-procurement", "server.agent_procurement_routes", _agent_procurement_router))
-from .agent_procurement_producer_routes import router as _procurement_producer_router  # noqa: E402
-app.include_router(_module_registry.claim("procurement-producer", "server.agent_procurement_producer_routes", _procurement_producer_router))
-from .agent_procurement_workforce_routes import router as _procurement_workforce_router  # noqa: E402
-app.include_router(_module_registry.claim("procurement-workforce", "server.agent_procurement_workforce_routes", _procurement_workforce_router))
-from .automation_pipeline_analysis_routes import router as _pipeline_analysis_router  # noqa: E402
-_pipeline_analysis_validated = _module_registry.claim("pipeline-analysis", "server.automation_pipeline_analysis_routes", _pipeline_analysis_router)
-if "pipeline-analysis" not in _disabled_local_modules:
-    app.include_router(_pipeline_analysis_validated)
-from .automation_pipeline_routes import router as _automation_pipeline_router  # noqa: E402
-app.include_router(_module_registry.claim("automation-pipeline", "server.automation_pipeline_routes", _automation_pipeline_router))
-from .review_choice_routes import router as _review_choice_router  # noqa: E402
-app.include_router(_review_choice_router)
-from .time_allocation_routes import router as _time_allocation_router  # noqa: E402
-_time_allocation_validated = _module_registry.claim("time-allocation", "server.time_allocation_routes", _time_allocation_router)
-if "time-allocation" not in _disabled_local_modules:
-    app.include_router(_time_allocation_validated)
+for _local_router in _module_registry.compose(
+    local_router_modules(), _disabled_local_modules, legacy=LEGACY_LOCAL_ROUTERS,
+):
+    app.include_router(_local_router)
 
 _module_registry.assert_complete()
 
@@ -934,5 +866,6 @@ from . import ai_context_routes as _ai_context_routes  # noqa: E402,F401
 # Catch accidental direct registration of an inventoried disabled route.
 # Default startup is unaffected; permissions remain in the existing guards.
 _module_registry.assert_disabled_routes_absent(app.routes, _disabled_local_modules)
+_module_registry.assert_enabled_routes_present(app.routes, _disabled_local_modules)
 
 __all__ = ["app"]

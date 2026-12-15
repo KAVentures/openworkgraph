@@ -405,3 +405,45 @@ with TestClient(app) as client:
                             cwd=Path(__file__).resolve().parents[1], env=env,
                             text=True, capture_output=True, timeout=120)
     assert result.returncode == 0, result.stderr + result.stdout
+
+
+def test_manifest_composition_uses_policy_and_preserves_input_order():
+    from fastapi import APIRouter, FastAPI
+    focus = next(item for item in MANIFESTS if item.key == "focus-report")
+    pdd = next(item for item in MANIFESTS if item.key == "process-pdd")
+    registry = ModuleRegistry((focus, pdd))
+
+    def module(name, *paths):
+        router = APIRouter()
+        for path in paths:
+            router.add_api_route(path, lambda: {}, methods=["GET"])
+        return SimpleNamespace(__name__=name, router=router)
+
+    first = module(focus.router_modules[0], "/v1/focus", focus.dashboard_script_url)
+    core = module("server.legacy_core", "/v1/core")
+    second = module(pdd.router_modules[0], "/v1/pdd", pdd.dashboard_script_url)
+    disabled = frozenset({focus.key})
+    plan = tuple(registry.compose(iter((first, core, second)), disabled, legacy=frozenset({core.__name__})))
+    assert plan == (core.router, second.router)
+    app = FastAPI()
+    for router in plan:
+        app.include_router(router)
+    registry.assert_disabled_routes_absent(app.routes, disabled)
+    registry.assert_enabled_routes_present(app.routes, disabled)
+    with pytest.raises(ValueError, match="missing from application"):
+        registry.assert_enabled_routes_present(FastAPI().routes, disabled)
+
+
+def test_manifest_composition_refuses_incomplete_unknown_or_duplicate_router():
+    focus = next(item for item in MANIFESTS if item.key == "focus-report")
+    first = SimpleNamespace(__name__=focus.router_modules[0], router=_router(focus.dashboard_script_url))
+    unknown = SimpleNamespace(__name__="server.unknown", router=_router("/v1/unknown"))
+    for modules, legacy, error in (
+        ((unknown,), frozenset(), "absent from"),
+        ((), frozenset(), "were not mounted"),
+        ((first, first), frozenset(), "already mounted"),
+        ((first,), frozenset({"server.legacy"}), "legacy router missing"),
+        ((first,), frozenset({first.__name__}), "also declared"),
+    ):
+        with pytest.raises(ValueError, match=error):
+            tuple(ModuleRegistry((focus,)).compose(iter(modules), frozenset(), legacy=legacy))
