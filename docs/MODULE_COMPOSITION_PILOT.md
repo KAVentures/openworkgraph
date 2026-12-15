@@ -500,3 +500,21 @@ registry is available, so a missing contract is not silently replaced by
 a global. This preserves current reviewed-save and authorization paths;
 it is not a security sandbox, a dynamic third-party plugin API, or full
 removal of cross-card DOM dependencies.
+
+
+## Complete root-page feature script inventory
+
+All fifteen remaining external feature scripts in the checked-in root
+dashboard template now have named companion slots, assigned to the event
+log, simulation, process mining or process catalog manifests. Shared
+Gateway graph and editor source files are inventoried at their real paths.
+The original default script ordering is unchanged. The root template
+rejects unowned or duplicate external scripts; the lifecycle registry
+bootstrap is the only non-feature external script allowed there.
+The optional simulation comparison script is omitted from the page when
+simulation is disabled. Its legacy static HTTP handler stays available;
+its runtime lifecycle check and the independent API authorization checks
+remain in force. Enabled companion HTTP paths are checked at application
+startup. This is root-template composition ownership, not a transfer of
+all legacy HTTP handlers or a claim about dynamically inserted scripts,
+inline shell code, Gateway pages, or standalone report pages.
