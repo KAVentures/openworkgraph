@@ -6,8 +6,10 @@ or sharing authority is implied by the HTTP composition boundary.
 from __future__ import annotations
 
 
+from pathlib import Path
+
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import event_log_simulation as simulation
@@ -19,6 +21,13 @@ from .event_log_http import require_event_log_dashboard, respond as _respond
 from .route_json import read_json_body as _json_body
 
 router = APIRouter()
+_SCRIPT = Path(__file__).resolve().parents[1] / "dashboard" / "event_log_simulation.js"
+
+
+@router.get("/event-log-simulation.js")
+def event_log_simulation_script() -> FileResponse:
+    return FileResponse(_SCRIPT, media_type="application/javascript",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 def _require_dashboard(request: Request) -> None:

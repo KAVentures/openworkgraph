@@ -280,7 +280,10 @@ for item in MANIFESTS:
         assert '"' + item.key + '": {"card"' not in html
     elif item.dashboard_script_url:
         assert '<script src="' + item.dashboard_script_url + '"></script>' in html
-        assert '"' + item.key + '": {"card"' in html
+        if item.dashboard_card_id:
+            assert '"' + item.key + '": {"card"' in html
+        else:
+            assert '"' + item.key + '": {"card"' not in html
 '''
     result = subprocess.run([sys.executable, "-c", code],
                             cwd=Path(__file__).resolve().parents[1], env=env,
@@ -463,6 +466,22 @@ def test_review_choice_is_required_and_registered():
     registry.claim(item.key, item.router_modules[0],
                    _router(item.dashboard_script_url, "/v1/review-choice-workbench/{idea_id}"))
     assert registry.owner("GET", "/v1/review-choice-workbench/{idea_id}") == item.key
+
+
+def test_dashboard_extension_requires_parent_card_and_explicit_dependency():
+    from dataclasses import replace
+    from server.module_registry import dashboard_inventory, disabled_dashboard_scripts
+    extension = next(item for item in MANIFESTS if item.key == "event-log-simulation")
+    parent = next(item for item in MANIFESTS if item.key == "event-log")
+    ModuleRegistry((parent, extension))
+    assert extension.key not in dashboard_inventory()
+    assert extension.dashboard_script_url in disabled_dashboard_scripts(frozenset({extension.key}))
+    for broken in (replace(extension, requires_enabled=()),
+                   replace(extension, dashboard_extension_of="missing"),
+                   replace(extension, dashboard_script_url=None),
+                   replace(extension, dashboard_card_id="invented-card")):
+        with pytest.raises(ValueError, match="invalid dashboard extension"):
+            ModuleRegistry((parent, broken))
 
 
 def test_dashboard_slots_reject_alternate_script_spellings_even_when_disabled():

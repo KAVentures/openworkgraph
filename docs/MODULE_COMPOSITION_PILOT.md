@@ -413,3 +413,17 @@ loading are accepted. This covers the migrated local group, not every
 legacy registrar, hosted Gateway or MCP server. Disabled module Python
 code is still imported for route inventory; full import isolation is
 a separate remaining boundary.
+
+## Separately loaded shared-card simulation module
+
+The optional Event Log simulation workbench now owns a separate
+`dashboard/event_log_simulation.js` entrypoint and its static route.
+The manifest explicitly declares it as an extension of the retained
+Event Log card, with an enabled-parent dependency, rather than inventing
+a second card. The server omits its script and API routes together when
+disabled. The workspace passes a fixed host interface (selection getters,
+existing request/DOM helpers and compatible pure calculation helpers);
+the extension performs no requests or mounts at script load. The
+existing scenario UI and pure helper test exports are preserved. Legacy
+comparison/report helpers remain separate and available; there is no
+claim that the entire shared Event Log script is decomposed.

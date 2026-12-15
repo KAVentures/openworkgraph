@@ -22,7 +22,9 @@ CASES = (
 
 def test_simulation_route_ownership():
     expected = {(BASE + "{log_id}/" + path, method) for method, path, _, _ in CASES}
-    assert {(route.path, method) for route in routes.router.routes for method in route.methods} == expected
+    assert {(route.path, method) for route in routes.router.routes for method in route.methods} == (
+        expected | {("/event-log-simulation.js", "GET")}
+    )
     registry = ModuleRegistry()
     registry.claim("event-log-simulation", "server.event_log_simulation_routes", routes.router)
     for path, method in expected:
@@ -98,7 +100,9 @@ with TestClient(app) as client:
         assert response.status_code in (404, 405), (suffix, response.status_code)
     assert client.get("/v1/event-logs", headers=owner).status_code == 200
     assert client.get("/event-log-workspace.js").status_code == 200
+    assert client.get("/event-log-simulation.js").status_code == 404
     html = client.get("/").text
+    assert '<script src="/event-log-simulation.js"></script>' not in html
     assert '"event-log-simulation": false' in html
     assert '"event-log": true' in html
     assert '<script src="/event-log-workspace.js"></script>' in html
@@ -114,3 +118,14 @@ def test_simulation_workbench_mount_is_feature_gated():
     script = (Path(__file__).resolve().parents[1] / "dashboard/event_log_workspace.js").read_text(encoding="utf-8")
     assert script.count("results.appendChild(simulationSection());") == 1
     assert "featureEnabled?.('event-log-simulation')!==false" in script
+
+
+def test_enabled_simulation_extension_serves_javascript():
+    app = FastAPI()
+    app.include_router(routes.router)
+    response = TestClient(app).get("/event-log-simulation.js")
+    assert response.status_code == 200
+    assert "javascript" in response.headers["content-type"]
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert "owgEventLogSimulation" in response.text

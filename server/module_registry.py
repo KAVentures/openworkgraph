@@ -44,6 +44,8 @@ class ModuleManifest:
     auxiliary_static_routes: tuple[str, ...] = ()
     # Other local HTTP surfaces required by this enabled feature.
     requires_enabled: tuple[str, ...] = ()
+    # Optional root-loaded script extending an existing card, not a second card.
+    dashboard_extension_of: str | None = None
 
 
 MANIFESTS = (
@@ -78,10 +80,13 @@ MANIFESTS = (
     ModuleManifest(
         "event-log-simulation", "Event log simulation and scenario analysis",
         ("server.event_log_simulation_routes",),
-        (),
+        ("dashboard/event_log_simulation.js",),
         ("docs/EVENT_LOG_WORKSPACE.md",),
-        ("tests/test_event_log_simulation.py", "tests/test_event_log_simulation_routes.py"),
+        ("tests/test_event_log_simulation.py", "tests/test_event_log_simulation_routes.py",
+         "tests/js/event_log_simulation_module.test.mjs"),
         requires_enabled=("event-log",),
+        dashboard_script_url="/event-log-simulation.js",
+        dashboard_extension_of="event-log",
         local_disable_supported=True,
     ),
     ModuleManifest(
@@ -404,7 +409,18 @@ class ModuleRegistry:
         mounts: set[str] = set()
         for item in manifests:
             card_fields = (item.dashboard_card_id, item.dashboard_panel_id, item.dashboard_script_url)
-            if any(card_fields) and not all(card_fields):
+            if item.dashboard_extension_of is not None:
+                parent = self._manifests.get(item.dashboard_extension_of)
+                if (parent is None or parent is item or not parent.dashboard_card_id
+                        or item.dashboard_extension_of not in item.requires_enabled
+                        or item.dashboard_card_id or item.dashboard_panel_id
+                        or not item.dashboard_script_url or not item.dashboard_assets
+                        or len(item.router_modules) != 1):
+                    raise ValueError("invalid dashboard extension mount")
+                if item.dashboard_script_url in scripts:
+                    raise ValueError("duplicate dashboard module mount")
+                scripts.add(item.dashboard_script_url)
+            elif any(card_fields) and not all(card_fields):
                 raise ValueError("incomplete dashboard module mount")
             if item.dashboard_card_id:
                 if item.dashboard_card_id in mounts or item.dashboard_script_url in scripts:
@@ -420,7 +436,8 @@ class ModuleRegistry:
                     if not path.startswith("/") or path.startswith("/v1/") or any(c in path for c in "{}?#") or path in scripts:
                         raise ValueError("invalid or duplicate auxiliary static route")
                     scripts.add(path)
-            if item.local_disable_supported and item.dashboard_assets and not all(card_fields):
+            if (item.local_disable_supported and item.dashboard_assets and not all(card_fields)
+                    and item.dashboard_extension_of is None):
                 raise ValueError("disableable dashboard module has no complete mount")
         self._declared: dict[str, str] = {}
         for item in manifests:
@@ -565,7 +582,9 @@ def render_index() -> str:
                       "- Dashboard assets: " + (links(item.dashboard_assets) or "not inventoried"),
                       "- Dashboard script: " + (item.dashboard_script_url or "not inventoried"),
                       "- Auxiliary static routes: " + (", ".join(item.auxiliary_static_routes) or "none inventoried"),
-                      "- Dashboard mount: " + (f"{item.dashboard_panel_id}/{item.dashboard_card_id}" if item.dashboard_card_id else "not inventoried"),
+                      "- Dashboard mount: " + (f"{item.dashboard_panel_id}/{item.dashboard_card_id}" if item.dashboard_card_id
+                                                else f"extension of {item.dashboard_extension_of}" if item.dashboard_extension_of
+                                                else "not inventoried"),
                       "- Local startup disable: " + ("supported" if item.local_disable_supported else "not yet supported"),
                       "- Requires enabled modules: " + (", ".join(item.requires_enabled) or "none declared"),
                       "- Documentation: " + links(item.docs),
