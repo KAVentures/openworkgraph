@@ -20,7 +20,7 @@ def test_gateway_manifest_inventory_and_composition():
     root = Path(__file__).resolve().parents[1]
     app = FastAPI()
     registry = GatewayRegistry()
-    assert len(GATEWAY_MODULES) == 10
+    assert len(GATEWAY_MODULES) == 19
     for module in GATEWAY_MODULES:
         assert (root / module.source).is_file()
         registry.include(app, module.key, _router(*module.routes))
@@ -65,7 +65,7 @@ def test_gateway_route_ownership_resolves_intentional_replacements():
     human = expected_route_owners("human")
     assert len(core) == 30
     assert len(enterprise) == 181
-    assert len(human) == 250
+    assert len(human) == 313
     assert core[("POST", "/v1/devices/enroll")] == "core"
     assert enterprise[("POST", "/v1/devices/enroll")] == "identity"
     assert human[("GET", "/v1/devices/join-preview")] == "identity"
@@ -201,3 +201,29 @@ def test_real_gateway_query_authoring_disabled_routes_and_portal(tmp_path):
         assert client.post(base + "/query", json={}).status_code in {404, 405}
         assert client.post(base + "/queries", json={}).status_code == 405
         assert client.get(base + "/queries", params={"parent_revision": 1}).status_code in {401, 503}
+
+
+def test_process_router_extensions_preserve_legacy_order_and_exact_ownership():
+    from gateway.process_collaboration_routes import build_process_router, build_process_extension_routers
+    from gateway.module_registry import _route_counts
+    from gateway.process_collaboration import OrganizationProcessStore
+    from gateway.db import GatewayDB
+
+    store = OrganizationProcessStore(GatewayDB("sqlite:///:memory:"))
+    def human():
+        raise AssertionError("router construction must not authorize requests")
+
+    legacy = build_process_router(store, human)
+    core = build_process_router(store, human, include_extensions=False)
+    extensions = list(build_process_extension_routers(store, human))
+    expected = [module.key for module in GATEWAY_MODULES
+                if "process-collaboration" in module.requires]
+    assert [key for key, _ in extensions] == expected
+    reconstructed = list(core.routes)
+    for key, router in extensions:
+        manifest = next(module for module in GATEWAY_MODULES if module.key == key)
+        from collections import Counter
+        assert _route_counts(router.routes) == Counter(manifest.routes)
+        reconstructed.extend(router.routes)
+    assert [(r.path, r.methods) for r in reconstructed] == [(r.path, r.methods) for r in legacy.routes]
+    assert _route_counts(reconstructed) == _route_counts(legacy.routes)

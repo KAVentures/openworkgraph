@@ -68,7 +68,7 @@ def create_human_enterprise_app(
 
     from shared.lifespan import extend_lifespan
     from .process_collaboration import OrganizationProcessStore
-    from .process_collaboration_routes import build_process_router
+    from .process_collaboration_routes import build_process_router, build_process_extension_routers
     process_store = OrganizationProcessStore(db)
     extend_lifespan(app, startup=process_store.initialize)
     from .process_signin import ProcessSessionStore, build_process_signin_router
@@ -76,7 +76,10 @@ def create_human_enterprise_app(
     extend_lifespan(app,startup=process_sessions.initialize)
     sign_in_router, process_human = build_process_signin_router(app,process_sessions,human_access,app.state.human_principal_dependency)
     registry.include(app, "process-signin", sign_in_router)
-    registry.include(app, "process-collaboration", build_process_router(process_store, process_human))
+    registry.include(app, "process-collaboration", build_process_router(
+        process_store, process_human, include_extensions=False))
+    for key, router in build_process_extension_routers(process_store, process_human):
+        registry.include(app, key, router)
     app.state.organization_process_store = process_store
     from .analysis_publications import AnalysisPublications
     from .analysis_publication_routes import build_router, retention_hooks

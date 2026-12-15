@@ -605,3 +605,19 @@ Existing case permissions, integrity checks, audit records, deletion and
 retention are preserved. No schema or data changes are made. Default-on
 behavior remains; the older complete router builder is retained for
 standalone integrations and tests.
+
+
+### Transitive process collaboration registrars
+
+The initial direct decorator inventory missed nine registrar functions
+called by the process collaboration router. These are now independent
+mandatory router groups with exact route manifests: hierarchy, benefit,
+value measurement, opportunity, dependency, implementation, opportunity
+projects, lineage and procurement. Together they add 63 previously
+uninventoried HTTP method/template pairs (human-enterprise total 313).
+The production factory mounts them in their original order, and the
+compatibility builder retains the full combined router for existing
+callers. Regression tests compare the old and decomposed route sequences,
+including the browser client endpoints. No new disable switches are
+introduced for these stateful groups; stored record access and recovery
+must remain intact.

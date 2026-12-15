@@ -67,7 +67,7 @@ def _response(operation, *args, **kwargs):
         raise HTTPException(409, 'Process revision changed; reload and review the current design') from None
 
 
-def build_process_router(store: OrganizationProcessStore, human) -> APIRouter:
+def build_process_router(store: OrganizationProcessStore, human, *, include_extensions: bool = True) -> APIRouter:
     router = APIRouter()
 
     @router.get('/processes', include_in_schema=False)
@@ -210,22 +210,37 @@ def build_process_router(store: OrganizationProcessStore, human) -> APIRouter:
         return Response(process_bpmn(packet) if format == 'bpmn' else process_document(packet) + '\nOrganization design review: ' + detail['review']['status'] + '\nThis review is not business-policy approval or execution authority.\n',
                         media_type='application/xml' if format == 'bpmn' else 'text/plain', headers=headers)
 
-    from .process_hierarchy_routes import add_routes
-    add_routes(router,store,human,_body,_response)
-    from .process_benefit_routes import add_routes as benefit_routes
-    benefit_routes(router,store,human,_body,_response)
-    from .process_value_measurement_routes import add_routes as value_measurement_routes
-    value_measurement_routes(router,store,human,_body,_response)
-    from .process_opportunity_routes import add_routes as opportunity_routes
-    opportunity_routes(router,store,human,_body,_response)
-    from .process_dependency_routes import add_routes as dependency_routes
-    dependency_routes(router,store,human,_body,_response)
-    from .process_implementation_routes import add_routes as implementation_routes
-    implementation_routes(router,store,human,_body,_response)
-    from .shared_opportunity_project_routes import add_routes as project_routes
-    project_routes(router,store,human,_body,_response)
-    from .process_lineage_routes import add_routes as lineage_routes
-    lineage_routes(router,store,human,_body,_response)
-    from .process_procurement_routes import add_routes as procurement_routes
-    procurement_routes(router,store,human,_body,_response)
+    if include_extensions:
+        for _, register in _extension_registrars():
+            register(router, store, human, _body, _response)
     return router
+
+
+def _extension_registrars():
+    """Explicit first-party registrations, in the historical portal order."""
+    from .process_hierarchy_routes import add_routes as process_hierarchy_routes
+    yield "process-hierarchy", process_hierarchy_routes
+    from .process_benefit_routes import add_routes as process_benefit_routes
+    yield "process-benefit", process_benefit_routes
+    from .process_value_measurement_routes import add_routes as process_value_measurement_routes
+    yield "process-value-measurement", process_value_measurement_routes
+    from .process_opportunity_routes import add_routes as process_opportunity_routes
+    yield "process-opportunity", process_opportunity_routes
+    from .process_dependency_routes import add_routes as process_dependency_routes
+    yield "process-dependency", process_dependency_routes
+    from .process_implementation_routes import add_routes as process_implementation_routes
+    yield "process-implementation", process_implementation_routes
+    from .shared_opportunity_project_routes import add_routes as shared_opportunity_project_routes
+    yield "process-opportunity-projects", shared_opportunity_project_routes
+    from .process_lineage_routes import add_routes as process_lineage_routes
+    yield "process-lineage", process_lineage_routes
+    from .process_procurement_routes import add_routes as process_procurement_routes
+    yield "process-procurement", process_procurement_routes
+
+
+def build_process_extension_routers(store: OrganizationProcessStore, human):
+    """Build independent routers without altering their handler dependencies."""
+    for key, register in _extension_registrars():
+        router = APIRouter()
+        register(router, store, human, _body, _response)
+        yield key, router
