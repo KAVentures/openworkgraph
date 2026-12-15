@@ -169,6 +169,15 @@ def team_task_discovery(
             "patterns": patterns[:limit],
             "no_pattern_does_not_mean_no_repeated_work": True,
         })
+    # Say how representative each team's patterns are; same window, floor and privacy rules.
+    from .team_capture_coverage import team_capture_coverage
+    coverage = {item["team_id"]: item for item in team_capture_coverage(
+        db, organization_id=organization_id, since=window_since, until=window_until,
+        teams=set(eligible), min_contributors=k, weeks=weeks)["teams"]}
+    for item in report["teams"]:
+        found = coverage.get(item["team_id"])
+        if found:
+            item["capture_coverage"] = {"coverage": found["coverage"], "contributing_share": found["contributing_share"]}
     shared = [(key, found) for key, found in teams_per_motif.items() if len(found) >= 2]
     shared.sort(key=lambda item: (-len(item[1]), -len(set(item[0])), item[0]))
     report["cross_team_patterns"] = [

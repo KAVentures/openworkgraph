@@ -225,6 +225,23 @@ with TestClient(app) as client:
     assert client.get(state_path,params=params,headers=bearer).json()['source_state_verified'] is True
     assert len(calls)==count+4
     from server.ai_access import set_ai_access
+    from shared.history_policy import bump_history_generation
+    from unittest.mock import patch
+    for change in (
+        lambda: set_ai_history_access(mode='off'),
+        lambda: bump_history_generation(reason='history_deleted'),
+        lambda: set_ai_access(False),
+    ):
+        def finish_after_access_change(*args, **kwargs):
+            change()
+            return receipt
+
+        with patch('server.process_source_rule_checks.current_source_state_receipt',
+                   side_effect=finish_after_access_change):
+            response=client.get(state_path,params=params,headers=bearer)
+        assert response.status_code==403 and 'provider_reported_state' not in response.text
+        set_ai_history_access(mode='all_saved')
+        set_ai_access(True)
     set_ai_access(False)
     assert client.get(state_path,params=params,headers=bearer).status_code==403
     assert len(calls)==count+4

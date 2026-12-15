@@ -59,10 +59,14 @@ class Mapping(Strict):
     event_time: FIELD
     change_time: FIELD
     resource: FIELD | None = None
+    # Optional boolean field the source sets on records it has deleted. Such records are never ingested; they are
+    # counted. Events retained by earlier windows are not removed.
+    deleted_flag: FIELD | None = None
 
     @model_validator(mode="after")
     def distinct(self):
-        names = [self.event_id,self.case_id,self.activity,self.event_time,self.change_time,self.resource]
+        names = [self.event_id,self.case_id,self.activity,self.event_time,self.change_time,self.resource,
+                 self.deleted_flag]
         # An immutable source may explicitly use event time as change time.
         if self.event_time == self.change_time:
             names.remove(self.change_time)
@@ -521,6 +525,7 @@ def _extract(p,since,until,client_factory):
     total_bytes=0
     received=0
     duplicates=0
+    deleted=set()
     deadline=time.monotonic()+MAX_SECONDS
     with client_factory(timeout=10,follow_redirects=False,trust_env=False) as client:
         for page in range(1,MAX_PAGES+1):
@@ -563,8 +568,19 @@ def _extract(p,since,until,client_factory):
             received+=len(body["records"])
             if received>MAX_ROWS:
                 raise FeedError("provider_row_budget_exceeded")
+            flag=p["config"]["mapping"].get("deleted_flag")
             for record in body["records"]:
+                if flag and isinstance(record,dict) and flag in record:
+                    if not isinstance(record[flag],bool):
+                        raise FeedError("invalid_source_deletion_flag",422)
+                    if record[flag]:
+                        key=_key(p,"event",_text(record.get(p["config"]["mapping"]["event_id"]),200))
+                        deleted.add(key)
+                        rows.pop(key,None)
+                        continue
                 row=_project(record,p,since,until)
+                if row[0] in deleted:
+                    continue
                 if row[0] in rows:
                     if rows[row[0]]!=row:
                         raise FeedError("conflicting_source_event_identity",422)
@@ -572,7 +588,11 @@ def _extract(p,since,until,client_factory):
                 rows[row[0]]=row
             cursor=body["next_cursor"]
             if cursor is None:
-                return list(rows.values()),{"pages":page,"records_received":received,"duplicate_records_in_window":duplicates}
+                counts={"pages":page,"records_received":received,"duplicate_records_in_window":duplicates}
+                if p["config"]["mapping"].get("deleted_flag"):
+                    counts.update(source_deletions_in_window=len(deleted),
+                                  previously_retained_events_not_removed=True)
+                return list(rows.values()),counts
             if (not isinstance(cursor,str) or not 1<=len(cursor)<=1024
                     or any(ord(c)<33 or ord(c)>126 for c in cursor) or cursor in seen):
                 raise FeedError("invalid_or_repeated_provider_cursor",502)
