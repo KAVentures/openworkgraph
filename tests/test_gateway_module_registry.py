@@ -20,7 +20,7 @@ def test_gateway_manifest_inventory_and_composition():
     root = Path(__file__).resolve().parents[1]
     app = FastAPI()
     registry = GatewayRegistry()
-    assert len(GATEWAY_MODULES) == 19
+    assert len(GATEWAY_MODULES) == 20
     for module in GATEWAY_MODULES:
         assert (root / module.source).is_file()
         registry.include(app, module.key, _router(*module.routes))
@@ -217,7 +217,8 @@ def test_process_router_extensions_preserve_legacy_order_and_exact_ownership():
     core = build_process_router(store, human, include_extensions=False)
     extensions = list(build_process_extension_routers(store, human))
     expected = [module.key for module in GATEWAY_MODULES
-                if "process-collaboration" in module.requires]
+                if "process-collaboration" in module.requires
+                and module.key != "process-portfolio-reporting"]
     assert [key for key, _ in extensions] == expected
     reconstructed = list(core.routes)
     for key, router in extensions:
@@ -227,3 +228,36 @@ def test_process_router_extensions_preserve_legacy_order_and_exact_ownership():
         reconstructed.extend(router.routes)
     assert [(r.path, r.methods) for r in reconstructed] == [(r.path, r.methods) for r in legacy.routes]
     assert _route_counts(reconstructed) == _route_counts(legacy.routes)
+
+
+def test_process_portfolio_reporting_is_independent_of_saved_processes():
+    from gateway.module_registry import parse_disabled_human_modules
+    from gateway.route_inventory import expected_route_owners
+
+    disabled = parse_disabled_human_modules("process-portfolio-reporting")
+    full = expected_route_owners("human")
+    reduced = expected_route_owners("human", disabled=disabled)
+    assert len(full) - len(reduced) == 2
+    assert reduced == {route: owner for route, owner in full.items() if owner not in disabled}
+    for suffix in ("", "/{workflow_id}", "/{workflow_id}/export"):
+        assert ("GET", "/v1/human/processes" + suffix) in reduced
+    assert ("POST", "/v1/human/processes/{workflow_id}/forget") in reduced
+
+
+def test_real_gateway_process_portfolio_reporting_disabled(tmp_path):
+    from fastapi.testclient import TestClient
+    from gateway.human_enterprise_app import create_human_enterprise_app
+    from gateway.settings import GatewaySettings
+
+    settings = GatewaySettings(database_url="sqlite:///" + str(tmp_path / "gateway.db"),
+                               admin_token="test-admin", enrollment_token="test-enroll")
+    app = create_human_enterprise_app(settings=settings,
+        disabled_modules=frozenset({"process-portfolio-reporting"}))
+    assert "process-portfolio-reporting" not in app.state.gateway_module_registry.mounted
+    assert "process-collaboration" in app.state.gateway_module_registry.mounted
+    with TestClient(app) as client:
+        assert client.get("/v1/capabilities").json()["human_access"]["process_collaboration"]["portfolio_reporting_enabled"] is False
+        assert '"portfolio_reporting_enabled": false' in client.get("/processes").text
+        assert client.get("/v1/human/process-readiness").status_code == 404
+        assert client.get("/v1/human/process-opportunities").status_code == 404
+        assert client.get("/v1/human/processes").status_code in {401, 503}

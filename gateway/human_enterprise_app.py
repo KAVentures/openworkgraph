@@ -38,6 +38,7 @@ def create_human_enterprise_app(
                 if disabled_modules is None else validate_disabled_human_modules(disabled_modules))
     comparison_enabled = "analysis-revision-comparison" not in disabled
     query_authoring_enabled = "analysis-case-query-authoring" not in disabled
+    process_reporting_enabled = "process-portfolio-reporting" not in disabled
     settings = settings or GatewaySettings.from_env()
     hardening = hardening or HardeningSettings.from_env()
     human_access = human_access or HumanAccessSettings.from_env()
@@ -68,7 +69,9 @@ def create_human_enterprise_app(
 
     from shared.lifespan import extend_lifespan
     from .process_collaboration import OrganizationProcessStore
-    from .process_collaboration_routes import build_process_router, build_process_extension_routers
+    from .process_collaboration_routes import (
+        build_process_router, build_process_extension_routers, build_process_reporting_router,
+    )
     process_store = OrganizationProcessStore(db)
     extend_lifespan(app, startup=process_store.initialize)
     from .process_signin import ProcessSessionStore, build_process_signin_router
@@ -77,7 +80,11 @@ def create_human_enterprise_app(
     sign_in_router, process_human = build_process_signin_router(app,process_sessions,human_access,app.state.human_principal_dependency)
     registry.include(app, "process-signin", sign_in_router)
     registry.include(app, "process-collaboration", build_process_router(
-        process_store, process_human, include_extensions=False))
+        process_store, process_human, include_extensions=False, include_reporting=False,
+        reporting_enabled=process_reporting_enabled))
+    if process_reporting_enabled:
+        registry.include(app, "process-portfolio-reporting",
+                         build_process_reporting_router(process_store, process_human))
     for key, router in build_process_extension_routers(process_store, process_human):
         registry.include(app, key, router)
     app.state.organization_process_store = process_store
@@ -138,6 +145,7 @@ def create_human_enterprise_app(
                 "retention_cleanup_interval_seconds": 60,
             },
             "process_collaboration": {
+                "portfolio_reporting_enabled": process_reporting_enabled,
                 "explicit_group_scopes_required": True,
                 "personal_evidence_published_automatically": False,
                 "independent_revision_review": True,

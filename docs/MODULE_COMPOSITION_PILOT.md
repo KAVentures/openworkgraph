@@ -621,3 +621,17 @@ callers. Regression tests compare the old and decomposed route sequences,
 including the browser client endpoints. No new disable switches are
 introduced for these stateful groups; stored record access and recovery
 must remain intact.
+
+
+### Optional process portfolio reports
+
+The human Gateway can also disable `process-portfolio-reporting`, the two
+read-only organization reports for design readiness and improvement
+scenarios. This module has its own source file, router and manifest;
+its two existing handlers still use the same permission-checked store
+methods. The process portal renders the matching sections only when the
+module is enabled and guards their fetch/export callbacks. All process
+records, review, archive, forget, export, hierarchy, benefit and other
+stateful recovery surfaces remain mounted. This is a startup-only switch,
+not a user authorization control. The original combined router builder
+continues to include both reports by default.

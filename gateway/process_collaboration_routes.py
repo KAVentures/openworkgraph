@@ -67,13 +67,14 @@ def _response(operation, *args, **kwargs):
         raise HTTPException(409, 'Process revision changed; reload and review the current design') from None
 
 
-def build_process_router(store: OrganizationProcessStore, human, *, include_extensions: bool = True) -> APIRouter:
+def build_process_router(store: OrganizationProcessStore, human, *, include_extensions: bool = True,
+                         include_reporting: bool = True, reporting_enabled: bool = True) -> APIRouter:
     router = APIRouter()
 
     @router.get('/processes', include_in_schema=False)
     def portal():
         from .html_pages import render_page
-        return render_page('processes.html', config={})
+        return render_page('processes.html', config={'portfolio_reporting_enabled':reporting_enabled})
 
     @router.get('/process-graph.js', include_in_schema=False)
     def graph_script():
@@ -99,16 +100,9 @@ def build_process_router(store: OrganizationProcessStore, human, *, include_exte
                   include_archived: bool = False, p=Depends(human)):
         return _response(store.inventory, p, after=after, limit=limit, include_archived=include_archived)
 
-    @router.get('/v1/human/process-readiness')
-    def readiness(after: str = Query(default='',max_length=80),limit: int = Query(default=20,ge=1,le=100),
-                  owner_actor_id: str = Query(default='',max_length=512),
-                  include_archived: bool = False,p=Depends(human)):
-        return _response(store.readiness_report,p,after=after,limit=limit,
-                         owner_actor_id=owner_actor_id,include_archived=include_archived)
-
-    @router.get('/v1/human/process-opportunities')
-    def opportunities(currency: str = Query(default='USD',pattern='^(USD|EUR|GBP|SEK)$'),p=Depends(human)):
-        return _response(store.opportunity_report,p,currency=currency)
+    if include_reporting:
+        from .process_portfolio_routes import add_routes as report_routes
+        report_routes(router, store, human, _response)
 
     @router.post('/v1/human/processes')
     async def publish(request: Request, p=Depends(human)):
@@ -244,3 +238,8 @@ def build_process_extension_routers(store: OrganizationProcessStore, human):
         router = APIRouter()
         register(router, store, human, _body, _response)
         yield key, router
+
+
+def build_process_reporting_router(store: OrganizationProcessStore, human):
+    from .process_portfolio_routes import build_router
+    return build_router(store, human, _response)

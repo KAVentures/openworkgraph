@@ -98,8 +98,6 @@ GATEWAY_MODULES = (
         ("GET", "/process-rule-editor.js"),
         ("GET", "/process-decision-editor.js"),
         ("GET", "/v1/human/processes"),
-        ("GET", "/v1/human/process-readiness"),
-        ("GET", "/v1/human/process-opportunities"),
         ("POST", "/v1/human/processes"),
         ("GET", "/v1/human/processes/{workflow_id}"),
         ("POST", "/v1/human/processes/{workflow_id}"),
@@ -113,6 +111,10 @@ GATEWAY_MODULES = (
         ("POST", "/v1/human/processes/{workflow_id}/shadow-review"),
         ("GET", "/v1/human/processes/{workflow_id}/export"),
     ), ("process-signin",)),
+    GatewayModule("process-portfolio-reporting", "gateway/process_portfolio_routes.py", (
+        ("GET", "/v1/human/process-readiness"),
+        ("GET", "/v1/human/process-opportunities"),
+    ), ("process-collaboration",), startup_disable_supported=True),
     GatewayModule("process-hierarchy", "gateway/process_hierarchy_routes.py", (
         ("GET", "/process-hierarchy-client.js"),
         ("GET", "/v1/human/process-hierarchies"),
