@@ -425,3 +425,17 @@ existing local authorization, reviewed checkpoints and recovery controls.
 Neither is independently disableable. Successful inventoried API calls
 may contribute to the existing opt-in local aggregate counters; no new
 capture, permissions or remote telemetry are introduced.
+
+## Separately loaded shared-card simulation module
+
+The optional Event Log simulation workbench now owns a separate
+`dashboard/event_log_simulation.js` entrypoint and its static route.
+The manifest explicitly declares it as an extension of the retained
+Event Log card, with an enabled-parent dependency, rather than inventing
+a second card. The server omits its script and API routes together when
+disabled. The workspace passes a fixed host interface (selection getters,
+existing request/DOM helpers and compatible pure calculation helpers);
+the extension performs no requests or mounts at script load. The
+existing scenario UI and pure helper test exports are preserved. Legacy
+comparison/report helpers remain separate and available; there is no
+claim that the entire shared Event Log script is decomposed.
