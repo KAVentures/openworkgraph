@@ -170,6 +170,8 @@ def prepare(snapshot,mapping,*,job_id,grant_id,publication_revision,batch_id,dom
 
 
 def read_input(path):
+    if os.name != "posix":
+        raise ValueError("private crosswalk files require POSIX permissions")
     # Avoid following symlinks; inspect the opened descriptor rather than
     # a path that could have changed since validation.
     fd=os.open(path,os.O_RDONLY|getattr(os,"O_NOFOLLOW",0))
@@ -187,6 +189,8 @@ def read_input(path):
 
 
 def write_output(path,value):
+    if os.name != "posix":
+        raise ValueError("private crosswalk files require POSIX permissions")
     data=value.model_dump_json().encode()
     if len(data)>MAX_BYTES:
         raise ValueError("crosswalk artifact exceeds byte limit")
