@@ -18,6 +18,7 @@ from .process_agent_starter import MAX_REQUEST_BYTES as MAX_STARTER_BYTES, Agent
 from .agent_plan_preflight import MAX_BYTES as MAX_PREFLIGHT_BYTES, AgentPreflightError, preflight_agent_plan
 from .local_auth import dashboard_session_valid
 from .ai_context import redact_contextually
+from shared import external_ai_proposal
 from .secure_app import app
 from .record_graph import record_graph
 from .business_case_context import observed_business_case_context
@@ -441,11 +442,13 @@ def get_record_state_receipt(resource_ref: str, source_type: str, confirm_source
     import os
     from datetime import datetime,timezone
     from .ai_access import ai_access_enabled
-    from shared.history_policy import active_ai_history_access
+    from shared.history_policy import ai_history_snapshot
     from shared.capture_control import read_state
     if not ai_access_enabled():
         raise HTTPException(status_code=403,detail='AI access is off')
-    lease=active_ai_history_access();mode=lease.get('mode');window={}
+    lease, generation = ai_history_snapshot()
+    mode = lease.get('mode')
+    window = {}
     if mode!='all_saved':
         if mode=='selected_range':
             window={'since':lease.get('since'),'until':lease.get('until')}
@@ -458,7 +461,13 @@ def get_record_state_receipt(resource_ref: str, source_type: str, confirm_source
             window={key:stamp.astimezone(timezone.utc).isoformat() for key,stamp in zip(window,stamps)}
         except (ValueError,TypeError,OverflowError):
             raise HTTPException(status_code=403,detail='No valid permitted evidence window is available') from None
-    return JSONResponse(current_source_state_receipt(selection,evidence_window=window),headers={'Cache-Control':'no-store'})
+    response = JSONResponse(
+        current_source_state_receipt(selection, evidence_window=window),
+        headers={"Cache-Control": "no-store"},
+    )
+    if not ai_access_enabled() or ai_history_snapshot() != (lease, generation):
+        raise HTTPException(status_code=403, detail="History access changed during the source read")
+    return response
 
 
 @app.get("/v1/record-graph/operation-receipt")
@@ -677,6 +686,17 @@ def export_workflow_evidence(
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("WORKFLOW_EVIDENCE.json", json_bytes)
         zf.writestr("DRAFT_WITH_YOUR_AI.md", _guide(payload, mode).encode("utf-8"))
+        # The proposal contract pins this exact export so a returned AI proposal
+        # can be structurally reviewed with /v1/workflow-evidence/proposal-review.
+        try:
+            proposal_request = external_ai_proposal.prepare(payload)
+        except (ValueError, TypeError, KeyError):
+            proposal_request = None  # e.g. no selected runs: nothing to cite
+        if proposal_request is not None:
+            zf.writestr(
+                "PROPOSAL_REQUEST.json",
+                (json.dumps(proposal_request, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
+            )
         zf.writestr(
             "README.txt",
             (
@@ -685,6 +705,7 @@ def export_workflow_evidence(
                 "This archive is evidence for an external AI or human to review.\n"
                 "OpenWorkGraph did not generate an executable skill.\n"
                 "Start with DRAFT_WITH_YOUR_AI.md, then provide WORKFLOW_EVIDENCE.json to your AI.\n"
+                "For a structured proposal, also give it PROPOSAL_REQUEST.json.\n"
             ).encode("utf-8"),
         )
     return Response(
@@ -695,6 +716,29 @@ def export_workflow_evidence(
             "Cache-Control": "no-store",
         },
     )
+
+
+PROPOSAL_REVIEW_MAX_BYTES = 16 * 1024 * 1024
+
+
+@app.post("/v1/workflow-evidence/proposal-review")
+async def review_external_ai_proposal(request: Request):
+    """Structurally review an external AI proposal against its pinned evidence export.
+
+    Body: ``{"evidence": <WORKFLOW_EVIDENCE.json>, "evidence_sha256": str, "proposal": {...}}``.
+    Validates schema and citation membership only; nothing is stored or executed.
+    """
+    _require_process_log_dashboard(request)
+    from starlette.concurrency import run_in_threadpool
+    body = await _process_json(request, maximum=PROPOSAL_REVIEW_MAX_BYTES)
+    if set(body) != {"evidence", "evidence_sha256", "proposal"}:
+        raise HTTPException(422, "body must contain exactly evidence, evidence_sha256 and proposal")
+    try:
+        result = await run_in_threadpool(
+            external_ai_proposal.review, body["evidence"], body["evidence_sha256"], body["proposal"])
+    except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
+        raise HTTPException(422, f"proposal review refused: {exc}") from None
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 __all__ = [
@@ -710,15 +754,58 @@ from .local_process_catalog import knowledge as _knowledge, catalog as _catalog
 
 
 @app.get("/v1/workflow-knowledge")
-def get_workflow_knowledge(workflow_id: str = "", limit: int = 50, after: str | None = None) -> dict[str, Any]:
+def get_workflow_knowledge(workflow_id: str = "", limit: int = 50, include_changes: bool = False,
+                           include_freshness: bool = False, after: str | None = None) -> dict[str, Any]:
     if after is None:
-        return _knowledge.list("local", workflow_id, limit)
+        result = _knowledge.list("local", workflow_id, limit)
+        if include_changes and workflow_id:
+            result["changes"] = _knowledge.changes("local", workflow_id)
+        if include_freshness and workflow_id and result["workflows"]:
+            result["freshness"] = _local_freshness(result["workflows"][0])
+        return result
+    if include_changes or include_freshness:
+        raise HTTPException(422, "Revision changes and freshness require an exact workflow read, not discovery")
     if workflow_id or (after and not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", after)) or not 1 <= limit <= 100:
         raise HTTPException(422, "Invalid knowledge page cursor, limit or exact-ID combination")
     page = _knowledge.page("local", after=after, limit=limit)
     return {"format": "openworkgraph.workflow-knowledge.v1", **page,
             "returned": len(page["workflows"]), "knowledge_is_observed_evidence": False,
             "knowledge_is_execution_authorization": False}
+
+
+def _local_freshness(record: dict[str, Any]) -> dict[str, Any]:
+    """Freshness over local evidence the AI may currently read: today, or the saved-history range granted."""
+    from datetime import datetime
+    from shared.history_policy import active_ai_history_access
+    from shared.knowledge_freshness import MAX_ROWS, assess, cited_refs, parse
+    from .db import connect
+    access = active_ai_history_access()
+    mode = str(access.get("mode") or "off")
+    if mode == "all_saved":
+        floor, until = None, None
+    elif mode == "selected_range":
+        floor, until = access.get("since"), access.get("until")
+    else:
+        floor = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        until = None
+    refs, saved = cited_refs(record), parse(record.get("saved_at"))
+    cited, after = [], []
+    if refs and saved:
+        with connect() as conn:
+            marks = ",".join("?" * len(refs))
+            cited = conn.execute(f"SELECT app, session_id, observed_at FROM events WHERE event_id IN ({marks})",
+                                 refs).fetchall()
+            sql = "SELECT app, session_id, observed_at FROM events WHERE observed_at >= ?"
+            params: list[Any] = [saved.date().isoformat()]
+            if until:
+                sql += " AND observed_at <= ?"
+                params.append(str(until))
+            after = conn.execute(sql + " ORDER BY observed_at LIMIT ?", [*params, MAX_ROWS + 1]).fetchall()
+        if until:
+            cited = [row for row in cited if str(row[2]) <= str(until)]
+    out = assess(record, cited=cited, after=list(after), readable_since=floor)
+    out["ai_history_access_mode"] = mode
+    return out
 
 
 @app.post("/v1/workflow-knowledge")
@@ -780,6 +867,82 @@ async def _process_json(request: Request, *, maximum: int = 128 * 1024) -> dict[
     if not isinstance(value, dict):
         raise HTTPException(status_code=422, detail='process JSON object required')
     return value
+
+
+@app.get("/v1/workflow-evidence/event-log/source")
+def observed_execution_log_source(request: Request, log_id: str = Query(pattern=r"^log_[a-f0-9]{16}$")):
+    _require_process_log_dashboard(request)
+    from . import observed_execution_log as snapshots
+    from .event_log_workspace import EventLogWorkspaceError
+    try:
+        return JSONResponse(snapshots.source(log_id), headers={"Cache-Control": "no-store"})
+    except (snapshots.SnapshotError, EventLogWorkspaceError) as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.post("/v1/workflow-evidence/event-log/observations")
+async def observed_execution_log_observations(request: Request):
+    _require_process_log_dashboard(request)
+    from starlette.concurrency import run_in_threadpool
+    from . import observed_execution_log as snapshots
+    from .event_log_workspace import EventLogWorkspaceError
+    spec = await _process_json(request, maximum=8 * 1024)
+    try:
+        result = await run_in_threadpool(snapshots.inspect_observations, spec)
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+    except (snapshots.SnapshotError, EventLogWorkspaceError) as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.post("/v1/workflow-evidence/event-log/recheck")
+async def observed_execution_log_recheck(request: Request):
+    _require_process_log_dashboard(request)
+    from starlette.concurrency import run_in_threadpool
+    from . import observed_execution_log as snapshots
+    from .event_log_workspace import EventLogWorkspaceError
+    spec = await _process_json(request, maximum=1024)
+    if set(spec) != {"log_id"} or not isinstance(spec["log_id"], str) or not re.fullmatch(r"log_[a-f0-9]{16}", spec["log_id"]):
+        raise HTTPException(422, "Select the exact retained snapshot log")
+    try:
+        result = await run_in_threadpool(snapshots.recheck, spec["log_id"])
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+    except (snapshots.SnapshotError, EventLogWorkspaceError) as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.post("/v1/workflow-evidence/event-log/preview")
+async def preview_observed_execution_log(request: Request):
+    """Preview an explicit local snapshot; no data is retained."""
+    _require_process_log_dashboard(request)
+    from starlette.concurrency import run_in_threadpool
+    from . import observed_execution_log as snapshots
+    spec = await _process_json(request, maximum=8 * 1024)
+    try:
+        result = await run_in_threadpool(snapshots.preview, spec)
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+    except (snapshots.SnapshotError, WorkflowEvidenceError) as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.post("/v1/workflow-evidence/event-log/create")
+async def create_observed_execution_log(request: Request):
+    """Store the exact reviewed structural snapshot in the local workspace."""
+    _require_process_log_dashboard(request)
+    if request.headers.get("x-owg-local-storage-confirmed") != "true":
+        raise HTTPException(403, "Explicit confirmation to store an independent local event log is required")
+    from starlette.concurrency import run_in_threadpool
+    from . import observed_execution_log as snapshots
+    from .event_log_workspace import EventLogWorkspaceError
+    body = await _process_json(request, maximum=8 * 1024)
+    if set(body) != {"selection", "expected_sha256", "name"}:
+        raise HTTPException(422, "Send selection, reviewed snapshot digest and name")
+    try:
+        result = await run_in_threadpool(
+            snapshots.create, body["selection"], expected_sha256=body["expected_sha256"], name=body["name"]
+        )
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+    except (snapshots.SnapshotError, WorkflowEvidenceError, EventLogWorkspaceError) as exc:
+        raise HTTPException(422, str(exc)) from None
 
 
 def _catalog_record(workflow_id: str, revision: int | None = None):

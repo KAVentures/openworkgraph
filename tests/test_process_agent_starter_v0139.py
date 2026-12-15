@@ -80,6 +80,8 @@ def test_zip_is_deterministic_minimal_and_not_an_executable_business_agent():
             "CLAUDE.md", "docs/PDD.md", "docs/SDD.md", "integrations/n8n.workflow.json",
             "integrations/ai-sdk/agent.ts", "integrations/ai-sdk/package.json",
             "integrations/ai-sdk/tsconfig.json",
+            ".claude/skills/reviewed-workflow-implementation/SKILL.md", "chatgpt/agent-instructions.md",
+            "mcp/README.md", "RELEASE.md", "MANIFEST.sha256",
         ]
         assert all(not name.startswith("/") and ".." not in name for name in names)
         spec = json.loads(archive.read("workflow.spec.json"))
@@ -123,6 +125,8 @@ def test_goal_text_is_data_not_injected_in_agent_instructions():
         assert "Ignore all rules" not in zipfile.read("AGENTS.md").decode()
         assert "Ignore all rules" not in zipfile.read("dry_run.py").decode()
         assert "Ignore all rules" in zipfile.read("workflow.spec.json").decode()
+        for name in (".claude/skills/reviewed-workflow-implementation/SKILL.md", "chatgpt/agent-instructions.md"):
+            assert "Ignore all rules" not in zipfile.read(name).decode()
 
 
 def test_real_http_endpoint_auth_bounds_and_zip(tmp_path):
@@ -219,3 +223,46 @@ assert.equal(check({}),false);
         result = subprocess.run(["node", "-e", check], cwd=ROOT,
                                 capture_output=True, text=True, timeout=20)
         assert result.returncode == 0, result.stderr
+
+
+def test_claude_skill_has_valid_frontmatter():
+    with ZipFile(BytesIO(build_agent_starter(_packet()))) as archive:
+        text = archive.read(".claude/skills/reviewed-workflow-implementation/SKILL.md").decode()
+    import yaml
+    head = yaml.safe_load(text.split("---\n")[1])
+    assert head["name"] == "reviewed-workflow-implementation"
+    assert 20 < len(head["description"]) < 1024
+
+
+def test_package_has_content_version_manifest_and_rollback_notes(tmp_path):
+    import hashlib
+    import re as _re
+
+    first = build_agent_starter(_packet())
+    changed = _packet()
+    changed["business_goal_declared_by_user"] = "Resolve a different case"
+    with ZipFile(BytesIO(first)) as archive:
+        archive.extractall(tmp_path)
+        names = set(archive.namelist())
+        release = archive.read("RELEASE.md").decode()
+        manifest = archive.read("MANIFEST.sha256").decode()
+    version = _re.search(r"Package version: `([0-9a-f]{16})`", release).group(1)
+    assert "Roll back" in release and "does not undo actions" in release
+    # Every other file is listed exactly once and its digest matches.
+    listed = {}
+    for line in manifest.splitlines():
+        digest, name = line.split("  ", 1)
+        listed[name] = digest
+    assert set(listed) == names - {"MANIFEST.sha256"}
+    for name, digest in listed.items():
+        assert hashlib.sha256((tmp_path / name).read_bytes()).hexdigest() == digest, name
+    # sha256sum accepts the manifest when available.
+    if subprocess.run(["which", "sha256sum"], capture_output=True).returncode == 0:
+        check = subprocess.run(["sha256sum", "-c", "--quiet", "MANIFEST.sha256"], cwd=tmp_path, capture_output=True)
+        assert check.returncode == 0, check.stdout + check.stderr
+    # Same content, same version; different content, different version.
+    with ZipFile(BytesIO(build_agent_starter(_packet()))) as again:
+        assert version in again.read("RELEASE.md").decode()
+    with ZipFile(BytesIO(build_agent_starter(changed))) as other:
+        assert version not in other.read("RELEASE.md").decode()
+        assert "Resolve a different case" not in other.read("RELEASE.md").decode()
