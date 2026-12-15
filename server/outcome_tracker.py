@@ -307,8 +307,19 @@ def _refresh_memory(run_keys: set[str]) -> None:
 
 # ------------------------------------------------------------------ reading
 
-def delivery_outcomes_by_key(run_keys: Iterable[str]) -> dict[str, dict[str, Any]]:
-    keys = sorted({str(k) for k in run_keys if k})
+def delivery_outcomes_by_key(
+    run_keys: Iterable[str], *,
+    observed_at_by_key: dict[str, set[str]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Aggregate retained outcomes; optionally restrict registration evidence.
+
+    Scoped callers supply exact normalized UTC instants from their already
+    authorized run rows. Registration time is not an event identifier, and
+    the current retained CI/PR status is not a historical status snapshot.
+    An empty scope is not permission to read all watches.
+    """
+    keys = sorted({str(k) for k in run_keys if k
+                   and (observed_at_by_key is None or observed_at_by_key.get(str(k)))})
     if not keys:
         return {}
     out: dict[str, dict[str, Any]] = {}
@@ -318,9 +329,15 @@ def delivery_outcomes_by_key(run_keys: Iterable[str]) -> dict[str, dict[str, Any
             for offset in range(0, len(keys), 500):
                 chunk = keys[offset:offset + 500]
                 rows = conn.execute(
-                    f"SELECT run_key, state, ci FROM outcome_watch WHERE run_key IN ({','.join('?' for _ in chunk)})", tuple(chunk)
+                    f"SELECT run_key, state, ci, created_at FROM outcome_watch WHERE run_key IN ({','.join('?' for _ in chunk)})", tuple(chunk)
                 ).fetchall()
-                for rkey, state, ci in rows:
+                for rkey, state, ci, created_at in rows:
+                    if observed_at_by_key is not None:
+                        from .recent_resource_references import _exact_utc
+
+                        instant = _exact_utc(created_at)
+                        if instant is None or instant not in observed_at_by_key.get(rkey, set()):
+                            continue
                     item = out.setdefault(rkey, {"prs": 0, "merged": 0, "closed_unmerged": 0, "open": 0, "unknown": 0, "ci": "none"})
                     item["prs"] += 1
                     item[{"merged": "merged", "closed": "closed_unmerged", "open": "open"}.get(state, "unknown")] += 1
@@ -332,11 +349,19 @@ def delivery_outcomes_by_key(run_keys: Iterable[str]) -> dict[str, dict[str, Any
     return out
 
 
-def delivery_outcomes(materials: Iterable[str]) -> dict[str, dict[str, Any]]:
-    """Outcomes keyed by run material (``agent|actor|native_run``)."""
+def delivery_outcomes(
+    materials: Iterable[str], *,
+    observed_at_by_material: dict[str, set[str]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Outcomes keyed by run material (``agent|actor|native_run``).
+
+    When a caller has bounded evidence access, only aggregate watches whose
+    registration timestamp is represented in that run's authorized rows.
+    """
     from .run_memory import _key, run_key
 
-    materials = [m for m in materials if m]
+    materials = [m for m in materials if m
+                 and (observed_at_by_material is None or observed_at_by_material.get(m))]
     if not materials:
         return {}
     try:
@@ -348,7 +373,12 @@ def delivery_outcomes(materials: Iterable[str]) -> dict[str, dict[str, Any]]:
     except Exception:
         return {}
     by_key = {run_key(m, key=key): m for m in materials}
-    return {by_key[k]: v for k, v in delivery_outcomes_by_key(by_key).items()}
+    if observed_at_by_material is None:
+        outcomes = delivery_outcomes_by_key(by_key)
+    else:
+        scope = {rkey: observed_at_by_material[material] for rkey, material in by_key.items()}
+        outcomes = delivery_outcomes_by_key(by_key, observed_at_by_key=scope)
+    return {by_key[k]: v for k, v in outcomes.items()}
 
 
 # ------------------------------------------------------------------ forgetting
