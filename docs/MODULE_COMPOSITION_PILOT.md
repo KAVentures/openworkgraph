@@ -453,3 +453,18 @@ previous startup fallback. An exception in one shared observer callback
 is reported without preventing the remaining callbacks from running.
 This is lifecycle coordination, not independent static route ownership,
 a new permission boundary, or a full removal of DOM coupling.
+
+
+## Required dashboard-only ownership
+
+The process catalog, reviewed workflow groupings, agent preflight and
+reviewed open work dependencies cards now have explicit dashboard-only
+manifests. Their scripts are emitted from named root-page slots, registered
+once through the central lifecycle registry, and checked for presence at
+startup. These manifests cannot declare routers, MCP tools or independent
+disable support. Existing API registrars, owner checks, saved review
+recovery and cross-card exports remain unchanged. The optional aggregate
+card interaction counter uses the fixed manifest keys; no additional work
+content is collected. This is deliberately separate from full backend
+module ownership. Helper globals and the remaining cross-card contracts
+still need explicit dependency migration.
