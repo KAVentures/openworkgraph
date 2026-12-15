@@ -36,6 +36,11 @@ const path=require('node:path');
    const fixture=JSON.parse(portable.stdout),handoff=page.locator('#owgAiOpportunityHandoff');
    await handoff.locator(':scope > summary').click();
    await require('./implementation_delivery_study.cjs').exercise(page);
+   // The delivery study intentionally leaves a fresh packet and returned proposal
+   // installed in the ordinary editor. Clear both through its real input events
+   // before asserting the independent first-workflow initial state.
+   await handoff.getByLabel('Original workflow evidence JSON files (ordered as in the portable packet)',{exact:true}).setInputFiles([]);
+   await handoff.getByLabel('External AI proposal JSON',{exact:true}).setInputFiles([]);
    const firstWorkflow=handoff.locator('#owgFirstWorkflowGuide');
    await firstWorkflow.getByText('1. Select work to understand',{exact:true}).waitFor();
    const firstPicker=handoff.locator('#owgImplementationEvidencePicker');
