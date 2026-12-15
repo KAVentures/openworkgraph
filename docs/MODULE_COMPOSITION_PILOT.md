@@ -706,3 +706,17 @@ retain the historical combined surface. The prefixed Jira router retains
 its router-level authorization dependency. Disconnect, deletion, grant
 revocation and OAuth callback routes remain mandatory. No usage counters
 or optional disable labels are added for these groups.
+
+
+### Explicit workflow evidence and Discovery Mode routers
+
+Workflow evidence no longer registers against an imported secure application.
+Its original direct handlers are exposed as two ordered router slices around
+the existing policy-window router. A compatibility aggregate preserves the
+old sequence for standalone callers. Discovery Mode similarly exposes an
+explicit router and an idempotent cleanup-lifecycle installer. The secure
+composition root mounts those groups at their historical positions and
+still installs AI-context redaction last. These four mandatory groups add
+103 exact route pairs, for 305 across 21 mandatory groups.
+An explicit legacy app attribute is lazy for compatibility; normal module
+imports no longer mutate the application or its startup lifecycle.

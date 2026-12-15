@@ -7,6 +7,7 @@ from fastapi import APIRouter, FastAPI
 
 from server.core_module_registry import (
     AGENT_MODULES, SOURCE_MODULES, DECLARATION_MODULES, CORE_MODULES,
+    EVIDENCE_MODULES, DISCOVERY_MODULES, evidence_router_modules, discovery_router_modules,
     CoreRouterManifest, agent_router_modules, source_router_modules, declaration_router_modules,
     include_core_routers,
     route_counts, validate_core_manifests,
@@ -88,7 +89,7 @@ def test_source_and_declaration_slices_preserve_combined_route_order_and_invento
     expected.update(route for module in DECLARATION_MODULES for route in module.routes)
     assert route_counts(app.routes) == framework + expected
     validate_core_manifests(CORE_MODULES)
-    assert len(CORE_MODULES) == 17
+    assert len(CORE_MODULES) == 21
 
 
 def test_core_declarations_preserve_recovery_and_connector_callback_routes():
@@ -98,3 +99,25 @@ def test_core_declarations_preserve_recovery_and_connector_callback_routes():
     assert claims[("DELETE", "/v1/open-work/declarations")] == "open-work-declarations"
     assert claims[("GET", "/open_work_dependencies.js")] == "open-work-declarations"
     assert claims[("DELETE", "/v1/local-source/stripe")] == "local-source"
+
+
+def test_evidence_and_discovery_routers_preserve_order_and_mandatory_lifecycle():
+    from server.workflow_evidence_routes import router as legacy
+    from server.discovery_routes import install_discovery_lifecycle
+
+    app = FastAPI()
+    framework = route_counts(app.routes)
+    items = tuple(evidence_router_modules())
+    include_core_routers(app, EVIDENCE_MODULES, items)
+    expected = Counter(route for module in EVIDENCE_MODULES for route in module.routes)
+    assert len(expected) == 89
+    assert route_counts(legacy.routes) == expected
+    assert [row for _, router in items for row in _ordered(router.routes)] == _ordered(legacy.routes)
+    install_discovery_lifecycle(app)
+    installed = app.router.lifespan_context
+    install_discovery_lifecycle(app)
+    assert app.router.lifespan_context is installed
+    include_core_routers(app, DISCOVERY_MODULES, discovery_router_modules())
+    expected.update(route for module in DISCOVERY_MODULES for route in module.routes)
+    assert route_counts(app.routes) == framework + expected
+    assert len({route for module in CORE_MODULES for route in module.routes}) == 305

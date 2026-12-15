@@ -823,7 +823,8 @@ include_core_routers(app, AGENT_MODULES, agent_router_modules())
 # Register authenticated workflow-evidence/record-graph routes for the
 # production secure API as well as unit-test imports. This must run before
 # the AI-context middleware import that transforms all MCP-visible JSON.
-from . import workflow_evidence_routes as _workflow_evidence_routes  # noqa: E402,F401
+from .core_module_registry import EVIDENCE_MODULES, evidence_router_modules  # noqa: E402
+include_core_routers(app, EVIDENCE_MODULES, evidence_router_modules())
 from .core_module_registry import (  # noqa: E402
     CORE_MODULES, SOURCE_MODULES, DECLARATION_MODULES,
     source_router_modules, declaration_router_modules, validate_core_manifests,
@@ -863,7 +864,10 @@ async def local_module_usage(request: Request, call_next):
 
 # AI context detail (Redacted/Full) for MCP requests. Imported last so its
 # middleware wraps every route registered above.
-from . import discovery_routes as _discovery_routes  # noqa: E402,F401
+from .core_module_registry import DISCOVERY_MODULES, discovery_router_modules  # noqa: E402
+from .discovery_routes import install_discovery_lifecycle  # noqa: E402
+install_discovery_lifecycle(app)
+include_core_routers(app, DISCOVERY_MODULES, discovery_router_modules())
 from . import ai_context_routes as _ai_context_routes  # noqa: E402,F401
 
 # Catch accidental direct registration of an inventoried disabled route.
