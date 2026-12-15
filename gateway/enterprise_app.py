@@ -20,6 +20,7 @@ from .identity_hardening import install_identity_security_hardening
 from .identity_routes import install_identity
 from .organization_admin import install_organization_admin
 from .settings import PRODUCT_VERSION, GatewaySettings
+from .module_registry import ENTERPRISE_MODULES, GatewayRegistry
 
 GATEWAY_VERSION = PRODUCT_VERSION
 
@@ -68,11 +69,13 @@ def create_enterprise_app(
 
     job_router, jobs, connector_admin = build_connector_job_routes(app.state, db, settings)
     extend_lifespan(app, startup=jobs.initialize)
-    app.include_router(job_router)
+    registry = GatewayRegistry()
+    app.state.gateway_module_registry = registry
+    registry.include(app, "connector-jobs", job_router)
     event_router, event_hooks = build_connector_event_routes(app.state, jobs, connector_admin)
     for startup, shutdown in event_hooks:
         extend_lifespan(app, startup=startup, shutdown=shutdown)
-    app.include_router(event_router)
+    registry.include(app, "connector-events", event_router)
 
     core_health = _take_get_endpoint(app, "/health")
     core_capabilities = _take_get_endpoint(app, "/v1/capabilities")
@@ -261,6 +264,7 @@ def create_enterprise_app(
 
     extend_lifespan(app, shutdown=close_pool)
 
+    registry.assert_present(app, set(ENTERPRISE_MODULES))
     return app
 
 

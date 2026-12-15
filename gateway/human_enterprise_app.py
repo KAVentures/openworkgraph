@@ -11,6 +11,7 @@ from .hardening import HardeningSettings, PooledGatewayDB
 from .human_access import HumanAccessSettings, install_human_access
 from .identity_routes import install_roster_mapping
 from .settings import PRODUCT_VERSION, GatewaySettings
+from .module_registry import ENTERPRISE_MODULES, HUMAN_MODULES
 
 GATEWAY_VERSION = PRODUCT_VERSION
 
@@ -40,6 +41,7 @@ def create_human_enterprise_app(
 
     app = create_enterprise_app(settings=settings, hardening=hardening, db=db)
     app.version = GATEWAY_VERSION
+    registry = app.state.gateway_module_registry
 
     def require_admin(authorization: str | None) -> None:
         if not env_token_matches(_bearer(authorization), settings.admin_token):
@@ -64,8 +66,8 @@ def create_human_enterprise_app(
     process_sessions = ProcessSessionStore(db,human_access)
     extend_lifespan(app,startup=process_sessions.initialize)
     sign_in_router, process_human = build_process_signin_router(app,process_sessions,human_access,app.state.human_principal_dependency)
-    app.include_router(sign_in_router)
-    app.include_router(build_process_router(process_store, process_human))
+    registry.include(app, "process-signin", sign_in_router)
+    registry.include(app, "process-collaboration", build_process_router(process_store, process_human))
     app.state.organization_process_store = process_store
     from .analysis_publications import AnalysisPublications
     from .analysis_publication_routes import build_router, retention_hooks
@@ -76,19 +78,19 @@ def create_human_enterprise_app(
     analysis_sessions = AnalysisSessionStore(db,human_access)
     extend_lifespan(app,startup=analysis_sessions.initialize)
     analysis_signin, analysis_human = build_analysis_signin_router(app,analysis_sessions,human_access,app.state.human_principal_dependency)
-    app.include_router(analysis_signin)
-    app.include_router(build_router(analysis_store, analysis_human))
+    registry.include(app, "analysis-signin", analysis_signin)
+    registry.include(app, "analysis-publications", build_router(analysis_store, analysis_human))
     from .analysis_revision_comparison_routes import build_router as build_comparison_router
-    app.include_router(build_comparison_router(analysis_store, analysis_human))
+    registry.include(app, "analysis-revision-comparison", build_comparison_router(analysis_store, analysis_human))
     app.state.analysis_publications = analysis_store
     from .analysis_case_data import CaseData
     from .analysis_case_routes import build_router as build_case_router
     app.state.analysis_case_data = CaseData(analysis_store)
-    app.include_router(build_case_router(app.state.analysis_case_data, analysis_human))
+    registry.include(app, "analysis-case-data", build_case_router(app.state.analysis_case_data, analysis_human))
     from .analysis_case_queries import CaseQueries
     from .analysis_case_query_routes import build_router as build_query_router
     app.state.analysis_case_queries = CaseQueries(app.state.analysis_case_data)
-    app.include_router(build_query_router(app.state.analysis_case_queries, analysis_human))
+    registry.include(app, "analysis-case-queries", build_query_router(app.state.analysis_case_queries, analysis_human))
 
     previous_health = _take_get_endpoint(app, "/health")
     previous_capabilities = _take_get_endpoint(app, "/v1/capabilities")
@@ -176,6 +178,7 @@ def create_human_enterprise_app(
         app.state.conversation_mcp = remote_mcp
         app.mount("/", transport)
 
+    registry.assert_present(app, set(ENTERPRISE_MODULES | HUMAN_MODULES))
     return app
 
 

@@ -539,3 +539,20 @@ asset ownership and ensure that the migrated consumers use old globals
 only in their explicit standalone compatibility fallbacks. These checks
 cover the current literal registration/call conventions, not arbitrary
 JavaScript expressions or all cross-module DOM interactions.
+
+
+## Gateway additive router composition
+
+The enterprise and human-enterprise application factories now share a
+Gateway-specific manifest registry for nine additive router groups:
+connector jobs/events, process sign-in/collaboration, analysis sign-in,
+publications, revision comparison, case data and case queries. The
+inventory declares 121 exact method/path pairs, source files and
+installation dependencies. Registration rejects missing/extra routes,
+duplicate ownership, duplicate inclusion and existing exact-path
+shadowing. The existing factory order, endpoint implementations,
+lifespan hooks, permission checks and remote MCP mount are retained.
+The core and direct-install admin/identity/human-access handlers and
+intentional health/enrollment replacements are outside this first
+inventory. No Gateway disable switches are introduced; exact templates
+are not a complete audit of semantic route overlap or authorization.
