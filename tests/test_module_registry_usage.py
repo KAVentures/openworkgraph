@@ -15,7 +15,7 @@ def _router(*paths):
 def test_registry_inventory_paths_exist():
     root = Path(__file__).resolve().parents[1]
     for item in MANIFESTS:
-        for path in (*item.dashboard_assets, *item.docs, *item.tests):
+        for path in (*item.dashboard_assets, *(asset for _, asset in item.companion_scripts), *item.docs, *item.tests):
             assert (root / path).is_file(), path
         for module in item.router_modules:
             assert (root / (module.replace(".", "/") + ".py")).is_file(), module
@@ -557,3 +557,41 @@ def test_required_dashboard_only_inventory_cannot_claim_or_disable_api_routes():
                 ModuleRegistry((invalid,))
     with pytest.raises(ValueError, match="missing from application"):
         registry.assert_enabled_routes_present([], frozenset())
+
+
+def test_all_root_external_feature_scripts_have_ownership_and_simulation_companion_is_optional():
+    import re
+    from server.module_registry import dashboard_scripts_html
+
+    source = (Path(__file__).resolve().parents[1] / "dashboard/index.html").read_text(encoding="utf-8")
+    scripts = lambda page: re.findall(r'<script src="([^"]+)"></script>', page)
+    owned = {url for item in MANIFESTS for url in
+             (item.dashboard_script_url, *(url for url, _ in item.companion_scripts))
+             if url}
+    assert set(scripts(source)) == owned | {"/dashboard-module-registry.js"}
+    assert scripts(dashboard_scripts_html(source)) == scripts(source)
+    disabled = frozenset({"event-log-simulation"})
+    assert scripts(dashboard_scripts_html(source, disabled)) == [
+        url for url in scripts(source)
+        if url not in {"/event-log-simulation.js", "/simulation-report-compare.js"}]
+    for extra in ('<script src="/new-unowned.js"></script>',
+                  '<script src="/dashboard-module-registry.js"></script>',
+                  '<script src="/simulation-report-compare.js?v=1"></script>'):
+        with pytest.raises(ValueError, match="script"):
+            dashboard_scripts_html(source.replace("</body>", extra + "</body>"), disabled)
+    wrong = source.replace("owg-module:event-log-simulation:simulation-report-compare",
+                           "owg-module:event-log:simulation-report-compare")
+    with pytest.raises(ValueError, match="slot"):
+        dashboard_scripts_html(wrong, disabled)
+
+
+def test_companion_inventory_validates_source_and_exclusive_slot():
+    from dataclasses import replace
+    event = next(item for item in MANIFESTS if item.key == "event-log")
+    simulation = next(item for item in MANIFESTS if item.key == "event-log-simulation")
+    ModuleRegistry((event, simulation))
+    for companions in ((("/prediction-calibration.js", "dashboard/wrong.js"),),
+                       (("/event-log-workspace.js", "dashboard/event_log_workspace.js"),),
+                       (("/prediction-calibration.js", "dashboard/prediction_calibration.js"),)):
+        with pytest.raises(ValueError, match="dashboard companion"):
+            ModuleRegistry((event, replace(simulation, companion_scripts=companions)))
