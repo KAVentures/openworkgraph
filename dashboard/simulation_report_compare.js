@@ -250,6 +250,8 @@
       field('Inverse completion shares (%) comma-separated',shares),prepare,field('Exact reviewed input',review),run,download,csv,status,output);
     anchor.insertAdjacentElement('afterend',panel);invalidate('Select a retained log and review assumptions.');
   }
-  function start(){const render=()=>{mount();mountServiceReview();};new MutationObserver(render).observe(document.body,{childList:true,subtree:true});render();}
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+  function render(){mount();mountServiceReview();}
+  function start(){new MutationObserver(render).observe(document.body,{childList:true,subtree:true});render();}
+  if(globalThis.window?.owgDashboardModules?.registerExtension)window.owgDashboardModules.registerExtension('event-log-simulation','simulation-report-compare',render,true);
+  else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();
