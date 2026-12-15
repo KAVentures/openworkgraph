@@ -333,6 +333,16 @@ MANIFESTS = (
         dashboard_script_url="/open_work_dependencies.js",
         dashboard_only=True,
     ),
+    ModuleManifest(
+        "process-mining", "Local process mining workbench dashboard",
+        (),
+        ("dashboard/process_mining.js",),
+        ("docs/MODULE_COMPOSITION_PILOT.md",),
+        ("tests/test_module_registry_usage.py",),
+        dashboard_card_id="owgProcessCSV", dashboard_panel_id="panel-evidence",
+        dashboard_script_url="/process-mining.js",
+        dashboard_only=True,
+    ),
 )
 
 MODULE_KEYS = frozenset(manifest.key for manifest in MANIFESTS)
