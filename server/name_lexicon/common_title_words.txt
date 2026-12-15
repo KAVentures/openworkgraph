@@ -1,0 +1,79 @@
+# Curated, hand-maintained everyday nouns and adjectives that appear capitalised in
+# window and calendar titles ("Spring Sale", "Holiday Party", "Summer Camp").
+# Used only to keep two unlisted capitalised words after a cue readable when both
+# are listed here. Never personal names: entries that are listed first names are
+# ignored at load.
+# English
+account accounts action activity ad ads advance adventure advice agenda alert alerts album analysis annual
+answer app application apps archive area article articles assessment asset assets audit audio award
+backup balance bank banking basics beginner benefit benefits best beta bill billing birthday blog board
+body bonus book booking books boost bootcamp brand break breakfast brief briefing brunch budget bug build
+bulletin business buyer cafe cake calendar call campaign camp campus cancel candidate capital car card
+cards care career careers cart case cash catalog category celebration center centre certificate challenge
+change channel chapter chart chat check checklist child children choice cinema city class classes clean
+cleaning client clinic clip close closing cloud club coach coaching code coffee collection college comment
+comments community company competition complaint concert conference confirmation connect contact content
+contest contract control cooking copy core corner corporate cost costs council course courses cover craft
+create credit crew crisis cup customer customers daily dashboard data date day days deadline deal deals
+debate decision deck default delivery demo department deposit design desk dessert detail details
+development device diary diet dinner direct directory discount discovery discussion display document
+documents dog donation download draft dream drink drinks drive drop early earnings easter economy edition
+editor education election email emergency employee employees end energy engine entry equipment estate
+evening event events exam exchange exercise expense expenses experience expert export express extra fair
+faith fall family farewell farm fashion feature features fee feedback festival field file files film
+final finance financial fitness fix flash fleet flight flights floor flow focus food football forecast
+form forms forum free fresh friday friends fun fund funding future gallery game games garage garden
+gathering gear general gift gifts goal goals gold golf good grand grant graphics green grocery group
+growth guest guide guidelines gym hair happy health help highlights hiking hire hiring history holiday
+holidays home homework hospital host hotel hour hours house housing hub idea ideas image images import
+inbox income index industry info insight insights inspection install insurance intake internal
+international interview introduction inventory investment invoice issue issues item items job jobs
+journal journey junior key keynote kick kickoff kids kitchen knowledge lab label launch law layout lead
+leadership leads learning lease leave legal lesson lessons letter level library license life lifestyle
+light limited list live loan local lock login logo long lounge lunch machine magazine mail main
+maintenance management manual map market marketing master match meal media medical meeting meetings
+member members membership memo menu message messages method metrics mid mini mission mobile mode model
+modern module monday money monthly morning mortgage motor move movie movies music network new news
+newsletter next night notes notice november number nursery nutrition offer offers office offline online
+open opening operations option options order orders outdoor overview owner package page pages paint
+panel parent parents parking part partner partners party pass password payment payments payroll pdf
+people performance personal pet phone photo photos picnic pipeline pitch plan planner planning plans
+platform play player plus podcast policy pool portal portfolio post posts power premium presentation
+press preview price pricing print printing priority private prize process product production products
+profile program programme progress project projects promo promotion property proposal public purchase
+quarterly question questions quick quiz race rate rated reading ready real receipt recipe recipes record
+recording recruitment refund region registration release relief remote rent rental repair report reports
+request requests research reservation reset resources results retail retreat return review reviews
+reward rewards ride road roadmap room rooms round route routine rules run safety salary sale sales
+sample saturday savings schedule school science score screen search season seasonal second secret
+security seminar senior series service services session sessions settings setup share shared shop
+shopping short show signup site skills sleep slides small social software solar solution solutions
+special spending sport sports spring sprint staff stage standup start status steps stock storage store
+stories story strategy street student students studio study style subscription summary summer summit
+sunday super supplier supply support survey sustainability system systems table talent talk task tasks
+tax team teams tech template templates tennis terms test testing thanksgiving theatre thursday ticket
+tickets time timeline tips today tool tools top tour town trade traffic trailer training transfer travel
+trends trial trip tuesday tutorial update updates upgrade user users vacation value video videos view
+village virtual vision visit volunteer voucher walk wall warehouse water web webinar website wedding
+wednesday weekend weekly welcome wellness wine winter wishlist work workflow workout workshop world
+yearly yoga youth zone
+# Swedish
+afton aktivitet aktiviteter anmälan ansökan arbete avtal bank barn behandling beställning betalning
+bilaga bilder biljett biljetter blogg bok bokning bokningar budget bröllop butik dag dagar dagis dagordning
+debatt drop event fest festival fika film flytt flyg frukost fritid frågor fredag förening försäljning
+grupp handel helg hem hälsa höst idéer information inköp inlämning jul julafton julbord kalas kalender
+kampanj karta kassa katalog klass klubb kontor kostnad kund kunder kurs kvitto kväll lag lektion lista
+lunch läger mat meddelande medlem medlemmar meny middag minnen möte möten nyheter nytt offert order
+paket planering policy program projekt påsk recept resa resor rapport rea rum schema semester skola
+sommar sport start status stuga support tjänst tjänster träning tävling utbildning utflykt vecka
+veckobrev verktyg vinter vår ärende ärenden översikt
+# German
+abend abteilung aktion aktionen angebot angebote anmeldung antrag arbeit ausflug bericht besprechung
+bestellung bewerbung bilder buchung büro dienst dienste dokument einladung einkauf essen fahrt feier
+ferien fest film frage fragen freitag frühling frühstück geburtstag gruppe herbst heute hilfe hochzeit
+idee ideen information jahr kalender kampagne karte katalog kinder klasse konto kosten kunde kunden kurs
+lager liste markt menü mittag mittagessen neuigkeiten notizen ordner party plan planung preis preise
+programm projekt rabatt rechnung reise rezept rezepte schule sommer sport start termin termine training
+treffen urlaub verkauf verein vertrag vorlage weihnachten werkstatt winter woche wochenende zeit zentrale
+# Seasonal and event phrases
+black cyber off kick weihnachts feier weihnachtsfeier sommerfest betriebsausflug julfest kickoff offsite
