@@ -71,6 +71,15 @@ MANIFESTS = (
         # Shared import workbench controls remain enabled.
     ),
     ModuleManifest(
+        "event-log-simulation", "Event log simulation and scenario analysis",
+        ("server.event_log_simulation_routes",),
+        (),
+        ("docs/EVENT_LOG_WORKSPACE.md",),
+        ("tests/test_event_log_simulation.py", "tests/test_event_log_simulation_routes.py"),
+        requires_enabled=("event-log",),
+        # Shared simulation workbench controls remain enabled.
+    ),
+    ModuleManifest(
         "focus-report", "Focus report",
         ("server.focus_report_routes",),
         ("dashboard/focus_report.js",),

@@ -1,0 +1,75 @@
+"""HTTP composition and session fences for local simulation analysis."""
+import importlib
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from server import event_log_simulation_routes as routes
+from server.module_registry import ModuleRegistry
+
+
+BASE = "/v1/event-logs/"
+CASES = (
+    ("GET", "simulation/calibration", "event_log_simulation", "calibrate"),
+    ("POST", "simulate", "event_log_simulation", "what_if"),
+    ("POST", "simulation/portfolio", "event_log_simulation_portfolio", "compare"),
+    ("POST", "simulation/capacity-grid", "event_log_simulation_capacity", "run_grid"),
+    ("POST", "simulation/temporal-sensitivity", "event_log_simulation_temporal", "review"),
+    ("POST", "simulation/validation", "event_log_simulation", "validate"),
+)
+
+
+def test_simulation_route_ownership():
+    expected = {(BASE + "{log_id}/" + path, method) for method, path, _, _ in CASES}
+    assert {(route.path, method) for route in routes.router.routes for method in route.methods} == expected
+    registry = ModuleRegistry()
+    registry.claim("event-log-simulation", "server.event_log_simulation_routes", routes.router)
+    for path, method in expected:
+        assert registry.owner(method, path) == "event-log-simulation"
+    assert registry.owner("POST", BASE + "{log_id}/delete") is None
+
+
+@pytest.mark.parametrize("method,path,module,function", CASES)
+def test_simulation_requires_current_owner_before_returning_results(method, path, module, function, monkeypatch):
+    state = {"valid": True, "revoke": False, "calls": 0}
+    monkeypatch.setattr(routes, "dashboard_session_valid", lambda token: token == "local" and state["valid"])
+    service = importlib.import_module("server." + module)
+
+    def simulate(*args, **kwargs):
+        assert args[0] == "synthetic-log"
+        state["calls"] += 1
+        if state["revoke"]:
+            state["valid"] = False
+        return {"result": "synthetic-scenario"}
+
+    monkeypatch.setattr(service, function, simulate)
+    app = FastAPI()
+    app.include_router(routes.router)
+    url = BASE + "synthetic-log/" + path
+    payload = {"json": {}} if method == "POST" else {}
+    owner = {"Authorization": "OWG-Session local"}
+    with TestClient(app) as client:
+        for headers in ({}, {"Authorization": "Bearer local"}, {"Authorization": "OWG-Session expired"}):
+            assert client.request(method, url, headers=headers, **payload).status_code == 403
+        assert state["calls"] == 0
+        result = client.request(method, url, headers=owner, **payload)
+        assert result.status_code == 200, result.text
+        assert result.json() == {"result": "synthetic-scenario"}
+        assert result.headers["cache-control"] == "no-store"
+        state["revoke"] = True
+        result = client.request(method, url, headers=owner, **payload)
+        assert result.status_code == 403
+        assert "synthetic-scenario" not in result.text
+        assert state["calls"] == 2
+
+
+def test_strict_simulation_requests_reject_duplicate_keys(monkeypatch):
+    monkeypatch.setattr(routes, "dashboard_session_valid", lambda token: token == "local")
+    app = FastAPI()
+    app.include_router(routes.router)
+    owner = {"Authorization": "OWG-Session local", "Content-Type": "application/json"}
+    with TestClient(app) as client:
+        for path in ("simulation/portfolio", "simulation/capacity-grid", "simulation/temporal-sensitivity"):
+            response = client.post(BASE + "synthetic-log/" + path, headers=owner, content=b'{"x":1,"x":2}')
+            assert response.status_code == 422, (path, response.text)

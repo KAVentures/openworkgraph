@@ -57,9 +57,6 @@ from . import event_log_signal_inbox as signal_inbox
 from . import event_log_signal_transitions as signal_transitions
 from . import event_log_signal_overview as signal_overview
 from . import event_log_signal_timeline as signal_timeline
-from . import event_log_simulation as simulation
-from . import event_log_simulation_portfolio as simulation_portfolio
-from . import event_log_simulation_capacity as simulation_capacity
 from . import event_log_trace_clusters as trace_clusters
 from . import event_log_waiting as waiting
 from . import event_log_workspace as workspace
@@ -3697,76 +3694,6 @@ def event_log_root_cause(request: Request, log_id: str, outcome: str = Query(max
     _require_dashboard(request)
     return _respond(analytics.root_cause, log_id, outcome, case_type, threshold_seconds=threshold_seconds,
                     activity=activity, limit=limit, tag=outcome_tag)
-
-
-@router.get("/v1/event-logs/{log_id}/simulation/calibration")
-def event_log_simulation_calibration(request: Request, log_id: str,
-                                     case_type: str | None = Query(default=None, max_length=200),
-                                     max_paths: int = Query(default=10, ge=1, le=simulation.MAX_PATHS),
-                                     routing: str = Query(default="paths", max_length=20),
-                                     routing_context: str | None = Query(default=None, max_length=80)):
-    _require_dashboard(request)
-    return _respond(simulation.calibrate, log_id, case_type, max_paths, routing=routing, routing_context=routing_context)
-
-
-@router.post("/v1/event-logs/{log_id}/simulate")
-async def event_log_simulate(request: Request, log_id: str,
-                             case_type: str | None = Query(default=None, max_length=200)):
-    _require_dashboard(request)
-    scenario = await _json_body(request, "scenario")
-    # CPU-bound and bounded (at most MAX_CASES cases); run off the event loop.
-    try:
-        result = await run_in_threadpool(simulation.what_if, log_id, scenario, case_type)
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/{log_id}/simulation/portfolio")
-async def event_log_simulation_portfolio(request: Request, log_id: str,
-                                         case_type: str | None = Query(default=None, max_length=200)):
-    """Review 2–4 changed process simulations against one calibrated baseline."""
-    _require_dashboard(request)
-    spec = await _json_body(request, "simulation portfolio", strict=True, limit=65536)
-    try:
-        result = await run_in_threadpool(simulation_portfolio.compare, log_id, spec, case_type)
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/{log_id}/simulation/capacity-grid")
-async def event_log_simulation_capacity(request: Request, log_id: str,
-                                       case_type: str | None = Query(default=None, max_length=200)):
-    """Bounded, reproducible demand-by-design stress grid on local calibrated paths."""
-    _require_dashboard(request)
-    spec = await _json_body(request, "capacity grid", strict=True, limit=65536)
-    result = await run_in_threadpool(_respond, simulation_capacity.run_grid, log_id, spec, case_type)
-    _require_dashboard(request)
-    return result
-
-
-@router.post("/v1/event-logs/{log_id}/simulation/temporal-sensitivity")
-async def event_log_simulation_temporal_sensitivity(request: Request, log_id: str,
-                                          case_type: str | None = Query(default=None, max_length=200)):
-    from . import event_log_simulation_temporal as temporal
-    _require_dashboard(request)
-    spec = await _json_body(request, "temporal validation settings", strict=True, limit=16384)
-    result = await run_in_threadpool(_respond, temporal.review, log_id, spec, case_type)
-    _require_dashboard(request)
-    return result
-
-
-@router.post("/v1/event-logs/{log_id}/simulation/validation")
-async def event_log_simulation_validation(request: Request, log_id: str,
-                                          case_type: str | None = Query(default=None, max_length=200)):
-    _require_dashboard(request)
-    spec = await _json_body(request, "validation settings")
-    try:
-        result = await run_in_threadpool(simulation.validate, log_id, spec, case_type)
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/v1/event-logs/{log_id}/ocel.sqlite")

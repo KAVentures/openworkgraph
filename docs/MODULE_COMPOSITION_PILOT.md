@@ -299,3 +299,17 @@ tests use synthetic framed input and stubbed computations that revoke the
 session while running. They verify the result is withheld, not that running
 computation is interrupted or that transport is transactionally synchronized
 with revocation. No domain calculation or storage policy changes.
+
+## Event-log scenario simulation
+
+Six existing calibration, what-if, portfolio, capacity-grid, temporal
+sensitivity and validation endpoints now belong to
+`event-log-simulation`. The manifest declares its dependency on the
+retained event-log surface. Existing paths, parameter constraints, body
+limits, domain calculations and error mapping remain intact. All six
+handlers recheck the owner session before returning a successful result.
+This withholds a result after detected session revocation; it does not
+cancel running calculations or make authorization transactional with
+HTTP transport. The shared dashboard remains enabled, and this surface
+is not yet independently disableable. Tests cover exact ownership, strict
+JSON validation and authorization before and after synthetic computations.

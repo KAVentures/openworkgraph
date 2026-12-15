@@ -46,6 +46,20 @@ Regenerate: `python -m server.module_registry --write`.
 - Tests: [tests/test_event_log_ocel_sqlite_import.py](../tests/test_event_log_ocel_sqlite_import.py), [tests/test_event_log_file_preparation_routes.py](../tests/test_event_log_file_preparation_routes.py)
 - MCP tools: none owned in this slice
 
+## Event log simulation and scenario analysis
+
+- Key: `event-log-simulation`
+- Routers: server.event_log_simulation_routes
+- Dashboard assets: not inventoried
+- Dashboard script: not inventoried
+- Auxiliary static routes: none inventoried
+- Dashboard mount: not inventoried
+- Local startup disable: not yet supported
+- Requires enabled modules: event-log
+- Documentation: [docs/EVENT_LOG_WORKSPACE.md](../docs/EVENT_LOG_WORKSPACE.md)
+- Tests: [tests/test_event_log_simulation.py](../tests/test_event_log_simulation.py), [tests/test_event_log_simulation_routes.py](../tests/test_event_log_simulation_routes.py)
+- MCP tools: none owned in this slice
+
 ## Focus report
 
 - Key: `focus-report`
