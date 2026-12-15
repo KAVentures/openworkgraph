@@ -378,3 +378,17 @@ This does not disable every simulation-like operation elsewhere in OWG,
 nor is feature availability an evidence-access grant. The existing
 report comparison script has no simulation anchor when the section is
 not mounted. Direct-file fixtures retain default enabled behavior.
+
+## SAP local source boundary
+
+The manual order-to-cash source now has separate local management and
+optional configuration/read manifests. Disabling `sap-o2c` removes
+PUT configuration and POST manual-read routes and hides the associated
+controls. The existing card remains in a management-only state: status
+and owner-only disconnect remain reachable, and retained event logs
+are not deleted. The optional module depends on `sap-o2c-management`.
+This is not a switch for the separate enterprise SAP procurement profiles,
+their worker, or any ServiceNow feed. Those shared profile/worker boundaries
+still need provider lifecycle inventory. Configuration uses bounded stream
+reading and rechecks authorization before mutation; manual reads recheck
+before releasing the receipt (not rollback of completed retained writes).

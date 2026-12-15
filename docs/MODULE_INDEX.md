@@ -200,6 +200,34 @@ Regenerate: `python -m server.module_registry --write`.
 - Tests: [tests/test_automation_pipeline.py](../tests/test_automation_pipeline.py)
 - MCP tools: none owned in this slice
 
+## SAP order-to-cash connection management
+
+- Key: `sap-o2c-management`
+- Routers: server.sap_o2c_routes
+- Dashboard assets: [dashboard/sap_o2c.js](../dashboard/sap_o2c.js)
+- Dashboard script: /sap-o2c.js
+- Auxiliary static routes: none inventoried
+- Dashboard mount: panel-evidence/owgSapCard
+- Local startup disable: not yet supported
+- Requires enabled modules: none declared
+- Documentation: [docs/SAP_ORDER_TO_CASH.md](../docs/SAP_ORDER_TO_CASH.md)
+- Tests: [tests/test_sap_o2c.py](../tests/test_sap_o2c.py), [tests/browser/sap_o2c.cjs](../tests/browser/sap_o2c.cjs)
+- MCP tools: none owned in this slice
+
+## SAP order-to-cash configuration and manual read
+
+- Key: `sap-o2c`
+- Routers: server.sap_o2c_read_routes
+- Dashboard assets: not inventoried
+- Dashboard script: not inventoried
+- Auxiliary static routes: none inventoried
+- Dashboard mount: not inventoried
+- Local startup disable: supported
+- Requires enabled modules: sap-o2c-management
+- Documentation: [docs/SAP_ORDER_TO_CASH.md](../docs/SAP_ORDER_TO_CASH.md)
+- Tests: [tests/test_sap_o2c.py](../tests/test_sap_o2c.py)
+- MCP tools: none owned in this slice
+
 ## Process document package
 
 - Key: `process-pdd`

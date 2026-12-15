@@ -216,3 +216,36 @@ with TestClient(app) as client:
                 "WORKFLOW_OBSERVER_CONFIG": str(tmp_path / "config.json")})
     result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
+
+
+def test_disabled_sap_manual_read_keeps_owner_disconnect(tmp_path):
+    code = r'''
+from fastapi.testclient import TestClient
+from server.secure_app import app, _module_registry, _disabled_local_modules
+from server import local_auth, sap_o2c_sync as sap
+# Simulate a pre-existing, explicitly configured connection. Never read SAP.
+sap.configure({"service_root": "https://erp.example/sap/opu/odata/sap"})
+_module_registry.assert_disabled_routes_absent(app.routes, _disabled_local_modules)
+with TestClient(app) as client:
+    owner = {"Authorization": "OWG-Session " + local_auth.create_dashboard_session()}
+    bearer = {"Authorization": "Bearer " + local_auth.ensure_api_token()}
+    base = "/v1/sources/sap-o2c"
+    assert client.get(base, headers=owner).json()["configured"] is True
+    assert client.get(base, headers=bearer).status_code == 403
+    assert client.put(base, headers=owner, json={}).status_code in (404, 405)
+    assert client.post(base + "/run", headers={**owner, "x-owg-source-read-confirmed": "true"}).status_code == 404
+    assert client.post(base + "/disconnect", headers=bearer).status_code == 403
+    assert client.post(base + "/disconnect", headers=owner).json()["disconnected"] is True
+    assert client.get(base, headers=owner).json()["configured"] is False
+    html = client.get("/").text
+    assert '"sap-o2c": false' in html
+    assert '"sap-o2c-management": true' in html
+    assert '<script src="/sap-o2c.js"></script>' in html
+'''
+    env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(tmp_path / "data"),
+               WORKFLOW_OBSERVER_AUTH_DIR=str(tmp_path / "auth"),
+               WORKFLOW_OBSERVER_CONFIG=str(tmp_path / "config.json"),
+               OWG_DISABLED_LOCAL_MODULES="sap-o2c")
+    result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env,
+                            capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr + result.stdout

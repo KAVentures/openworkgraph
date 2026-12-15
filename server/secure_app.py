@@ -832,6 +832,12 @@ app.include_router(_open_work_declaration_router)
 from .module_registry import ModuleRegistry, parse_disabled_modules  # noqa: E402
 _disabled_local_modules = parse_disabled_modules(os.environ.get("OWG_DISABLED_LOCAL_MODULES", ""))
 _module_registry = ModuleRegistry()
+from .sap_o2c_routes import router as _sap_o2c_management_router  # noqa: E402
+app.include_router(_module_registry.claim("sap-o2c-management", "server.sap_o2c_routes", _sap_o2c_management_router))
+from .sap_o2c_read_routes import router as _sap_o2c_read_router  # noqa: E402
+_sap_o2c_validated = _module_registry.claim("sap-o2c", "server.sap_o2c_read_routes", _sap_o2c_read_router)
+if "sap-o2c" not in _disabled_local_modules:
+    app.include_router(_sap_o2c_validated)
 from .event_log_model_review_routes import router as _event_log_model_review_router  # noqa: E402
 app.include_router(_module_registry.claim("event-log-model-review", "server.event_log_model_review_routes", _event_log_model_review_router))
 from .event_log_file_preparation_routes import router as _event_log_file_preparation_router  # noqa: E402

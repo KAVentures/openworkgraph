@@ -192,6 +192,25 @@ MANIFESTS = (
         requires_enabled=("automation-pipeline",),
     ),
     ModuleManifest(
+        "sap-o2c-management", "SAP order-to-cash connection management",
+        ("server.sap_o2c_routes",),
+        ("dashboard/sap_o2c.js",),
+        ("docs/SAP_ORDER_TO_CASH.md",),
+        ("tests/test_sap_o2c.py", "tests/browser/sap_o2c.cjs"),
+        dashboard_card_id="owgSapCard", dashboard_panel_id="panel-evidence",
+        dashboard_script_url="/sap-o2c.js",
+        # Retained connection disconnect must remain reachable.
+    ),
+    ModuleManifest(
+        "sap-o2c", "SAP order-to-cash configuration and manual read",
+        ("server.sap_o2c_read_routes",),
+        (),
+        ("docs/SAP_ORDER_TO_CASH.md",),
+        ("tests/test_sap_o2c.py",),
+        requires_enabled=("sap-o2c-management",),
+        local_disable_supported=True,
+    ),
+    ModuleManifest(
         "process-pdd", "Process document package",
         ("server.process_pdd_routes",),
         ("dashboard/process_pdd.js",),
