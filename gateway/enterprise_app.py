@@ -21,6 +21,7 @@ from .identity_routes import install_identity
 from .organization_admin import install_organization_admin
 from .settings import PRODUCT_VERSION, GatewaySettings
 from .module_registry import ENTERPRISE_MODULES, GatewayRegistry
+from .route_inventory import assert_route_inventory
 
 GATEWAY_VERSION = PRODUCT_VERSION
 
@@ -265,6 +266,7 @@ def create_enterprise_app(
     extend_lifespan(app, shutdown=close_pool)
 
     registry.assert_present(app, set(ENTERPRISE_MODULES))
+    assert_route_inventory(app, "enterprise")
     return app
 
 

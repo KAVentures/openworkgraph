@@ -12,6 +12,7 @@ from .human_access import HumanAccessSettings, install_human_access
 from .identity_routes import install_roster_mapping
 from .settings import PRODUCT_VERSION, GatewaySettings
 from .module_registry import ENTERPRISE_MODULES, HUMAN_MODULES
+from .route_inventory import assert_route_inventory
 
 GATEWAY_VERSION = PRODUCT_VERSION
 
@@ -179,6 +180,7 @@ def create_human_enterprise_app(
         app.mount("/", transport)
 
     registry.assert_present(app, set(ENTERPRISE_MODULES | HUMAN_MODULES))
+    assert_route_inventory(app, "human")
     return app
 
 

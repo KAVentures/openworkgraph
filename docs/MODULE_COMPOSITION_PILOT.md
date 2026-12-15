@@ -556,3 +556,18 @@ The core and direct-install admin/identity/human-access handlers and
 intentional health/enrollment replacements are outside this first
 inventory. No Gateway disable switches are introduced; exact templates
 are not a complete audit of semantic route overlap or authorization.
+
+
+## Gateway direct-route and layer ownership
+
+Eight additional direct-install/route groups cover core, declared policy,
+organization administration, SCIM, identity, enterprise runtime, human
+access and human runtime. The static inventory resolves explicit route
+ownership transfers for enrollment, join preview, health, capabilities
+and runtime. Each of the three application factories validates its final
+exact HTTP method/template multiset against the expected ownership map
+and a pre-registration snapshot of framework routes. Counts are
+30 core, 181 enterprise and 250 human-enterprise product method/template pairs,
+including additive modules. The existing handlers and middleware are
+unchanged; no routes are moved or disabled. Remote MCP mounts, middleware,
+semantic path overlap and actual authorization are outside this inventory.

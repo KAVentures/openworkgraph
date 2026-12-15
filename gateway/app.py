@@ -28,6 +28,7 @@ from .record_links import init_record_links, approve_record_link, revoke_record_
 from .settings import PRODUCT_VERSION, GatewaySettings
 from . import work_text_cloud
 from .hardening import DistributedPrincipalRateLimiter
+from .route_inventory import assert_route_inventory, capture_framework_routes
 
 
 class EnrollmentRequest(BaseModel):
@@ -172,6 +173,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
         version=PRODUCT_VERSION,
         description="Self-hosted organization evidence gateway. Raw privacy-hardened evidence is canonical; inferred tasks are not treated as ground truth.",
     )
+    capture_framework_routes(app)
     app.state.settings = settings
     app.state.db = db
     app.state.startup_hooks = startup_hooks
@@ -1179,6 +1181,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             "clipboard_contents_captured": False,
         }
 
+    assert_route_inventory(app, "core")
     return app
 
 
