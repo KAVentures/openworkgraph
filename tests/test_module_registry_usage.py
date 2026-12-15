@@ -167,7 +167,7 @@ def test_dashboard_usage_allowlist_and_v2_migration(tmp_path):
 def test_dashboard_manifest_mount_points_unique():
     from server.module_registry import dashboard_inventory
     inventory = dashboard_inventory()
-    assert set(inventory) == {"event-log", "focus-report", "communications", "automation-monitoring", "offline-work-log", "time-allocation", "automation-pipeline", "process-pdd", "sap-o2c-management"}
+    assert set(inventory) == {"event-log", "focus-report", "communications", "automation-monitoring", "offline-work-log", "time-allocation", "automation-pipeline", "process-pdd", "sap-o2c-management", "review-choice"}
     assert len({item["card"] for item in inventory.values()}) == len(inventory)
     for item in MANIFESTS:
         if item.key in inventory:
@@ -447,3 +447,19 @@ def test_manifest_composition_refuses_incomplete_unknown_or_duplicate_router():
     ):
         with pytest.raises(ValueError, match=error):
             tuple(ModuleRegistry((focus,)).compose(iter(modules), frozenset(), legacy=legacy))
+
+
+def test_review_choice_is_required_and_registered():
+    from server.module_registry import dashboard_inventory, parse_disabled_modules
+    item = next(item for item in MANIFESTS if item.key == "review-choice")
+    assert item.requires_enabled == ("automation-pipeline",)
+    assert not item.local_disable_supported
+    with pytest.raises(ValueError, match="unsupported"):
+        parse_disabled_modules("review-choice")
+    disabled = parse_disabled_modules("focus-report,process-pdd")
+    assert dashboard_inventory(disabled)["review-choice"] == {
+        "card": "owgReviewChoiceWorkbench", "panel": "panel-evidence"}
+    registry = ModuleRegistry()
+    registry.claim(item.key, item.router_modules[0],
+                   _router(item.dashboard_script_url, "/v1/review-choice-workbench/{idea_id}"))
+    assert registry.owner("GET", "/v1/review-choice-workbench/{idea_id}") == item.key
