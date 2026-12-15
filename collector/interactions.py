@@ -187,6 +187,9 @@ class RawClipboardAction:
     occurred_mono: float = 0.0
     clipboard_change_token: int | None = None
     context: dict[str, Any] | None = None
+    # Assigned before enqueue; dropped writes must invalidate older links.
+    # This process-local counter is never stored in evidence.
+    source_generation: int | None = None
 
 
 def clipboard_change_token() -> int | None:

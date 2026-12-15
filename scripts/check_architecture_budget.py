@@ -8,6 +8,7 @@ counts matching files, not individual registration calls. The later app-factory/
 then lower the budgets.
 """
 
+import os
 from pathlib import Path
 import re
 import sys
@@ -36,13 +37,19 @@ ROUTE_REPLACE = re.compile(
 )
 
 
+def _raise_walk_error(error: OSError) -> None:
+    raise error
+
+
 def text_files() -> list[Path]:
     roots = [ROOT / "server", ROOT / "gateway"]
     rows: list[Path] = []
     for root in roots:
-        if not root.exists():
-            continue
-        rows.extend(path for path in root.rglob("*.py") if "__pycache__" not in path.parts)
+        # os.walk reports missing/unreadable directories via onerror; rglob can
+        # silently omit them. Never report a passing budget from a partial scan.
+        for directory, dirs, names in os.walk(root, onerror=_raise_walk_error):
+            dirs[:] = [name for name in dirs if name != "__pycache__"]
+            rows.extend(Path(directory) / name for name in names if name.endswith(".py"))
     return sorted(rows)
 
 
@@ -51,19 +58,23 @@ def count_files(pattern: re.Pattern[str]) -> tuple[int, list[str]]:
     for path in text_files():
         try:
             text = path.read_text(encoding="utf-8")
-        except Exception:
-            continue
+        except (OSError, UnicodeError) as error:
+            raise RuntimeError(f"Cannot read architecture source: {path.relative_to(ROOT)}") from error
         if pattern.search(text):
             matches.append(str(path.relative_to(ROOT)))
     return len(matches), matches
 
 
 def main() -> int:
-    measured = {
-        "import_registrars": count_files(REGISTRAR),
-        "dashboard_html_rewriters": count_files(DASHBOARD_REWRITE),
-        "runtime_route_replacements": count_files(ROUTE_REPLACE),
-    }
+    try:
+        measured = {
+            "import_registrars": count_files(REGISTRAR),
+            "dashboard_html_rewriters": count_files(DASHBOARD_REWRITE),
+            "runtime_route_replacements": count_files(ROUTE_REPLACE),
+        }
+    except (OSError, RuntimeError) as error:
+        print(f"Architecture budget scan incomplete: {error}", file=sys.stderr)
+        return 1
     failed = False
     for name, (count, files) in measured.items():
         budget = BUDGETS[name]

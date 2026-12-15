@@ -37,11 +37,41 @@ _NAME_DIRECTLY_BEFORE_ID_RE = re.compile(
     rf"(?P<name>{_PERSON_WORD}(?:\s+{_PERSON_WORD}){{1,3}})\s+$"
 )
 
+_MONTH = (
+    r"(?:jan(?:uary|uari)?|feb(?:ruary|ruari)?|mar(?:ch|s)?|apr(?:il)?|ma[iy]|jun[ei]?|jul[iy]?|aug(?:ust|usti)?|"
+    r"sep(?:t(?:ember)?)?|o[ck]t(?:ober)?|nov(?:ember)?|de[cz](?:ember)?|m\u00e4rz|okt)"
+)
 _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        # Birth dates with a month name: "DOB: Mar 14, 1985", "Born 14 March 1985".
+        "SENSITIVE_NUMBER",
+        re.compile(
+            r"(?P<label>\b(?:date\s+of\s+birth|dob|birth\s*date|birthday|born|f\u00f6delsedatum|f\u00f8dselsdato|geburtsdatum)\b\s*[:=-]?\s*)"
+            r"(?P<value>(?:\d{1,2}(?:st|nd|rd|th)?\.?\s+" + _MONTH + r"\.?,?\s+\d{4}"
+            r"|" + _MONTH + r"\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}))\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        # National identity numbers named by their label (any country's format).
+        "SENSITIVE_NUMBER",
+        re.compile(
+            r"(?P<label>\b(?:bsn|burgerservicenummer|pesel|dni|nie|nif|codice\s+fiscale|steuer-?id|"
+            r"steueridentifikationsnummer|sozialversicherungsnummer|svnr|ahv(?:-?nr)?|"
+            r"national\s+(?:id|insurance)(?:\s+(?:number|no\.?))?|nino|ssn|social\s+security(?:\s+number)?|"
+            r"fødselsnummer|fodselsnummer|henkilötunnus|hetu|cpr(?:-?nr|-?nummer)?|kennitala|"
+            r"passport(?:\s+(?:number|no\.?))?|passnummer|tax\s+id|tin|vin|"
+            r"date\s+of\s+birth|dob|birth\s*date|born|födelsedatum|fødselsdato|geburtsdatum|"
+            r"imei|imsi|iccid|serial(?:\s+(?:number|no))?|"
+            r"account\s+no|acct\.?(?:\s*(?:no|number))?|routing(?:\s+(?:number|no))?)(?:\b\.?|(?<=\.))\s*[:=#-]?\s*)"
+            r"(?P<value>[A-Za-z0-9]*\d[A-Za-z0-9./-]*[A-Za-z0-9](?: [A-Za-z0-9./-]*\d[A-Za-z0-9./-]*){0,4})",
+            re.IGNORECASE,
+        ),
+    ),
     (
         "PATIENT_ID",
         re.compile(
-            r"(?P<label>\b(?:patient(?:[_\s-]?(?:id|nr|nummer))|patient-id)\b\s*[:=#-]?\s*)"
+            r"(?P<label>\b(?:patient(?:[_\s-]?(?:id|nr|nummer))|patient-id|mrn|medical\s+record(?:\s+(?:number|no\.?))?)\b\s*[:=#-]?\s*)"
             r"(?P<value>[A-Za-z0-9][A-Za-z0-9._/-]{3,63})",
             re.IGNORECASE,
         ),
@@ -87,6 +117,37 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
 )
+
+# US Social Security numbers in their dashed form. Area 000/666/9xx, group 00
+# and serial 0000 are never issued, so those stay as ordinary numbers.
+_US_SSN_RE = re.compile(
+    r"(?<![\w-])(?!000|666|9\d\d)(?P<area>\d{3})-(?!00)\d{2}-(?!0000)\d{4}(?![\w-])"
+)
+
+# Norwegian fødselsnummer (11 digits, two mod-11 check digits), Finnish
+# henkilötunnus (ddmmyy, century sign, 3 digits, mod-31 check character) and
+# UK National Insurance numbers. All validated, so plain numbers stay readable.
+_NO_FNR_RE = re.compile(r"(?<![\w-])(?P<value>[0-7]\d[01]\d{3}\s?\d{5})(?![\w-])")
+_FI_HETU_RE = re.compile(r"(?<![\w-])(?P<value>[0-3]\d[01]\d{3}[-+A-FU-Y]\d{3}[0-9A-Y])(?![\w-])")
+_UK_NINO_RE = re.compile(
+    r"(?<![\w-])(?P<value>(?!BG|GB|KN|NK|NT|TN|ZZ)[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z]"
+    r"\s?\d{2}\s?\d{2}\s?\d{2}\s?[A-D])(?![\w-])"
+)
+_FI_HETU_CHECK = "0123456789ABCDEFHJKLMNPRSTUVWXY"
+
+
+def _no_fnr_valid(digits: str) -> bool:
+    d = [int(c) for c in digits]
+    k1 = 11 - sum(w * x for w, x in zip((3, 7, 6, 1, 8, 9, 4, 5, 2), d)) % 11
+    k1 = 0 if k1 == 11 else k1
+    k2 = 11 - sum(w * x for w, x in zip((5, 4, 3, 2, 7, 6, 5, 4, 3, 2), d[:9] + [k1])) % 11
+    k2 = 0 if k2 == 11 else k2
+    return k1 != 10 and k2 != 10 and d[9] == k1 and d[10] == k2
+
+
+def _fi_hetu_valid(value: str) -> bool:
+    return _FI_HETU_CHECK[int(value[:6] + value[7:10]) % 31] == value[10]
+
 
 _IBAN_RE = re.compile(
     r"(?<![A-Z0-9_])(?P<value>[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30})(?![A-Z0-9_])",
@@ -180,8 +241,102 @@ _PRIVATE_KEY_BLOCK_RE = re.compile(
     re.DOTALL,
 )
 
+_US_STATES = (
+    "AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|"
+    "NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC"
+)
+# Postal addresses: a house number with a street word, a Nordic/German/Dutch
+# street name with its number, a UK postcode, or a US state with its ZIP code.
+_ADDRESS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("ADDRESS", re.compile(
+        r"(?<![\w/.-])\d{1,5}[A-Za-z]?\s+(?:[A-Z][A-Za-z'-]+\s+){1,3}"
+        r"(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Way|Court|Ct|Place|Pl|"
+        r"Parkway|Pkwy|Terrace|Close|Crescent|Highway|Hwy)\b\.?")),
+    ("ADDRESS", re.compile(
+        r"\b[A-ZÅÄÖÆØÜ][a-zåäöæøüß]+(?:gatan|gata|vägen|väg|gränd|torget|straße|strasse|gasse|"
+        r"gade|vej|veien|vegen|gaten|straat|laan|gracht|weg|katu|tie)\s+\d{1,4}[A-Za-z]?\b")),
+    ("POSTCODE", re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]?\s\d[A-Z]{2}\b")),
+    # Swedish/Finnish/Greek-style "114 55 Stockholm": only with the town after it.
+    ("POSTCODE", re.compile(r"(?:(?<=, )|(?<=^))\d{3} \d{2}(?=\s+[A-ZÅÄÖ][a-zåäö]{2,})")),
+    ("POSTCODE", re.compile(r"\b(?:" + _US_STATES + r")\s\d{5}(?:-\d{4})?\b")),
+)
+
+
+def _redact_addresses(text: str) -> str:
+    def repl(m: re.Match[str], kind: str) -> str:
+        if _ISSUE_NUMBER_BEFORE_RE.search(m.string, 0, m.start()):
+            return m.group(0)  # "PR 1800 Main Street fix": a ticket number, not a house
+        return stable_token(kind, re.sub(r"\s+", " ", m.group(0)).casefold())
+    for kind, pattern in _ADDRESS_PATTERNS:
+        text = pattern.sub(lambda m, _k=kind: repl(m, _k), text)
+    return text
+
+
+# "jane [at] acme [dot] com", "jane(at)acme.com": written
+# as a plain address so the email detector gives it the same token as jane@acme.com.
+_AT = r"\s*[\[({]\s*at\s*[\])}]\s*"
+_DOT = r"(?:\s*[\[({]\s*dot\s*[\])}]\s*|\s+dot\s+|\.)"
+_OBFUSCATED_EMAIL_RE = re.compile(
+    r"(?<![\w.@-])(?P<local>[A-Za-z0-9][A-Za-z0-9._%+-]*)" + _AT +
+    r"(?P<domain>[A-Za-z0-9-]+(?:" + _DOT + r"[A-Za-z0-9-]+)*)" + _DOT +
+    r"(?P<tld>[A-Za-z]{2,24})(?![\w@])", re.IGNORECASE)
+
+
+def _deobfuscate_emails(text: str) -> str:
+    def repl(m: re.Match[str]) -> str:
+        domain = re.sub(_DOT, ".", m.group("domain"), flags=re.IGNORECASE)
+        return f"{m.group('local')}@{domain}.{m.group('tld')}"
+    return _OBFUSCATED_EMAIL_RE.sub(repl, text)
+
+
+_MAC_RE = re.compile(r"(?<![\w:-])[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}(?![\w:-])")
+# IPv4 only with a network cue before it or a port/prefix after it, so version
+# numbers ("Python 3.11.9.1") stay readable.
+_IPV4_RE = re.compile(
+    r"(?:(?P<cue>\b(?:ip|ipv4|ip\s+address|from|host|server|client|remote|peer|ssh|ping|via|src|dst|source|destination)\b\s*[:=]?\s*)"
+    r"|(?<=@))?"
+    r"(?<![\w.])(?P<ip>(?:\d{1,3}\.){3}\d{1,3})(?![\w.])(?P<port>(?::\d{1,5}|/\d{1,2})(?!\d))?",
+    re.IGNORECASE)
+_IPV6_RE = re.compile(r"(?<![\w:.])(?P<ip>(?=[0-9A-Fa-f:]*:[0-9A-Fa-f:]*:)[0-9A-Fa-f:]{3,39})(?![\w:.])")
+_PRIVATE_V4 = ("10.", "127.", "169.254.", "192.168.", "0.") + tuple(f"172.{n}." for n in range(16, 32))
+
+
+def _redact_network_ids(text: str) -> str:
+    import ipaddress
+    text = _MAC_RE.sub(lambda m: stable_token("DEVICE_ID", re.sub(r"[:-]", "", m.group(0)).casefold()), text)
+
+    def v4(m: re.Match[str]) -> str:
+        ip = m.group("ip")
+        if not (m.group("cue") or m.group("port") or m.start() > 0 and m.string[m.start() - 1] == "@"):
+            return m.group(0)
+        try:
+            ipaddress.IPv4Address(ip)
+        except ValueError:
+            return m.group(0)
+        if ip.startswith(_PRIVATE_V4):
+            return m.group(0)  # internal hosts, not a person's address
+        return m.group(0).replace(ip, stable_token("IP_ADDRESS", ip), 1)
+    text = _IPV4_RE.sub(v4, text)
+
+    def v6(m: re.Match[str]) -> str:
+        ip = m.group("ip")
+        try:
+            addr = ipaddress.IPv6Address(ip)
+        except ValueError:
+            return m.group(0)
+        if addr.is_loopback or addr.is_link_local or addr.is_unspecified:
+            return m.group(0)
+        return stable_token("IP_ADDRESS", addr.compressed)
+    return _IPV6_RE.sub(v6, text)
+
+
+_ISSUE_NUMBER_BEFORE_RE = re.compile(
+    r"\b(?:pr|pull\s+request|issue|ticket|bug|version|v|release|build|sprint|step|chapter|page|line|item)\s*$",
+    re.IGNORECASE)
+
+
 _ALREADY_TOKEN_RE = re.compile(
-    r"^(?:PERSONNUMMER|PATIENT_ID|JOURNAL_ID|CASE_ID|ACCOUNT_ID|BANK_ACCOUNT|ORG_ID|IBAN|PAYMENT_CARD|SENSITIVE_NUMBER|SECRET|PERSON|OCR_REFERENCE)_[0-9A-F]{6}$"
+    r"^(?:PERSONNUMMER|PATIENT_ID|JOURNAL_ID|CASE_ID|ACCOUNT_ID|BANK_ACCOUNT|ORG_ID|IBAN|PAYMENT_CARD|SENSITIVE_NUMBER|SECRET|PERSON|OCR_REFERENCE|ADDRESS|POSTCODE|IP_ADDRESS|DEVICE_ID)_[0-9A-F]{6}$"
 )
 _LEGACY_OCR_TOKEN_RE = re.compile(
     r"(?P<cue>\b(?:ocr(?:[-\s]?(?:nummer|nr))?|referens(?:nummer)?|betalningsreferens|payment\s*reference)\b"
@@ -445,8 +600,13 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
             value = match.group("value")
             if _ALREADY_TOKEN_RE.fullmatch(value):
                 return match.group(0)
+            if _kind == "SENSITIVE_NUMBER":
+                # Same canonical form as the unlabelled detectors ("123-45-6789" ->
+                # "123456789"), so one person's number gets one token.
+                value = re.sub(r"[\s./-]", "", value)
             return f"{match.group('label')}{stable_token(_kind, value)}"
         out = pattern.sub(repl, out)
+    out = _redact_network_ids(_redact_addresses(_deobfuscate_emails(out)))
 
     def iban_repl(match: re.Match[str]) -> str:
         value = match.group("value")
@@ -460,6 +620,18 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
         return value
 
     out = _IBAN_RE.sub(iban_repl, out)
+    out = _US_SSN_RE.sub(lambda m: stable_token("SENSITIVE_NUMBER", m.group(0).replace("-", "")), out)
+
+    def fnr_repl(m: re.Match[str]) -> str:
+        digits = re.sub(r"\s", "", m.group("value"))
+        return stable_token("SENSITIVE_NUMBER", digits) if _no_fnr_valid(digits) else m.group(0)
+
+    out = _NO_FNR_RE.sub(fnr_repl, out)
+    out = _FI_HETU_RE.sub(
+        lambda m: stable_token("SENSITIVE_NUMBER", m.group("value")) if _fi_hetu_valid(m.group("value")) else m.group(0),
+        out,
+    )
+    out = _UK_NINO_RE.sub(lambda m: stable_token("SENSITIVE_NUMBER", re.sub(r"\s", "", m.group("value"))), out)
 
     def pan_repl(match: re.Match[str]) -> str:
         value = match.group("value")
