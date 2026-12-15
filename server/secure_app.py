@@ -816,8 +816,8 @@ extend_lifespan(app, shutdown=stop_optional_http_mcp)
 
 # Agent execution is an additive machine-evidence source over the same local app.
 # Route-level authentication remains bearer-only inside agent_routes.
-from .agent_routes import router as _agent_router
-app.include_router(_agent_router)
+from .core_module_registry import AGENT_MODULES, agent_router_modules, include_core_routers
+include_core_routers(app, AGENT_MODULES, agent_router_modules())
 
 
 # Register authenticated workflow-evidence/record-graph routes for the

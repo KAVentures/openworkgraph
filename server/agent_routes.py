@@ -307,6 +307,12 @@ def get_agent_workflows(request: Request, since: str | None = None, limit: int =
     return agent_workflow_view(limit=limit, since=since)
 
 
+# Preserve the standalone combined router while exposing its direct handlers
+# to the production composition root. The base has no prefix or router-level
+# dependencies, and reuses the already constructed route objects.
+base_router = APIRouter()
+base_router.routes.extend(router.routes)
+
 router.include_router(procedural_memory_router)
 router.include_router(declared_policy_router)
 router.include_router(task_context_router)

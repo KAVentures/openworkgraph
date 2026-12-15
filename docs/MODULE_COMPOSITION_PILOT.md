@@ -680,3 +680,16 @@ HTTP route selection. The duplicate suffix is removed, preserving the
 from its neutral shared HTTP helper instead of importing the event-log
 feature's private alias. Source and runtime regression tests prevent a
 return of the duplicate registrations.
+
+
+## Mandatory agent route composition
+
+The production secure application now composes ten mandatory agent and
+context routers independently instead of mounting the aggregate agent
+router as an opaque block. The core inventory declares 26 exact
+method/path pairs and rejects route drift, conflicting claims and
+out-of-order composition before registration. The legacy aggregate is
+retained for standalone callers. This does not alter authorization,
+startup disable switches or opt-in usage counter labels; mandatory
+recovery and policy handlers cannot be disabled through the optional
+module settings.
