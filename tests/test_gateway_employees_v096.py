@@ -167,12 +167,25 @@ def test_link_self_reported_device_with_or_without_history(gw):
     assert moved["reattributed_events"] == 1 and moved["previous_actor_ids"] == ["anna-typo@acme.se"]
     kept = client.post("/v1/admin/devices/acme/dev-b/link", headers=owner, json={"employee_id": erik["employee_id"], "reattribute_history": False}).json()
     assert kept["reattributed_events"] == 0
+    people_before = {p["email"]: p for p in _people(client, owner)["employees"]}
+    anna_device = people_before["anna@acme.se"]["devices"][0]
+    erik_device = people_before["erik@acme.se"]["devices"][0]
+    assert anna_device["events"] == anna_device["actor_evidence_events"] == 1
+    assert erik_device["events"] == 1  # legacy device-wide history stays visible
+    assert erik_device["last_evidence_at"] is not None
+    assert erik_device["actor_evidence_events"] == 0
+    assert erik_device["actor_last_evidence_at"] is None
+    assert erik_device["evidence_scope"] == "device_history_all_actors"
+    assert erik_device["actor_evidence_scope"] == "current_actor_device_history"
     ingest(client, b["token"], "b2")  # future evidence carries the linked identity
     with db.connect() as conn:
         rows = dict(conn.execute("SELECT event_id, actor_id FROM evidence_events").fetchall())
     assert rows == {"a1": "anna@acme.se", "b1": "erik.typed", "b2": "erik@acme.se"}
     people = {p["email"]: p for p in _people(client, owner)["employees"]}
     assert [d["identity_source"] for d in people["anna@acme.se"]["devices"]] == ["admin_linked"]
+    erik_device = people["erik@acme.se"]["devices"][0]
+    assert erik_device["events"] == 2 and erik_device["actor_evidence_events"] == 1
+    assert erik_device["actor_last_evidence_at"] is not None
     assert _people(client, owner)["unlinked_devices"] == []
     audit = client.get("/v1/admin/audit/acme?limit=50", headers=owner).json()["items"]
     assert any(x["action"] == "device.linked_to_employee" and x["principal_id"] == "admin:owner@acme.se" for x in audit)
