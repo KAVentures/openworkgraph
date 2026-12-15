@@ -261,3 +261,32 @@ def test_real_gateway_process_portfolio_reporting_disabled(tmp_path):
         assert client.get("/v1/human/process-readiness").status_code == 404
         assert client.get("/v1/human/process-opportunities").status_code == 404
         assert client.get("/v1/human/processes").status_code in {401, 503}
+
+
+def test_retained_query_router_advertises_read_recovery_not_authoring():
+    from fastapi.testclient import TestClient
+    from gateway.analysis_case_query_routes import build_retained_router
+    from gateway.analysis_case_query_authoring_routes import build_router
+    from gateway.module_registry import _route_counts
+    from collections import Counter
+
+    class Store:
+        def inventory(self, principal, view_id, revision):
+            assert principal == "authorized-fixture"
+            return {"queries": [], "can_write": True, "can_delete": True}
+
+    def human():
+        return "authorized-fixture"
+
+    retained = build_retained_router(Store(), human, authoring_enabled=False)
+    writer = build_router(Store(), human)
+    for key, router in (("analysis-case-queries", retained), ("analysis-case-query-authoring", writer)):
+        module = next(item for item in GATEWAY_MODULES if item.key == key)
+        assert _route_counts(router.routes) == Counter(module.routes)
+    app = FastAPI()
+    app.include_router(retained)
+    with TestClient(app) as client:
+        value = client.get("/v1/human/analyses/00000000-0000-0000-0000-000000000001/case-data/queries",
+                           params={"parent_revision": 1})
+        assert value.status_code == 200
+        assert value.json() == {"queries": [], "can_write": False, "can_delete": True}

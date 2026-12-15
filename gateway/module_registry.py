@@ -240,7 +240,7 @@ GATEWAY_MODULES = (
         ("GET", "/v1/human/analyses/{view_id}/case-data/queries/{query_id}/export"),
         ("POST", "/v1/human/analyses/{view_id}/case-data/queries/{query_id}/delete"),
     ), ("analysis-case-data",)),
-    GatewayModule("analysis-case-query-authoring", "gateway/analysis_case_query_routes.py", (
+    GatewayModule("analysis-case-query-authoring", "gateway/analysis_case_query_authoring_routes.py", (
         ("POST", "/v1/human/analyses/{view_id}/case-data/query"),
         ("POST", "/v1/human/analyses/{view_id}/case-data/queries"),
         ("POST", "/v1/human/analyses/{view_id}/case-data/queries/{query_id}"),

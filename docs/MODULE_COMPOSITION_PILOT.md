@@ -635,3 +635,10 @@ records, review, archive, forget, export, hierarchy, benefit and other
 stateful recovery surfaces remain mounted. This is a startup-only switch,
 not a user authorization control. The original combined router builder
 continues to include both reports by default.
+
+The case-query authoring handlers now also live in their own source module.
+The production composition root imports and constructs that router only
+when enabled. The retained inventory API reports `can_write: false`
+when authoring is disabled, without changing its existing deletion or
+read permission calculations. The compatibility complete-router builder
+continues to expose both groups for older callers.

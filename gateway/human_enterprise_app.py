@@ -110,12 +110,14 @@ def create_human_enterprise_app(
     app.state.analysis_case_data = CaseData(analysis_store)
     registry.include(app, "analysis-case-data", build_case_router(app.state.analysis_case_data, analysis_human))
     from .analysis_case_queries import CaseQueries
-    from .analysis_case_query_routes import build_routers as build_query_routers
+    from .analysis_case_query_routes import build_retained_router
     app.state.analysis_case_queries = CaseQueries(app.state.analysis_case_data)
-    retained_queries, authoring_queries = build_query_routers(app.state.analysis_case_queries, analysis_human)
-    registry.include(app, "analysis-case-queries", retained_queries)
+    registry.include(app, "analysis-case-queries", build_retained_router(
+        app.state.analysis_case_queries, analysis_human, authoring_enabled=query_authoring_enabled))
     if query_authoring_enabled:
-        registry.include(app, "analysis-case-query-authoring", authoring_queries)
+        from .analysis_case_query_authoring_routes import build_router as build_authoring_router
+        registry.include(app, "analysis-case-query-authoring",
+                         build_authoring_router(app.state.analysis_case_queries, analysis_human))
 
     previous_health = _take_get_endpoint(app, "/health")
     previous_capabilities = _take_get_endpoint(app, "/v1/capabilities")
