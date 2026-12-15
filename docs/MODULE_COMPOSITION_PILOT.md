@@ -482,3 +482,21 @@ Existing saved-price sections in HTML reports are unaffected. The editor
 pins its log identifier and refuses stale selection actions rather than
 writing prices into a newly selected log. This is not a permission grant,
 a change to retention, or a switch for all financial analytics in OWG.
+
+
+## Process workbench contracts
+
+The process mining card now has a required dashboard-only manifest and
+root script slot. The dashboard lifecycle registry also exposes six
+versioned, function-only first-party interfaces: process designer, design
+validation, decision ledger, agent starter, process mining and process
+catalog. A fixed contract table checks the owning feature and required
+methods, refuses duplicate publication, and returns a frozen function
+surface rather than mutable provider state. The principal process mining,
+designer, decision ledger and catalog consumers resolve these interfaces
+at the point of use; legacy globals remain for unmigrated consumers and
+standalone fixtures. The versioned interface is authoritative when the new
+registry is available, so a missing contract is not silently replaced by
+a global. This preserves current reviewed-save and authorization paths;
+it is not a security sandbox, a dynamic third-party plugin API, or full
+removal of cross-card DOM dependencies.
