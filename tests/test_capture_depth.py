@@ -11,6 +11,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+import server.browser_signal_routes as _browser_signal_routes  # noqa: E402
+
+
 @pytest.fixture
 def depth(tmp_path, monkeypatch):
     from server import capture_depth
@@ -205,7 +208,9 @@ with TestClient(app) as client:
 
 
 def test_browser_context_tells_the_extension_its_capture_depth(depth):
-    from server.browser_signal_routes import browser_context_with_signal_settings
+    # Imported at module level: browser_signal_routes registers
+    # middleware on import, which fails once another test in the worker has started the app.
+    browser_context_with_signal_settings = _browser_signal_routes.browser_context_with_signal_settings
     depth.save({"profile": "enhanced"})
     context = browser_context_with_signal_settings()
     assert context["capture_depth"]["signals"]["hover_dwell"] is True

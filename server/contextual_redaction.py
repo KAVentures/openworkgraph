@@ -46,8 +46,8 @@ def _load_names(name: str) -> frozenset[str]:
 
 
 # Curated non-ambiguous given names below the source lists' frequency thresholds.
-FIRST_NAMES = _load_names("first_names.txt") | frozenset({"zubeyde", "zübeyde"})
-SURNAMES = _load_names("surnames.txt")
+FIRST_NAMES = _load_names("first_names.txt") | _load_names("first_names_supplement.txt")
+SURNAMES = _load_names("surnames.txt") | _load_names("surnames_supplement.txt")
 
 # First names that are also common words, places or product names in work
 # titles. They count as a name only next to a listed surname or after a strong
@@ -78,7 +78,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 STOPWORDS = frozenset("""
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
 account accounts contract contracts invoice invoices budget budgets meeting meetings report reports
-calendar chat chats channel channels thread threads message messages dm direct conversation home
+calendar call calls chat chats channel channels thread threads message messages dm direct conversation home
 settings dashboard overview profile search results new open close edit view compose reply forward
 fwd fw re sv vb ang aw tr subject untitled document documents doc docs sheet sheets spreadsheet slides
 presentation file files folder folders drive shared notes note task tasks ticket tickets issue issues
@@ -146,10 +146,25 @@ _STRONG_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{STRONG_CUES})\
 _WEAK_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{WEAK_CUES})\s*:?\s*$", re.IGNORECASE)
 _HONORIFIC_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,])){HONORIFICS}\s*$")
 
+# Names in other scripts after a person cue: "Chat with Иван Петров",
+# "Чат: Ольга Иванова", "Meeting with 王伟", "Chat with محمد أحمد". Cyrillic and
+# Greek words must be capitalised; scripts without case are taken as written.
+_OTHER_SCRIPT_WORD = (
+    r"(?:[Α-ΩΆΈ-ΏЁА-Я][Ͱ-Ͽἀ-῿Ѐ-ӿ'’-]*"
+    r"|[؀-ۿ]{2,}|[֐-׿]{2,}|[぀-ヿ㐀-鿿]{1,4}|[가-힯]{2,4})"
+)
+_OTHER_SCRIPT_CUES = (
+    STRONG_CUES + r"|with|from|to|for|by|чат|с|со|от|для|встреча\s+с|звонок|"
+    r"письмо\s+от|με|από|συνάντηση\s+με|مع|من|إلى|与|和|跟|給|与の"
+)
+_OTHER_SCRIPT_NAME_RE = re.compile(
+    r"(?P<cue>(?:^|(?<=[\s:(\[\-–—|·,]))(?i:" + _OTHER_SCRIPT_CUES + r")\s*:?\s*)"
+    r"(?P<name>" + _OTHER_SCRIPT_WORD + r"(?:\s" + _OTHER_SCRIPT_WORD + r"){0,2})(?![\w])"
+)
 _WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]*")
 _TOKEN_RE = re.compile(r"\b(?:OWNER(?:_EMAIL|_PHONE)?|PERSON|[A-Z][A-Z_]*_[0-9A-F]{4,})\b")
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
-_LONG_ID_RE = re.compile(r"(?<![\w-])\d{10,}(?![\w-])")
+_LONG_ID_RE = re.compile(r"(?<![\w+-])\d{10,}(?![\w-])")  # "+4790012345" is a phone number
 _SEGMENT_SPLIT_RE = re.compile(r"\s+[-–—|·]\s+|\s*[|·]\s*|:\s+")
 
 
@@ -464,6 +479,8 @@ class Detector:
             out, person_token=self.person_token,
             blocked_names=STOPWORDS | self._never_words | ORGANIZATIONS,
         )
+        out = _OTHER_SCRIPT_NAME_RE.sub(
+            lambda m: m.group("cue") + self.person_token(m.group("name")), out)
         spans = self.spans(out)
         # Build once rather than repeatedly copying the remaining full string.
         # Existing token, punctuation and possessive semantics are unchanged.

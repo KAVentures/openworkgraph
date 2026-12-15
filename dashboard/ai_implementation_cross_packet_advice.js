@@ -124,7 +124,7 @@ export function inspectAdviceReview(response,raw,handoff,inv,C){
 }
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);return n;};
 const button=t=>{const n=el('button',t);n.type='button';return n;};
-const field=(label,n)=>{const l=el('label',label+' ');l.style.display='block';l.style.margin='.4rem 0';l.append(n);return l;};
+const field=(label,n)=>{const l=el('label',label+' ');l.style.display='block';l.style.margin='.4rem 0';n.setAttribute('aria-label',label);l.append(n);return l;};
 const check=()=>{const n=el('input');n.type='checkbox';return n;};
 const option=(key,label)=>{const n=el('option',label);n.value=key;return n;};
 export function mountCrossPacketAdvice(host,{core,getBasis,getBusy,post,lock,download,onApply}){
