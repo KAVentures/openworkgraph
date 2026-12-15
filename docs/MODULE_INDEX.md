@@ -283,3 +283,17 @@ Regenerate: `python -m server.module_registry --write`.
 - Documentation: [docs/AGENT_PROCUREMENT_HTTP.md](../docs/AGENT_PROCUREMENT_HTTP.md)
 - Tests: [tests/test_agent_procurement_routes.py](../tests/test_agent_procurement_routes.py), [tests/test_agent_procurement_workforce_exchange.py](../tests/test_agent_procurement_workforce_exchange.py)
 - MCP tools: none owned in this slice
+
+## Human handoff review and revocation
+
+- Key: `review-choice`
+- Routers: server.review_choice_routes
+- Dashboard assets: [dashboard/review_choice_workbench.js](../dashboard/review_choice_workbench.js)
+- Dashboard script: /review-choice-workbench.js
+- Auxiliary static routes: none inventoried
+- Dashboard mount: panel-evidence/owgReviewChoiceWorkbench
+- Local startup disable: not yet supported
+- Requires enabled modules: automation-pipeline
+- Documentation: [docs/AUTOMATION_PIPELINE.md](../docs/AUTOMATION_PIPELINE.md)
+- Tests: [tests/test_review_choice_workbench.py](../tests/test_review_choice_workbench.py)
+- MCP tools: none owned in this slice
