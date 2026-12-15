@@ -1,0 +1,83 @@
+# Compare retained returned-evidence analyses
+
+The returned-analysis importer validates exact quote bytes against
+one explicitly selected human question context. To compare several
+supplied responses to that same context, use the separate
+`customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-returned-comparison` route.
+
+Build a private canonical index with the comparison operator's
+index(question_package_pin, entries) helper. Each entry is an absolute
+canonical private raw response path, its independently recorded
+SHA-256, exact retained import package path and independently recorded
+package digest, and its original import byte budget. Two to six
+entries are allowed. Preserve explicit order. Identical raw bytes or
+repeated import package identities are refused. Distinct raw formats
+with identical canonical responses remain separate occurrences, not
+evidence of independent generation.
+
+Pass the complete original question package source bindings,
+--question-package and its digest, --returned-analysis-index and its
+digest, --max-returned-comparison-bytes and --confirm-local.
+Preview, export and verify use the usual private output and independent
+preview pin. The operator reproduces the common question package once,
+reproduces each exact raw import, verifies the retained directory
+contents, and rereads all retained imports, original raw files,
+question package and index. No provider is contacted.
+
+The report contains response aliases Bxxx, per-question assessment
+category counts, exact question-local claim groups, response groups
+and quote coverage. It explicitly distinguishes quote occurrence byte
+memberships from the union of exact half-open byte ranges within each
+selected excerpt. Shared excerpt coverage across multiple questions
+is counted once in the global union. Unquoted bytes are not evidence
+of irrelevance; exact quotes do not establish entailment. Categorical
+agreement is not semantic agreement or a vote. Equal canonical
+responses are never promoted to independently corroborated evidence.
+No response is chosen or ranked.
+
+The report excludes human questions, model claim text, quote text and
+private local paths. Inspect a bounded report page by specifying
+--comparison-sha256, --family, --offset, --limit and --show-private-json.
+Families: responses, questions, claims, exact_claim_groups,
+exact_response_groups, evidence_quote_coverage. Keep the report
+private: local identities and content digests are sensitive metadata.
+
+Separate human review, source verification and company-controlled
+authorization are still required. This is descriptive evidence
+comparison, not a workflow conclusion, verified answer, or action.
+
+## Scoped human comparison inspection and dispositions
+
+Use the separate `customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-returned-comparison-review` route with all originating comparison
+bindings and independently retained --returned-comparison-package
+and its digest. Select explicit question aliases in canonical order
+using repeated --question flags. Scope preview/export/verify retains
+the exact chosen question rows, not a selection of model winners.
+
+Pass the retained --review-scope, digest and
+--max-comparison-inspection-bytes to inspection-preview/export/verify.
+The package includes an escaped static offline HTML inspection of
+only the selected human questions, their exact selected excerpts,
+each original response assessment and each individual claim/quote,
+a canonical blank disposition worksheet, and receipt. No model
+text is executed. Do not copy its contents outside the private
+authorized environment.
+
+Use choices_value(template_pin, choices) to author a canonical
+choices file. Every selected comparison claim occurrence must
+explicitly record its reference, row digest, disposition and private
+reason. States: unreviewed (null reason), declined,
+requires_independent_verification, candidate_for_separate_evaluation.
+The last three require private single-line reasons. No disposition
+is transferred between identical claim occurrences. A candidate is
+not approved knowledge or permission to act.
+
+Use declaration-preview/export/verify with the original retained
+--returned-comparison-inspection and digest, --review-choices and
+digest. Then result-preview/export/verify with --review-declaration,
+digest and --max-comparison-review-bytes. The retained result keeps
+the private declaration separate from a text-free summary that
+preserves original, selected and omitted question/claim denominators
+and independent dispositions. A question with zero claims is not
+counted as reviewed or resolved. No provider or source system is
+contacted and no human identity or semantic judgment is authenticated.
