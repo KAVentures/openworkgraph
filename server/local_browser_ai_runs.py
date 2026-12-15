@@ -6,19 +6,13 @@ over canonical browser events; deletion and history grants apply immediately.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
 from typing import Any
 
 from gateway.browser_ai_run_recall import browser_ai_agent_runs
 
 
-def _utc(value: Any) -> str | None:
-    try:
-        result = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
-        return result.astimezone(timezone.utc).isoformat() if result.tzinfo else None
-    except (ValueError, TypeError, OverflowError):
-        return None
+from .recent_resource_references import _exact_utc, _unique_metadata_object, lease_window
 
 
 def local_web_ai_runs(
@@ -30,47 +24,44 @@ def local_web_ai_runs(
     execution_id: str = "",
     since: str | None = None,
 ) -> dict[str, Any]:
-    mode = str(lease.get("mode") or "off")
-    fences: list[str] = []
-    params: list[Any] = []
-    current = _utc(run_started_at)
-    if current:
-        fences.append("julianday(observed_at) >= julianday(?)")
-        params.append(current)
-    if mode == "all_saved":
-        fences, params = ["1=1"], []
-    elif mode == "selected_range":
-        grant_since, grant_until = _utc(lease.get("since")), _utc(lease.get("until"))
-        if grant_since and grant_until and grant_since < grant_until:
-            fences.append("(julianday(observed_at) >= julianday(?) AND julianday(observed_at) < julianday(?))")
-            params.extend((grant_since, grant_until))
-    elif mode != "off":
-        mode = "off"
-    if not fences:
-        return {"executions": [], "returned": 0, "source": "browser_ai_lifecycle",
-                "history_access_limited": True, "outcome_is_verified": False}
+    mode, allowed, params = lease_window(lease, run_started_at, connection=connection)
+    if allowed is None:
+        return {
+            "executions": [], "returned": 0, "source": "browser_ai_lifecycle",
+            "saved_history_access": mode, "history_access_limited": True,
+            "evidence_rows_considered": 0, "evidence_scan_truncated": False,
+            "evidence_is_complete_history": False, "outcome_is_verified": False,
+            "agent_execution_count_considered": 0, "agent_executions_omitted_by_limit": 0,
+        }
+    # all_saved does not otherwise need a UDF, but ordering and a requested
+    # lower bound must use the same exact UTC clock for every access mode.
+    connection.create_function("owg_history_utc", 1, _exact_utc, deterministic=True)
     page = max(1, min(50000, int(evidence_limit)))
-    clause = " OR ".join("(" + fragment + ")" for fragment in fences)
-    # An explicit narrower requested interval never overrides the grant.
-    requested_since = _utc(since) if since else None
-    if since and not requested_since:
+    requested_since = _exact_utc(since)
+    if since is not None and requested_since is None:
         raise ValueError("since must be timezone-aware ISO-8601")
-    extra_clause = " AND julianday(observed_at) >= julianday(?)" if requested_since else ""
+    extra_clause = " AND owg_history_utc(observed_at) >= ?" if requested_since else ""
     if requested_since:
         params.append(requested_since)
     rows = connection.execute(
         "SELECT event_id, observed_at, source, session_id, event_type, metadata_json "
         "FROM events WHERE source='browser_extension' AND "
         "(event_type GLOB 'browser_agent_*' OR event_type='browser_resource_reference_observed') "
-        f"AND ({clause}){extra_clause} ORDER BY julianday(observed_at) DESC, id DESC LIMIT ?",
-        tuple(params + [page]),
+        f"AND ({allowed}) AND owg_history_utc(observed_at) IS NOT NULL{extra_clause} "
+        "ORDER BY owg_history_utc(observed_at) DESC, rowid DESC LIMIT ?",
+        tuple(params + [page + 1]),
     ).fetchall()
+    truncated = len(rows) > page
+    rows = rows[:page]
     events: list[dict[str, Any]] = []
     for row in reversed(rows):
         raw = dict(row)
         try:
-            meta = json.loads(str(raw.pop("metadata_json") or "{}"))
-        except (TypeError, ValueError):
+            encoded = raw.pop("metadata_json")
+            if not isinstance(encoded, str):
+                continue
+            meta = json.loads(encoded, object_pairs_hook=_unique_metadata_object)
+        except (TypeError, ValueError, RecursionError):
             continue
         if not isinstance(meta, dict):
             continue
@@ -79,6 +70,7 @@ def local_web_ai_runs(
     summaries = browser_ai_agent_runs(events)
     if execution_id:
         summaries = [s for s in summaries if s.get("execution_id") == execution_id]
+    considered = len(summaries)
     summaries = summaries[:max(1, min(100, int(limit)))]
     return {
         "executions": summaries,
@@ -86,6 +78,12 @@ def local_web_ai_runs(
         "source": "browser_ai_lifecycle",
         "evidence_rows_considered": len(rows),
         "evidence_limit_reached": len(rows) >= page,
+        "evidence_scan_truncated": truncated,
+        "evidence_rows_invalid_metadata": len(rows) - len(events),
+        "evidence_is_complete_history": False,
+        "agent_execution_count_considered": considered,
+        "agent_executions_omitted_by_limit": considered - len(summaries),
+        "saved_history_access": mode,
         "history_access_limited": mode != "all_saved",
         "outcome_is_verified": False,
         "resource_refs_are_opaque": True,

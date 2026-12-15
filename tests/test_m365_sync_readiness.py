@@ -744,7 +744,8 @@ def test_operator_audit_rejects_public_directory_and_symlink(tmp_path):
     private = tmp_path / "private"
     private.mkdir(mode=0o700)
     public = tmp_path / "public"
-    public.mkdir(mode=0o755)
+    public.mkdir()
+    public.chmod(0o755)
     link = tmp_path / "link"
     link.symlink_to(private, target_is_directory=True)
     for directory in (public, link):

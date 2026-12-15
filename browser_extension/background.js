@@ -1,3 +1,14 @@
+// Shorten a title without splitting a word: a cut through an email or ID
+// leaves a fragment the local detectors can no longer recognise.
+function owgCutAtWord(value, max) {
+  const text = String(value || "");
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  if (/\s/.test(text[max])) return cut.trimEnd();
+  const space = cut.lastIndexOf(" ");
+  return space > 0 ? cut.slice(0, space).trimEnd() : "";
+}
+
 const API = "http://127.0.0.1:8787";
 const ext = globalThis.browser ?? globalThis.chrome;
 const manifest = ext.runtime.getManifest();
@@ -91,12 +102,40 @@ function sanitizeMetadata(value, key = "") {
   return value;
 }
 
+// Until a document sets its title, browsers report the URL (often without the
+// scheme and leading "www.") as the tab title. Such a title would carry the
+// query string and unsanitized path into the on-disk retry queue, so it is
+// replaced by the sanitized host + path. Mirrors _url_as_title on the server.
+function urlTitle(title, hostname, pathname) {
+  const text = String(title || "").trim();
+  const host = String(hostname || "").trim().toLowerCase();
+  if (!text || !host) return title;
+  const low = text.toLowerCase();
+  const hosts = host.startsWith("www.") ? [host, host.slice(4)] : [host];
+  for (const name of hosts) {
+    for (const prefix of ["https://", "http://", ""]) {
+      const start = prefix + name;
+      if (!low.startsWith(start)) continue;
+      const rest = low.slice(start.length);
+      // ":" only as a port ("Amazon.com: Headphones" is a real title), and a
+      // bare scheme-less host only as the browser writes it (lowercase).
+      if (["/", "?", "#"].includes(rest.charAt(0)) || /^:\d+(?:[/?#]|$)/.test(rest)
+          || (rest === "" && (prefix || text === low))) {
+        return host + (pathname && pathname !== "/" ? pathname : "");
+      }
+    }
+  }
+  return title;
+}
+
 function sanitizeBrowserEvent(body) {
   const out = {...(body || {})};
   const page = out.page || {};
   const rawPage = page.origin ? `${page.origin}${page.pathname || "/"}` : "";
   const safePage = safeUrl(rawPage) || (page.hostname ? {origin: page.origin || "", hostname: String(page.hostname), pathname: sanitizePathname(page.pathname || "/")} : null);
-  out.page = safePage ? {...safePage, title: String(page.title || "").slice(0, 240)} : {};
+  out.page = safePage
+    ? {...safePage, title: owgCutAtWord(String(urlTitle(page.title, safePage.hostname, safePage.pathname) || ""), 240)}
+    : {};
   out.metadata = sanitizeMetadata(out.metadata || {});
   return out;
 }
@@ -418,7 +457,7 @@ async function heartbeat(status = "connected", epoch = browserCaptureEpoch) {
     const tab = Array.isArray(tabs) ? tabs[0] : null;
     if (tab) {
       const safe = safeUrl(tab.url || "");
-      const title = String(tab.title || "").slice(0, 240);
+      const title = owgCutAtWord(String(tab.title || ""), 240);
       if (safe && !tab.incognito && !excludedBrowserPage({...safe, title})) {
         page = {...safe, title};
         pageState = "observed";
@@ -458,7 +497,7 @@ async function emitTab(tab, action, extra = {}, urlOverride = null, epoch = brow
   await sendBrowserEvent({
     observed_at: new Date().toISOString(),
     action,
-    page: {...page, title: String(tab?.title || "").slice(0, 240)},
+    page: {...page, title: owgCutAtWord(String(tab?.title || ""), 240)},
     target: {},
     metadata: {tab_id: tab?.id ?? extra.tab_id ?? null, window_id: tab?.windowId ?? null, ...extra}
   }, epoch);
@@ -536,7 +575,7 @@ async function deliverWorkTextSnapshot(message, sender, epoch = browserCaptureEp
   await evidencePost("/v1/work-text/ingest", {
     hostname: source.hostname,
     pathname: source.pathname,
-    title: String(sender.tab.title || "").slice(0, 240),
+    title: owgCutAtWord(String(sender.tab.title || ""), 240),
     kind: message.kind,
     text: message.text,
     page_identity: pageIdentity,
@@ -584,7 +623,7 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
   sendBrowserEvent({
     observed_at: message.observed_at || new Date().toISOString(),
     action: String(message.action || "browser_event"),
-    page: {...page, title: String(topFrame ? (message.page?.title || sender.tab?.title || "") : (sender.tab?.title || "")).slice(0, 240)},
+    page: {...page, title: owgCutAtWord(String(topFrame ? (message.page?.title || sender.tab?.title || "") : (sender.tab?.title || "")), 240)},
     target: message.target || {},
     metadata: {...metadata, tab_id: sender.tab?.id ?? null, window_id: sender.tab?.windowId ?? null}
   });
