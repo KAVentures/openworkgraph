@@ -491,3 +491,22 @@ def test_dashboard_slot_inventory_ignores_script_text_in_comments():
     source = (Path(__file__).resolve().parents[1] / "dashboard/index.html").read_text(encoding="utf-8")
     extra = '<!-- <script src="/focus-report.js"></script> -->'
     assert extra in dashboard_scripts_html(source.replace("</body>", extra + "</body>"))
+
+
+def test_local_composition_has_no_uninventoried_router_exceptions():
+    from server.module_composition import LEGACY_LOCAL_ROUTERS, local_router_modules
+    from server.module_registry import parse_disabled_modules
+
+    assert not LEGACY_LOCAL_ROUTERS
+    registry = ModuleRegistry()
+    disabled = parse_disabled_modules("focus-report,event-log-simulation")
+    routers = tuple(registry.compose(local_router_modules(), disabled))
+    assert routers
+    registry.assert_complete()
+    assert registry.owner("POST", "/v1/process-intelligence/stop-sharing") == "process-intelligence"
+    assert registry.owner("POST", "/v1/event-logs/{log_id}/agent-share") == "process-intelligence"
+    assert registry.owner("GET", "/v1/m365/operator-audit") == "m365-operator-audit"
+    assert registry.owner("POST", "/v1/m365/operator-recovery-triage") == "m365-operator-audit"
+    for key in ("process-intelligence", "m365-operator-audit", "review-choice"):
+        with pytest.raises(ValueError, match="unsupported"):
+            parse_disabled_modules(key)
