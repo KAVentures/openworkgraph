@@ -1,17 +1,17 @@
 /* Explicit local process catalog. Same reviewed knowledge store, immutable revisions. */
 (() => {
   'use strict';
-  const graphContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-graph-v1'):window.owgProcessGraph;
-  const ruleEditor=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-rule-editor-v1'):window.owgProcessRuleEditor;
-  const decisionEditor=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-decision-editor-v1'):window.owgProcessDecisionEditor;
+  const graphContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-catalog','process-graph-v1'):window.owgProcessGraph;
+  const ruleEditor=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-catalog','process-rule-editor-v1'):window.owgProcessRuleEditor;
+  const decisionEditor=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-catalog','process-decision-editor-v1'):window.owgProcessDecisionEditor;
 
-  const designerContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-designer-v1'):window.owgProcessDesigner;
-  const miningContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-mining-v1'):window.owgProcessMining;
+  const designerContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-catalog','process-designer-v1'):window.owgProcessDesigner;
+  const miningContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-catalog','process-mining-v1'):window.owgProcessMining;
 
   let record=null, model=null, reviewed=false, busy=false, after='', restorationDraft=null;
   let shadowGeneration=0,procurementGeneration=0;

@@ -142,3 +142,18 @@ test('shared helper contracts validate the fixed owner and exact interface',()=>
     assert.equal(publishContract(owner,name,api),false);
   }
 });
+
+
+test('contract consumers are explicit, late-bound and feature-gated',()=>{
+  const {publishContract,consumeContract}=registry({features:{'process-mining':true,'process-catalog':true,'event-log':false}});
+  assert.equal(consumeContract('process-designer','process-catalog-v1'),undefined);
+  assert.equal(publishContract('process-catalog','process-catalog-v1',{
+    saveDesigner:()=>1,draftObserved:()=>2,draftDiscovered:()=>3,openSaved:()=>4
+  }),true);
+  assert.equal(consumeContract('process-designer','process-catalog-v1').openSaved(),4);
+  assert.equal(consumeContract('process-mining','process-catalog-v1').saveDesigner(),1);
+  assert.equal(consumeContract('process-decisions','process-catalog-v1'),undefined);
+  assert.equal(consumeContract('unknown-asset','process-catalog-v1'),undefined);
+  assert.equal(consumeContract('event-log-workspace','process-catalog-v1'),undefined);
+  assert.equal(consumeContract('process-catalog','unknown-v1'),undefined);
+});

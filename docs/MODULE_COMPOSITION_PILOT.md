@@ -655,3 +655,16 @@ silently leave an optional asset exposed. Existing required modules can
 retain their split static registrars during migration. The production
 secure application retains the same enabled script URL and no-store
 response; the disabled variant omits both simulation scripts.
+
+
+## Explicit dashboard contract consumers
+
+The six migrated consumer scripts now resolve versioned interfaces through
+an asset-specific declaration. The registry checks both the consumer's
+feature availability and its declared interface list before returning the
+provider's frozen API. The declaration is late-bound, so historical script
+order and intentional mutual runtime references are preserved. Static tests
+join consumer declarations to manifest-owned source assets, reject direct
+unscoped resolutions from those assets and require exact coverage. The
+older resolveContract method remains for fixture/diagnostic compatibility;
+this is an architectural boundary, not a browser security sandbox.

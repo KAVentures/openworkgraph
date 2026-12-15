@@ -618,8 +618,16 @@ def test_dashboard_contract_providers_match_manifest_asset_ownership():
     assert specs
     assert len({name for name, _ in specs}) == len(specs)
     expected = dict(specs)
+    consumer_source = registry.split("const consumerSpecs = new Map([", 1)[1].split("]);", 1)[0]
+    consumers = {}
+    for asset, owner, names in re.findall(
+            r"\['([a-z0-9-]+)',\s*\['([a-z0-9-]+)',\s*\[([^\]]+)\]\]\]", consumer_source):
+        assert asset not in consumers
+        consumers[asset] = (owner, set(re.findall(r"'([a-z0-9-]+-v\d+)'", names)))
+    assert consumers
     publications = []
     resolutions = []
+    actual_consumers = set()
     for item in MANIFESTS:
         assets = {*item.dashboard_assets, *(asset for _, asset in item.companion_scripts)}
         for asset in sorted(assets):
@@ -632,11 +640,20 @@ def test_dashboard_contract_providers_match_manifest_asset_ownership():
                 assert owner == item.key, (asset, owner, item.key)
                 assert expected.get(name) == owner, (asset, name, owner)
                 publications.append(name)
-            for name in re.findall(r"resolveContract\('([a-z0-9-]+-v\d+)'\)", source):
+            assert not re.search(r"\.resolveContract\(", source), asset
+            for consumer, name in re.findall(
+                    r"consumeContract\('([a-z0-9-]+)','([a-z0-9-]+-v\d+)'\)", source):
+                assert consumer == Path(asset).stem.replace("_", "-")
                 assert name in expected, (asset, name)
+                assert consumer in consumers
+                owner, names = consumers[consumer]
+                assert owner == item.key and name in names, (asset, owner, name)
                 resolutions.append(name)
+                actual_consumers.add((consumer, name))
     assert Counter(publications) == Counter(expected.keys())
     assert set(resolutions) == set(expected)
+    assert actual_consumers == {(asset, name) for asset, (_, names) in consumers.items()
+                                for name in names}
 
 
 def test_migrated_dashboard_consumers_only_use_legacy_globals_in_compatibility_fallbacks():
@@ -659,7 +676,7 @@ def test_migrated_dashboard_consumers_only_use_legacy_globals_in_compatibility_f
     for asset, globals_ in migrated.items():
         source = (root / asset).read_text(encoding="utf-8")
         for name in globals_:
-            fallback = rf"\?window\.owgDashboardModules\.resolveContract\('[a-z0-9-]+-v\d+'\):window\.{name};"
+            fallback = rf"\?window\.owgDashboardModules\.consumeContract\('[a-z0-9-]+','[a-z0-9-]+-v\d+'\):window\.{name};"
             source, count = re.subn(fallback, "", source)
             assert count == 1, (asset, name)
             assert not re.search(rf"\bwindow\.{name}\b", source), (asset, name)
