@@ -8,6 +8,17 @@
   const inventoryProvided = Object.prototype.hasOwnProperty.call(config, 'modules');
   const registered = new Set();
   const reported = new Set();
+  const extensions = new Set();
+  const bodyExtensions = new Set();
+  let bodyObserver;
+
+  function onReady(build) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', build, {once:true});
+    } else {
+      build();
+    }
+  }
 
   function register(key, build) {
     if (typeof build !== 'function' || registered.has(key)) return;
@@ -15,12 +26,36 @@
     // cached script must not mount a card omitted by that startup policy.
     if (inventoryProvided && !Object.prototype.hasOwnProperty.call(declared, key)) return;
     registered.add(key);
-    const mount = () => build();
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', mount, {once:true});
-    } else {
-      mount();
-    }
+    onReady(() => build());
+  }
+
+  // First-party companions sharing an existing feature/card. They do not
+  // become separate usage counters or obtain any API permission.
+  function registerExtension(owner, key, build, observeBody = false) {
+    if (typeof owner !== 'string' || typeof key !== 'string'
+        || !/^[a-z0-9-]+$/.test(owner) || !/^[a-z0-9-]+$/.test(key)
+        || typeof build !== 'function' || extensions.has(key)
+        || !featureEnabled(owner)) return;
+    extensions.add(key);
+    onReady(() => {
+      if (observeBody === true) {
+        bodyExtensions.add(build);
+        if (!bodyObserver) {
+          bodyObserver = new MutationObserver(() => {
+            // One failing companion must not suppress the other renders.
+            for (const render of [...bodyExtensions]) {
+              try { render(); }
+              catch (error) {
+                if (typeof globalThis.reportError === 'function') globalThis.reportError(error);
+                else globalThis.console?.error(error);
+              }
+            }
+          });
+          bodyObserver.observe(document.body, {childList:true, subtree:true});
+        }
+      }
+      build();
+    });
   }
 
   function reportInteraction(event) {
@@ -56,5 +91,5 @@
     if (!Object.prototype.hasOwnProperty.call(config, 'features')) return true;
     return Object.prototype.hasOwnProperty.call(config.features || {}, key) && config.features[key] === true;
   }
-  window.owgDashboardModules = Object.freeze({register, enabled, featureEnabled});
+  window.owgDashboardModules = Object.freeze({register, registerExtension, enabled, featureEnabled});
 })();
