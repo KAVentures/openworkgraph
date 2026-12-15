@@ -1,6 +1,11 @@
 /* Explicit local process catalog. Same reviewed knowledge store, immutable revisions. */
 (() => {
   'use strict';
+  const designerContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-designer-v1'):window.owgProcessDesigner;
+  const miningContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-mining-v1'):window.owgProcessMining;
+
   let record=null, model=null, reviewed=false, busy=false, after='', restorationDraft=null;
   let shadowGeneration=0,procurementGeneration=0;
   let importGeneration=0,importDraft=null;
@@ -142,7 +147,9 @@
   async function saveDesigner(){
     return locked(async()=>{
       if(!replaceDraft())throw new Error('Existing catalog draft kept.');
-      const draft=window.owgProcessDesigner.reviewedDraft();
+      const designer=designerContract();
+      if(!designer?.reviewedDraft)throw new Error('Process designer unavailable. Reopen the dashboard.');
+      const draft=designer.reviewedDraft();
       const saved=await request('/v1/process-catalog',{title:draft.business_goal_declared_by_user.slice(0,240),
         expected_revision:0,user_confirmed:true,process_model:linearModel(draft)});
       record=saved;model=copy(saved.process_model);restorationDraft=null;reviewed=false;renderEditor();
@@ -1170,7 +1177,7 @@
       window.dispatchEvent(new CustomEvent('owg-process-pdd-source',{detail:{workflow_id:record.workflow_id,revision:record.revision,content_sha256:record.content_sha256}}));
     }));
     actions.appendChild(button('Compare next CSV with this saved revision',()=>{
-      window.owgProcessMining?.setReference({workflow_id:record.workflow_id,revision:record.revision});
+      miningContract()?.setReference({workflow_id:record.workflow_id,revision:record.revision});
       document.getElementById('owgProcessCSV')?.scrollIntoView({block:'start'});
       status('Next CSV analysis will compare against saved revision '+record.revision+'. Unsaved edits are excluded.');
     }));
