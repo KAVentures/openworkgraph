@@ -840,6 +840,8 @@ from .event_log_simulation_routes import router as _event_log_simulation_router 
 app.include_router(_module_registry.claim("event-log-simulation", "server.event_log_simulation_routes", _event_log_simulation_router))
 from .event_log_object_review_routes import router as _event_log_object_review_router  # noqa: E402
 app.include_router(_module_registry.claim("event-log-object-review", "server.event_log_object_review_routes", _event_log_object_review_router))
+from .event_log_cost_review_routes import router as _event_log_cost_review_router  # noqa: E402
+app.include_router(_module_registry.claim("event-log-cost-review", "server.event_log_cost_review_routes", _event_log_cost_review_router))
 from .event_log_routes import router as _event_log_router  # noqa: E402
 app.include_router(_module_registry.claim("event-log", "server.event_log_routes", _event_log_router))
 # Owner-chosen, per-log read-only process intelligence for connected AI agents.

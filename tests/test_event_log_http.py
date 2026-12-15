@@ -33,3 +33,21 @@ def test_repeated_checks_use_current_validator_and_preserve_token_parsing():
         require_event_log_dashboard(req, validator)
     assert exc.value.status_code == 403
     assert seen == ["local", "local"]
+
+
+def test_shared_response_preserves_no_store_and_conflict_error_precedence():
+    from server.event_log_http import respond
+    from server.event_log_domain_packs import DomainPackConflict
+    from server.event_log_workspace import EventLogWorkspaceError
+
+    result = respond(lambda x, *, y: {"sum": x + y}, 2, y=3)
+    assert result.body == b'{"sum":5}'
+    assert result.headers["cache-control"] == "no-store"
+    for error, status in ((DomainPackConflict("stale review"), 409),
+                          (EventLogWorkspaceError("invalid input"), 422)):
+        def fail():
+            raise error
+        with pytest.raises(HTTPException) as exc:
+            respond(fail)
+        assert exc.value.status_code == status
+        assert exc.value.detail == str(error)

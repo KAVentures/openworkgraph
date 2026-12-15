@@ -333,3 +333,19 @@ Each adapter still passes the existing live validator; it does not cache
 authorization or introduce a new grant. The helper is independent of
 feature routers, and tests preserve the previous error and token parsing
 contract.
+
+## Cost-model management and analysis
+
+Six existing saved pricing-model and process-cost endpoints now belong to
+`event-log-cost-review`, with an explicit retained-log dependency. The
+existing save and deletion controls are preserved and remain enabled.
+Every successful result rechecks the owner session before release; saving
+also rechecks after reading the submitted document and before calling the
+write service. A session revoked during an already-started write can still
+leave the write committed; the response fence is not a transactional rollback.
+The existing no-store response and domain error mapping are now shared by
+the retained workspace, simulation, object review and cost review adapters,
+with no feature-router imports or change to conflict precedence.
+Tests cover exact ownership, authorization, pre-write revocation and
+response withholding. The module remains enabled pending separation of
+management controls and the shared dashboard.

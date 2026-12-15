@@ -5,7 +5,6 @@ or sharing authority is implied by the HTTP composition boundary.
 """
 from __future__ import annotations
 
-from typing import Any, Callable
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -14,10 +13,9 @@ from starlette.concurrency import run_in_threadpool
 from . import event_log_simulation as simulation
 from . import event_log_simulation_portfolio as simulation_portfolio
 from . import event_log_simulation_capacity as simulation_capacity
-from . import event_log_domain_packs as domain_packs
 from . import event_log_workspace as workspace
 from .local_auth import dashboard_session_valid
-from .event_log_http import require_event_log_dashboard
+from .event_log_http import require_event_log_dashboard, respond as _respond
 from .route_json import read_json_body as _json_body
 
 router = APIRouter()
@@ -25,17 +23,6 @@ router = APIRouter()
 
 def _require_dashboard(request: Request) -> None:
     require_event_log_dashboard(request, dashboard_session_valid)
-
-
-
-def _respond(operation: Callable[..., Any], *args: Any, **kwargs: Any) -> JSONResponse:
-    try:
-        return JSONResponse(operation(*args, **kwargs), headers={"Cache-Control": "no-store"})
-    except domain_packs.DomainPackConflict as exc:
-        raise HTTPException(409, str(exc)) from None
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-
 
 
 @router.get("/v1/event-logs/{log_id}/simulation/calibration")

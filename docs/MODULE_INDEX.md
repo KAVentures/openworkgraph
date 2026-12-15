@@ -74,6 +74,20 @@ Regenerate: `python -m server.module_registry --write`.
 - Tests: [tests/test_event_log_object_process_model.py](../tests/test_event_log_object_process_model.py), [tests/test_event_log_object_review_routes.py](../tests/test_event_log_object_review_routes.py)
 - MCP tools: none owned in this slice
 
+## Event log cost model and analysis
+
+- Key: `event-log-cost-review`
+- Routers: server.event_log_cost_review_routes
+- Dashboard assets: not inventoried
+- Dashboard script: not inventoried
+- Auxiliary static routes: none inventoried
+- Dashboard mount: not inventoried
+- Local startup disable: not yet supported
+- Requires enabled modules: event-log
+- Documentation: [docs/EVENT_LOG_WORKSPACE.md](../docs/EVENT_LOG_WORKSPACE.md)
+- Tests: [tests/test_event_log_cost_models.py](../tests/test_event_log_cost_models.py), [tests/test_event_log_cost_review_routes.py](../tests/test_event_log_cost_review_routes.py)
+- MCP tools: none owned in this slice
+
 ## Focus report
 
 - Key: `focus-report`

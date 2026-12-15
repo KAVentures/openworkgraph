@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import os
 import tempfile
-from typing import Any, Callable
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -17,11 +16,10 @@ from starlette.concurrency import run_in_threadpool
 from . import event_log_object_constraints as object_constraints
 from . import event_log_object_process_model as object_process_model
 from . import event_log_object_lifecycle_review as object_lifecycle_review
-from . import event_log_domain_packs as domain_packs
 from . import event_log_workspace as workspace
 from .db import DATA_DIR
 from .local_auth import dashboard_session_valid
-from .event_log_http import require_event_log_dashboard
+from .event_log_http import require_event_log_dashboard, respond as _respond
 from .route_json import read_json_body as _json_body
 
 router = APIRouter()
@@ -29,17 +27,6 @@ router = APIRouter()
 
 def _require_dashboard(request: Request) -> None:
     require_event_log_dashboard(request, dashboard_session_valid)
-
-
-
-def _respond(operation: Callable[..., Any], *args: Any, **kwargs: Any) -> JSONResponse:
-    try:
-        return JSONResponse(operation(*args, **kwargs), headers={"Cache-Control": "no-store"})
-    except domain_packs.DomainPackConflict as exc:
-        raise HTTPException(409, str(exc)) from None
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-
 
 
 @router.post("/v1/event-logs/{log_id}/object-constraints")

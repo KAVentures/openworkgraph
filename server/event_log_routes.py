@@ -10,7 +10,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi import Path as PathParam
@@ -59,7 +59,7 @@ from . import event_log_waiting as waiting
 from . import event_log_workspace as workspace
 from .db import DATA_DIR
 from .local_auth import dashboard_session_valid
-from .event_log_http import require_event_log_dashboard
+from .event_log_http import require_event_log_dashboard, respond as _respond
 # Compatibility alias for existing route adapters; new callers use the shared reader.
 from .route_json import read_json_body as _json_body
 
@@ -84,15 +84,6 @@ def _source_identity_mapping(
 
 def _require_dashboard(request: Request) -> None:
     require_event_log_dashboard(request, dashboard_session_valid)
-
-
-def _respond(operation: Callable[..., Any], *args: Any, **kwargs: Any) -> JSONResponse:
-    try:
-        return JSONResponse(operation(*args, **kwargs), headers={"Cache-Control": "no-store"})
-    except domain_packs.DomainPackConflict as exc:
-        raise HTTPException(409, str(exc)) from None
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
 
 
 def _case_filter(started_from: str = Query(default="", max_length=64),
@@ -158,63 +149,6 @@ async def event_log_private_map(request: Request, log_id: str, case_type: str | 
         raise HTTPException(422, "settings accept epsilon, max_transitions_per_case and threshold")
     return await run_in_threadpool(_respond, private.private_map, log_id, case_type,
                                    **{k: v for k, v in body.items() if v is not None})
-
-
-@router.get("/v1/event-logs/{log_id}/cost-model")
-def event_log_cost_model(request: Request, log_id: str):
-    """The log's saved cost model, or null when none is saved."""
-    from . import event_log_costs as cost_model
-    _require_dashboard(request)
-    return _respond(lambda: {"log_id": log_id, "saved": cost_model.saved_model(log_id)})
-
-
-@router.post("/v1/event-logs/{log_id}/cost-model")
-async def event_log_save_cost_model(request: Request, log_id: str):
-    """Keep the analyst's prices with the log; the report then includes a cost section."""
-    from . import event_log_costs as cost_model
-    _require_dashboard(request)
-    spec = await _json_body(request, "cost model", strict=True, limit=cost_model.MAX_REQUEST_BYTES)
-    try:
-        result = await run_in_threadpool(cost_model.save_model, log_id, spec)
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/{log_id}/cost-model/preview")
-async def event_log_preview_cost_model(request: Request, log_id: str):
-    from . import event_log_costs as cost_model
-    _require_dashboard(request)
-    spec = await _json_body(request, "cost model file", strict=True, limit=cost_model.MAX_REQUEST_BYTES)
-    return await run_in_threadpool(_respond, cost_model.preview_model, log_id, spec)
-
-
-@router.post("/v1/event-logs/{log_id}/cost-model/delete")
-def event_log_delete_cost_model(request: Request, log_id: str):
-    from . import event_log_costs as cost_model
-    _require_dashboard(request)
-    return _respond(cost_model.delete_model, log_id)
-
-
-@router.post("/v1/event-logs/{log_id}/costs")
-async def event_log_costs(request: Request, log_id: str):
-    """Process cost from a user-supplied cost model: per case, activity, variant and resource."""
-    from . import event_log_costs as cost_model
-    _require_dashboard(request)
-    spec = await _json_body(request, "cost model", strict=True, limit=cost_model.MAX_REQUEST_BYTES)
-    try:
-        result = await run_in_threadpool(cost_model.costs, log_id, spec)
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/{log_id}/costs/cases")
-async def event_log_cost_cases(request: Request, log_id: str):
-    from . import event_log_costs as cost_model
-    _require_dashboard(request)
-    spec = await _json_body(request, "case cost settings", strict=True, limit=cost_model.MAX_REQUEST_BYTES)
-    return await run_in_threadpool(_respond, cost_model.case_costs, log_id, spec)
 
 
 @router.post("/v1/event-logs/prepare-salesforce")
@@ -851,7 +785,6 @@ async def preview_derived_event_log(request: Request, log_id: str):
     _require_dashboard(request)
     spec = await _json_body(request, "derived log selection", strict=True, limit=32768)
     return await run_in_threadpool(_respond, derived_logs.preview, log_id, spec)
-
 
 
 @router.post("/v1/event-logs/{log_id}/derive")
@@ -2290,8 +2223,6 @@ async def event_log_organization_cases(request: Request, log_id: str,
     _require_dashboard(request)
     spec = await _json_body(request, "relationship case query", strict=True)
     return await run_in_threadpool(_respond, organization.relationship_cases, log_id, spec, case_type)
-
-
 
 
 @router.post("/v1/event-logs/{log_id}/compliance")
