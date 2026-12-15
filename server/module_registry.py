@@ -46,6 +46,9 @@ class ModuleManifest:
     requires_enabled: tuple[str, ...] = ()
     # Optional root-loaded script extending an existing card, not a second card.
     dashboard_extension_of: str | None = None
+    # Required dashboard-only migration: HTTP implementation remains in the
+    # existing registrar outside this local router composition group.
+    dashboard_only: bool = False
 
 
 MANIFESTS = (
@@ -278,6 +281,46 @@ MANIFESTS = (
         ("tests/test_m365_operator_audit_routes.py",),
         # Reviewed checkpoints and recovery controls are not independently disableable.
     ),
+    ModuleManifest(
+        "process-catalog", "Reviewed process catalog dashboard",
+        (),
+        ("dashboard/process_catalog.js",),
+        ("docs/MODULE_COMPOSITION_PILOT.md",),
+        ("tests/test_process_catalog.py",),
+        dashboard_card_id="owgProcessCatalog", dashboard_panel_id="panel-evidence",
+        dashboard_script_url="/process-catalog.js",
+        dashboard_only=True,
+    ),
+    ModuleManifest(
+        "workflow-groupings", "Reviewed workflow groupings dashboard",
+        (),
+        ("dashboard/workflow_groupings.js",),
+        ("docs/MODULE_COMPOSITION_PILOT.md",),
+        ("tests/test_workflow_groupings.py",),
+        dashboard_card_id="owgWorkflowGroups", dashboard_panel_id="panel-overview",
+        dashboard_script_url="/workflow-groupings.js",
+        dashboard_only=True,
+    ),
+    ModuleManifest(
+        "agent-preflight", "Reviewed agent project preflight dashboard",
+        (),
+        ("dashboard/agent_preflight.js",),
+        ("docs/AGENT_STARTER.md",),
+        ("tests/test_module_registry_usage.py",),
+        dashboard_card_id="owgAgentPreflight", dashboard_panel_id="panel-evidence",
+        dashboard_script_url="/agent-preflight.js",
+        dashboard_only=True,
+    ),
+    ModuleManifest(
+        "open-work-dependencies", "Reviewed open work dependencies dashboard",
+        (),
+        ("dashboard/open_work_dependencies.js",),
+        ("docs/MODULE_COMPOSITION_PILOT.md",),
+        ("tests/test_module_registry_usage.py",),
+        dashboard_card_id="owgDurableDependencyView", dashboard_panel_id="panel-evidence",
+        dashboard_script_url="/open_work_dependencies.js",
+        dashboard_only=True,
+    ),
 )
 
 MODULE_KEYS = frozenset(manifest.key for manifest in MANIFESTS)
@@ -425,6 +468,13 @@ class ModuleRegistry:
         mounts: set[str] = set()
         for item in manifests:
             card_fields = (item.dashboard_card_id, item.dashboard_panel_id, item.dashboard_script_url)
+            if item.dashboard_only:
+                if (item.router_modules or item.local_disable_supported or not all(card_fields)
+                        or item.dashboard_extension_of is not None or item.auxiliary_static_routes
+                        or item.mcp_tools):
+                    raise ValueError("invalid dashboard-only manifest")
+            elif not item.router_modules:
+                raise ValueError("module without router needs explicit dashboard-only ownership")
             if item.dashboard_extension_of is not None:
                 parent = self._manifests.get(item.dashboard_extension_of)
                 if (parent is None or parent is item or not parent.dashboard_card_id
@@ -594,7 +644,7 @@ def render_index() -> str:
     for item in MANIFESTS:
         lines.extend([f"## {item.title}", "",
                       f"- Key: `{item.key}`",
-                      "- Routers: " + ", ".join(item.router_modules),
+                      "- Routers: " + (", ".join(item.router_modules) or "existing registrar; dashboard-only inventory"),
                       "- Dashboard assets: " + (links(item.dashboard_assets) or "not inventoried"),
                       "- Dashboard script: " + (item.dashboard_script_url or "not inventoried"),
                       "- Auxiliary static routes: " + (", ".join(item.auxiliary_static_routes) or "none inventoried"),
