@@ -104,7 +104,6 @@ Regenerate: `python -m server.module_registry --write`.
 - Tests: [tests/test_event_log_cost_review_routes.py](../tests/test_event_log_cost_review_routes.py)
 - MCP tools: none owned in this slice
 
-
 ## Focus report
 
 - Key: `focus-report`
