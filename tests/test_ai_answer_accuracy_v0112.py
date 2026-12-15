@@ -271,16 +271,15 @@ def test_clean_native_sensor_scan_does_not_increment_error_counter(monkeypatch, 
     from server import agent_session_store as store
     from server import db as server_db
 
-    server_db.DB_PATH = tmp_path / "owg.db"
-    store._POLICY_PATH = tmp_path / "agent_session_policy.json"
-    sensor._STATE_PATH = tmp_path / "agent_session_sensor_state.json"
+    monkeypatch.setattr(server_db, "DB_PATH", tmp_path / "owg.db")
+    monkeypatch.setattr(store, "_POLICY_PATH", tmp_path / "agent_session_policy.json")
+    monkeypatch.setattr(sensor, "_STATE_PATH", tmp_path / "agent_session_sensor_state.json")
     server_db.init_db()
     store.init_agent_session_store()
     store.write_agent_session_policy({"native_session_observation_enabled": False, "capture_visible_messages": False})
     monkeypatch.setitem(sensor._SOURCE_SPECS["claude_code"], "pattern", str(tmp_path / "none-claude" / "**/*.jsonl"))
     monkeypatch.setitem(sensor._SOURCE_SPECS["codex"], "pattern", str(tmp_path / "none-codex" / "**/*.jsonl"))
-    sensor._STATS["errors"] = 0
-    sensor._STATS["last_error"] = None
+    monkeypatch.setattr(sensor, "_STATS", {**sensor._STATS, "errors": 0, "last_error": None})
 
     status = sensor.scan_once()
     assert status["errors"] == 0
