@@ -167,7 +167,7 @@ def test_dashboard_usage_allowlist_and_v2_migration(tmp_path):
 def test_dashboard_manifest_mount_points_unique():
     from server.module_registry import dashboard_inventory
     inventory = dashboard_inventory()
-    assert set(inventory) == {"event-log", "focus-report", "communications", "automation-monitoring", "offline-work-log", "time-allocation", "automation-pipeline", "process-pdd", "sap-o2c-management", "review-choice"}
+    assert set(inventory) == {"event-log", "focus-report", "communications", "automation-monitoring", "offline-work-log", "time-allocation", "automation-pipeline", "process-pdd", "sap-o2c-management", "review-choice", "process-catalog", "workflow-groupings", "agent-preflight", "open-work-dependencies"}
     assert len({item["card"] for item in inventory.values()}) == len(inventory)
     for item in MANIFESTS:
         if item.key in inventory:
@@ -529,3 +529,31 @@ def test_local_composition_has_no_uninventoried_router_exceptions():
     for key in ("process-intelligence", "m365-operator-audit", "review-choice"):
         with pytest.raises(ValueError, match="unsupported"):
             parse_disabled_modules(key)
+
+
+def test_required_dashboard_only_inventory_cannot_claim_or_disable_api_routes():
+    from dataclasses import replace
+    from server.module_registry import dashboard_inventory, parse_disabled_modules
+
+    expected = {"process-catalog", "workflow-groupings", "agent-preflight", "open-work-dependencies"}
+    cards = tuple(item for item in MANIFESTS if item.dashboard_only)
+    assert {item.key for item in cards} == expected
+    registry = ModuleRegistry(cards)
+    registry.assert_complete()
+    registry.assert_enabled_routes_present(
+        _router(*(item.dashboard_script_url for item in cards)).routes, frozenset())
+    for item in cards:
+        assert item.key in dashboard_inventory()
+        assert registry.owner("GET", item.dashboard_script_url) is None
+        with pytest.raises(ValueError, match="unsupported"):
+            parse_disabled_modules(item.key)
+        for invalid in (
+            replace(item, local_disable_supported=True),
+            replace(item, router_modules=("server.invented",)),
+            replace(item, dashboard_only=False),
+            replace(item, dashboard_card_id=None),
+        ):
+            with pytest.raises(ValueError, match="dashboard-only"):
+                ModuleRegistry((invalid,))
+    with pytest.raises(ValueError, match="missing from application"):
+        registry.assert_enabled_routes_present([], frozenset())
