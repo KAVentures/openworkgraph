@@ -1,6 +1,13 @@
 /* Explicit local process catalog. Same reviewed knowledge store, immutable revisions. */
 (() => {
   'use strict';
+  const graphContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-graph-v1'):window.owgProcessGraph;
+  const ruleEditor=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-rule-editor-v1'):window.owgProcessRuleEditor;
+  const decisionEditor=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-decision-editor-v1'):window.owgProcessDecisionEditor;
+
   const designerContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
     ?window.owgDashboardModules.resolveContract('process-designer-v1'):window.owgProcessDesigner;
   const miningContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
@@ -644,7 +651,7 @@
     status('Exported saved revision '+exportedRecord.revision+'. Unsaved editor changes are excluded.');
   }
   function graph(){
-    if(window.owgProcessGraph) return window.owgProcessGraph.draw(model, activity=>{
+    if(graphContract()) return graphContract().draw(model, activity=>{
       const index=model.activities.findIndex(a=>a.id===activity.id);
       document.getElementById('owgCatalogActivity'+index)?.focus();
     });
@@ -1078,7 +1085,7 @@
       field(row,'Rule text '+rule.id,rule.text,value=>{rule.text=value;rule.user_confirmed=false;check.checked=false;});
       const label=el('label',' User-confirmed rule '),check=el('input');check.type='checkbox';check.checked=rule.user_confirmed;
       check.addEventListener('change',()=>{rule.user_confirmed=check.checked;changed();});label.appendChild(check);row.appendChild(label);
-      window.owgProcessRuleEditor?.render(rule,row,()=>{check.checked=false;changed();});
+      ruleEditor()?.render(rule,row,()=>{check.checked=false;changed();});
       row.appendChild(button('Remove rule '+rule.id,()=>mutate(()=>{
         model.business_rules.splice(index,1);model.transitions.forEach(e=>{if(e.rule_id===rule.id)e.rule_id=null;});
       })));host.appendChild(row);
@@ -1088,7 +1095,7 @@
       let i=1;while(model.business_rules.some(r=>r.id==='rule_'+i))i++;
       model.business_rules.push({id:'rule_'+i,text:'Describe the condition or exception',user_confirmed:false});
     })));
-    window.owgProcessDecisionEditor?.render(model,host,changed);
+    decisionEditor()?.render(model,host,changed);
     host.appendChild(el('h4','Unverified manual review conditions'));
     host.appendChild(el('p','These declared triggers are not evaluated. They preserve the decision and exception ledger using activity IDs; they do not authorize an automatic branch.'));
     model.manual_review_conditions=model.manual_review_conditions||[];
@@ -3957,7 +3964,7 @@
         const notes=el('details');notes.appendChild(el('summary','Source documentation · not saved automatically'));
         value.documentation_notes.forEach(item=>notes.appendChild(el('p',(item.source_node_id||'Process')+': '+item.text+(item.text_truncated?' [truncated]':''))));host.appendChild(notes);
       }
-      if(window.owgProcessGraph)host.appendChild(window.owgProcessGraph.draw(value.process_model));
+      if(graphContract())host.appendChild(graphContract().draw(value.process_model));
       host.appendChild(button('Open imported draft in editor',()=>openImportedDraft(value)));
     }catch(error){if(attempt===importGeneration){host.replaceChildren();status(error.message);}}
     finally{if(attempt===importGeneration)control.disabled=!input.files?.length;}

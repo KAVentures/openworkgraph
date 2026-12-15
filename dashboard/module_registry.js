@@ -18,7 +18,13 @@
     ['decision-ledger-v1', ['process-mining', ['render']]],
     ['agent-starter-v1', ['process-mining', ['prepare']]],
     ['process-mining-v1', ['process-mining', ['setReference','showSourcePreview','useSharedCaseImport','withdrawSharedCaseImport','analyzeSharedCaseImport']]],
-    ['process-catalog-v1', ['process-catalog', ['saveDesigner','draftObserved','draftDiscovered','openSaved']]]
+    ['process-catalog-v1', ['process-catalog', ['saveDesigner','draftObserved','draftDiscovered','openSaved']]],
+    ['process-csv-mapping-v1', ['process-mining', ['inspectText','inspectFile','prepareSharedCaseImport']]],
+    ['process-case-join-v1', ['process-mining', ['install','reset']]],
+    ['process-graph-v1', ['process-catalog', ['layout','draw','drawObserved']]],
+    ['process-rule-editor-v1', ['process-catalog', ['render','parseCondition']]],
+    ['process-decision-editor-v1', ['process-catalog', ['render','summary']]],
+    ['opportunity-review-v1', ['process-mining', ['render','reset']]]
   ]);
   const contracts = new Map();
 

@@ -518,3 +518,15 @@ remain in force. Enabled companion HTTP paths are checked at application
 startup. This is root-template composition ownership, not a transfer of
 all legacy HTTP handlers or a claim about dynamically inserted scripts,
 inline shell code, Gateway pages, or standalone report pages.
+
+
+## Shared process helper interfaces
+
+CSV mapping, shared-case joining, process graph rendering, rule editing,
+decision editing and opportunity review now publish explicit versioned
+function-only contracts. The local process mining, catalog and shared-case
+join consumers resolve them at use time, with legacy globals only for
+fixtures or pages without the new registry. The three shared Gateway
+scripts still expose their previous globals for Gateway consumers. The
+registry does not grant API authority or expose provider state; these
+interfaces coordinate first-party code, not third-party sandboxing.

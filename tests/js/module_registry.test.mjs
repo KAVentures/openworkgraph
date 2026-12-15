@@ -122,3 +122,23 @@ test('disabled or unknown features cannot publish process contracts',()=>{
   const standalone=registry(undefined);
   assert.equal(standalone.publishContract('process-mining','agent-starter-v1',{prepare(){}}),true);
 });
+
+
+test('shared helper contracts validate the fixed owner and exact interface',()=>{
+  const {publishContract,resolveContract}=registry({features:{'process-mining':true,'process-catalog':true}});
+  const specs=[["process-csv-mapping-v1","process-mining",["inspectText","inspectFile","prepareSharedCaseImport"]],["process-case-join-v1","process-mining",["install","reset"]],["process-graph-v1","process-catalog",["layout","draw","drawObserved"]],["process-rule-editor-v1","process-catalog",["render","parseCondition"]],["process-decision-editor-v1","process-catalog",["render","summary"]],["opportunity-review-v1","process-mining",["render","reset"]]];
+  for(const [name,owner,methods] of specs){
+    const api=Object.fromEntries(methods.map(method=>[method,()=>method]));
+    api.privateState={};
+    const wrong=owner==='process-mining'?'process-catalog':'process-mining';
+    assert.equal(publishContract(wrong,name,api),false);
+    assert.equal(publishContract(owner,name,{}),false);
+    assert.equal(publishContract(owner,name,api),true);
+    const contract=resolveContract(name);
+    assert.equal(Object.isFrozen(contract),true);
+    assert.deepEqual(Object.keys(contract),methods);
+    for(const method of methods)assert.equal(contract[method](),method);
+    assert.equal(contract.privateState,undefined);
+    assert.equal(publishContract(owner,name,api),false);
+  }
+});

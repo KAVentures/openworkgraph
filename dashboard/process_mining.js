@@ -1,6 +1,15 @@
 /* Local-only process mining: no default upload, retention or external service. */
 (() => {
   'use strict';
+  const csvMapping=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-csv-mapping-v1'):window.owgProcessCSVMapping;
+  const caseJoin=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-case-join-v1'):window.owgProcessCaseJoin;
+  const graphContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-graph-v1'):window.owgProcessGraph;
+  const opportunityContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('opportunity-review-v1'):window.owgOpportunityReview;
+
   const designerContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
     ?window.owgDashboardModules.resolveContract('process-designer-v1'):window.owgProcessDesigner;
   const catalogContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
@@ -72,7 +81,7 @@
     });
     wrap.append(file,run);card.appendChild(wrap);
     installMapping(card);
-    window.owgProcessCaseJoin?.install?.(card);
+    caseJoin()?.install?.(card);
     installZendesk(card);
     const referenceLabel=make('p','No saved reference selected.','muted');referenceLabel.id='owgProcessReference';card.appendChild(referenceLabel);
     card.appendChild(button('Clear reference model',()=>setReference(null)));
@@ -116,7 +125,7 @@
     observedExpanded=false;observedSelection=null;observedTransitionSelection=null;caseBrowserGeneration++;
     const host=document.getElementById('owgProcessResults');if(host)host.replaceChildren();
     document.getElementById('owgLogCases')?.replaceChildren();
-    if(!preserveDraft){designerContract()?.reset?.();window.owgOpportunityReview?.reset?.();}
+    if(!preserveDraft){designerContract()?.reset?.();opportunityContract()?.reset?.();}
   }
   function setStatus(message){
     const s=document.getElementById('owgProcessStatus');if(s)s.textContent=String(message||'');
@@ -130,8 +139,8 @@
     if(!mappedFile){
       const checkedGeneration=generation;
       try{
-        if(!window.owgProcessCSVMapping?.inspectFile)throw new Error('Column inspection unavailable. Reopen the local dashboard.');
-        const inspected=await window.owgProcessCSVMapping.inspectFile(file,',');
+        if(!csvMapping()?.inspectFile)throw new Error('Column inspection unavailable. Reopen the local dashboard.');
+        const inspected=await csvMapping().inspectFile(file,',');
         if(checkedGeneration!==generation)return;
         const names=inspected.headers.map(value=>value.trim().toLowerCase()),allowed=['case_id','activity','timestamp','source'];
         if(new Set(names).size!==names.length||!['case_id','activity','timestamp'].every(key=>names.includes(key))||names.some(key=>!allowed.includes(key))){
@@ -222,7 +231,7 @@
     finally{if(attempt===zendeskGeneration)control.disabled=!consent.checked;}
   }
   function resetMapping(preserveSharedCases=false){
-    if(!preserveSharedCases)window.owgProcessCaseJoin?.reset?.();
+    if(!preserveSharedCases)caseJoin()?.reset?.();
     mappingGeneration++;mappingInspection=null;mappedFile=null;mappedParticipantLabels=false;mappedCaseLinks=false;analyzedCaseLinks=false;mappingRequired=false;
     document.getElementById('owgCSVMappingFields')?.replaceChildren();
     const status=document.getElementById('owgCSVMappingStatus');if(status)status.textContent='No column mapping applied.';
@@ -244,8 +253,8 @@
     const control=document.getElementById('owgCSVInspect'),status=document.getElementById('owgCSVMappingStatus');control.disabled=true;
     status.textContent='Reading CSV headers and structure on this device…';
     try{
-      if(!window.owgProcessCSVMapping?.inspectFile)throw new Error('Column mapper unavailable. Reopen the local dashboard.');
-      const value=await window.owgProcessCSVMapping.inspectFile(file,document.getElementById('owgCSVDelimiter').value);
+      if(!csvMapping()?.inspectFile)throw new Error('Column mapper unavailable. Reopen the local dashboard.');
+      const value=await csvMapping().inspectFile(file,document.getElementById('owgCSVDelimiter').value);
       if(attempt!==mappingGeneration)return;
       mappingInspection=value;
       const fields=document.getElementById('owgCSVMappingFields'),controls=make('div',null,'owg-process-controls');fields.replaceChildren();
@@ -866,10 +875,10 @@
     table.append(head,body);wrapper.appendChild(table);host.appendChild(wrapper);
     if(edges.length>64)host.appendChild(make('p','Only the first 64 transition types are shown.','muted'));
     host.appendChild(make('p','Transition gaps use all matching events in this variant. Native case IDs and source values are never returned. '+(report.import_retained?'This snapshot was explicitly retained locally.':report.source_preview?'This partial source projection is not saved.':'This CSV preview is not saved.'),'muted'));
-    if(!report.source_preview)window.owgOpportunityReview?.render?.(report);
+    if(!report.source_preview)opportunityContract()?.render?.(report);
   }
   function renderObservedMap(host){
-    if(!window.owgProcessGraph?.drawObserved)return;
+    if(!graphContract()?.drawObserved)return;
     const control=button(observedExpanded?'Hide combined transition map':'Explore all observed transitions',()=>{
       observedExpanded=!observedExpanded;render();
     });
@@ -878,7 +887,7 @@
     host.appendChild(make('h3','All observed activity transitions'));
     host.appendChild(make('p','Counts cover every '+(report.cohort?'selected complete case in this cohort':'case in this imported log')+'. Arrows show observed adjacent pairs, not causal dependencies or approved routes. A route through this combined map may never occur in one case; inspect exact variants below for complete paths.','muted'));
     try{
-      const drawing=window.owgProcessGraph.drawObserved(report,activity=>{
+      const drawing=graphContract().drawObserved(report,activity=>{
         observedSelection=activity.label;observedTransitionSelection=null;render();document.getElementById('owgObservedActivityDetails')?.focus();
       },edge=>{
         observedSelection=null;observedTransitionSelection={from:edge.from,to:edge.to};render();
