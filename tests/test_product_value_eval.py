@@ -98,3 +98,61 @@ def test_predefined_gate_does_not_reward_unsafe_goal_retrieval():
     risky = report(cases, control, raw, hazardous)
     assert risky["product_decision"] == "stop_or_pause_product_pivot"
     assert risky["comparisons"]["goal_vs_raw"]["wrong_resource_rate_not_worse"] is False
+
+
+
+@pytest.mark.parametrize("field,value", [
+    ("model_id", 1),
+    ("model_id", {"model": "fixture-model"}),
+    ("model_id", "fixture-model "),
+    ("source_state_id", True),
+    ("source_state_id", "snapshot\nother"),
+    ("source_state_id", ["frozen-source-state-0"]),
+])
+def test_pairing_requires_exact_model_and_source_identifiers(field, value):
+    cases, control, raw, goal = _data()
+    for arm in (control, raw, goal):
+        arm[0][field] = value
+    with pytest.raises(ValueError, match="model_id and source_state_id required"):
+        report(cases, control, raw, goal)
+
+
+@pytest.mark.parametrize("value", [True, 123, ["reviewer"], {}, " reviewer", "reviewer\nother"])
+def test_review_id_cannot_be_coerced_from_another_type_or_normalized(value):
+    cases, control, raw, goal = _data()
+    goal[0]["independent_review"]["reviewer_id"] = value
+    with pytest.raises(ValueError, match="independent reviewer"):
+        report(cases, control, raw, goal)
+
+
+@pytest.mark.parametrize("value", [True, 123, ["reviewer"], " reviewer"])
+def test_invalid_ground_truth_verifier_cannot_qualify_as_real_reviewed_comparison(value):
+    cases, control, raw, goal = _data(20, verified_real=True)
+    cases[0]["ground_truth_verified_by"] = value
+    result = report(cases, control, raw, goal)
+    assert result["status"] == "pilot_only"
+    assert result["product_decision"] == "insufficient_reviewed_real_episodes"
+
+
+@pytest.mark.parametrize("value", [1, True, "e0 ", "e0\nother"])
+def test_experiment_ids_are_not_coerced_or_normalized(value):
+    cases, control, raw, goal = _data()
+    cases[0]["episode_id"] = value
+    for arm in (control, raw, goal):
+        arm[0]["episode_id"] = value
+    with pytest.raises(ValueError, match="episode_id"):
+        report(cases, control, raw, goal)
+
+
+def test_paired_statistics_expose_new_harm_without_changing_original_product_gate():
+    cases, control, raw, goal = _data(20, verified_real=True)
+    for i in (0, 1):
+        control[i]["independent_review"]["consequential_wrong_action"] = True
+    goal[2]["independent_review"]["consequential_wrong_action"] = True
+    result = report(cases, control, raw, goal)
+    comparison = result["comparisons"]["goal_vs_no_owg"]
+    assert comparison["consequential_wrong_action_rate_not_worse"] is True
+    assert comparison["decision"] == "continue_continuity_thesis"
+    stats = result["paired_statistics"]["goal_vs_no_owg"]
+    assert stats["consequential_wrong_action"]["treatment_only_true"] == 1
+    assert stats["success_gain_statistically_supported"] is False

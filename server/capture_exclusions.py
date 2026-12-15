@@ -127,6 +127,12 @@ def apply_to_desktop_event(event: dict[str, Any], config: dict[str, Any]) -> dic
     out = dict(event)
     out["app"] = "Excluded"
     out["window_title"] = ""
+    if event.get("screenshot_path"):
+        # The collector's older list let a capture through: remove it from disk
+        # (every monitor and any recognized text), not only from the event.
+        from .evidence_delete import remove_local_screenshots
+
+        remove_local_screenshots([str(event["screenshot_path"])])
     out["screenshot_path"] = None
     safe = {k: v for k, v in meta.items() if k not in _TEXT_METADATA}
     safe["excluded"] = True

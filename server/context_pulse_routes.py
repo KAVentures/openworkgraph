@@ -9,7 +9,8 @@ from typing import Any
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from shared.history_policy import active_ai_history_access, ai_history_snapshot, history_generation
+from shared.history_policy import ai_history_snapshot, history_generation
+from .continuity_history_response import checked_continuity_response
 from .context_pulse import context_pulse
 from .secure_app import app
 
@@ -146,8 +147,10 @@ def get_context_pulse(
     return _history_checked_response(result, grant, generation, run_started_at)
 
 
-@app.get("/v1/continuity-references")
-def get_continuity_references(request: Request, limit: int = 24) -> dict[str, Any]:
+@app.get("/v1/continuity-references", response_model=dict[str, Any])
+def get_continuity_references(
+    request: Request, limit: int = 24, snapshot_at: str | None = None,
+) -> JSONResponse:
     """Only opaque observed pointers, strictly within permitted saved history.
 
     The secured local app authenticates this /v1 endpoint; consent is still
@@ -157,16 +160,26 @@ def get_continuity_references(request: Request, limit: int = 24) -> dict[str, An
         raise HTTPException(status_code=403, detail="AI-context access required")
     from .db import connect
     from .recent_resource_references import reference_tail
-    with connect() as connection:
-        return reference_tail(
-            connection, lease=active_ai_history_access(),
-            run_started_at=os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"),
-            limit=limit,
-        )
+    grant, generation = ai_history_snapshot()
+    run_start = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
+    try:
+        with connect() as connection:
+            result = reference_tail(
+                connection, lease=grant, run_started_at=run_start, limit=limit,
+                snapshot_at=snapshot_at,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid reference snapshot or limit") from exc
+    return checked_continuity_response(
+        result, grant=grant, generation=generation, run_started_at=run_start,
+        denial_detail="History access changed during reference lookup",
+    )
 
 
 @app.get("/v1/work-resumption", response_model=dict[str, Any])
-def get_work_resumption(request: Request, gap_minutes: int = 30, limit: int = 6) -> JSONResponse:
+def get_work_resumption(
+    request: Request, gap_minutes: int = 30, limit: int = 6, snapshot_at: str | None = None,
+) -> JSONResponse:
     """Earlier sessions sharing stable pointers with the latest one.
 
     Same AI-context requirement and saved-history grant as the continuity
@@ -178,12 +191,15 @@ def get_work_resumption(request: Request, gap_minutes: int = 30, limit: int = 6)
     from .work_resumption import resumption_candidates
     grant, generation = ai_history_snapshot()
     run_started_at = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
-    with connect() as connection:
-        result = resumption_candidates(
-            connection, lease=grant,
-            run_started_at=run_started_at,
-            gap_minutes=gap_minutes, limit=limit,
-        )
+    try:
+        with connect() as connection:
+            result = resumption_candidates(
+                connection, lease=grant,
+                run_started_at=run_started_at,
+                gap_minutes=gap_minutes, limit=limit, snapshot_at=snapshot_at,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid resumption snapshot or query") from exc
     return _history_checked_response(result, grant, generation, run_started_at)
 
 

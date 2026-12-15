@@ -46,13 +46,8 @@ def test_normalizer_preserves_structure_but_not_payload():
     assert "mail.google.com" not in blob
 
 
-def test_dual_storage_keeps_raw_and_safe_separately(monkeypatch, tmp_path):
-    # Reload db after redirecting its data directory so this test is isolated.
-    import importlib
-    import os
-    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
-    import server.db as db
-    importlib.reload(db)
+def test_dual_storage_keeps_raw_and_safe_separately(isolated_evidence_db):
+    db = isolated_evidence_db
     db.init_db()
 
     raw = _raw_browser(

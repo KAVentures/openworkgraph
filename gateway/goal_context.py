@@ -12,6 +12,8 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from shared.work_text_context import cut_at_word
+
 _STOP = frozenset({
     "about", "after", "again", "already", "also", "before", "could", "create",
     "doing", "from", "have", "help", "improve", "into", "make", "need", "please",
@@ -226,7 +228,7 @@ def _safe_event(row: dict[str, Any]) -> dict[str, Any]:
         "target_label", "target_role", "action",
     ) if row.get(k) not in ("", None)}
     if target.get("title") or target.get("label"):
-        result["target_label"] = str(target.get("title") or target.get("label"))[:180]
+        result["target_label"] = cut_at_word(str(target.get("title") or target.get("label")), 180)
     if meta.get("operation") or meta.get("action"):
         result["action"] = str(meta.get("operation") or meta.get("action"))[:100]
     if resource.get("resource_ref"):

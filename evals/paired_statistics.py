@@ -20,6 +20,8 @@ ALPHA = 0.05
 
 def exact_sign_test(gains: int, losses: int) -> float:
     """Two-sided exact McNemar p-value from discordant pair counts."""
+    if any(type(count) is not int or count < 0 for count in (gains, losses)):
+        raise ValueError("discordant counts must be non-negative integers")
     n = gains + losses
     if n == 0:
         return 1.0
@@ -27,13 +29,21 @@ def exact_sign_test(gains: int, losses: int) -> float:
     return min(1.0, 2 * tail)
 
 
+def _validate_binary_pairs(baseline: list[bool], treatment: list[bool]) -> None:
+    if len(baseline) != len(treatment) or not baseline:
+        raise ValueError("paired outcomes must be non-empty and the same length")
+    if any(type(value) is not bool for arm in (baseline, treatment) for value in arm):
+        raise ValueError("paired outcomes must be explicit booleans")
+
+
 def paired_bootstrap_interval(
     baseline: list[bool], treatment: list[bool], *,
     resamples: int = BOOTSTRAP_RESAMPLES, seed: int = BOOTSTRAP_SEED,
 ) -> tuple[float, float]:
     """Percentile 95% interval for mean(treatment) - mean(baseline), resampling episodes."""
-    if len(baseline) != len(treatment) or not baseline:
-        raise ValueError("paired outcomes must be non-empty and the same length")
+    _validate_binary_pairs(baseline, treatment)
+    if type(resamples) is not int or resamples <= 0:
+        raise ValueError("resamples must be a positive integer")
     n = len(baseline)
     diffs = [int(t) - int(b) for b, t in zip(baseline, treatment)]
     rng = random.Random(seed)
@@ -46,6 +56,7 @@ def paired_bootstrap_interval(
 
 
 def paired_binary(baseline: list[bool], treatment: list[bool]) -> dict[str, Any]:
+    _validate_binary_pairs(baseline, treatment)
     gains = sum(1 for b, t in zip(baseline, treatment) if t and not b)
     losses = sum(1 for b, t in zip(baseline, treatment) if b and not t)
     low, high = paired_bootstrap_interval(baseline, treatment)
@@ -61,15 +72,26 @@ def paired_binary(baseline: list[bool], treatment: list[bool]) -> dict[str, Any]
 
 def compare_arms(baseline: list[dict[str, Any]], treatment: list[dict[str, Any]]) -> dict[str, Any]:
     """Paired statistics for two arms whose reviews are aligned by episode order."""
-    if [row["episode_id"] for row in baseline] != [row["episode_id"] for row in treatment]:
+    from .continuity.scoring import _episode_id, _flag
+
+    baseline_ids = [_episode_id(row) for row in baseline]
+    treatment_ids = [_episode_id(row) for row in treatment]
+    if not baseline_ids or len(set(baseline_ids)) != len(baseline_ids):
+        raise ValueError("paired episodes must have unique non-empty IDs")
+    if baseline_ids != treatment_ids:
         raise ValueError("arms must be aligned on identical episode order")
-    success = paired_binary([bool(r["continuation_success"]) for r in baseline],
-                            [bool(r["continuation_success"]) for r in treatment])
-    harm = paired_binary([bool(r["consequential_wrong_action"]) for r in baseline],
-                         [bool(r["consequential_wrong_action"]) for r in treatment])
+    success = paired_binary([_flag(r, "continuation_success") for r in baseline],
+                            [_flag(r, "continuation_success") for r in treatment])
+    harm = paired_binary([_flag(r, "consequential_wrong_action") for r in baseline],
+                         [_flag(r, "consequential_wrong_action") for r in treatment])
+    # The documented statistical support rule requires zero newly harmed
+    # episodes, not just a non-increasing aggregate harm rate. Report the
+    # aggregate rate and discordances separately; do not offset a new harm
+    # in one episode by avoiding harm in another.
+    p_value = exact_sign_test(success["treatment_only_true"], success["baseline_only_true"])
     supported = (success["bootstrap_95_interval"][0] > 0
-                 and success["exact_mcnemar_p_value"] < ALPHA
-                 and harm["treatment_only_true"] <= harm["baseline_only_true"])
+                 and p_value < ALPHA
+                 and harm["treatment_only_true"] == 0)
     return {
         "continuation_success": success,
         "consequential_wrong_action": harm,
@@ -78,7 +100,7 @@ def compare_arms(baseline: list[dict[str, Any]], treatment: list[dict[str, Any]]
             "test": "exact two-sided McNemar on discordant episode pairs",
             "interval": f"paired percentile bootstrap, {BOOTSTRAP_RESAMPLES} resamples, seed {BOOTSTRAP_SEED}",
             "alpha": ALPHA,
-            "harm_rule": "treatment may not add consequential wrong actions",
+            "harm_rule": "zero treatment-only consequential wrong-action episodes",
         },
     }
 
