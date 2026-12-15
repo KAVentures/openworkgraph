@@ -59,6 +59,16 @@ def test_discovery_uses_existing_authorized_read_and_legacy_path():
     with pytest.raises(ValueError):
         tool(workflow_id='process_1',query='invoices')
     assert calls == [('authorize','get_workflow_knowledge')]
+    calls.clear()
+    assert tool(workflow_id='process_1', include_changes=True, include_freshness=True) is data
+    assert calls == [('authorize','get_workflow_knowledge'),
+        ('get','/v1/workflow-knowledge',{'workflow_id':'process_1','limit':50,
+            'include_changes':'true','include_freshness':'true'}),
+        ('finish','get_workflow_knowledge')]
+    calls.clear()
+    with pytest.raises(ValueError):
+        tool(query='invoices', include_changes=True)
+    assert calls == [('authorize','get_workflow_knowledge')]
     def deny(name):
         raise PermissionError('AI access disabled')
     runtime.authorize_tool = deny

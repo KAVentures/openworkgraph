@@ -292,3 +292,35 @@ with TestClient(app) as c:
     proc=subprocess.run([sys.executable,"-c","import sys;sys.path.insert(0,'tests');"+script],
                         cwd=Path(__file__).resolve().parents[1],env=env,capture_output=True,text=True,timeout=120)
     assert proc.returncode==0,proc.stdout+proc.stderr
+
+
+def test_source_deleted_records_are_counted_not_ingested():
+    cfg=config()
+    cfg["mapping"]["deleted_flag"]="is_deleted"
+    p=rest.create(cfg)
+    start=rest._stamp(p["config"]["initial_since"])
+    kept=event(p,"raw-event-1",changed=start+timedelta(hours=2))
+    gone=event(p,"raw-event-2",changed=start+timedelta(hours=3))
+    later_deleted=event(p,"raw-event-3",changed=start+timedelta(hours=4))
+    def fetch(request):
+        if request.url.params.get("cursor")=="p2":
+            return page([{**later_deleted,"is_deleted":True},{**kept,"is_deleted":False}])
+        return page([kept,{**gone,"is_deleted":True},later_deleted],"p2")
+    result=run(p,fetch)
+    assert result["events_added"]==1
+    assert result["last_result"]["source_deletions_in_window"]==2
+    assert result["last_result"]["previously_retained_events_not_removed"] is True
+
+
+def test_non_boolean_deletion_flag_fails_closed():
+    cfg=config()
+    cfg["mapping"]["deleted_flag"]="is_deleted"
+    p=rest.create(cfg)
+    with pytest.raises(rest.FeedError,match="invalid_source_deletion_flag"):
+        run(p,lambda _:page([{**event(p),"is_deleted":"yes"}]))
+
+
+def test_without_deletion_flag_counts_are_unchanged():
+    p=rest.create(config())
+    result=run(p,lambda _:page([{**event(p),"is_deleted":True}]))
+    assert result["events_added"]==1 and "source_deletions_in_window" not in result["last_result"]
