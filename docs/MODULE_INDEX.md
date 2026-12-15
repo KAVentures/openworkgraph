@@ -74,19 +74,34 @@ Regenerate: `python -m server.module_registry --write`.
 - Tests: [tests/test_event_log_object_process_model.py](../tests/test_event_log_object_process_model.py), [tests/test_event_log_object_review_routes.py](../tests/test_event_log_object_review_routes.py)
 - MCP tools: none owned in this slice
 
-## Event log cost model and analysis
+## Event log cost model management
 
 - Key: `event-log-cost-review`
 - Routers: server.event_log_cost_review_routes
+- Dashboard assets: [dashboard/event_log_cost_review.js](../dashboard/event_log_cost_review.js)
+- Dashboard script: /event-log-cost-review.js
+- Auxiliary static routes: none inventoried
+- Dashboard mount: extension of event-log
+- Local startup disable: not yet supported
+- Requires enabled modules: event-log
+- Documentation: [docs/EVENT_LOG_WORKSPACE.md](../docs/EVENT_LOG_WORKSPACE.md)
+- Tests: [tests/test_event_log_cost_models.py](../tests/test_event_log_cost_models.py), [tests/test_event_log_cost_review_routes.py](../tests/test_event_log_cost_review_routes.py), [tests/js/event_log_cost_review_module.test.mjs](../tests/js/event_log_cost_review_module.test.mjs)
+- MCP tools: none owned in this slice
+
+## Optional event log cost analysis
+
+- Key: `event-log-cost-analysis`
+- Routers: server.event_log_cost_analysis_routes
 - Dashboard assets: not inventoried
 - Dashboard script: not inventoried
 - Auxiliary static routes: none inventoried
 - Dashboard mount: not inventoried
-- Local startup disable: not yet supported
-- Requires enabled modules: event-log
+- Local startup disable: supported
+- Requires enabled modules: event-log-cost-review
 - Documentation: [docs/EVENT_LOG_WORKSPACE.md](../docs/EVENT_LOG_WORKSPACE.md)
-- Tests: [tests/test_event_log_cost_models.py](../tests/test_event_log_cost_models.py), [tests/test_event_log_cost_review_routes.py](../tests/test_event_log_cost_review_routes.py)
+- Tests: [tests/test_event_log_cost_review_routes.py](../tests/test_event_log_cost_review_routes.py)
 - MCP tools: none owned in this slice
+
 
 ## Focus report
 

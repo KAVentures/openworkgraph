@@ -468,3 +468,17 @@ card interaction counter uses the fixed manifest keys; no additional work
 content is collected. This is deliberately separate from full backend
 module ownership. Helper globals and the remaining cross-card contracts
 still need explicit dependency migration.
+
+## Cost review dashboard extension and optional calculations
+
+The retained pricing-model editor and cost review UI now load from
+`dashboard/event_log_cost_review.js`, an explicitly declared extension
+of the Event Log card. The workspace supplies a fixed host interface;
+the script does not read or mount at load time. Cost calculations and
+case-cost queries have their own route manifest, `event-log-cost-analysis`.
+Disabling that module omits those two endpoints and the Calculate cost
+control, while keeping saved model load, save, preview and forget controls.
+Existing saved-price sections in HTML reports are unaffected. The editor
+pins its log identifier and refuses stale selection actions rather than
+writing prices into a newly selected log. This is not a permission grant,
+a change to retention, or a switch for all financial analytics in OWG.

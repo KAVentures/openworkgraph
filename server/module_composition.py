@@ -38,6 +38,9 @@ def local_router_modules() -> Iterator[ModuleType]:
     from . import event_log_cost_review_routes
     yield event_log_cost_review_routes
 
+    from . import event_log_cost_analysis_routes
+    yield event_log_cost_analysis_routes
+
     from . import event_log_routes
     yield event_log_routes
 
