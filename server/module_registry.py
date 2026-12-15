@@ -7,10 +7,14 @@ claim that every capability of that product area has been isolated.
 from __future__ import annotations
 
 import argparse
+import posixpath
 import re
+from collections import Counter
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 
 def _effective_routes(routes: Any) -> Any:
@@ -331,6 +335,36 @@ _SCRIPT_SLOT = re.compile(
 )
 
 
+class _DashboardScriptInventory(HTMLParser):
+    """Count actual script tags rather than matching an exact serialization.
+
+    The dashboard is served at the origin root. Treat equivalent relative
+    paths, query strings and encoded path spellings conservatively as the
+    same asset. This is a source consistency check, not an HTML sanitizer
+    or a substitute for the server's route and authorization checks.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.paths: Counter[str] = Counter()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag != "script":
+            return
+        sources = [value for name, value in attrs if name == "src"]
+        if len(sources) > 1:
+            raise ValueError("ambiguous dashboard script source")
+        if not sources or sources[0] is None:
+            return
+        try:
+            # Browser HTTP URL processing also treats backslashes as slashes.
+            source = sources[0].strip().replace("\\", "/")
+            path = unquote(urlsplit(source).path)
+        except ValueError as exc:
+            raise ValueError("invalid dashboard script source") from exc
+        self.paths[posixpath.normpath("/" + path.lstrip("/"))] += 1
+
+
 def dashboard_scripts_html(html: str, disabled: frozenset[str] = frozenset()) -> str:
     """Render inventoried script slots in their original dependency order.
 
@@ -351,9 +385,12 @@ def dashboard_scripts_html(html: str, disabled: frozenset[str] = frozenset()) ->
     rendered = _SCRIPT_SLOT.sub(render, html)
     if seen != set(scripts) or "<!-- owg-module:" in rendered or "<!-- /owg-module -->" in rendered:
         raise ValueError("incomplete dashboard module slots")
+    inventory = _DashboardScriptInventory()
+    inventory.feed(rendered)
+    inventory.close()
     for key, url in scripts.items():
         expected = 0 if key in disabled else 1
-        if rendered.count(f'<script src="{url}"></script>') != expected:
+        if inventory.paths[url] != expected:
             raise ValueError("dashboard module script loaded outside its slot")
     return rendered
 
