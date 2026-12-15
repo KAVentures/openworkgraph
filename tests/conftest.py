@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import atexit
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -12,8 +14,18 @@ _TEST_ROOT = Path(tempfile.mkdtemp(prefix="owg-test-"))
 _LOCAL_DATA = _TEST_ROOT / "local"
 _GATEWAY_DATA = _TEST_ROOT / "gateway"
 _AUTH_DATA = _TEST_ROOT / "auth"
-for path in (_LOCAL_DATA, _GATEWAY_DATA, _AUTH_DATA):
+_SCRATCH = _TEST_ROOT / "tmp"
+for path in (_LOCAL_DATA, _GATEWAY_DATA, _AUTH_DATA, _SCRATCH):
     path.mkdir(parents=True, exist_ok=True)
+
+# Route ad-hoc tempfile use (including subprocesses, which inherit TMPDIR) into
+# this run's root and remove it when the run ends, so repeated local and CI
+# runs do not accumulate data under /tmp. pytest's own tmp_path is unaffected.
+# Set OWG_KEEP_TEST_ROOT=1 to keep the directory for debugging.
+os.environ["TMPDIR"] = str(_SCRATCH)
+tempfile.tempdir = None
+if os.environ.get("OWG_KEEP_TEST_ROOT") != "1":
+    atexit.register(shutil.rmtree, _TEST_ROOT, ignore_errors=True)
 
 os.environ["WORKFLOW_OBSERVER_DATA"] = str(_LOCAL_DATA)
 os.environ["WORKFLOW_OBSERVER_AUTH_DIR"] = str(_AUTH_DATA)
@@ -73,6 +85,17 @@ def _isolate_agent_ingestion_database(request):
     finally:
         analytics.clear_summary_cache()
         server_db.DB_PATH = original
+
+
+@pytest.fixture
+def isolated_evidence_db(tmp_path, monkeypatch):
+    """Redirect local evidence storage for one test without reloading server.db."""
+    from server import db
+
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    monkeypatch.setattr(db, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    return db
 
 
 @pytest.fixture

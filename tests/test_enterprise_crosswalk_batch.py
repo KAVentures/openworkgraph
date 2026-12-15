@@ -165,3 +165,24 @@ def test_nonposix_private_batch_refuses_before_io(tmp_path):
     with pytest.raises(ValueError,match="POSIX permissions"):
         batch.write_bundle(path,None,SECRET,"0"*64,confirm_export=True)
     assert not path.exists()
+
+
+@pytest.mark.skipif(os.name == "posix", reason="non-POSIX refusal contract")
+def test_non_posix_private_batch_refuses_before_read_or_write(tmp_path):
+    out=tmp_path/"must-not-exist.zip"
+    with pytest.raises(ValueError,match="require POSIX permissions"):
+        batch.read_private(out,1024)
+    with pytest.raises(ValueError,match="require POSIX permissions"):
+        batch.write_bundle(out,None,SECRET,"0"*64,confirm_export=True)
+    assert not out.exists()
+
+
+def test_non_posix_refusal_also_holds_when_simulated(tmp_path, monkeypatch):
+    # Runs on POSIX CI too: simulate a non-POSIX host and check nothing is read or written.
+    monkeypatch.setattr(batch.os, "name", "nt")
+    out=tmp_path/"must-not-exist.zip"
+    with pytest.raises(ValueError,match="require POSIX permissions"):
+        batch.read_private(out,1024)
+    with pytest.raises(ValueError,match="require POSIX permissions"):
+        batch.write_bundle(out,None,SECRET,"0"*64,confirm_export=True)
+    assert not out.exists()
