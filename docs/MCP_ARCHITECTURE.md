@@ -351,3 +351,19 @@ python -m gateway.mcp
 ```
 
 Configure your MCP client to launch that command. The adapter only exposes what the token's scopes and actor restriction allow.
+
+
+### Compact transport composition and optional ownership
+
+The compact stdio and loopback HTTP launchers share one first-party
+composition root (`mcp_server/compact_composition.py`). The 21-tool default
+menu and the legacy launchers are unchanged. The dependency-free catalog
+in `shared/compact_mcp_catalog.py` records three optional groups:
+experimental governance (2 tools), experimental Open Work (5 tools) and
+shared process intelligence (64 tools). Process intelligence's tools
+are also listed in its feature manifest. The existing startup gates, tool
+implementations, per-call authorization and history boundaries remain in
+place. The context index describes optional groups only when advertised
+by that session; it does not disclose shared log IDs, work content or
+permissions. Existing optional clients still see the full enabled group;
+this is ownership and navigation, not a new dynamically loaded tool API.

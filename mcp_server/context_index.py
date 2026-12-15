@@ -8,8 +8,20 @@ CONTEXT_INDEX_MD = "# OpenWorkGraph context index\n\nOpenWorkGraph is an evidenc
 _REGISTERED_SERVER_IDS: set[int] = set()
 
 
-def register_context_index(mcp: Any) -> None:
-    """Register the static, evidence-free navigation index on an MCP server."""
+def register_context_index(mcp: Any, *, governance: bool = False,
+                           open_work: bool = False, process_intelligence: bool = False) -> None:
+    """Register evidence-free navigation for the advertised startup catalog."""
+    groups = []
+    if governance:
+        groups.append("- Experimental governance: `get_action_policy_advisory` or `get_governed_context_pack`; advice is not enforcement.")
+    if open_work:
+        groups.append("- Experimental Open Work: start with `get_case_context` or `list_offered_work`. Claim/report are explicit operations, not permission to act in a business system.")
+    if process_intelligence:
+        groups.append("- Shared process intelligence: start with `list_process_logs` and `get_process_brief`; access is checked for each log and call. See `openworkgraph://process-case-filter` for filter syntax.")
+    index = CONTEXT_INDEX_MD
+    if groups:
+        index += "\n## Optional groups advertised in this session\n\n" + "\n".join(groups)
+        index += "\n\nListing a tool is not an access grant. Changes to the catalog require reconnecting.\n"
     server_id = id(mcp)
     if server_id in _REGISTERED_SERVER_IDS:
         return
@@ -18,7 +30,7 @@ def register_context_index(mcp: Any) -> None:
     @mcp.resource("openworkgraph://index")
     def openworkgraph_index() -> str:
         """Small entry point describing which OWG tool to use and the evidence rules."""
-        return CONTEXT_INDEX_MD
+        return index
 
 
 __all__ = ["CONTEXT_INDEX_MD", "register_context_index"]

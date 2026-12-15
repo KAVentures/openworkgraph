@@ -660,3 +660,13 @@ def test_migrated_dashboard_consumers_only_use_legacy_globals_in_compatibility_f
             source, count = re.subn(fallback, "", source)
             assert count == 1, (asset, name)
             assert not re.search(rf"\bwindow\.{name}\b", source), (asset, name)
+
+
+def test_process_intelligence_manifest_owns_exact_optional_mcp_catalog():
+    from shared.compact_mcp_catalog import MCP_TOOLS, PROCESS_INTELLIGENCE_TOOLS
+
+    manifest = next(item for item in MANIFESTS if item.key == "process-intelligence")
+    assert set(manifest.mcp_tools) == PROCESS_INTELLIGENCE_TOOLS
+    assert not set(manifest.mcp_tools) & MCP_TOOLS
+    claims = [tool for item in MANIFESTS for tool in item.mcp_tools]
+    assert len(claims) == len(set(claims))

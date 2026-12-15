@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from shared.compact_mcp_catalog import PROCESS_INTELLIGENCE_TOOLS
+
 
 def _effective_routes(routes: Any) -> Any:
     """Resolve included routers on newer FastAPI; older versions flatten them."""
@@ -297,6 +299,7 @@ MANIFESTS = (
         ("tests/test_module_registry_usage.py",),
         requires_enabled=("event-log",),
         # Shared-log access, sharing withdrawal and existing MCP callers remain reachable.
+        mcp_tools=tuple(sorted(PROCESS_INTELLIGENCE_TOOLS)),
     ),
     ModuleManifest(
         "m365-operator-audit", "Microsoft 365 operator audit and recovery",

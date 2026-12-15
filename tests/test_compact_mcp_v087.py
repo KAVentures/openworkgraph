@@ -39,7 +39,8 @@ EXPERIMENTAL_GOVERNANCE_TOOLS = {
 }
 
 
-async def _listed_tools(tmp_path: Path, *, governance: bool, open_work: bool = False) -> set[str]:
+async def _listed_tools(tmp_path: Path, *, governance: bool, open_work: bool = False,
+                        process_intelligence: bool = False) -> set[str]:
     env = os.environ.copy()
     env.update({
         "PYTHONPATH": str(ROOT),
@@ -55,6 +56,8 @@ async def _listed_tools(tmp_path: Path, *, governance: bool, open_work: bool = F
         env["OWG_OPEN_WORK_EXPERIMENTAL_TOOLS"] = "1"
     else:
         env.pop("OWG_OPEN_WORK_EXPERIMENTAL_TOOLS", None)
+
+    env["OWG_PROCESS_INTELLIGENCE_TOOLS"] = "1" if process_intelligence else "0"
 
     params = StdioServerParameters(
         command=sys.executable,
@@ -383,3 +386,60 @@ def test_installed_launcher_isolated_readiness_probe():
     assert receipt["tool_calls"] == 0
     assert receipt["live_evidence_access_verified"] is False
     assert receipt["local_model_tool_calling_verified"] is False
+
+
+def test_optional_compact_groups_have_disjoint_exact_tool_inventories():
+    import ast
+    from shared.compact_mcp_catalog import (
+        MCP_TOOLS, GOVERNANCE_TOOLS, OPEN_WORK_TOOLS,
+        PROCESS_INTELLIGENCE_TOOLS, expected_compact_tools,
+    )
+
+    groups = (MCP_TOOLS, GOVERNANCE_TOOLS, OPEN_WORK_TOOLS, PROCESS_INTELLIGENCE_TOOLS)
+    assert len(MCP_TOOLS) == 21
+    assert len(set().union(*groups)) == sum(map(len, groups))
+    assert expected_compact_tools() == DEFAULT_TOOLS
+    assert GOVERNANCE_TOOLS == EXPERIMENTAL_GOVERNANCE_TOOLS
+    source = (ROOT / "mcp_server/process_intelligence_tools.py").read_text(encoding="utf-8")
+    actual = {node.name for node in ast.walk(ast.parse(source))
+              if isinstance(node, ast.FunctionDef)
+              and any(isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute)
+                      and isinstance(d.func.value, ast.Name) and d.func.value.id == "mcp"
+                      and d.func.attr == "tool" for d in node.decorator_list)}
+    assert actual == PROCESS_INTELLIGENCE_TOOLS
+
+
+def test_process_intelligence_and_other_optional_groups_compose_without_default_drift(tmp_path):
+    from shared.compact_mcp_catalog import expected_compact_tools
+
+    listed = asyncio.run(_listed_tools(tmp_path, governance=True, open_work=True,
+                                      process_intelligence=True))
+    assert listed == expected_compact_tools(governance=True, open_work=True,
+                                            process_intelligence=True)
+
+
+def test_compact_transports_use_one_composition_root():
+    for path in ("mcp_server/compact_stdio.py", "mcp_server/compact_http_app.py"):
+        source = (ROOT / path).read_text(encoding="utf-8")
+        assert "from .compact_composition import mcp" in source
+        assert "register_process_intelligence_tools(" not in source
+
+
+def test_index_only_describes_advertised_optional_groups():
+    from mcp_server.context_index import CONTEXT_INDEX_MD, register_context_index
+
+    class FakeMCP:
+        def resource(self, _uri):
+            def register(fn):
+                self.read = fn
+                return fn
+            return register
+
+    default = FakeMCP()
+    enabled = FakeMCP()
+    register_context_index(default)
+    register_context_index(enabled, process_intelligence=True)
+    assert default.read() == CONTEXT_INDEX_MD
+    assert "list_process_logs" in enabled.read()
+    assert "get_case_context" not in enabled.read()
+    assert "get_action_policy_advisory" not in enabled.read()
