@@ -10,11 +10,9 @@ from collections.abc import Iterator
 from types import ModuleType
 
 
-# These two core surfaces have not yet migrated to the manifest inventory.
-LEGACY_LOCAL_ROUTERS = frozenset((
-    "server.process_intelligence_routes",
-    "server.m365_operator_audit_routes",
-))
+# Every router in this explicit local composition group now has a manifest.
+# Keep the empty compatibility constant for the composition caller.
+LEGACY_LOCAL_ROUTERS: frozenset[str] = frozenset()
 
 
 def local_router_modules() -> Iterator[ModuleType]:
