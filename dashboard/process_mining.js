@@ -1,6 +1,11 @@
 /* Local-only process mining: no default upload, retention or external service. */
 (() => {
   'use strict';
+  const designerContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-designer-v1'):window.owgProcessDesigner;
+  const catalogContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-catalog-v1'):window.owgProcessCatalog;
+
   const eventBrowserGenerations=new WeakMap();
   const SVG_NS='http://www.w3.org/2000/svg';
   const MAX_UPLOAD=1024*1024;
@@ -53,7 +58,7 @@
     const file=make('input');file.type='file';file.accept='.csv,text/csv';file.id='owgProcessFile';file.setAttribute('aria-label','Choose business event log CSV');
     const run=button('Analyze selected CSV',analyze);run.id='owgProcessAnalyze';run.disabled=true;
     file.addEventListener('change',()=>{
-      if(window.owgProcessDesigner?.hasDraft?.() && !window.confirm(
+      if(designerContract()?.hasDraft?.() && !window.confirm(
         'Discard your unsaved proposed process before selecting a different CSV?')) {
         file.value='';
         run.disabled=true;
@@ -111,7 +116,7 @@
     observedExpanded=false;observedSelection=null;observedTransitionSelection=null;caseBrowserGeneration++;
     const host=document.getElementById('owgProcessResults');if(host)host.replaceChildren();
     document.getElementById('owgLogCases')?.replaceChildren();
-    if(!preserveDraft){window.owgProcessDesigner?.reset?.();window.owgOpportunityReview?.reset?.();}
+    if(!preserveDraft){designerContract()?.reset?.();window.owgOpportunityReview?.reset?.();}
   }
   function setStatus(message){
     const s=document.getElementById('owgProcessStatus');if(s)s.textContent=String(message||'');
@@ -232,7 +237,7 @@
   async function inspectColumns(){
     const file=document.getElementById('owgProcessFile')?.files?.[0];
     if(!file){document.getElementById('owgCSVMappingStatus').textContent='Choose a CSV event log first.';return;}
-    if(window.owgProcessDesigner?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before mapping this event log?'))return;
+    if(designerContract()?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before mapping this event log?'))return;
     generation++;report=null;analyzedFile=null;retainedDataset=null;clearReport();retentionState(true);
     resetMapping();mappingRequired=true;const attempt=mappingGeneration;
     document.getElementById('owgProcessAnalyze').disabled=true;
@@ -272,7 +277,7 @@
   }
   function useMappedColumns(){
     if(!mappingInspection||!document.getElementById('owgCSVMapConsent')?.checked)return;
-    if(window.owgProcessDesigner?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before applying these columns?'))return;
+    if(designerContract()?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before applying these columns?'))return;
     try{
       const mapping={};for(const key of ['case_id','activity','timestamp']){
         const value=document.getElementById('owgCSVMap_'+key).value;
@@ -346,7 +351,7 @@
     }catch(error){if(attempt===inventoryGeneration)setStatus('Unable to list logs: '+error.message);}
   }
   async function openLog(id){
-    if(window.owgProcessDesigner?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before opening this saved log?'))return;
+    if(designerContract()?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before opening this saved log?'))return;
     const attempt=++generation;resetMapping();analyzedFile=null;retainedDataset=null;report=null;clearReport();retentionState(true);
     document.getElementById('owgProcessFile').value='';document.getElementById('owgProcessAnalyze').disabled=true;
     try{
@@ -492,7 +497,7 @@
   }
   async function applyCohort(){
     if(!retainedDataset)return;
-    if(window.owgProcessDesigner?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before filtering this retained log?'))return;
+    if(designerContract()?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before filtering this retained log?'))return;
     const id=retainedDataset,attempt=++generation,cohortAttempt=++cohortGeneration;
     const query={dataset_id:id,...(reference||{}),...readCohortFilters()};
     invalidateCohortComparison();
@@ -765,17 +770,17 @@
       const edit=button('Design improved TO-BE workflow',()=>{
         if(report.source_preview){
           try{
-            if(!window.owgProcessCatalog?.draftObserved)throw new Error('Process catalog unavailable. Reopen the local dashboard.');
-            window.owgProcessCatalog.draftObserved({path:selected.observed_path,count:selected.case_count,
+            if(!catalogContract()?.draftObserved)throw new Error('Process catalog unavailable. Reopen the local dashboard.');
+            catalogContract().draftObserved({path:selected.observed_path,count:selected.case_count,
               basis:'selected_source_audit',partial:true,evidenceRefs:[]});
           }catch(error){setStatus(error.message);}
           return;
         }
-        if(!window.owgProcessDesigner?.open) {
+        if(!designerContract()?.open) {
           setStatus('Process designer unavailable. Reopen the local dashboard.');
           return;
         }
-        window.owgProcessDesigner.open(report,selected);
+        designerContract().open(report,selected);
       });
       edit.disabled=!!selected.path_truncated;
       if(selected.path_truncated)edit.title='This observed path is truncated; design requires a complete observed variant.';
@@ -932,7 +937,7 @@
   function showSourcePreview(value){
     if(!value||value.format!=='openworkgraph.process-mining-csv-preview.v1'||!Array.isArray(value.variants))
       throw new Error('A bounded analyzed source projection is required.');
-    if(window.owgProcessDesigner?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before opening this source projection?'))return false;
+    if(designerContract()?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before opening this source projection?'))return false;
     generation++;resetMapping();analyzedFile=null;retainedDataset=null;report=null;clearReport();retentionState(true);
     const file=document.getElementById('owgProcessFile');if(file)file.value='';
     const control=document.getElementById('owgProcessAnalyze');if(control)control.disabled=true;
@@ -944,7 +949,7 @@
   }
   function useSharedCaseImport(file){
     if(!file||typeof file.arrayBuffer!=='function'||file.size<1||file.size>MAX_UPLOAD)return false;
-    if(window.owgProcessDesigner?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before using this reviewed shared-key import?'))return false;
+    if(designerContract()?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before using this reviewed shared-key import?'))return false;
     generation++;resetMapping(true);mappedFile=file;mappedCaseLinks=true;analyzedFile=null;analyzedCaseLinks=false;
     report=null;retainedDataset=null;clearReport();retentionState(true);
     const input=document.getElementById('owgProcessFile');if(input)input.value='';
