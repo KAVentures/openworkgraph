@@ -56,8 +56,7 @@ MANIFESTS = (
         ("tests/test_event_log_workspace.py",),
         dashboard_card_id="owgEventLogCard", dashboard_panel_id="panel-evidence",
         dashboard_script_url="/event-log-workspace.js",
-        # Process intelligence is a separately authorized surface, not owned
-        # by this initial local route-group inventory.
+        # Process intelligence has a separate manifest and authorization boundary.
     ),
     ModuleManifest(
         "event-log-model-review", "Process model verification and conversion",
@@ -256,6 +255,23 @@ MANIFESTS = (
         dashboard_script_url="/review-choice-workbench.js",
         requires_enabled=("automation-pipeline",),
         # Recovery and withdrawal of saved approvals must remain reachable.
+    ),
+    ModuleManifest(
+        "process-intelligence", "Process intelligence and agent sharing controls",
+        ("server.process_intelligence_routes",),
+        (),
+        ("docs/PROCESS_INTELLIGENCE_FOR_AGENTS.md", "docs/EVENT_LOG_WORKSPACE.md"),
+        ("tests/test_module_registry_usage.py",),
+        requires_enabled=("event-log",),
+        # Shared-log access, sharing withdrawal and existing MCP callers remain reachable.
+    ),
+    ModuleManifest(
+        "m365-operator-audit", "Microsoft 365 operator audit and recovery",
+        ("server.m365_operator_audit_routes",),
+        (),
+        ("docs/MODULE_COMPOSITION_PILOT.md",),
+        ("tests/test_m365_operator_audit_routes.py",),
+        # Reviewed checkpoints and recovery controls are not independently disableable.
     ),
 )
 
