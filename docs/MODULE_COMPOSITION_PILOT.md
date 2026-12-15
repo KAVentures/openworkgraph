@@ -356,7 +356,11 @@ The root dashboard now has explicit named module slots. The served page
 derives each enabled script tag from its manifest, rejects unknown,
 duplicate, absent or mismatched slots and preserves existing script order.
 Direct-file fixtures retain the original script tags inside the slot
-markers. Legacy shell scripts are intentionally unchanged; this is a
+markers. An HTML-aware inventory also rejects duplicate module scripts using
+alternate quoting, relative or encoded paths, and query strings, even when
+the module is disabled. Comments do not count as executable tags. This is
+source consistency validation, not a browser security boundary.
+Legacy shell scripts are intentionally unchanged; this is a
 progressive migration rather than a new dynamic third-party loader.
 
 The local process-document package is now a registered and independently
