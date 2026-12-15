@@ -400,7 +400,10 @@ before releasing the receipt (not rollback of completed retained writes).
 ## Central local router composition
 
 The secure app uses one manifest-driven composition loop for the inventoried
-local router group and three explicitly allowlisted unmigrated core routers.
+local router group. All routers in that group now have manifests, including
+process intelligence and Microsoft 365 operator audit. The legacy exception
+set is empty; this is not a claim that every route in the secure app is
+part of this composition group.
 The static first-party import sequence is defined in
 `server/module_composition.py`; each import is yielded at its former mount
 position, retaining route precedence and package-build visibility.
@@ -413,3 +416,12 @@ loading are accepted. This covers the migrated local group, not every
 legacy registrar, hosted Gateway or MCP server. Disabled module Python
 code is still imported for route inventory; full import isolation is
 a separate remaining boundary.
+
+
+Process intelligence retains its existing dashboard and scoped agent
+sharing checks, including the stop-sharing endpoint. Its manifest depends
+on the retained event-log module. Microsoft 365 operator audit retains its
+existing local authorization, reviewed checkpoints and recovery controls.
+Neither is independently disableable. Successful inventoried API calls
+may contribute to the existing opt-in local aggregate counters; no new
+capture, permissions or remote telemetry are introduced.
