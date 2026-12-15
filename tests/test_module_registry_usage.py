@@ -133,6 +133,9 @@ def test_registered_router_composition_with_real_fastapi_routes():
                     router.add_api_route(item.dashboard_script_url, lambda: "script", methods=["GET"])
                 for asset in item.auxiliary_static_routes:
                     router.add_api_route(asset, lambda: "asset", methods=["GET"])
+                if item.local_disable_supported:
+                    for asset, _ in item.companion_scripts:
+                        router.add_api_route(asset, lambda: "asset", methods=["GET"])
             app.include_router(registry.claim(item.key, name, router))
             assert registry.owner("GET", path) == item.key
     registry.assert_complete()
@@ -689,3 +692,29 @@ def test_manifest_mcp_ownership_rejects_conflicts_core_claims_and_ungated_disabl
         ModuleRegistry((process, replace(focus, local_disable_supported=False, mcp_tools=(tool,))))
     with pytest.raises(ValueError, match="integrated disable policy"):
         ModuleRegistry((replace(process, local_disable_supported=True),))
+
+
+def test_optional_companion_asset_must_be_owned_and_absent_when_disabled():
+    from fastapi import APIRouter, FastAPI
+
+    simulation = next(item for item in MANIFESTS if item.key == "event-log-simulation")
+    # Use the actual simulation manifest with a minimal required parent fixture.
+    parent = next(item for item in MANIFESTS if item.key == "event-log")
+    registry = ModuleRegistry((parent, simulation))
+    for name in parent.router_modules:
+        registry.claim(parent.key, name, _router())
+    companion = simulation.companion_scripts[0][0]
+    with pytest.raises(ValueError, match="script route is missing"):
+        registry.claim(simulation.key, simulation.router_modules[0],
+                       _router(simulation.dashboard_script_url))
+    registry.claim(simulation.key, simulation.router_modules[0],
+                   _router(simulation.dashboard_script_url, companion))
+    registry.assert_complete()
+    app = FastAPI()
+    disabled = frozenset({simulation.key})
+    registry.assert_disabled_routes_absent(app.routes, disabled)
+    stray = APIRouter()
+    stray.add_api_route(companion, lambda: "stray", methods=["GET"])
+    app.include_router(stray)
+    with pytest.raises(ValueError, match="disabled module route remains registered"):
+        registry.assert_disabled_routes_absent(app.routes, disabled)

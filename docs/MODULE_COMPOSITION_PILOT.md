@@ -642,3 +642,16 @@ when enabled. The retained inventory API reports `can_write: false`
 when authoring is disabled, without changing its existing deletion or
 read permission calculations. The compatibility complete-router builder
 continues to expose both groups for older callers.
+
+
+## Optional companion asset ownership
+
+Simulation's comparison-script endpoint now belongs to the simulation
+router, rather than the mandatory core application. Optional modules
+with a single router must register every declared companion script in
+that router. The final disabled-route guard checks companion URLs as
+well as root and auxiliary URLs, so a direct core registration cannot
+silently leave an optional asset exposed. Existing required modules can
+retain their split static registrars during migration. The production
+secure application retains the same enabled script URL and no-store
+response; the disabled variant omits both simulation scripts.

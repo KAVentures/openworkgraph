@@ -621,6 +621,8 @@ class ModuleRegistry:
         if len(manifest.router_modules) == 1:
             # Validate standalone assets as well as root dashboard scripts.
             static_paths = ((manifest.dashboard_script_url,) if manifest.dashboard_script_url else ())
+            if manifest.local_disable_supported:
+                static_paths += tuple(url for url, _ in manifest.companion_scripts)
             for expected_script in (*static_paths, *manifest.auxiliary_static_routes):
                 if not any(getattr(route, "path", "") == expected_script
                            and "GET" in (getattr(route, "methods", ()) or ())
@@ -709,7 +711,8 @@ class ModuleRegistry:
         forbidden = {route for route, owner in self._route_owners.items() if owner in disabled}
         for key in disabled:
             manifest = self._manifests[key]
-            for path in (manifest.dashboard_script_url, *manifest.auxiliary_static_routes):
+            for path in (manifest.dashboard_script_url, *manifest.auxiliary_static_routes,
+                         *(url for url, _ in manifest.companion_scripts)):
                 if path is not None:
                     forbidden.add(("GET", path))
         for route in _effective_routes(application_routes):
