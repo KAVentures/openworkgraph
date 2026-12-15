@@ -67,6 +67,8 @@ def _install_feedback_fakes(monkeypatch):
     def fake_get(path: str, params: dict | None = None):
         params = dict(params or {})
         calls.append((path, params))
+        if path == "/v1/history/ai-access":
+            return {"access": {"mode": "off"}, "history_state_fingerprint": "a" * 64}
         if path == "/v1/workflow-evidence/families":
             return {"families": [dict(overview["families"][0], executions=[{"execution_id": "execution:example"}])]}
         if path == "/v1/tasks":
@@ -196,6 +198,7 @@ def test_compact_overview_stays_small_and_canonical_trace_defaults_to_40(monkeyp
     compact, calls = _install_feedback_fakes(monkeypatch)
 
     overview = compact.get_current_work_context()
+    assert sum(path == "/v1/history/ai-access" for path, _ in calls) == 3
     trace_call = next(params for path, params in calls if path == "/v1/workflow-trace")
     semantic_call = next(params for path, params in calls if path == "/v1/semantic-activity")
     assert trace_call["limit"] == 6

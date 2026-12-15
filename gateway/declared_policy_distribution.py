@@ -37,9 +37,14 @@ def install_declared_policy_distribution(
 ) -> None:
     """Install additive signed-policy publication and device read endpoints."""
 
-    @app.on_event("startup")
     def init_signed_policy_distribution() -> None:
         init_declared_policy_store(db)
+
+    hooks = getattr(app.state, "startup_hooks", None)
+    if hooks is None:
+        app.add_event_handler("startup", init_signed_policy_distribution)
+    else:
+        hooks.append(init_signed_policy_distribution)
 
     def require_admin(authorization: str | None) -> None:
         if not env_token_matches(_bearer(authorization), settings.admin_token):

@@ -124,7 +124,7 @@ export function inspectAdviceReview(response,raw,handoff,inv,C){
 }
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);return n;};
 const button=t=>{const n=el('button',t);n.type='button';return n;};
-const field=(label,n)=>{const l=el('label',label+' ');l.style.display='block';l.style.margin='.4rem 0';l.append(n);return l;};
+const field=(label,n)=>{const l=el('label',label+' ');l.style.display='block';l.style.margin='.4rem 0';n.setAttribute('aria-label',label);l.append(n);return l;};
 const check=()=>{const n=el('input');n.type='checkbox';return n;};
 const option=(key,label)=>{const n=el('option',label);n.value=key;return n;};
 export function mountCrossPacketAdvice(host,{core,getBasis,getBusy,post,lock,download,onApply}){
@@ -148,6 +148,7 @@ export function mountCrossPacketAdvice(host,{core,getBasis,getBusy,post,lock,dow
   if(!b)return;
   for(const r of distinct(b.inventory)){
    const select=el('select');select.append(option('summary_only','Summary only (default)'),option('include_original_proposal','Include exact original proposal text'));
+   select.setAttribute('aria-label','Proposal disclosure for '+r.candidate_id);
    select.onchange=()=>{clearHandoff();refresh();};
    dispositions.push({key:r.candidate_id,select});scopeHost.append(field('Proposal disclosure for '+r.candidate_id,select));
   }

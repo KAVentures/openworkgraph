@@ -1,0 +1,18 @@
+# Curated, hand-maintained surnames that are common worldwide but missing from
+# the US Census / SCB thresholds of surnames.txt. Never words, places or products.
+tanaka
+sato
+watanabe
+yamamoto
+nakamura
+kobayashi
+takahashi
+yamada
+adeyemi
+okonkwo
+mensah
+okafor
+raman
+iyer
+reddy
+oliveira
