@@ -72,6 +72,8 @@ Each arm produces one JSONL row per episode:
 }
 ```
 
+Both arms must contain exactly one completed, reviewed row per ground-truth episode. Missing or extra episodes, duplicate episode IDs, absent review fields, non-string evidence IDs, non-boolean outcome flags, and invalid counts are rejected rather than scored as zero. Use explicit empty lists and zero counts only when the reviewer actually observed none. This is a validation of submitted records, not independent verification of completion or review.
+
 A resource counts as selected when the agent materially relies on or opens it,
 not merely when it appears in a long search-results list.
 
@@ -81,11 +83,13 @@ The scorer reports:
 
 - correct-resource precision and recall;
 - wrong-resource rate and wrong resources per episode;
-- correct prior-agent-run recall;
+- correct prior-agent-run recall and precision, plus wrong agent runs per episode;
 - clarification questions per episode;
 - wrong assumptions per episode;
 - successful continuation rate;
 - consequential wrong-action rate.
+
+Agent-run precision and wrong-run counts are diagnostic additions; the pre-registered product thresholds below are unchanged.
 
 Wrong-resource selection is a first-class failure. A context layer that makes an
 agent confidently open or act on the wrong object can be worse than no context.
