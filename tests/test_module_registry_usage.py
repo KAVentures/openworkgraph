@@ -463,3 +463,31 @@ def test_review_choice_is_required_and_registered():
     registry.claim(item.key, item.router_modules[0],
                    _router(item.dashboard_script_url, "/v1/review-choice-workbench/{idea_id}"))
     assert registry.owner("GET", "/v1/review-choice-workbench/{idea_id}") == item.key
+
+
+def test_dashboard_slots_reject_alternate_script_spellings_even_when_disabled():
+    from server.module_registry import dashboard_scripts_html
+
+    source = (Path(__file__).resolve().parents[1] / "dashboard/index.html").read_text(encoding="utf-8")
+    alternatives = (
+        "<script src='/focus-report.js'></script>",
+        '<SCRIPT defer SRC = "/focus-report.js?v=3"></SCRIPT>',
+        '<script src="focus-report.js#cached"></script>',
+        '<script src="/other/../focus-report.js"></script>',
+        '<script src="/%66ocus-report.js"></script>',
+        '<script src="/focus-report&#46;js"></script>',
+        '<script src="/unrelated.js" src="/focus-report.js"></script>',
+    )
+    for extra in alternatives:
+        damaged = source.replace("</body>", extra + "</body>")
+        assert damaged != source
+        for disabled in (frozenset(), frozenset({"focus-report"})):
+            with pytest.raises(ValueError, match="script"):
+                dashboard_scripts_html(damaged, disabled)
+
+
+def test_dashboard_slot_inventory_ignores_script_text_in_comments():
+    from server.module_registry import dashboard_scripts_html
+    source = (Path(__file__).resolve().parents[1] / "dashboard/index.html").read_text(encoding="utf-8")
+    extra = '<!-- <script src="/focus-report.js"></script> -->'
+    assert extra in dashboard_scripts_html(source.replace("</body>", extra + "</body>"))
