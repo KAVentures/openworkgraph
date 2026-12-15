@@ -325,3 +325,59 @@ Regenerate: `python -m server.module_registry --write`.
 - Documentation: [docs/MODULE_COMPOSITION_PILOT.md](../docs/MODULE_COMPOSITION_PILOT.md)
 - Tests: [tests/test_m365_operator_audit_routes.py](../tests/test_m365_operator_audit_routes.py)
 - MCP tools: none owned in this slice
+
+## Reviewed process catalog dashboard
+
+- Key: `process-catalog`
+- Routers: existing registrar; dashboard-only inventory
+- Dashboard assets: [dashboard/process_catalog.js](../dashboard/process_catalog.js)
+- Dashboard script: /process-catalog.js
+- Auxiliary static routes: none inventoried
+- Dashboard mount: panel-evidence/owgProcessCatalog
+- Local startup disable: not yet supported
+- Requires enabled modules: none declared
+- Documentation: [docs/MODULE_COMPOSITION_PILOT.md](../docs/MODULE_COMPOSITION_PILOT.md)
+- Tests: [tests/test_process_catalog.py](../tests/test_process_catalog.py)
+- MCP tools: none owned in this slice
+
+## Reviewed workflow groupings dashboard
+
+- Key: `workflow-groupings`
+- Routers: existing registrar; dashboard-only inventory
+- Dashboard assets: [dashboard/workflow_groupings.js](../dashboard/workflow_groupings.js)
+- Dashboard script: /workflow-groupings.js
+- Auxiliary static routes: none inventoried
+- Dashboard mount: panel-overview/owgWorkflowGroups
+- Local startup disable: not yet supported
+- Requires enabled modules: none declared
+- Documentation: [docs/MODULE_COMPOSITION_PILOT.md](../docs/MODULE_COMPOSITION_PILOT.md)
+- Tests: [tests/test_workflow_groupings.py](../tests/test_workflow_groupings.py)
+- MCP tools: none owned in this slice
+
+## Reviewed agent project preflight dashboard
+
+- Key: `agent-preflight`
+- Routers: existing registrar; dashboard-only inventory
+- Dashboard assets: [dashboard/agent_preflight.js](../dashboard/agent_preflight.js)
+- Dashboard script: /agent-preflight.js
+- Auxiliary static routes: none inventoried
+- Dashboard mount: panel-evidence/owgAgentPreflight
+- Local startup disable: not yet supported
+- Requires enabled modules: none declared
+- Documentation: [docs/AGENT_STARTER.md](../docs/AGENT_STARTER.md)
+- Tests: [tests/test_module_registry_usage.py](../tests/test_module_registry_usage.py)
+- MCP tools: none owned in this slice
+
+## Reviewed open work dependencies dashboard
+
+- Key: `open-work-dependencies`
+- Routers: existing registrar; dashboard-only inventory
+- Dashboard assets: [dashboard/open_work_dependencies.js](../dashboard/open_work_dependencies.js)
+- Dashboard script: /open_work_dependencies.js
+- Auxiliary static routes: none inventoried
+- Dashboard mount: panel-evidence/owgDurableDependencyView
+- Local startup disable: not yet supported
+- Requires enabled modules: none declared
+- Documentation: [docs/MODULE_COMPOSITION_PILOT.md](../docs/MODULE_COMPOSITION_PILOT.md)
+- Tests: [tests/test_module_registry_usage.py](../tests/test_module_registry_usage.py)
+- MCP tools: none owned in this slice
