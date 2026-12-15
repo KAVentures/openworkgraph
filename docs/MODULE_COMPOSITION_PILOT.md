@@ -277,3 +277,18 @@ The module has no new retained store, background task or MCP grant.
 The shared event-log workspace still provides its controls; therefore
 the new surface is not yet a startup-disable target. Tests assert exact
 route ownership and owner-session refusal across every extracted endpoint.
+
+## Event-log file preparation boundary
+
+Six explicit file preparation endpoints (XLSX, SQLite, OCEL SQLite, JSONL,
+Parquet and timestamp preview) now belong to the separate
+`event-log-file-preparation` manifest. The existing URLs and conversion
+limits remain unchanged. The retained import, sample storage, mapping
+reuse, expiry and deletion endpoints remain in the workspace.
+Temporary spooled inputs are closed as before; no retained log is created
+by the converter. All six endpoints now recheck the owner session before
+returning conversion results, including when a long conversion overlaps
+session revocation. Timestamp preview enforces its existing 256 KiB cap
+during streaming. The shared import UI remains enabled, so this is not
+yet a startup-disable target. Tests exercise exact ownership, unauthorized
+requests, successful responses, session revocation and preview size limits.

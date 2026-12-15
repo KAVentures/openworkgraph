@@ -71,8 +71,6 @@ from .route_json import read_json_body as _json_body
 router = APIRouter()
 from .capacity_transition_routes import router as capacity_transition_router
 router.include_router(capacity_transition_router)
-XLSX_MAX_BYTES = 64 * 1024 * 1024
-SQLITE_MAX_BYTES = 256 * 1024 * 1024
 _SCRIPT = Path(__file__).resolve().parents[1] / "dashboard" / "event_log_workspace.js"
 _TYPES = {"csv": "text/csv", "sourcecsv": "text/csv", "sourcecsv-review": "text/csv", "csv-review": "text/csv", "xes": "application/xml", "xes-attributes": "application/xml", "ocel": "application/json", "ocelxml": "application/xml", "jsonl": "application/x-ndjson", "csv-attributes": "text/csv"}
 _SUFFIX = {"csv": "csv", "sourcecsv": "csv", "sourcecsv-review": "review.csv", "csv-review": "review.csv", "xes": "xes", "xes-attributes": "xes", "ocel": "jsonocel", "ocelxml": "xmlocel", "jsonl": "jsonl", "csv-attributes": "csv"}
@@ -346,68 +344,6 @@ def event_log_signal_episode_review(
                     offset=offset,limit=limit,expected_review_sha256=expected_review_sha256,log_id=log_id,rule_id=rule_id)
 
 
-@router.post("/v1/event-logs/xlsx-to-csv")
-async def convert_xlsx_event_log(request: Request, sheet: str | None = Query(default=None, max_length=200)):
-    """Convert one worksheet of an .xlsx file to CSV for the ordinary CSV import. Nothing is stored."""
-    from . import event_log_xlsx as xlsx
-    _require_dashboard(request)
-    with tempfile.SpooledTemporaryFile(max_size=8 << 20, dir=str(DATA_DIR)) as spool:
-        size = 0
-        async for chunk in request.stream():
-            size += len(chunk)
-            if size > XLSX_MAX_BYTES:
-                raise HTTPException(413, "the workbook is larger than the supported limit")
-            spool.write(chunk)
-        spool.seek(0)
-        try:
-            result = await run_in_threadpool(xlsx.to_csv, spool, sheet)
-        except xlsx.XlsxError as exc:
-            raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/sqlite-to-csv")
-async def convert_sqlite_event_log(request: Request, table: str | None = Query(default=None, max_length=200)):
-    """Convert one table of a SQLite database file to CSV for the ordinary CSV import. Nothing is stored."""
-    from . import event_log_sqlite as sqlite_import
-    _require_dashboard(request)
-    with tempfile.SpooledTemporaryFile(max_size=8 << 20, dir=str(DATA_DIR)) as spool:
-        size = 0
-        async for chunk in request.stream():
-            size += len(chunk)
-            if size > SQLITE_MAX_BYTES:
-                raise HTTPException(413, "the database is larger than the supported limit")
-            spool.write(chunk)
-        spool.seek(0)
-        try:
-            result = await run_in_threadpool(sqlite_import.to_csv, spool, table, folder=DATA_DIR)
-        except sqlite_import.SqliteError as exc:
-            raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/ocel-sqlite-to-json")
-async def convert_ocel_sqlite_event_log(request: Request):
-    """Read an OCEL 2.0 SQLite database as an OCEL 2.0 JSON document for the ordinary OCEL import. Not stored."""
-    from . import event_log_sqlite as sqlite_import
-    _require_dashboard(request)
-    with tempfile.SpooledTemporaryFile(max_size=8 << 20, dir=str(DATA_DIR)) as spool:
-        size = 0
-        async for chunk in request.stream():
-            size += len(chunk)
-            if size > SQLITE_MAX_BYTES:
-                raise HTTPException(413, "the database is larger than the supported limit")
-            spool.write(chunk)
-        spool.seek(0)
-        try:
-            result = await run_in_threadpool(sqlite_import.to_ocel_json, spool, folder=DATA_DIR)
-        except sqlite_import.SqliteError as exc:
-            raise HTTPException(422, str(exc)) from None
-    # Conversion can outlive the dashboard session; do not release revoked data.
-    _require_dashboard(request)
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
 @router.post("/v1/event-logs/mapping-matches")
 async def event_log_mapping_matches(request: Request):
     """Earlier CSV column mappings that fit a file header (by column names only). Nothing is stored."""
@@ -415,66 +351,6 @@ async def event_log_mapping_matches(request: Request):
     _require_dashboard(request)
     spec = await _json_body(request, "mapping match settings", strict=True, limit=262144)
     return await run_in_threadpool(_respond, reuse.matches, spec)
-
-
-@router.post("/v1/event-logs/jsonl-to-csv")
-async def convert_jsonl_event_log(request: Request):
-    """Convert a JSON Lines file (one object per line) to CSV for the ordinary CSV import. Nothing is stored."""
-    from . import event_log_jsonl as jsonl
-    _require_dashboard(request)
-    with tempfile.SpooledTemporaryFile(max_size=8 << 20, dir=str(DATA_DIR)) as spool:
-        size = 0
-        async for chunk in request.stream():
-            size += len(chunk)
-            if size > jsonl.MAX_BYTES:
-                raise HTTPException(413, "the file is larger than the supported limit")
-            spool.write(chunk)
-        spool.seek(0)
-        try:
-            result = await run_in_threadpool(jsonl.to_csv, spool)
-        except jsonl.JsonlError as exc:
-            raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/parquet-to-csv")
-async def convert_parquet_event_log(request: Request):
-    """Convert a Parquet file to CSV for the ordinary CSV import. Nothing is stored."""
-    from . import event_log_parquet as parquet
-    _require_dashboard(request)
-    with tempfile.SpooledTemporaryFile(max_size=8 << 20, dir=str(DATA_DIR)) as spool:
-        size = 0
-        async for chunk in request.stream():
-            size += len(chunk)
-            if size > parquet.MAX_BYTES:
-                raise HTTPException(413, "the file is larger than the supported limit")
-            spool.write(chunk)
-        spool.seek(0)
-        try:
-            result = await run_in_threadpool(parquet.to_csv, spool, folder=DATA_DIR)
-        except parquet.ParquetError as exc:
-            raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/timestamp-formats")
-async def detect_timestamp_formats(request: Request, column: str = Query(min_length=1, max_length=200),
-                                   delimiter: str = Query(default=",", max_length=1),
-                                   time_column: str = Query(default="", max_length=200)):
-    """Which known timestamp formats read every value of one column, from the start of a CSV file (body,
-    at most 256 KB). Nothing is stored."""
-    from . import event_log_timestamp_formats as formats
-    _require_dashboard(request)
-    body = await request.body()
-    if len(body) > 256 * 1024:
-        raise HTTPException(413, "send at most the first 256 KB of the file")
-    try:
-        samples = formats.sample_column(body.decode("utf-8", errors="replace"), "\t" if delimiter == "t" else delimiter, column,
-                                        time_column=time_column)
-        result = await run_in_threadpool(formats.detect, samples)
-    except formats.TimestampFormatError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/v1/event-logs/sample")

@@ -834,6 +834,8 @@ _disabled_local_modules = parse_disabled_modules(os.environ.get("OWG_DISABLED_LO
 _module_registry = ModuleRegistry()
 from .event_log_model_review_routes import router as _event_log_model_review_router  # noqa: E402
 app.include_router(_module_registry.claim("event-log-model-review", "server.event_log_model_review_routes", _event_log_model_review_router))
+from .event_log_file_preparation_routes import router as _event_log_file_preparation_router  # noqa: E402
+app.include_router(_module_registry.claim("event-log-file-preparation", "server.event_log_file_preparation_routes", _event_log_file_preparation_router))
 from .event_log_routes import router as _event_log_router  # noqa: E402
 app.include_router(_module_registry.claim("event-log", "server.event_log_routes", _event_log_router))
 # Owner-chosen, per-log read-only process intelligence for connected AI agents.

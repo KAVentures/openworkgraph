@@ -63,6 +63,14 @@ MANIFESTS = (
         # Shared event-log dashboard controls are not yet independently isolated.
     ),
     ModuleManifest(
+        "event-log-file-preparation", "Event log file preparation",
+        ("server.event_log_file_preparation_routes",),
+        (),
+        ("docs/EVENT_LOG_WORKSPACE.md",),
+        ("tests/test_event_log_ocel_sqlite_import.py", "tests/test_event_log_file_preparation_routes.py"),
+        # Shared import workbench controls remain enabled.
+    ),
+    ModuleManifest(
         "focus-report", "Focus report",
         ("server.focus_report_routes",),
         ("dashboard/focus_report.js",),

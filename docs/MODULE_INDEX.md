@@ -32,6 +32,20 @@ Regenerate: `python -m server.module_registry --write`.
 - Tests: [tests/test_event_log_petri_soundness.py](../tests/test_event_log_petri_soundness.py), [tests/test_event_log_model_review_routes.py](../tests/test_event_log_model_review_routes.py)
 - MCP tools: none owned in this slice
 
+## Event log file preparation
+
+- Key: `event-log-file-preparation`
+- Routers: server.event_log_file_preparation_routes
+- Dashboard assets: not inventoried
+- Dashboard script: not inventoried
+- Auxiliary static routes: none inventoried
+- Dashboard mount: not inventoried
+- Local startup disable: not yet supported
+- Requires enabled modules: none declared
+- Documentation: [docs/EVENT_LOG_WORKSPACE.md](../docs/EVENT_LOG_WORKSPACE.md)
+- Tests: [tests/test_event_log_ocel_sqlite_import.py](../tests/test_event_log_ocel_sqlite_import.py), [tests/test_event_log_file_preparation_routes.py](../tests/test_event_log_file_preparation_routes.py)
+- MCP tools: none owned in this slice
+
 ## Focus report
 
 - Key: `focus-report`
