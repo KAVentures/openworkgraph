@@ -735,3 +735,31 @@ def test_optional_companion_asset_must_be_owned_and_absent_when_disabled():
     app.include_router(stray)
     with pytest.raises(ValueError, match="disabled module route remains registered"):
         registry.assert_disabled_routes_absent(app.routes, disabled)
+
+
+def test_duplicate_templates_within_one_module_or_router_are_rejected():
+    event = next(item for item in MANIFESTS if item.key == "event-log")
+    registry = ModuleRegistry((event,))
+    path = "/v1/event-logs/{log_id}/duplicate-fixture"
+    with pytest.raises(ValueError, match="duplicate module route template"):
+        registry.claim(event.key, event.router_modules[0], _router(path, path))
+    registry.claim(event.key, event.router_modules[0], _router(path))
+    with pytest.raises(ValueError, match="route ownership collision"):
+        registry.claim(event.key, event.router_modules[1], _router(path))
+
+
+def test_enabled_route_guard_rejects_later_duplicate_mount():
+    from fastapi import APIRouter, FastAPI
+
+    focus = next(item for item in MANIFESTS if item.key == "focus-report")
+    registry = ModuleRegistry((focus,))
+    router = APIRouter()
+    router.add_api_route(focus.dashboard_script_url, lambda: "script", methods=["GET"])
+    router.add_api_route("/v1/focus", lambda: {}, methods=["GET"])
+    registry.claim(focus.key, focus.router_modules[0], router)
+    app = FastAPI()
+    app.include_router(router)
+    registry.assert_enabled_routes_present(app.routes, frozenset())
+    app.include_router(router)
+    with pytest.raises(ValueError, match="registered more than once"):
+        registry.assert_enabled_routes_present(app.routes, frozenset())

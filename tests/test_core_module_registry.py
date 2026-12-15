@@ -162,3 +162,14 @@ def test_final_core_check_catches_later_shadowing_or_missing_routes():
     app.include_router(_router(*module.routes))
     with pytest.raises(ValueError, match="missing or duplicate"):
         assert_core_routes_present(app, (module,))
+
+
+def test_core_documentation_index_matches_manifest_and_source_paths():
+    from pathlib import Path
+    from server.core_module_registry import render_core_index, main
+
+    root = Path(__file__).resolve().parents[1]
+    assert (root / "docs" / "CORE_MODULE_INDEX.md").read_text(encoding="utf-8") == render_core_index()
+    assert main(["--check"]) == 0
+    for module in CORE_MODULES:
+        assert (root / (module.source.replace(".", "/") + ".py")).is_file()

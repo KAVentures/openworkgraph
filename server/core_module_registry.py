@@ -5,6 +5,8 @@ They cannot be disabled by the optional local-module setting.
 """
 from __future__ import annotations
 
+import argparse
+from pathlib import Path
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
@@ -485,3 +487,47 @@ def evidence_router_modules():
 def discovery_router_modules():
     from . import discovery_routes
     yield "discovery-mode", discovery_routes.router
+
+
+def render_core_index() -> str:
+    """Generate a static source and HTTP ownership reference, not usage data."""
+    validate_core_manifests(CORE_MODULES)
+    lines = ["# Mandatory local module inventory", "",
+             "Generated from `server/core_module_registry.py`. Do not edit by hand.",
+             "Mandatory recovery and security groups are not optional disable targets.",
+             "This is an exact route inventory, not an authorization or semantic-overlap audit.",
+             "Regenerate: `python -m server.core_module_registry --write`.", "",
+             f"{len(CORE_MODULES)} groups; {sum(len(m.routes) for m in CORE_MODULES)} method/path pairs.", "",
+             "Composition tests: [tests/test_core_module_registry.py](../tests/test_core_module_registry.py).", ""]
+    for module in CORE_MODULES:
+        path = module.source.replace(".", "/") + ".py"
+        lines.extend([f"## {module.key}", "",
+                      f"- Source: [{path}](../{path})",
+                      f"- Exact HTTP method/path pairs: {len(module.routes)}",
+                      "- Startup disable: not supported", ""])
+        lines.extend(f"- `{method} {route}`" for method, route in module.routes)
+        lines.append("")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Generate the mandatory local module index.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--write", action="store_true")
+    mode.add_argument("--check", action="store_true")
+    args = parser.parse_args(argv)
+    expected = render_core_index()
+    index = Path(__file__).resolve().parents[1] / "docs" / "CORE_MODULE_INDEX.md"
+    if args.write:
+        index.write_text(expected, encoding="utf-8")
+    elif args.check:
+        if not index.is_file() or index.read_text(encoding="utf-8") != expected:
+            print("Mandatory module index is stale; run python -m server.core_module_registry --write")
+            return 1
+    else:
+        print(expected, end="")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

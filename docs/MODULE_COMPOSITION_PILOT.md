@@ -734,3 +734,10 @@ later registrar that accidentally shadows a previously checked core route.
 No authorization, redaction level, sharing setting, retention or counter
 policy is widened. The inventory still does not cover every direct core
 handler or semantic overlap of different path templates.
+
+
+The mandatory inventory has its own generated [core module index](CORE_MODULE_INDEX.md),
+including exact route templates and source links. The optional module registry
+now rejects repeated exact templates within a router, across routers of the
+same module, and in the final enabled application. These checks complement
+rather than replace the separate security and permission tests.
