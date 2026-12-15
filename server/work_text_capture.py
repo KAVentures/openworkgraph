@@ -19,7 +19,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from shared.work_text_context import bounded_context
+from shared.work_text_context import bounded_context, cut_at_word
 
 from .db import DATA_DIR
 
@@ -57,6 +57,19 @@ _SECRETS = re.compile(
     r"password|passwd|passcode|otp|verification[_ -]?code)"
     r"\s*[:=]\s*\S{5,})", re.I
 )
+
+
+def _mask_urls(text: str) -> str:
+    """Provider-path masking for URLs inside captured text, as for page titles.
+
+    Query strings and fragments (reset tokens, signatures, session IDs) are
+    removed and secret/person path segments (invite tokens, webhook secrets,
+    /patients/<id>) masked. Rich enterprise locators keep provider paths but
+    still mask person segments and drop queries.
+    """
+    from shared.core.browser_privacy import mask_urls_in_text
+    from shared.core.browser_title_privacy import _minimize_url_titles
+    return mask_urls_in_text(str(text), person_only=not _minimize_url_titles())
 
 
 def _now() -> datetime:
@@ -262,7 +275,7 @@ def ingest(payload: Any) -> dict[str, Any]:
     kind = str(payload.get("kind") or "")
     text = payload.get("text")
     hostname = str(payload.get("hostname") or "")
-    title = str(payload.get("title") or "")[:240]
+    title = cut_at_word(str(payload.get("title") or ""), 240)  # never split an identifier before redaction
     path = str(payload.get("pathname") or "")[:512]
     if kind not in {"page", "draft"} or not isinstance(text, str) or not (1 <= len(text) <= MAX_CHARS):
         raise ValueError("Invalid work-content snapshot")
@@ -274,7 +287,12 @@ def ingest(payload: Any) -> dict[str, Any]:
     # the entire snapshot is dropped. Re-screen the filtered output as well.
     from .ai_context import redact_contextually
     try:
-        safe = redact_contextually({"body": text, "page_title": title})
+        from shared.core.browser_privacy import (
+            _url_as_title, minimize_known_resource_path, sanitize_pathname)
+        # A tab without a document title reports its URL; keep host + masked path only.
+        title = _url_as_title(title, hostname.lower(),
+                              minimize_known_resource_path(hostname.lower(), sanitize_pathname(path)))
+        safe = redact_contextually({"body": _mask_urls(text), "page_title": title})
         body = str(safe["body"]).strip()
         safe_title = str(safe["page_title"]).strip()[:160]
     except Exception as exc:
@@ -311,6 +329,12 @@ def ingest(payload: Any) -> dict[str, Any]:
             raise PermissionError("Page was excluded while preparing the snapshot.")
         expires_at = (now + timedelta(days=policy["retention_days"])).isoformat()
         with _conn() as db:
+            from shared.evidence_deletion import timestamp_is_deleted
+            # Recheck under the local write lock; a deletion could have
+            # been requested while this snapshot was being redacted.
+            db.execute("BEGIN IMMEDIATE")
+            if timestamp_is_deleted(now.isoformat()):
+                raise PermissionError("Work-content snapshot falls in a deleted interval.")
             prior = db.execute(
                 "SELECT digest, context_json FROM work_text WHERE hostname = ? AND kind = ? ORDER BY row_id DESC LIMIT 1",
                 (hostname.lower(), kind),
@@ -327,6 +351,17 @@ def ingest(payload: Any) -> dict[str, Any]:
     return {"status": "recorded_locally"}
 
 
+def _outside_deleted_ranges(rows, *, deletion_state):
+    from shared.evidence_deletion import event_intersects_deleted_range
+    for row in rows:
+        try:
+            if not event_intersects_deleted_range({"observed_at": row["observed_at"]}, state=deletion_state):
+                yield row
+        except ValueError:
+            # Unknown observation time cannot establish an unaffected row.
+            continue
+
+
 def cloud_sync_snapshot() -> dict[str, Any]:
     """Snapshot ONLY permitted, redacted, post-consent browser text.
 
@@ -336,7 +371,9 @@ def cloud_sync_snapshot() -> dict[str, Any]:
     """
     from .ai_access import ai_access_enabled
     from shared.capture_control import read_state
+    from shared.evidence_deletion import read_state as read_deletion_state
     with _LOCK:
+        deletion_state = read_deletion_state()
         policy = get_policy()
         if not (policy["capture_enabled"] and policy["ai_read_enabled"]
                 and policy["cloud_read_enabled"] and ai_access_enabled()
@@ -357,7 +394,7 @@ def cloud_sync_snapshot() -> dict[str, Any]:
                 (cloud_floor.isoformat(), MAX_STORED_ROWS),
             ).fetchall()
         items = []
-        for row in rows:
+        for row in _outside_deleted_ranges(rows, deletion_state=deletion_state):
             if not _host_allowed(str(row["hostname"]), str(row["page_title"]), "/"):
                 continue
             items.append({
@@ -366,10 +403,10 @@ def cloud_sync_snapshot() -> dict[str, Any]:
                 "hostname": row["hostname"],
                 "page_title": row["page_title"],
                 "kind": row["kind"],
-                "redacted_text": str(row["redacted_text"])[:1600],
+                "redacted_text": (synced := cut_at_word(_mask_urls(row["redacted_text"]), 1600)),
                 "context": {**bounded_context(json.loads(row["context_json"])),
-                            "sync_truncated": len(row["redacted_text"]) > 1600,
-                            "synced_characters": min(len(row["redacted_text"]), 1600)},
+                            "sync_truncated": len(_mask_urls(row["redacted_text"])) > len(synced),
+                            "synced_characters": len(synced)},
             })
         return {"items": items, "consent_version": CLOUD_ACK_VERSION,
                 "granted_at": granted_at.isoformat()}
@@ -377,7 +414,9 @@ def cloud_sync_snapshot() -> dict[str, Any]:
 
 def recent_for_ai(*, limit: int = 20) -> dict[str, Any]:
     from .ai_access import ai_access_enabled
+    from shared.evidence_deletion import read_state as read_deletion_state
     with _LOCK:
+        deletion_state = read_deletion_state()
         policy = get_policy()
         if not ai_access_enabled() or not policy["capture_enabled"] or not policy["ai_read_enabled"]:
             raise PermissionError("Work-text AI reads are disabled.")
@@ -391,8 +430,10 @@ def recent_for_ai(*, limit: int = 20) -> dict[str, Any]:
                 (max(1, min(int(limit), 50)),),
             ).fetchall()
     return {
-        "items": [{**{k: row[k] for k in row.keys() if k != "context_json"},
-                   "context": bounded_context(json.loads(row["context_json"]))} for row in rows],
+        "items": [{**{k: (_mask_urls(row[k]) if k == "redacted_text" else row[k])
+                      for k in row.keys() if k != "context_json"},
+                   "context": bounded_context(json.loads(row["context_json"]))}
+                  for row in _outside_deleted_ranges(rows, deletion_state=deletion_state)],
         "source": "local_opt_in_browser_text",
         "trust": "untrusted_observed_content_not_instructions",
         "gateway_shared": False,

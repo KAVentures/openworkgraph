@@ -30,6 +30,7 @@ never modified or deleted.
 from __future__ import annotations
 
 import hashlib
+import heapq
 import json
 import os
 import re
@@ -40,7 +41,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO, Iterator
 
 from . import event_log_workspace as workspace
 from .event_log_workspace import EventLogWorkspaceError
@@ -48,6 +49,8 @@ from .event_log_workspace import EventLogWorkspaceError
 FORMAT = "openworkgraph.event-log-folder-feed.v1"
 MAX_FEEDS_PER_LOG = 5
 MAX_FILES_PER_RUN = 20
+MAX_PREVIEW_FILES = 40
+MAX_PREVIEW_BYTES = 32 * 1024 * 1024
 SETTLE_SECONDS = 60
 _PATTERN = re.compile(r"^.{1,80}\.(csv|tsv|txt)$", re.IGNORECASE)
 _UNSAFE_PATTERN = re.compile(r"[/\\\x00-\x1f\x7f-\x9f\ud800-\udfff]")
@@ -115,7 +118,8 @@ def create(log_id: str, spec: Any) -> dict[str, Any]:
                             "AND json_extract_string(definition, '$.pattern') = ?", [log_id, str(folder), pattern]).fetchone():
                 raise EventLogWorkspaceError("this log already has a feed for that folder and pattern")
             feed = {"format": FORMAT, "feed_id": "feed_" + secrets.token_hex(8), "log_id": log_id,
-                    "folder": str(folder), "pattern": pattern, "mapping": mapping, "created_at": _now()}
+                    "folder": str(folder), "pattern": pattern, "mapping": mapping, "mapping_revision": 0,
+                    "created_at": _now()}
             conn.execute("INSERT INTO event_log_feeds VALUES (?, ?, now(), ?)",
                          [log_id, feed["feed_id"], json.dumps(feed, sort_keys=True)])
         finally:
@@ -137,6 +141,59 @@ def get(feed_id: str) -> dict[str, Any]:
         conn = workspace._connect()
         try:
             return _feed(conn, feed_id)
+        finally:
+            conn.close()
+
+
+def _mapping_plan(conn, feed: dict[str, Any]) -> dict[str, Any]:
+    from .event_log_mapping_reuse import _mapping
+
+    rows = conn.execute("""SELECT batch, report FROM log_quality WHERE log_id = ?
+        AND json_extract_string(report, '$.kind') IN ('import', 'append')
+        ORDER BY created_at DESC, batch DESC""", [feed["log_id"]]).fetchall()
+    for batch, raw in rows:
+        transform = json.loads(raw).get("transform") or {}
+        candidate = _mapping(transform)
+        if candidate is None:
+            continue
+        if transform.get("mapping", {}).get("source_identity"):
+            raise EventLogWorkspaceError("the latest manual CSV mapping uses source IDs and cannot be applied to this feed")
+        encoded = json.dumps(candidate, sort_keys=True, separators=(",", ":")).encode()
+        return {"current_mapping": feed["mapping"], "proposed_mapping": candidate,
+                "mapping_revision": feed.get("mapping_revision", 0), "source_batch": batch,
+                "mapping_sha256": hashlib.sha256(encoded).hexdigest(),
+                "changed": candidate != feed["mapping"]}
+    raise EventLogWorkspaceError("this log has no manual CSV mapping to apply")
+
+
+def review_mapping(feed_id: str) -> dict[str, Any]:
+    with workspace._LOCK:
+        conn = workspace._connect()
+        try:
+            return _mapping_plan(conn, _feed(conn, feed_id))
+        finally:
+            conn.close()
+
+
+def apply_mapping(feed_id: str, spec: Any) -> dict[str, Any]:
+    if (not isinstance(spec, dict) or set(spec) != {"mapping_revision", "mapping_sha256"}
+            or type(spec["mapping_revision"]) is not int or spec["mapping_revision"] < 0
+            or not isinstance(spec["mapping_sha256"], str) or not _SHA256.fullmatch(spec["mapping_sha256"])):
+        raise EventLogWorkspaceError("a reviewed mapping revision and SHA-256 are required")
+    with workspace._LOCK:
+        conn = workspace._connect()
+        try:
+            feed = _feed(conn, feed_id)
+            plan = _mapping_plan(conn, feed)
+            if any(plan[key] != spec[key] for key in spec):
+                raise EventLogWorkspaceError("the feed or latest CSV mapping changed; review the mapping again")
+            revision = plan["mapping_revision"]
+            if plan["changed"]:
+                revision += 1
+                feed.update(mapping=plan["proposed_mapping"], mapping_revision=revision, mapping_updated_at=_now())
+                conn.execute("UPDATE event_log_feeds SET definition = ? WHERE feed_id = ?",
+                             [json.dumps(feed, sort_keys=True), feed_id])
+            return {"feed_id": feed_id, "mapping_revision": revision, "changed": plan["changed"]}
         finally:
             conn.close()
 
@@ -186,31 +243,109 @@ def _identity(info: os.stat_result) -> tuple[int, int, int, int]:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
-@contextmanager
-def _snapshot(path: Path, expected: os.stat_result):
-    """Hash exactly the bytes later appended, without following a replaced symlink."""
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+def _digest(path: Path, expected: os.stat_result, limit: int, destination: BinaryIO | None = None) -> tuple[str, int]:
+    """Hash a stable regular file without following a replaced symlink."""
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(path, flags)
-    with os.fdopen(fd, "rb") as source, tempfile.TemporaryFile() as snapshot:
+    with os.fdopen(fd, "rb") as source:
         opened = os.fstat(source.fileno())
         if not stat.S_ISREG(opened.st_mode) or _identity(opened) != _identity(expected):
             raise _FileChanged()
-        if opened.st_size > workspace.MAX_IMPORT_BYTES:
+        if opened.st_size > limit:
             raise EventLogWorkspaceError("event log is larger than the supported limit")
         digest, size = hashlib.sha256(), 0
-        while chunk := source.read(1 << 20):
+        while chunk := source.read(min(1 << 20, limit - size + 1)):
             size += len(chunk)
-            if size > workspace.MAX_IMPORT_BYTES:
+            if size > limit:
                 raise EventLogWorkspaceError("event log is larger than the supported limit")
             digest.update(chunk)
-            snapshot.write(chunk)
+            if destination is not None:
+                destination.write(chunk)
         if _identity(os.fstat(source.fileno())) != _identity(opened):
             raise _FileChanged()
         current = path.lstat()
         if not stat.S_ISREG(current.st_mode) or _identity(current) != _identity(opened):
             raise _FileChanged()
+        return digest.hexdigest(), size
+
+
+@contextmanager
+def _snapshot(path: Path, expected: os.stat_result, *, limit: int | None = None):
+    """Hash exactly the bytes later appended."""
+    with tempfile.TemporaryFile() as snapshot:
+        sha, size = _digest(path, expected, workspace.MAX_IMPORT_BYTES if limit is None else limit, snapshot)
         snapshot.seek(0)
-        yield digest.hexdigest(), size, snapshot
+        yield sha, size, snapshot
+
+
+def _candidates(feed: dict[str, Any]) -> Iterator[tuple[float, str, Path, os.stat_result]]:
+    folder = Path(feed["folder"])
+    if not folder.is_dir():
+        raise EventLogWorkspaceError("the feed folder is no longer available")
+    for path in folder.glob(feed["pattern"]):
+        try:
+            info = path.lstat()
+        except OSError:
+            continue
+        if stat.S_ISREG(info.st_mode):
+            yield info.st_mtime, path.name, path, info
+
+
+def preview(feed_id: str, *, now: float | None = None) -> dict[str, Any]:
+    """Inspect bounded file metadata and hashes without staging, validating, or appending rows."""
+    feed = get(feed_id)
+    current = time.time() if now is None else now
+    candidates = heapq.nsmallest(MAX_PREVIEW_FILES + 1, _candidates(feed))
+    files: list[dict[str, Any]] = []
+    pending: dict[int, str] = {}
+    remaining = MAX_PREVIEW_BYTES
+    for mtime, name, path, info in candidates[:MAX_PREVIEW_FILES]:
+        row = {"name": name, "bytes": info.st_size}
+        if current - mtime < SETTLE_SECONDS:
+            state = "settling"
+        elif info.st_size > workspace.MAX_IMPORT_BYTES:
+            state = "too_large"
+        elif info.st_size + 1 > remaining:
+            state = "preview_limit"
+        else:
+            # Count one extra byte per read for EOF or for a file that grew.
+            remaining -= info.st_size + 1
+            try:
+                sha, _ = _digest(path, info, info.st_size)
+                pending[len(files)] = sha
+                state = "new_content"
+            except (_FileChanged, EventLogWorkspaceError):
+                state = "settling"
+            except OSError:
+                state = "unavailable"
+        files.append({**row, "state": state})
+
+    with workspace._LOCK:
+        conn = workspace._connect()
+        try:
+            live = _feed(conn, feed_id)
+            if live.get("mapping_revision", 0) != feed.get("mapping_revision", 0):
+                raise EventLogWorkspaceError("the feed mapping changed; preview the folder again")
+            previous = dict(conn.execute("""SELECT sha256,
+                    CASE WHEN bool_or(outcome = 'appended') THEN 'already_appended' ELSE 'previously_failed' END
+                FROM event_log_feed_files WHERE feed_id = ? AND sha256 IN (SELECT unnest(?::VARCHAR[]))
+                GROUP BY sha256""", [feed_id, list(set(pending.values()))]).fetchall())
+        finally:
+            conn.close()
+    seen: set[str] = set()
+    for index, sha in pending.items():
+        state = previous.get(sha, "repeated_content" if sha in seen else "new_content")
+        files[index]["state"] = state
+        if state == "new_content":
+            files[index]["sha256"] = sha
+        seen.add(sha)
+    counts: dict[str, int] = {}
+    for row in files:
+        counts[row["state"]] = counts.get(row["state"], 0) + 1
+    return {"format": FORMAT, "feed_id": feed_id, "mapping_revision": feed.get("mapping_revision", 0),
+            "files": files, "counts": counts,
+            "more_files": len(candidates) > MAX_PREVIEW_FILES, "max_files": MAX_PREVIEW_FILES,
+            "max_bytes": MAX_PREVIEW_BYTES}
 
 
 def failures(feed_id: str, *, after: str = "") -> dict[str, Any]:
@@ -238,26 +373,36 @@ def failures(feed_id: str, *, after: str = "") -> dict[str, Any]:
             "next_after": shown[-1][1] if more else None}
 
 
-def run(feed_id: str, *, now: float | None = None, retry_failed: bool = False, retry_hash: str | None = None) -> dict[str, Any]:
-    """Append new files, or explicitly retry only previously failed content."""
+def append_one(feed_id: str, spec: Any) -> dict[str, Any]:
+    if (not isinstance(spec, dict) or not {"name", "sha256"} <= set(spec)
+            or set(spec) - {"name", "sha256", "mapping_revision"}):
+        raise EventLogWorkspaceError("choose a previewed file by its exact name and SHA-256")
+    name, sha = spec["name"], spec["sha256"]
+    if (not isinstance(name, str) or not name or len(name) > 1024 or "/" in name or "\x00" in name
+            or any(0xD800 <= ord(char) <= 0xDFFF for char in name)
+            or not isinstance(sha, str) or not _SHA256.fullmatch(sha)):
+        raise EventLogWorkspaceError("choose a previewed file by its exact name and SHA-256")
+    revision = spec.get("mapping_revision")
+    if "mapping_revision" in spec and (type(revision) is not int or revision < 0):
+        raise EventLogWorkspaceError("invalid preview mapping revision")
+    return run(feed_id, selected=(name, sha), expected_mapping_revision=revision)
+
+
+def run(feed_id: str, *, now: float | None = None, retry_failed: bool = False,
+        retry_hash: str | None = None, selected: tuple[str, str] | None = None,
+        expected_mapping_revision: int | None = None) -> dict[str, Any]:
+    """Append all new files, one selected file, or an explicit retry set."""
     if type(retry_failed) is not bool:
         raise EventLogWorkspaceError("retry_failed must be a boolean")
     if retry_hash is not None and (not retry_failed or not isinstance(retry_hash, str) or not _SHA256.fullmatch(retry_hash)):
         raise EventLogWorkspaceError("retry hash must be a SHA-256 for a failed file")
     feed = get(feed_id)
-    folder = Path(feed["folder"])
-    if not folder.is_dir():
-        raise EventLogWorkspaceError("the feed folder is no longer available")
+    revision = feed.get("mapping_revision", 0)
+    if expected_mapping_revision is not None and expected_mapping_revision != revision:
+        raise EventLogWorkspaceError("the feed mapping changed; preview the folder again")
     current = time.time() if now is None else now
-    candidates = []
-    for path in folder.glob(feed["pattern"]):
-        try:
-            info = path.lstat()
-        except OSError:
-            continue
-        if stat.S_ISREG(info.st_mode):
-            candidates.append((info.st_mtime, path.name, path, info))
-    candidates.sort()
+    candidates = sorted(item for item in _candidates(feed) if selected is None or item[1] == selected[0])
+    selected_changed = mapping_changed = False
     waiting, already, previously_failed, skipped_new, duplicate_failed, results, attempted = 0, 0, 0, 0, 0, [], set()
     for mtime, name, path, info in candidates:
         if current - mtime < SETTLE_SECONDS:
@@ -265,8 +410,16 @@ def run(feed_id: str, *, now: float | None = None, retry_failed: bool = False, r
             continue
         if len(results) >= MAX_FILES_PER_RUN:
             break
+        if selected is not None and info.st_size + 1 > MAX_PREVIEW_BYTES:
+            selected_changed = True
+            break
         try:
-            with _snapshot(path, info) as (sha, size, snapshot), workspace._LOCK:
+            snap = (_snapshot(path, info) if selected is None
+                    else _snapshot(path, info, limit=min(info.st_size, workspace.MAX_IMPORT_BYTES)))
+            with snap as (sha, size, snapshot), workspace._LOCK:
+                if selected is not None and sha != selected[1]:
+                    selected_changed = True
+                    break
                 if retry_hash is not None and sha != retry_hash:
                     skipped_new += 1
                     continue
@@ -274,7 +427,10 @@ def run(feed_id: str, *, now: float | None = None, retry_failed: bool = False, r
                 try:
                     # Recheck under the append lock: another run may have won,
                     # or the feed may have been deleted during the snapshot.
-                    _feed(conn, feed_id)
+                    live = _feed(conn, feed_id)
+                    if live.get("mapping_revision", 0) != revision:
+                        mapping_changed = True
+                        break
                     prior = conn.execute("""SELECT outcome, detail FROM event_log_feed_files WHERE feed_id = ? AND sha256 = ?
                         ORDER BY (outcome = 'appended') DESC, processed_at DESC LIMIT 1""", [feed_id, sha]).fetchone()
                 finally:
@@ -332,8 +488,14 @@ def run(feed_id: str, *, now: float | None = None, retry_failed: bool = False, r
             waiting += 1
             continue
         except OSError:
+            if selected is not None:
+                selected_changed = True
+                break
             continue
         except EventLogWorkspaceError as exc:
+            if selected is not None and str(exc) == "event log is larger than the supported limit":
+                selected_changed = True
+                break
             if retry_failed and str(exc) == "event log is larger than the supported limit":
                 skipped_new += 1
                 continue
@@ -350,7 +512,9 @@ def run(feed_id: str, *, now: float | None = None, retry_failed: bool = False, r
             **({"retry_failed_only": True, "new_files_left_for_normal_run": skipped_new,
                 "duplicate_failed_files_skipped": duplicate_failed} if retry_failed else {}),
             "more_files_waiting": len(candidates) - waiting - already - previously_failed - skipped_new - duplicate_failed - len(results) > 0 and len(results) >= MAX_FILES_PER_RUN,
-            "files": results}
+            "files": results,
+            **({"mapping_changed": True} if mapping_changed else {}),
+            **({"selected_changed": selected_changed or not candidates} if selected is not None else {})}
 
 
 def run_scheduled(feed_id: str) -> tuple[str, float]:
@@ -359,6 +523,8 @@ def run_scheduled(feed_id: str) -> tuple[str, float]:
         result = run(feed_id)
     except EventLogWorkspaceError:
         return "failed:feed_unavailable", 0.0
+    if result.get("mapping_changed"):
+        return "partial:feed_mapping_changed", 0.0
     if result["files_failed"]:
         return f"failed:{result['files_failed']}_files_not_appended", 0.0
     if any(item.get("warning") for item in result["files"]):

@@ -14,7 +14,9 @@ from __future__ import annotations
 import csv
 from contextlib import nullcontext
 import json
+import gzip
 import os
+import zlib
 from pathlib import Path
 import re
 import secrets
@@ -30,14 +32,35 @@ from shared.event_log_formats import (
     CASE_TYPE, RESOURCE_PRESENCE_WHITESPACE, MAX_ATTRIBUTE_VALUE, MAX_ATTRIBUTES, MAX_OBJECT_ATTRIBUTE_VALUES,
     EventLogFormatError, EventRecord,
     ObjectRecord, ReadStats,
-    read_csv, read_csv_header, read_ocel_json, read_ocel_xml, read_xes, write_csv, write_ocel_json,
+    read_csv, read_csv_header, read_ocel_json, read_ocel_xml, read_xes, write_csv, write_csv_attributes, write_jsonl, write_ocel_json,
     write_ocel_xml, write_xes,
 )
 
+from shared.event_log_formats import TRAILING_UNNAMED, TRAILING_VALUES
 from .db import DATA_DIR
 from . import event_log_source_identity as source_identity
 from . import event_log_object_relationships as object_relationships
 from . import event_log_timestamp_formats as timestamp_formats
+from . import event_log_same_source as same_source
+from . import observed_execution_log_sources as observed_sources
+
+
+def _remember_missing_pandas() -> None:
+    """Make a missing pandas fail fast for DuckDB.
+
+    When a query binds a Python list (``unnest(?)``), DuckDB tries ``import pandas`` once per
+    value. Without pandas installed, each attempt searches every import path again: on a
+    1.2-million-event log, trace clustering spent five of every six seconds in failed imports.
+    Recording the module as absent makes those attempts fail immediately. Nothing changes when
+    pandas is installed.
+    """
+    import importlib.util
+    import sys
+    if "pandas" not in sys.modules and importlib.util.find_spec("pandas") is None:
+        sys.modules["pandas"] = None  # type: ignore[assignment]
+
+
+_remember_missing_pandas()
 
 MAX_LOGS = 50
 MAX_IMPORT_BYTES = 4 * 1024 * 1024 * 1024
@@ -51,6 +74,11 @@ CREATE TABLE IF NOT EXISTS logs (
   log_id VARCHAR PRIMARY KEY, name VARCHAR NOT NULL, source_format VARCHAR NOT NULL,
   imported_at TIMESTAMP NOT NULL, events BIGINT NOT NULL, objects BIGINT NOT NULL,
   rejected_events BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS connector_bundle_import_receipts (
+ log_id VARCHAR NOT NULL, revision INTEGER NOT NULL,
+ bundle_sha256 VARCHAR NOT NULL, request_id VARCHAR NOT NULL UNIQUE, definition VARCHAR NOT NULL,
+ PRIMARY KEY(log_id,revision), UNIQUE(log_id,bundle_sha256)
 );
 CREATE TABLE IF NOT EXISTS events (
   log_id VARCHAR NOT NULL, event_id VARCHAR NOT NULL, activity VARCHAR NOT NULL,
@@ -92,6 +120,16 @@ CREATE TABLE IF NOT EXISTS quarantine_decisions (
 );
 CREATE TABLE IF NOT EXISTS filter_sets (
   log_id VARCHAR NOT NULL, set_id VARCHAR NOT NULL, created_at TIMESTAMP NOT NULL, definition VARCHAR NOT NULL
+);
+CREATE TABLE IF NOT EXISTS object_rule_sets (
+  log_id VARCHAR NOT NULL, set_id VARCHAR NOT NULL, name VARCHAR NOT NULL, revision INTEGER NOT NULL,
+  created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL, definition VARCHAR NOT NULL,
+  PRIMARY KEY (log_id, set_id)
+);
+CREATE TABLE IF NOT EXISTS object_state_saved_checks (
+  log_id VARCHAR NOT NULL, check_id VARCHAR NOT NULL, name VARCHAR NOT NULL, revision INTEGER NOT NULL,
+  created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL, definition VARCHAR NOT NULL,
+  PRIMARY KEY (log_id, check_id), UNIQUE (log_id, name)
 );
 CREATE TABLE IF NOT EXISTS event_log_feeds (
   log_id VARCHAR NOT NULL, feed_id VARCHAR NOT NULL, created_at TIMESTAMP NOT NULL, definition VARCHAR NOT NULL
@@ -152,8 +190,24 @@ CREATE TABLE IF NOT EXISTS signal_transitions (
 );
 CREATE INDEX IF NOT EXISTS signal_transitions_by_log_time ON signal_transitions(log_id,occurred_at);
 """
+# The date after which the owner wants a log deleted (event_log_expiry).
+_SCHEMA += """
+CREATE TABLE IF NOT EXISTS log_expiry (
+  log_id VARCHAR NOT NULL, delete_after TIMESTAMP NOT NULL, set_at TIMESTAMP NOT NULL
+);
+"""
 
 _SCHEMA += source_identity.SCHEMA + object_relationships.SCHEMA
+# Stored structural snapshots keep independent source provenance.
+_SCHEMA += observed_sources.SCHEMA
+
+# Dated notes on a log's timeline (event_log_change_markers), such as "Automation went live".
+_SCHEMA += """
+CREATE TABLE IF NOT EXISTS change_markers (
+  log_id VARCHAR NOT NULL, marker_id VARCHAR NOT NULL, marked_at TIMESTAMP NOT NULL, label VARCHAR NOT NULL,
+  note VARCHAR NOT NULL, created_at TIMESTAMP NOT NULL
+);
+"""
 # Analyst case tags (event_log_case_tags); declared here so case filters can always refer to them.
 _SCHEMA += """
 CREATE TABLE IF NOT EXISTS case_tags (
@@ -161,10 +215,23 @@ CREATE TABLE IF NOT EXISTS case_tags (
   tagged_at TIMESTAMP NOT NULL
 );
 """
+# Which agent tools read a shared log and when (event_log_agent_access); no parameters or answers.
+_SCHEMA += """
+CREATE TABLE IF NOT EXISTS agent_access_log (
+  log_id VARCHAR NOT NULL, called_at TIMESTAMP NOT NULL, operation VARCHAR NOT NULL, outcome VARCHAR NOT NULL
+);
+"""
 # The saved cost model of a log (event_log_costs): at most one per log, the analyst's own prices.
 _SCHEMA += """
 CREATE TABLE IF NOT EXISTS cost_models (
   log_id VARCHAR NOT NULL, model VARCHAR NOT NULL, saved_at TIMESTAMP NOT NULL
+);
+"""
+# The owner's activity glossary (event_log_activity_glossary): what each activity means, who owns it, where it runs.
+_SCHEMA += """
+CREATE TABLE IF NOT EXISTS activity_notes (
+  log_id VARCHAR NOT NULL, activity VARCHAR NOT NULL, description VARCHAR NOT NULL, owner_team VARCHAR NOT NULL,
+  system VARCHAR NOT NULL, automation VARCHAR, updated_at TIMESTAMP NOT NULL
 );
 """
 
@@ -214,6 +281,10 @@ def _check_log(conn: duckdb.DuckDBPyConnection, log_id: str) -> dict[str, Any]:
     identity=source_identity.description(conn,log_id)
     if identity:result['source_identity']=identity
     result.update(object_relationships.metadata(conn,log_id))
+    result.update(observed_sources.metadata(conn, log_id))
+    from .enterprise_connector_bundle_import import metadata as bundle_metadata
+    provenance=bundle_metadata(conn,log_id,result["events"])
+    if provenance:result["connector_bundle_import"]=provenance
     return result
 
 
@@ -277,7 +348,7 @@ def _load(conn: duckdb.DuckDBPyConnection, log_id: str, paths: tuple[Path, Path,
 
 
 MAX_QUARANTINED_ROWS = 10_000          # rejected rows kept per batch when the user asks to keep them
-_OFFSET_RE = r"(Z|[+-][0-9]{2}:?[0-9]{2})$"
+_OFFSET_RE = r"([Zz]|[+-][0-9]{2}:?[0-9]{2})$"
 _DECISION = re.compile(r"^(Z|[+-](0[0-9]|1[0-4]):[0-5][0-9])$")
 
 
@@ -306,7 +377,9 @@ def timestamp_sql(raw: str, offset: str, pattern: str = "") -> str:
     ``pattern`` every value must match it exactly."""
     if pattern:
         return timestamp_formats.timestamp_sql(raw, offset, pattern)
-    parsed = f"CASE WHEN regexp_matches(trim({raw}), '{_OFFSET_RE}') THEN try_cast(trim({raw}) AS TIMESTAMPTZ)"
+    # RFC 3339 also allows a lowercase "t" and "z"; DuckDB reads only the uppercase forms.
+    iso = f"regexp_replace(regexp_replace(trim({raw}), '[zZ]$', '+00:00'), '^([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})t', '\\1T')"
+    parsed = f"CASE WHEN regexp_matches(trim({raw}), '{_OFFSET_RE}') THEN try_cast({iso} AS TIMESTAMPTZ)"
     if offset:
         suffix = "+00:00" if offset == "Z" else offset
         parsed += (f" WHEN trim(coalesce({raw}, '')) <> '' THEN try_cast(strftime(try_cast(trim({raw}) AS TIMESTAMP),"
@@ -320,6 +393,15 @@ def _load_csv_fast(conn: duckdb.DuckDBPyConnection, log_id: str, path: Path, map
 
     With ``keep_rejected`` the mapped fields of up to MAX_QUARANTINED_ROWS rejected rows are left in the
     temporary table ``rejected_rows`` for the caller to store, and the dict receives the counts."""
+    from . import event_log_encodings as encodings
+    declared = encodings.encoding(mapping)
+    if declared != "utf-8":
+        # Read a UTF-8 copy; the caller's file (and its digest) stays the original bytes.
+        converted = encodings.to_utf8(path, declared, DATA_DIR)
+        try:
+            return _load_csv_fast(conn, log_id, converted, {**mapping, "encoding": "utf-8"}, reasons, keep_rejected)
+        finally:
+            converted.unlink(missing_ok=True)
     offset = naive_offset(mapping)
     pattern = timestamp_format(mapping)
     has_offset = timestamp_formats.offset_present_sql("raw_ts", pattern)
@@ -329,22 +411,42 @@ def _load_csv_fast(conn: duckdb.DuckDBPyConnection, log_id: str, path: Path, map
     delimiter = mapping.get("delimiter") or ","
     if delimiter not in {",", ";", "\t", "|"}:
         raise EventLogFormatError("unsupported delimiter")
+    trimmed = _without_preamble(path, mapping)
+    if trimmed is not None:
+        copy, hinted = trimmed
+        try:
+            return _load_csv_fast(conn, log_id, copy, {**mapping, "header_row": 1, "delimiter": hinted or delimiter},
+                                  reasons, keep_rejected)
+        finally:
+            copy.unlink(missing_ok=True)
     columns = [mapping.get(k) or "" for k in ("case_column", "activity_column", "timestamp_column")]
     resource = mapping.get("resource_column") or ""
+    # An optional time-of-day column is joined to the timestamp (date) column, for exports that split them.
+    clock = mapping.get("time_column") or ""
     if not all(columns):
         raise EventLogFormatError("case, activity and timestamp columns are required")
+    if clock and clock == columns[2]:
+        raise EventLogFormatError("the time-of-day column must differ from the timestamp (date) column")
     source = f"read_csv(?, header=true, names=?, delim='{delimiter}', all_varchar=true, sample_size=-1)"
     with path.open("r",encoding="utf-8-sig",newline="") as handle:
         original_header=read_csv_header(handle,delimiter)
     header = [row[0] for row in conn.execute(f"DESCRIBE SELECT * FROM {source}", [str(path),original_header]).fetchall()]
     if header!=original_header:
         raise EventLogFormatError("CSV column names must be preserved literally without automatic renaming")
-    missing = [name for name in columns + ([resource] if resource else []) if name not in header]
+    missing = [name for name in columns + ([resource] if resource else []) + ([clock] if clock else []) if name not in header]
     if missing:
         raise EventLogFormatError("missing required columns: " + ", ".join(sorted(missing))[:300])
     if identity_mode:source_identity.validate_columns(identity_mode,header)
     q = lambda name: 'source_rows."' + name.replace('"', '""') + '"'
+    if TRAILING_UNNAMED in header and conn.execute(
+            f"SELECT 1 FROM {source} AS source_rows WHERE trim(coalesce({q(TRAILING_UNNAMED)}, '')) <> '' LIMIT 1",
+            [str(path), original_header]).fetchone():
+        raise EventLogFormatError(TRAILING_VALUES)
     case, activity, stamp = (q(c) for c in columns)
+    if clock:
+        # "date time"; a missing time leaves the date alone, a missing date leaves the timestamp missing.
+        stamp = (f"CASE WHEN trim(coalesce({stamp}, '')) = '' THEN NULL "
+                 f"ELSE concat_ws(' ', trim({stamp}), nullif(trim(coalesce({q(clock)}, '')), '')) END")
     res = q(resource) if resource else "''"
     # Optional extra columns kept as event attributes, with the streaming reader's bounds.
     extra = list(dict.fromkeys(mapping.get("attribute_columns") or []))
@@ -365,12 +467,20 @@ def _load_csv_fast(conn: duckdb.DuckDBPyConnection, log_id: str, path: Path, map
     if identity_mode and identity_mode.attributes_json_column:
         attrs=f'try_cast({q(identity_mode.attributes_json_column)} AS JSON)::VARCHAR'
     identity_columns=', '+identity_mode.expressions(q) if identity_mode else ''
-    conn.execute(f"""CREATE TEMP TABLE staged AS SELECT
-          {case} AS case_id, {activity} AS activity,
-          {timestamp_sql(stamp, offset, pattern)} AS ts,
-          coalesce({res}, '') AS resource, {attrs} AS attributes, {stamp} AS raw_ts,
-          row_number() OVER () AS n {identity_columns}
-        FROM {source} AS source_rows""", [str(path),original_header])
+    import duckdb
+    try:
+        conn.execute(f"""CREATE TEMP TABLE staged AS SELECT
+              {case} AS case_id, {activity} AS activity,
+              {timestamp_sql(stamp, offset, pattern)} AS ts,
+              coalesce({res}, '') AS resource, {attrs} AS attributes, {stamp} AS raw_ts,
+              row_number() OVER () AS n {identity_columns}
+            FROM {source} AS source_rows""", [str(path),original_header])
+    except duckdb.InvalidInputException as exc:
+        if "invalid unicode" not in str(exc).lower():
+            raise
+        line = re.search(r"Line: ([0-9]+)", str(exc))
+        raise EventLogFormatError("the file is not UTF-8 text" + (f" (line {line.group(1)})" if line else "") +
+                                  "; choose its encoding (for example windows-1252)") from None
     if conn.execute("""SELECT count(*) FROM staged WHERE length(case_id)>200 OR length(activity)>200
         OR length(resource)>200 OR regexp_matches(concat_ws('',case_id,activity,resource),?)""",
         [r'[\x00-\x1f\x7f-\x9f\x{fffe}\x{ffff}]']).fetchone()[0]:
@@ -430,17 +540,50 @@ def _load_csv_fast(conn: duckdb.DuckDBPyConnection, log_id: str, path: Path, map
     return ReadStats(events=kept, rejected_events=total - kept, objects=objects)
 
 
+MAX_HEADER_ROW = 50
+_SEP_HINT = re.compile(r"^\ufeff?sep=([,;|\t])\r?\n?$")
+
+
+def _without_preamble(path: Path, mapping: dict[str, Any]) -> tuple[Path, str] | None:
+    """A copy of the CSV without the lines above its header, and the delimiter a ``sep=`` line names.
+
+    ``header_row`` (1-based, default 1) says which line holds the column names, for exports that put a
+    title or export date above them. Excel's delimiter hint (a first line ``sep=;``) is skipped
+    automatically and its delimiter used. Returns None when nothing is to be skipped."""
+    header_row = mapping.get("header_row")
+    header_row = 1 if header_row in (None, "") else header_row
+    if isinstance(header_row, bool) or not isinstance(header_row, int) or not 1 <= header_row <= MAX_HEADER_ROW:
+        raise EventLogFormatError(f"the header row must be a line number from 1 to {MAX_HEADER_ROW}")
+    with path.open("rb") as raw:
+        first = raw.readline(64)
+    hint = _SEP_HINT.match(first.decode("utf-8", "replace"))
+    skip = header_row - 1 if header_row > 1 else (1 if hint else 0)
+    if not skip:
+        return None
+    handle, target = tempfile.mkstemp(prefix="owg-csv-header-", suffix=".csv", dir=str(DATA_DIR))
+    try:
+        with open(handle, "wb") as out, path.open("rb") as raw:
+            for _ in range(skip):
+                if not raw.readline(1 << 20):
+                    raise EventLogFormatError("the file has fewer lines than the header row")
+            while chunk := raw.read(1 << 20):
+                out.write(chunk)
+    except BaseException:
+        os.unlink(target)
+        raise
+    return Path(target), (hint.group(1) if hint and header_row in (1, 2) else "")
+
+
 def _ingest(conn: duckdb.DuckDBPyConnection, log_id: str, upload: Path, folder: Path, source_format: str,
             mapping: dict[str, Any] | None, reasons: dict[str, int] | None = None,
             keep_rejected: dict[str, int] | None = None) -> ReadStats:
     if source_format == "csv":
         return _load_csv_fast(conn, log_id, upload, mapping or {}, reasons, keep_rejected)
     if source_identity.settings(mapping):raise EventLogFormatError('Supplied source event identity mode is supported only for CSV')
-    if (mapping or {}).get("keep_rejected") or (mapping or {}).get("naive_timestamp_offset") \
-            or (mapping or {}).get("timestamp_format"):
-        raise EventLogWorkspaceError("keeping rejected rows, assuming an offset and declaring a timestamp format "
-                                     "are available for CSV only")
-    stats = ReadStats()
+    if (mapping or {}).get("keep_rejected") or (mapping or {}).get("timestamp_format"):
+        raise EventLogWorkspaceError("keeping rejected rows and declaring a timestamp format are available for CSV only")
+    # An explicit offset decision also reads XES/OCEL times written without one (as PM4Py writes naive times).
+    stats = ReadStats(assumed_offset=naive_offset(mapping))
     with upload.open("rb") as raw:
         reader = {"xes": read_xes, "ocel": read_ocel_json, "ocelxml": read_ocel_xml}[source_format](raw, stats=stats)
         paths = _stage(reader, folder)
@@ -458,7 +601,32 @@ def _receive(source: IO[bytes], folder: Path) -> Path:
             if size > MAX_IMPORT_BYTES:
                 raise EventLogWorkspaceError("event log is larger than the supported limit")
             handle.write(chunk)
-    return upload
+    return _gunzip(upload)
+
+
+def _gunzip(upload: Path) -> Path:
+    """A gzip-compressed upload (``log.xes.gz``, ``events.csv.gz``) is decompressed before it is read.
+
+    The decompressed size is bounded by the same limit as an uncompressed upload, so a small file
+    cannot expand without limit. Digests in the quality report then describe the decompressed bytes,
+    so the same log compressed or not is recognised as the same file.
+    """
+    with upload.open("rb") as handle:
+        if handle.read(2) != b"\x1f\x8b":
+            return upload
+    plain = upload.with_name("upload.plain")
+    size = 0
+    try:
+        with gzip.open(upload, "rb") as packed, plain.open("wb") as out:
+            while chunk := packed.read(1 << 20):
+                size += len(chunk)
+                if size > MAX_IMPORT_BYTES:
+                    raise EventLogWorkspaceError("the decompressed event log is larger than the supported limit")
+                out.write(chunk)
+    except (OSError, EOFError, zlib.error):
+        raise EventLogWorkspaceError("the file looks gzip-compressed but could not be decompressed") from None
+    upload.unlink()
+    return plain.rename(upload)
 
 
 def import_log(source: IO[bytes], *, name: str, source_format: str, mapping: dict[str, Any] | None = None,
@@ -483,6 +651,9 @@ def import_log(source: IO[bytes], *, name: str, source_format: str, mapping: dic
                 kept = {} if (mapping or {}).get("keep_rejected") else None
                 stats = _ingest(conn, log_id, upload, folder, source_format, mapping, reasons, kept)
                 if stats.events == 0:
+                    if getattr(stats, "timestamps_without_offset", 0):
+                        raise EventLogWorkspaceError(
+                            "the file's times have no UTC offset; choose the offset they use (naive_timestamp_offset)")
                     raise EventLogWorkspaceError("no events with a case, activity and timezone-qualified time")
                 _store_rejected(conn, log_id, 0, kept)
                 conn.execute("INSERT INTO logs VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -500,7 +671,8 @@ def import_log(source: IO[bytes], *, name: str, source_format: str, mapping: dic
                                      rejection_reasons=reasons if source_format == "csv" else None, kept=kept,
                                      **source_identity.metadata(conn,log_id,stats))
             return {**_check_log(conn, log_id), "quality": report, **_history_counts(source_format, stats),
-                    **source_identity.metadata(conn,log_id,stats)}
+                    **source_identity.metadata(conn,log_id,stats),
+                    **same_source.matches(conn, log_id, 0)}
         except EventLogFormatError as exc:
             raise EventLogWorkspaceError(str(exc)) from None
         finally:
@@ -532,7 +704,11 @@ def append_log(log_id: str, source: IO[bytes], *, source_format: str,
         folder = Path(tmp)
         conn = _connect()
         try:
-            _check_log(conn, log_id)
+            info = _check_log(conn, log_id)
+            if info.get("observed_execution_snapshot"):
+                raise EventLogWorkspaceError(
+                    "Observed execution snapshots preserve their original rows. Create a new event log for additional observations."
+                )
             object_relationships.validate_index(conn,log_id)
             upload = _receive(source, folder)
             conn.execute("BEGIN")
@@ -612,7 +788,8 @@ def append_log(log_id: str, source: IO[bytes], *, source_format: str,
                     **_history_counts(source_format, stats, added=new_values, over_limit=values_over_limit,
                                       over_names=values_over_names),
                     "appended_event_id_prefix": prefix, "quality": report,
-                    **source_identity.metadata(conn,log_id,stats)}
+                    **source_identity.metadata(conn,log_id,stats),
+                    **same_source.matches(conn, log_id, batch)}
         except EventLogFormatError as exc:
             raise EventLogWorkspaceError(str(exc)) from None
         finally:
@@ -665,9 +842,14 @@ def _append_values(conn: duckdb.DuckDBPyConnection, log_id: str, staging: str) -
 
 def _history_counts(source_format: str, stats: ReadStats, added: int | None = None,
                     over_limit: int = 0, over_names: int = 0) -> dict[str, Any]:
-    """Counts of timed object attribute values read from an OCEL file (other formats have none)."""
+    """Counts of timed object attribute values read from an OCEL file (other formats have none), and how many
+    XES/OCEL times were read with an explicitly assumed offset."""
+    assumed = ({"timestamps_with_assumed_offset": stats.timestamps_with_assumed_offset}
+               if source_format != "csv" and getattr(stats, "assumed_offset", "") else
+               {"timestamps_without_offset": stats.timestamps_without_offset}
+               if source_format != "csv" and getattr(stats, "timestamps_without_offset", 0) else {})
     if source_format not in ("ocel", "ocelxml"):
-        return {}
+        return assumed
     counts = {"read": stats.object_attribute_values,
               "without_timezone_qualified_time": stats.object_attribute_values_without_time,
               "over_per_object_limit": stats.object_attribute_values_over_limit + over_limit,
@@ -677,7 +859,7 @@ def _history_counts(source_format: str, stats: ReadStats, added: int | None = No
         counts["added"] = added
         counts["over_attribute_name_limit"] = over_names
         counts["attribute_name_limit"] = MAX_ATTRIBUTES
-    return {"object_attribute_values": counts}
+    return {"object_attribute_values": counts, **assumed}
 
 
 def _store_rejected(conn: duckdb.DuckDBPyConnection, log_id: str, batch: int, kept: dict[str, int] | None) -> None:
@@ -730,6 +912,20 @@ def append_history(log_id: str) -> dict[str, Any]:
                         for b, t, f, a, d, r, o in rows]}
 
 
+def rename_log(log_id: str, name: Any) -> dict[str, Any]:
+    """Give a saved log a new name; the same rule as at import. Events and analyses are unchanged."""
+    if not isinstance(name, str) or not _NAME.fullmatch(name.strip()):
+        raise EventLogWorkspaceError("a short log name is required")
+    with _LOCK:
+        conn = _connect()
+        try:
+            _check_log(conn, log_id)
+            conn.execute("UPDATE logs SET name = ? WHERE log_id = ?", [name.strip(), log_id])
+            return {"renamed": True, **_check_log(conn, log_id)}
+        finally:
+            conn.close()
+
+
 def list_logs() -> dict[str, Any]:
     with _LOCK:
         conn = _connect()
@@ -741,24 +937,47 @@ def list_logs() -> dict[str, Any]:
             conn.close()
 
 
-def delete_log(log_id: str) -> dict[str, Any]:
+def delete_log(log_id: str, *, only_if_expired_at: datetime | None = None) -> dict[str, Any]:
+    """Delete a log and everything that belongs to it.
+
+    With ``only_if_expired_at`` (automatic deletion, event_log_expiry) the log is deleted only if its deletion
+    date is still at or before that time when checked under the workspace lock, in the same transaction as the
+    deletion: an owner who clears or extends the date first always wins.
+    """
     from .event_log_jobs import jobs
-    # Cancel before waiting for the workspace lock held by a running query.
-    jobs.erase_log(log_id)
+    if only_if_expired_at is None:
+        # Cancel before waiting for the workspace lock held by a running query.
+        jobs.erase_log(log_id)
     with _LOCK:
         conn = _connect()
         try:
             _check_log(conn, log_id)
+            if only_if_expired_at is not None:
+                row = conn.execute("SELECT delete_after FROM log_expiry WHERE log_id = ?", [log_id]).fetchone()
+                if row is None or row[0] > only_if_expired_at:
+                    return {"deleted": False, "log_id": log_id, "reason": "no longer due for deletion"}
             conn.execute("BEGIN")
             try:
+                from .event_log_description import erase as erase_description
+                erase_description(conn, log_id)          # in the deletion's transaction: no orphan note
                 from .event_log_activity_mappings import erase as erase_mappings
                 erase_mappings(conn, log_id)
+                from .event_log_expiry import erase as erase_expiry
+                erase_expiry(conn, log_id)
                 from .event_log_folder_feeds import erase_log as erase_feeds
+                from .event_log_case_notes import erase as erase_case_notes
+                erase_case_notes(conn, log_id)
                 feed_ids = erase_feeds(conn, log_id)
+                from .event_log_change_markers import erase as erase_change_markers
+                erase_change_markers(conn, log_id)       # in the deletion's transaction: no orphan markers
                 from .jira_retained_profiles import forget_dataset
                 forget_dataset(conn, log_id)
-                for table in ("object_relationships", "event_source_keys", "event_source_namespaces", "discovery_snapshots", "log_appends", "log_quality", "quarantine", "quarantine_decisions", "filter_sets",
-                              "domain_pack_installs", "cohort_metric_definitions", "metric_definitions", "saved_analyses", "signal_snoozes", "signal_reviews", "signal_transitions", "signal_rules", "reference_nets", "case_tags", "case_attribute_upload_changes", "case_attribute_uploads", "event_log_agent_shares", "event_log_agent_tag_grants", "event_log_agent_run_sources", "cost_models", "event_objects", "events", "objects",
+                from .enterprise_rest_feed import forget_dataset as forget_rest_dataset
+                forget_rest_dataset(conn, log_id)
+                from .event_log_agent_access import erase as erase_agent_access
+                erase_agent_access(conn, log_id)
+                for table in ("connector_bundle_import_receipts", "object_relationships", "event_source_keys", "event_source_namespaces", "discovery_snapshots", "log_appends", "log_quality", "quarantine", "quarantine_decisions", "filter_sets", "object_rule_sets", "object_state_saved_checks",
+                              "domain_pack_installs", "cohort_metric_definitions", "metric_definitions", "saved_analyses", "signal_snoozes", "signal_reviews", "signal_transitions", "signal_rules", "reference_nets", "case_tags", "case_attribute_upload_changes", "case_attribute_uploads", "event_log_agent_shares", "event_log_agent_tag_grants", "event_log_agent_run_sources", "observed_execution_log_sources", "cost_models", "activity_notes", "event_objects", "events", "objects",
                               "object_attribute_values",
                               "logs"):
                     conn.execute(f"DELETE FROM {table} WHERE log_id = ?", [log_id])
@@ -820,11 +1039,15 @@ def _query(log_id: str, case_type: str | None, fn, *, control=None) -> dict[str,
                 notion = _case_type(query_conn, log_id, case_type)
                 # Materialize the case-notion projection once per request (temp, per connection).
                 query_conn.execute(f"CREATE OR REPLACE TEMP TABLE ce AS {_CASE_EVENTS}", [log_id, notion])
+                # Hidden activities match stored names, so they are removed before any mapping relabels them.
+                from .event_log_hidden_activities import apply_to_case_events as hide_activities
+                hidden = hide_activities(query_conn, log_id)
                 from .event_log_activity_mappings import apply_to_case_events
                 mapping = apply_to_case_events(query_conn, log_id)
                 result = fn(query_conn)
                 return {"log": info, "case_notion": notion, **result, **DESCRIPTIVE_ONLY,
-                        **({"activity_mapping": mapping} if mapping else {})}
+                        **({"activity_mapping": mapping} if mapping else {}),
+                        **({"hidden_activities": hidden} if hidden else {})}
         finally:
             conn.close()
 
@@ -883,15 +1106,15 @@ def variants(log_id: str, case_type: str | None = None, limit: int = 20,
     limit = max(1, min(int(limit), 200))
     def run(conn):
         rows = conn.execute(f"""WITH v AS (
-              SELECT case_id, string_agg(activity, '{_SEP}' ORDER BY ts, event_id) AS path,
+              SELECT case_id, list(activity ORDER BY ts, event_id) AS path,
                      epoch(max(ts) - min(ts)) AS duration
               FROM ce GROUP BY case_id)
             SELECT path, count(*) AS cases, quantile_cont(duration, 0.5) AS median_duration
             FROM v GROUP BY path ORDER BY cases DESC, path LIMIT {limit}""").fetchall()
         total, distinct = conn.execute(f"""SELECT count(*), count(DISTINCT path) FROM (
-            SELECT string_agg(activity, '{_SEP}' ORDER BY ts, event_id) AS path FROM ce GROUP BY case_id)""").fetchone()
+            SELECT list(activity ORDER BY ts, event_id) AS path FROM ce GROUP BY case_id)""").fetchone()
         return {"cases": total, "distinct_variants": distinct, "variants": [
-            {"path": path.split(_SEP), "cases": n, "share": round(n / total, 6) if total else 0,
+            {"path": path, "cases": n, "share": round(n / total, 6) if total else 0,
              "median_duration_seconds": d} for path, n, d in rows]}
     return _query_filtered(log_id, case_type, cohort, run)
 
@@ -955,6 +1178,12 @@ def _case_export_rows(log_id, case_type, *, include_trace_attributes=False):
             conn.close()
 
 
+def _event_attribute_names(conn, source: str, params: list[Any]) -> list[str]:
+    """Sorted distinct event attribute names of the events in ``source`` (a parenthesised query)."""
+    return [row[0] for row in conn.execute(f"""SELECT DISTINCT unnest(json_keys(attributes)) AS name
+        FROM {source} source WHERE attributes IS NOT NULL ORDER BY name""", params).fetchall()]
+
+
 def _group_export_cursor(cursor):
     """Read an ordered event projection one case at a time."""
     current, bucket, trace_attributes = None, [], {}
@@ -973,6 +1202,52 @@ def _group_export_cursor(cursor):
                            "event_id": event_id, "attributes": json.loads(attributes or "{}")})
     if current is not None:
         yield current, bucket, trace_attributes
+
+
+def _ocel_export_projection(conn, log_id, *, matching=False):
+    """Read the whole log or the original events selected in dv_events."""
+    object_filter = event_filter = attribute_filter = ""
+    if matching:
+        # Expand once to the objects linked to the selected events. Do not
+        # bring in other events or objects through those objects' edges.
+        conn.execute("""CREATE TEMP TABLE ocel_export_objects AS
+            SELECT DISTINCT links.object_id FROM event_objects links
+            SEMI JOIN dv_events selected USING (event_id)
+            WHERE links.log_id = ?""", [log_id])
+        object_filter = "AND object_id IN (SELECT object_id FROM ocel_export_objects)"
+        attribute_filter = "AND o.object_id IN (SELECT object_id FROM ocel_export_objects)"
+        event_filter = "AND event_id IN (SELECT event_id FROM dv_events)"
+    # Refuse before writing anything: a re-import keeps MAX_ATTRIBUTES names per object.
+    if conn.execute(f"""SELECT 1 FROM (SELECT object_id, name FROM object_attribute_values WHERE log_id = ? {object_filter}
+            UNION SELECT o.object_id, j.key FROM objects o, json_each(o.attributes) j WHERE o.log_id = ? {attribute_filter})
+            GROUP BY object_id HAVING count(*) > {MAX_ATTRIBUTES} LIMIT 1""", [log_id, log_id]).fetchone():
+        raise EventLogWorkspaceError(
+            f"an object has more than {MAX_ATTRIBUTES} attribute names, more than an OCEL re-import keeps; "
+            "no OCEL file was written")
+    try:
+        relationships = object_relationships.export_map(conn, log_id, matching=matching)
+    except EventLogFormatError as exc:
+        raise EventLogWorkspaceError(str(exc)) from None
+    history: dict[str, list[tuple[str, datetime, str]]] = {}
+    for object_id, name, at, value in conn.execute(
+            f"SELECT object_id, name, valid_from, value FROM object_attribute_values WHERE log_id = ? {object_filter} ORDER BY 1, 2, 3, 4",
+            [log_id]).fetchall():
+        history.setdefault(object_id, []).append((name, at.replace(tzinfo=timezone.utc), value))
+    objects = [{"object_id": i, "object_type": t, "attributes": json.loads(a or "{}"),
+                "history": history.get(i, []), "relationships": relationships.get(i, [])}
+               for i, t, a in conn.execute("SELECT object_id, object_type, attributes FROM objects "
+                                           f"WHERE log_id = ? {object_filter} ORDER BY 1", [log_id]).fetchall()]
+    links: dict[str, list[tuple[str, str]]] = {}
+    for event_id, object_id, qualifier in conn.execute(
+            f"SELECT event_id, object_id, qualifier FROM event_objects WHERE log_id = ? {event_filter} ORDER BY 1, 2",
+            [log_id]).fetchall():
+        links.setdefault(event_id, []).append((object_id, qualifier))
+    events = [{"event_id": i, "activity": a, "timestamp": ts.replace(tzinfo=timezone.utc), "resource": r or "",
+               "attributes": json.loads(attr or "{}"), "objects": links.get(i, [])}
+              for i, a, ts, r, attr in conn.execute(
+                  "SELECT event_id, activity, ts, resource, attributes FROM events WHERE log_id = ? "
+                  f"{event_filter} ORDER BY ts, event_id", [log_id]).fetchall()]
+    return objects, events
 
 
 def export_log(log_id: str, export_format: str, out: IO[str], case_type: str | None = None) -> None:
@@ -997,46 +1272,34 @@ def export_log(log_id: str, export_format: str, out: IO[str], case_type: str | N
     elif export_format in ("csv", "csv-review"):
         write_csv((event for _, events in case_events(log_id, case_type) for event in events), out,
                   spreadsheet_review=export_format == "csv-review")
+    elif export_format == "csv-attributes":
+        with _LOCK:
+            conn = _connect()
+            try:
+                _check_log(conn, log_id)
+                names = _event_attribute_names(conn, f"({_CASE_EVENTS})", [log_id, _case_type(conn, log_id, case_type)])
+            finally:
+                conn.close()
+        rows = _case_export_rows(log_id, case_type)
+        try:
+            write_csv_attributes((event for _, events, _ in rows for event in events), names, out)
+        except EventLogFormatError as exc:
+            raise EventLogWorkspaceError(str(exc)) from None
+        finally:
+            rows.close()
+    elif export_format == "jsonl":
+        write_jsonl((event for _, events in case_events(log_id, case_type) for event in events), out)
     elif export_format in ("ocel", "ocelxml"):
         with _LOCK:
             conn = _connect()
             try:
                 _check_log(conn, log_id)
-                # Refuse before writing anything: a re-import keeps MAX_ATTRIBUTES names per object.
-                if conn.execute(f"""SELECT 1 FROM (SELECT object_id, name FROM object_attribute_values WHERE log_id = ?
-                        UNION SELECT o.object_id, j.key FROM objects o, json_each(o.attributes) j WHERE o.log_id = ?)
-                        GROUP BY object_id HAVING count(*) > {MAX_ATTRIBUTES} LIMIT 1""", [log_id, log_id]).fetchone():
-                    raise EventLogWorkspaceError(
-                        f"an object has more than {MAX_ATTRIBUTES} attribute names, more than an OCEL re-import keeps; "
-                        "no OCEL file was written")
-                try:
-                    relationships=object_relationships.export_map(conn,log_id)
-                except EventLogFormatError as exc:
-                    raise EventLogWorkspaceError(str(exc)) from None
-                history: dict[str, list[tuple[str, datetime, str]]] = {}
-                for object_id, name, at, value in conn.execute(
-                        "SELECT object_id, name, valid_from, value FROM object_attribute_values WHERE log_id = ? ORDER BY 1, 2, 3, 4",
-                        [log_id]).fetchall():
-                    history.setdefault(object_id, []).append((name, at.replace(tzinfo=timezone.utc), value))
-                objects = [{"object_id": i, "object_type": t, "attributes": json.loads(a or "{}"),
-                            "history": history.get(i, []), "relationships":relationships.get(i,[])}
-                           for i, t, a in conn.execute("SELECT object_id, object_type, attributes FROM objects "
-                                                       "WHERE log_id = ? ORDER BY 1", [log_id]).fetchall()]
-                links: dict[str, list[tuple[str, str]]] = {}
-                for event_id, object_id, qualifier in conn.execute(
-                        "SELECT event_id, object_id, qualifier FROM event_objects WHERE log_id = ? ORDER BY 1, 2",
-                        [log_id]).fetchall():
-                    links.setdefault(event_id, []).append((object_id, qualifier))
-                events = [{"event_id": i, "activity": a, "timestamp": ts.replace(tzinfo=timezone.utc),
-                           "attributes": json.loads(attr or "{}"), "objects": links.get(i, [])}
-                          for i, a, ts, attr in conn.execute(
-                              "SELECT event_id, activity, ts, attributes FROM events WHERE log_id = ? "
-                              "ORDER BY ts, event_id", [log_id]).fetchall()]
+                objects, events = _ocel_export_projection(conn, log_id)
             finally:
                 conn.close()
         (write_ocel_json if export_format == "ocel" else write_ocel_xml)(objects, events, out)
     else:
-        raise EventLogWorkspaceError("export format must be csv, xes, ocel or ocelxml")
+        raise EventLogWorkspaceError("export format must be csv, csv-attributes, jsonl, xes, ocel or ocelxml")
 
 
 __all__ = [

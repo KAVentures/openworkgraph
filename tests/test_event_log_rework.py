@@ -19,6 +19,21 @@ def _data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(workspace, "DATA_DIR", tmp_path)
 
 
+def test_rework_discloses_total_and_truncated_results():
+    rows = ["case,activity,time"]
+    for i in range(25):
+        for minute in range(2):
+            rows.append(f"c{i},activity{i},2024-03-04T00:{minute:02d}:00Z")
+    log = workspace.import_log(BytesIO(("\n".join(rows) + "\n").encode()), name="loops",
+                               source_format="csv", mapping=MAPPING)["log_id"]
+    report = rework.rework(log)
+    assert report["distinct_repeated_activities"] == report["distinct_loop_patterns"] == 25
+    assert report["activities_truncated"] and report["loop_patterns_truncated"]
+    full = rework.rework(log, {"limit": 50})
+    assert len(full["activities"]) == len(full["loop_patterns"]) == 25
+    assert not full["activities_truncated"] and not full["loop_patterns_truncated"]
+
+
 def _log():
     paths = {}
     for i in range(10):
@@ -51,6 +66,36 @@ def test_repeats_loop_patterns_and_comparison():
     assert c["median_difference_seconds"] > 0 and c["median_difference_ci95_seconds"][0] > 0
     assert c["mean_events_with_rework"] == 4.6 and c["mean_events_without_rework"] == 3
     assert "does not show that the rework caused" in r["interpretation"]
+
+
+def test_repeat_and_loop_evidence_match_the_report():
+    from server import event_log_cases as evidence
+    log = _log()
+    for cohort in ({}, {"without_activity": "Correct"}):
+        report = rework.rework(log, {"cohort": cohort})
+        for activity in report["activities"]:
+            query = {"cohort": cohort, "repeat_activity": activity["activity"], "limit": 2}
+            page = evidence.cases(log, query)
+            assert page["selected_cases"] == activity["cases_repeating"]
+            assert page["next_after"] == page["cases"][-1]["case_id"]
+            following = evidence.cases(log, {**query, "after": page["next_after"]})
+            assert not {row["case_id"] for row in page["cases"]}.intersection(
+                row["case_id"] for row in following["cases"])
+        for loop in report["loop_patterns"]:
+            page = evidence.cases(log, {"cohort": cohort, "loop_pattern": loop["pattern"]})
+            assert page["selected_cases"] == loop["cases"]
+            assert all(row["events"] > len(loop["pattern"]) for row in page["cases"])
+        assert evidence.cases(log, {"cohort": cohort, "loop_pattern": ["Check", "Approve", "Check"]})["cases"] == []
+
+
+@pytest.mark.parametrize("selector", [
+    {"repeat_activity": False}, {"loop_pattern": ["A", "B"]}, {"loop_pattern": ["A", "B", "A", "A"]},
+    {"loop_pattern": ["A", "A"], "repeat_activity": "A"}, {"loop_pattern": ["A"] * 7},
+])
+def test_invalid_rework_evidence_selectors(selector):
+    from server import event_log_cases as evidence
+    with pytest.raises(workspace.EventLogWorkspaceError):
+        evidence.cases("not-read", selector)
 
 
 def test_limits_cohort_and_validation():

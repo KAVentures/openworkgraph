@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import glob
 import json
 import os
+import re
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from shared.evidence_deletion import event_overlaps_range, normalize_range
+from shared.evidence_deletion import (
+    event_overlaps_range, event_intersects_deleted_range,
+    local_evidence_write_lock, normalize_range,
+)
 from .db import DATA_DIR, connect
 
 
@@ -38,6 +43,10 @@ def delete_database_range(since: str, until: str) -> dict[str, Any]:
     """
     normalized_since, normalized_until = normalize_range(since, until)
     with connect() as conn:
+        # Acquire the writer slot before reading candidate rows. Otherwise
+        # a concurrent ingest can race the scan or make a WAL read snapshot
+        # impossible to upgrade to a deletion transaction.
+        conn.execute("BEGIN IMMEDIATE")
         rows = conn.execute(
             "SELECT id, event_id, observed_at, duration_seconds, screenshot_path, metadata_json FROM events ORDER BY id ASC"
         ).fetchall()
@@ -65,59 +74,92 @@ def delete_database_range(since: str, until: str) -> dict[str, Any]:
 
 
 def rewrite_jsonl_range(since: str, until: str) -> int:
-    """Remove deleted evidence from the collector's auxiliary JSONL copies."""
+    """Remove only classifiable overlapping auxiliary observations.
+
+    Hold the same lock as recorder append/rotation across both files.
+    Preserve unknown bytes exactly for independent receipt verification.
+    """
     normalized_since, normalized_until = normalize_range(since, until)
+    boundary = {"intervals": [{"since": normalized_since, "until": normalized_until}]}
     removed = 0
-    for path in (DATA_DIR / "events.jsonl", DATA_DIR / "events.jsonl.1"):
-        if not path.exists() or not path.is_file():
-            continue
-        fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".delete-", suffix=".tmp", dir=str(path.parent))
-        try:
-            with path.open("r", encoding="utf-8", errors="replace") as source, os.fdopen(fd, "w", encoding="utf-8") as target:
-                for line in source:
-                    try:
-                        event = json.loads(line)
-                    except Exception:
-                        # Malformed legacy lines cannot be reliably ranged. Preserve
-                        # them rather than silently deleting unrelated evidence.
+    with local_evidence_write_lock(DATA_DIR):
+        for path in (DATA_DIR / "events.jsonl", DATA_DIR / "events.jsonl.1"):
+            if not path.exists():
+                continue
+            if not path.is_file():
+                raise OSError("Auxiliary evidence store is not a regular file")
+            fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".delete-", suffix=".tmp", dir=str(path.parent))
+            try:
+                with os.fdopen(fd, "wb") as target, path.open("rb") as source:
+                    for line in source:
+                        try:
+                            event = json.loads(line.decode("utf-8"))
+                            if isinstance(event, dict) and event_intersects_deleted_range(event, state=boundary):
+                                removed += 1
+                                continue
+                        except (ValueError, TypeError, RecursionError, OverflowError):
+                            pass
                         target.write(line)
-                        continue
-                    if isinstance(event, dict) and event_overlaps_range(event, normalized_since, normalized_until):
-                        removed += 1
-                        continue
-                    target.write(line)
-                target.flush()
-                os.fsync(target.fileno())
-            os.replace(tmp_name, path)
-            try:
-                os.chmod(path, 0o600)
-            except Exception:
-                pass
-        finally:
-            try:
-                if os.path.exists(tmp_name):
+                    target.flush()
+                    os.fsync(target.fileno())
+                os.replace(tmp_name, path)
+                try:
+                    os.chmod(path, 0o600)
+                except OSError:
+                    pass
+            finally:
+                try:
                     os.unlink(tmp_name)
-            except Exception:
-                pass
+                except FileNotFoundError:
+                    pass
     return removed
 
 
+_FULL_CAPTURE_IMAGE_RE = re.compile(r"^(?P<capture>.+)-m\d+\.jpg$")
+
+
+def _capture_set(path: Path) -> list[Path]:
+    """The stored screenshot plus the rest of its full-screen capture set.
+
+    Full screen capture stores ``<event>-m1.jpg`` on the event, but also writes
+    one image per further monitor, a manifest and, with OCR, the recognized
+    screen text. Deleting the event must remove all of them.
+    """
+    match = _FULL_CAPTURE_IMAGE_RE.match(path.name)
+    if not match:
+        return [path]
+    capture = match.group("capture")
+    siblings = [p for p in path.parent.glob(f"{glob.escape(capture)}-m*.jpg") if _FULL_CAPTURE_IMAGE_RE.match(p.name)
+                and _FULL_CAPTURE_IMAGE_RE.match(p.name).group("capture") == capture]
+    return [path, *siblings, path.parent / f"{capture}.txt", path.parent / f"{capture}.json"]
+
+
 def remove_local_screenshots(paths: list[str]) -> int:
-    """Delete only screenshot paths that resolve inside the local data directory."""
+    """Delete only screenshot paths that resolve inside the local data directory.
+
+    Returns the number of screenshot images removed; a full-capture set's
+    manifest and recognized-text file go with it.
+    """
     root = DATA_DIR.resolve()
     removed = 0
+    seen: set[Path] = set()
     for raw in paths:
         try:
             path = Path(raw).expanduser().resolve()
             path.relative_to(root)
         except Exception:
             continue
-        try:
-            if path.is_file():
-                path.unlink()
-                removed += 1
-        except Exception:
-            continue
+        for item in _capture_set(path):
+            if item in seen:
+                continue
+            seen.add(item)
+            try:
+                if item.is_file():
+                    item.unlink()
+                    if item.suffix == ".jpg":
+                        removed += 1
+            except Exception:
+                continue
     return removed
 
 
@@ -127,6 +169,7 @@ def delete_agent_conversations_range(since: str, until: str) -> dict[str, int]:
     start, end = _parse_utc(normalized_since), _parse_utc(normalized_until)
     counts = {"agent_session_messages": 0, "agent_working_detail": 0}
     with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         tables = {str(row[0]) for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         for table, key in (("agent_session_messages", "id"), ("agent_working_detail", "detail_ref")):
             if table not in tables:

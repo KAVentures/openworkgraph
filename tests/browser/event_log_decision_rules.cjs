@@ -50,6 +50,32 @@ const path=require('node:path');
    const conditions=await results.locator('tbody tr td:first-child').allTextContents();
    assert(conditions.some(text=>/^event\.amount ≥ /.test(text)),conditions.join(' | '));
    assert(conditions.some(text=>/^\(event\.amount < .* or missing or nonnumeric\)$/.test(text)),conditions.join(' | '));
+   const holdout=page.locator('#owgDecisionHoldout');
+   await holdout.getByRole('heading',{name:'Held-out results by branch'}).waitFor();
+   await holdout.getByRole('columnheader',{name:'Precision',exact:true}).waitFor();
+   assert.equal(await holdout.locator('table').first().locator('tbody tr').count(),2);
+   await holdout.getByText('Held-out branch mix-ups',{exact:true}).click();
+   await page.locator('#owgDecisionAttributeScope').selectOption('events');
+   assert.equal(await holdout.locator('table').count(),0);
+   const [timedResponse]=await Promise.all([
+     page.waitForResponse(response=>{
+       const url=new URL(response.url());
+       return url.pathname.endsWith('/decision-rules')&&url.searchParams.get('include_case_attributes')==='false';
+     }),
+     points.getByRole('button',{name:'Learn rules after Check'}).click()
+   ]);
+   const timed=await timedResponse.json();
+   assert.equal(timedResponse.status(),200,JSON.stringify(timed));
+   assert.equal(timed.includes_case_attributes,false);
+   assert.ok(timed.features.every(feature=>feature.name.startsWith('event.')));
+   await results.getByText('Inputs use only event attributes recorded at or before the decision.').waitFor();
+   await holdout.getByRole('heading',{name:'Held-out results by branch'}).waitFor();
+   const observed=page.locator('#owgDecisionObservedBranches'),cases=page.locator('#owgDecisionBranchCases');
+   await points.getByRole('button',{name:'Review branches after Check'}).click();
+   await observed.getByRole('button',{name:'Inspect cases continuing to Auto approve'}).click();
+   await cases.getByRole('status').filter({hasText:'44 recorded occurrences in 44 cases'}).waitFor();
+   await cases.getByRole('button',{name:'Open case c0',exact:true}).click();
+   await page.locator('#owgEventLogCaseEvents').getByRole('status').filter({hasText:'Showing 3 of 3 events'}).waitFor();
    await page.addScriptTag({content:axeSource});
    const audit=await page.evaluate(async()=>window.axe.run(document.querySelector('#owgDecisions'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}));
    assert.deepEqual(audit.violations.map(v=>v.id+': '+v.nodes.map(n=>n.target).join(',')),[]);
@@ -71,7 +97,14 @@ const path=require('node:path');
    await points.getByRole('button',{name:'Learn rules after Check'}).click();
    await results.getByRole('cell',{name:'(case ended) · case completion',exact:true}).waitFor();
    await results.getByRole('cell',{name:'(end)',exact:true}).waitFor();
+   await points.getByRole('button',{name:'Review branches after Check'}).click();
+   await observed.getByRole('button',{name:'Inspect cases ending here'}).click();
+   await cases.getByRole('button',{name:'Open case c0',exact:true}).waitFor();
+   assert.equal(await cases.getByRole('button',{name:'Open case c1',exact:true}).count(),0);
+   await observed.getByRole('button',{name:'Inspect cases continuing to (end)'}).click();
+   await cases.getByRole('button',{name:'Open case c1',exact:true}).waitFor();
+   assert.equal(await cases.getByRole('button',{name:'Open case c0',exact:true}).count(),0);
    assert.deepEqual(errors,[]);
-   console.log('Decision rules browser acceptance passed: found the decision point, learned the amount threshold from data recorded before it, held-out accuracy shown, WCAG audit.');
+   console.log('Decision rules browser acceptance passed: learned rules and held-out accuracy, observed branches and case history, terminal and literal activities, WCAG audit.');
  }finally{if(browser)await browser.close();server.kill();}
 })().catch(error=>{console.error(error);process.exit(1);});

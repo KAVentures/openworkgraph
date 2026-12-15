@@ -14,12 +14,12 @@ from shared.event_log_formats import parse_timestamp
 
 from . import event_log_workspace as workspace
 from .event_log_analytics import risk_difference
+from .event_log_variant_coverage import VARIANT_KEY_SQL
 from .event_log_workspace import EventLogWorkspaceError
 
-_SEP = workspace._SEP
 _KEYS = {"label", "started_from", "started_before", "resource", "activity", "attribute", "attribute_range", "event_attribute", "tag",
          "follows", "variants", "duration", "starts_with", "ends_with", "ended_from", "ended_before", "events",
-         "path_cases", "rework"}
+         "path_cases", "rework", "without_tag", "without_activity", "all_of"}
 MAX_FOLLOW_RULES = 5
 MAX_FOLLOW_HOURS = 24 * 3650
 MAX_COHORT_VARIANTS = 500
@@ -41,7 +41,7 @@ def parse_cohort(spec: Any) -> dict[str, Any]:
     if not isinstance(spec, dict) or set(spec) - _KEYS:
         raise EventLogWorkspaceError(
             "cohort accepts label, started_from, started_before, resource, activity, attribute, attribute_range, event_attribute, "
-            "tag, follows, variants, duration, starts_with, ends_with, ended_from, ended_before, events, path_cases, rework")
+            "tag, follows, variants, duration, starts_with, ends_with, ended_from, ended_before, events, path_cases, rework, without_tag, without_activity, all_of")
     cohort: dict[str, Any] = {}
     if spec.get("label") not in (None, ""):
         cohort["label"] = _short(spec["label"], "label")[:80]
@@ -51,7 +51,7 @@ def parse_cohort(spec: Any) -> dict[str, Any]:
             if stamp is None:
                 raise EventLogWorkspaceError(f"cohort {key} must be a timezone-qualified ISO time")
             cohort[key] = stamp.astimezone(timezone.utc).replace(tzinfo=None)
-    for key in ("resource", "activity", "tag", "starts_with", "ends_with"):
+    for key in ("resource", "activity", "without_activity", "tag", "without_tag", "starts_with", "ends_with"):
         if spec.get(key) not in (None, ""):
             cohort[key] = _short(spec[key], key)
     # ``attribute`` matches the case object; ``event_attribute`` matches any event of the case,
@@ -78,6 +78,15 @@ def parse_cohort(spec: Any) -> dict[str, Any]:
         if not isinstance(spec["rework"], bool):
             raise EventLogWorkspaceError("cohort rework must be true (cases that repeat an activity) or false")
         cohort["rework"] = spec["rework"]
+    if "all_of" in spec:
+        parts = spec["all_of"]
+        if (not isinstance(parts, list) or not 2 <= len(parts) <= 4
+                or any(not isinstance(part, dict) or "all_of" in part for part in parts)):
+            raise EventLogWorkspaceError("cohort all_of needs 2–4 case filters without nested all_of")
+        filters = [parse_cohort(part) for part in parts]
+        if any(not (part.keys() - {"label"}) for part in filters):
+            raise EventLogWorkspaceError("each cohort all_of member needs a case filter")
+        cohort["all_of"] = filters
     if "started_from" in cohort and "started_before" in cohort and cohort["started_from"] >= cohort["started_before"]:
         raise EventLogWorkspaceError("cohort period is empty")
     if "ended_from" in cohort and "ended_before" in cohort and cohort["ended_from"] >= cohort["ended_before"]:
@@ -192,6 +201,8 @@ def describe(cohort: dict[str, Any]) -> dict[str, Any]:
     for key, value in cohort.items():
         if key in ("started_from", "started_before", "ended_from", "ended_before"):
             out[key] = value.isoformat() + "Z"
+        elif key == "all_of":
+            out[key] = [describe(part) for part in value]
         elif key in ("attribute", "event_attribute"):
             out[key] = f"{value[0]}={value[1]}"
         elif key in ("attribute_range", "duration", "events", "path_cases"):
@@ -215,6 +226,13 @@ def _predicate(cohort: dict[str, Any], log_id: str) -> tuple[str, list[Any]]:
         clauses.append("case_id IN (SELECT case_id FROM ce WHERE resource = ?)"); params.append(cohort["resource"])
     if "activity" in cohort:
         clauses.append("case_id IN (SELECT case_id FROM ce WHERE activity = ?)"); params.append(cohort["activity"])
+    if "without_activity" in cohort:
+        # Cases that never do the activity (for example every case without an escalation).
+        clauses.append("case_id NOT IN (SELECT case_id FROM ce WHERE activity = ?)"); params.append(cohort["without_activity"])
+    if "without_tag" in cohort:
+        # Cases that do not carry the tag (for example everything except the off-model cases).
+        clauses.append("case_id NOT IN (SELECT case_id FROM case_tags WHERE log_id = ? AND tag = ?)")
+        params += [log_id, cohort["without_tag"].strip()]
     if "tag" in cohort:
         # Cases the analyst tagged (event_log_case_tags); a tag is a judgement, not source data.
         clauses.append("case_id IN (SELECT case_id FROM case_tags WHERE log_id = ? AND tag = ?)")
@@ -299,13 +317,17 @@ def _predicate(cohort: dict[str, Any], log_id: str) -> tuple[str, list[Any]]:
         p = cohort["path_cases"]
         cond = (["n >= ?"] if "min" in p else []) + (["n <= ?"] if "max" in p else [])
         clauses.append(f"""case_id IN (SELECT case_id FROM (SELECT case_id, count(*) OVER (PARTITION BY path) AS n
-            FROM (SELECT case_id, string_agg(activity, '{_SEP}' ORDER BY ts, event_id) AS path FROM ce GROUP BY case_id))
+            FROM (SELECT case_id, list(activity ORDER BY ts, event_id) AS path FROM ce GROUP BY case_id))
             WHERE {' AND '.join(cond)})""")
         params += [p[k] for k in ("min", "max") if k in p]
     if "variants" in cohort:
         clauses.append(f"""case_id IN (SELECT case_id FROM ce GROUP BY case_id
-            HAVING string_agg(activity, '{_SEP}' ORDER BY ts, event_id) IN (SELECT unnest(?)))""")
-        params.append([_SEP.join(v) for v in cohort["variants"]])
+            HAVING list(activity ORDER BY ts, event_id) IN (SELECT unnest(?::VARCHAR[][])))""")
+        params.append(cohort["variants"])
+    for part in cohort.get("all_of", ()):
+        predicate, arguments = _predicate(part, log_id)
+        clauses.append(f"({predicate})")
+        params.extend(arguments)
     return (" AND ".join(clauses) or "TRUE"), params
 
 
@@ -345,7 +367,7 @@ def median_difference(a: list[float], b: list[float], rounds: int = BOOTSTRAP_RO
 def _cohort_stats(conn, table: str, sla_seconds: int | None) -> dict[str, Any]:
     conn.execute(f"""CREATE OR REPLACE TEMP TABLE {table}_cs AS SELECT case_id,
           epoch(max(ts) - min(ts)) AS duration, count(*) > count(DISTINCT activity) AS rework,
-          string_agg(activity, '{_SEP}' ORDER BY ts, event_id) AS path
+          list(activity ORDER BY ts, event_id) AS path
         FROM {table} GROUP BY case_id""")
     cases, q, rework = conn.execute(f"""SELECT count(*), quantile_cont(duration, [0.5, 0.9]),
         count(*) FILTER (WHERE rework) FROM {table}_cs""").fetchone()
@@ -372,6 +394,8 @@ def benchmark(log_id: str, cohorts: Any, case_type: str | None = None, sla_secon
     if not isinstance(limit, int) or isinstance(limit, bool):
         raise EventLogWorkspaceError("limit must be an integer")
     limit = max(1, min(limit, 50))
+
+    variant_key = VARIANT_KEY_SQL.format(path="coalesce(va.path, vb.path)")
 
     def run(conn):
         restrict(conn, first, log_id, "ca")
@@ -418,13 +442,14 @@ def benchmark(log_id: str, cohorts: Any, case_type: str | None = None, sla_secon
         activities = []
         for activity, na, nb in presence:
             d, low, high = risk_difference(nb, b["cases"], na, a["cases"])
-            activities.append({"activity": activity, "share_in_first": round(na / a["cases"], 6),
+            activities.append({"activity": activity, "cases_in_first": na, "cases_in_second": nb,
+                               "share_in_first": round(na / a["cases"], 6),
                                "share_in_second": round(nb / b["cases"], 6), "difference": round(d, 6),
                                "ci95": [round(low, 6), round(high, 6)], "ci_excludes_zero": low > 0 or high < 0})
         activities.sort(key=lambda r: (not r["ci_excludes_zero"], -abs(r["difference"]), r["activity"]))
         variants = conn.execute(f"""WITH va AS (SELECT path, count(*) AS n FROM ca_cs GROUP BY 1),
               vb AS (SELECT path, count(*) AS n FROM cb_cs GROUP BY 1)
-            SELECT coalesce(va.path, vb.path) AS path, coalesce(va.n, 0), coalesce(vb.n, 0)
+            SELECT coalesce(va.path, vb.path) AS path, coalesce(va.n, 0), coalesce(vb.n, 0), {variant_key}
             FROM va FULL JOIN vb ON va.path = vb.path
             ORDER BY greatest(coalesce(va.n, 0) / {a['cases']}, coalesce(vb.n, 0) / {b['cases']}) DESC, 1
             LIMIT {limit}""").fetchall()
@@ -433,8 +458,9 @@ def benchmark(log_id: str, cohorts: Any, case_type: str | None = None, sla_secon
             "overlapping_cases": overlap,
             "differences_second_minus_first": differences,
             "activity_presence": activities[:limit * 2],
-            "variants": [{"path": p.split(_SEP), "share_in_first": round(na / a["cases"], 6),
-                          "share_in_second": round(nb / b["cases"], 6)} for p, na, nb in variants],
+            "variants": [{"path": path, "variant_id": key, "cases_in_first": na, "cases_in_second": nb,
+                          "share_in_first": round(na / a["cases"], 6), "share_in_second": round(nb / b["cases"], 6)}
+                         for path, na, nb, key in variants],
             "intervals_assume_independent_cohorts": True,
             "note": ("cohorts share cases; independent-cohort intervals may understate or overstate uncertainty" if overlap else
                      "differences describe these cohorts; they are not explained or caused by the cohort definition"),

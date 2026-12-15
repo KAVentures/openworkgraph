@@ -4,6 +4,7 @@
   const QUESTIONS=[['rules_based','Decisions follow clear rules'],['structured_inputs','Inputs are structured'],['process_stability','The process rarely changes'],['digital_inputs','Inputs arrive digitally'],['low_exception_rate','Exceptions are rare']];
   const STATE_LABELS={idea:'Idea',assessing:'Assessing',approved:'Approved',rejected:'Rejected',on_hold:'On hold',implemented:'Implemented'};
   const QUADRANTS={quick_win:'Quick win',major_project:'Major project',fill_in:'Fill-in',deprioritize:'Deprioritize'};
+  const PLANNING_FILTERS=[['owner','Owner','No owner'],['team','Team','No team'],['target_quarter','Target quarter','No target quarter']];
   const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!==undefined&&text!==null)node.textContent=String(text);if(cls)node.className=cls;return node;};
   const input=(id,type,placeholder)=>{const node=document.createElement('input');node.id=id;node.type=type||'text';if(placeholder)node.placeholder=placeholder;return node;};
   const field=(labelText,control)=>{const wrap=el('div');const label=el('label',labelText);label.htmlFor=control.id;wrap.append(label,control);return wrap;};
@@ -13,13 +14,36 @@
 
   // A portable review artifact, never an execution grant or independently verified outcome.
   // Deliberately omit activity labels, raw cases, record refs, receipts and credentials.
+  function minimizedObservedOrigin(item){
+    const origin=item?.observed_execution_origin;
+    if(!origin)return undefined;
+    const digest=typeof origin.snapshot_sha256==='string'&&/^[a-f0-9]{64}$/.test(origin.snapshot_sha256)?origin.snapshot_sha256:null;
+    return {snapshot_sha256:digest,
+      retained_manifest_status:digest&&origin.retained_manifest_status==='matches'?'matches':'unavailable_or_changed',
+      original_history_rechecked:false,business_case_identity_verified:false,business_outcomes_verified:false};
+  }
+
+  function minimizedEffectiveInput(item){
+    if(!item||(!item.effective_input&&!item.effective_input_status))return undefined;
+    const hash=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value)?value:null;
+    const original=hash(item.effective_input?.sha256),current=hash(item.current_effective_input?.sha256);
+    let status='not_checked';
+    if(item.effective_input_status==='not_recorded'&&!original)status='not_recorded';
+    else if(item.effective_input_status==='matches'&&original&&original===current)status='matches';
+    else if(item.effective_input_status==='changed'&&original&&current&&original!==current)status='changed';
+    return {original_sha256:original,current_sha256:current,status,
+      historical_rows_retained:false,business_case_identity_verified:false,business_outcomes_verified:false};
+  }
+
   function handoffReviewPacket(journey,projectId,ideaId,createdAt){
     const project=(journey.projects||[]).find(item=>item.project_id===projectId);
     if(!project)throw new Error('Select a recorded project before preparing its review packet.');
     const process=journey.process_status||{},ref=process.process_reference||null;
     const origins=(journey.dataset_origins||[]).slice(0,64).map(item=>({
       status:item.status||'unknown',source_content_sha256:item.source_content_sha256||null,
-      selection_sha256:item.selection_sha256||null
+      selection_sha256:item.selection_sha256||null,
+      ...(item.observed_execution_origin?{observed_execution_origin:minimizedObservedOrigin(item)}:{}),
+      ...(item.effective_input||item.effective_input_status?{effective_input:minimizedEffectiveInput(item)}:{})
     }));
     const originsTruncated=(journey.dataset_origins||[]).length>64;
     const reportsTruncated=(project.reported_specifications||[]).length>64;
@@ -33,6 +57,12 @@
     if(reportsTruncated)blockers.push('reported_specification_list_truncated');
     if(!origins.length)blockers.push('dataset_origin_not_linked');
     else if(origins.some(item=>item.status!=='current'))blockers.push('dataset_origin_not_current');
+    if(origins.some(item=>item.observed_execution_origin?.retained_manifest_status==='unavailable_or_changed'))
+      blockers.push('original_observation_manifest_unavailable');
+    if(origins.some(item=>item.observed_execution_origin))
+      blockers.push('original_observation_history_not_rechecked');
+    if(origins.some(item=>item.effective_input&&item.effective_input.status!=='matches'))
+      blockers.push('effective_discovery_input_not_current');
     if(!['approved','implemented'].includes(journey.idea?.state))blockers.push('idea_not_approved');
     if(!project.idea_revision_is_current)blockers.push('project_uses_historical_idea_revision');
     if(!reported.length)blockers.push('no_imported_report');
@@ -157,7 +187,9 @@
       throw new Error('Project dependency evidence is incomplete or invalid. Refresh the journey.');
     const originCount=packet.dataset_origins.length;
     const originCurrent=originCount>0&&!packet.dataset_origins_truncated&&
-      packet.dataset_origins.every(origin=>origin.status==='current');
+      packet.dataset_origins.every(origin=>origin.status==='current'&&
+        (!origin.observed_execution_origin||origin.observed_execution_origin.retained_manifest_status==='matches')&&
+        (!origin.effective_input||origin.effective_input.status==='matches'));
     const processCurrent=process.status==='current'&&!!process.workflow_id&&
       Number.isSafeInteger(process.revision)&&process.revision>0&&sha(process.content_sha256);
     const ideaCurrent=['approved','implemented'].includes(packet.idea.state)&&
@@ -224,7 +256,9 @@
         dataset_origins:packet.dataset_origins.map(origin=>({
           status:origin.status==='current'?'current':'needs_review',
           source_content_sha256:sha(origin.source_content_sha256)?origin.source_content_sha256:null,
-          selection_sha256:sha(origin.selection_sha256)?origin.selection_sha256:null
+          selection_sha256:sha(origin.selection_sha256)?origin.selection_sha256:null,
+          ...(origin.observed_execution_origin?{observed_execution_origin:origin.observed_execution_origin}:{}),
+          ...(origin.effective_input?{effective_input:origin.effective_input}:{})
         })),
         dataset_origins_truncated:packet.dataset_origins_truncated,
         reports_truncated:packet.reported_specifications_truncated},
@@ -321,6 +355,7 @@
     dataset_origin_list_truncated:'Dataset origins truncated',
     dataset_origin_not_linked:'Dataset origin not linked',
     dataset_origin_not_current:'Dataset origin not current',
+    effective_discovery_input_not_current:'Effective discovery input changed or not checked',
     idea_not_approved:'Human approval missing',
     project_uses_historical_idea_revision:'Historical project revision',
     reported_specification_list_truncated:'Report history truncated',
@@ -436,7 +471,25 @@
         !Number.isSafeInteger(packet.source_check_exports.count)||packet.source_check_exports.count<0||
         !sha(packet.source_check_exports.last_document_sha256)||
         packet.readiness.blockers.some(b=>!status(b))||
-        packet.dataset_origins.some(o=>!object(o)||!status(o.status)||!sha(o.source_content_sha256)||!sha(o.selection_sha256))||
+        packet.dataset_origins.some(o=>!object(o)||!status(o.status)||!sha(o.source_content_sha256)||!sha(o.selection_sha256)||
+          (o.observed_execution_origin!==undefined&&(!object(o.observed_execution_origin)||
+            !sha(o.observed_execution_origin.snapshot_sha256)||
+            !['matches','unavailable_or_changed'].includes(o.observed_execution_origin.retained_manifest_status)||
+            (o.observed_execution_origin.retained_manifest_status==='matches'&&o.observed_execution_origin.snapshot_sha256===null)||
+            o.observed_execution_origin.original_history_rechecked!==false||
+            o.observed_execution_origin.business_case_identity_verified!==false||
+            o.observed_execution_origin.business_outcomes_verified!==false))||
+          (o.effective_input!==undefined&&(!object(o.effective_input)||
+            !sha(o.effective_input.original_sha256)||!sha(o.effective_input.current_sha256)||
+            !['matches','changed','not_recorded','not_checked'].includes(o.effective_input.status)||
+            (o.effective_input.status==='matches'&&(!o.effective_input.original_sha256||
+              o.effective_input.original_sha256!==o.effective_input.current_sha256))||
+            (o.effective_input.status==='changed'&&(!o.effective_input.original_sha256||
+              !o.effective_input.current_sha256||o.effective_input.original_sha256===o.effective_input.current_sha256))||
+            (o.effective_input.status==='not_recorded'&&o.effective_input.original_sha256!==null)||
+            o.effective_input.historical_rows_retained!==false||
+            o.effective_input.business_case_identity_verified!==false||
+            o.effective_input.business_outcomes_verified!==false)))||
         packet.reported_specifications.some(o=>!object(o)||!status(o.status)||
           (o.reported_run_count!==null&&(!Number.isSafeInteger(o.reported_run_count)||o.reported_run_count<0))))fail();
     };
@@ -568,11 +621,13 @@
   }
 
   // View-only triage: never changes assessments, review state or stored order.
-  function portfolioView(ideas,{query='',quadrant='',sort='priority'}={}){
+  function portfolioView(ideas,{query='',quadrant='',sort='priority',planning={}}={}){
     const terms=query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
     const view=ideas.filter(idea=>{
       if(quadrant==='unassessed'?!!idea.score:quadrant&&idea.score?.quadrant!==quadrant)return false;
-      const text=[idea.title,idea.description,idea.source?.reference,idea.source?.kind].filter(Boolean).join(' ').toLocaleLowerCase();
+      if(PLANNING_FILTERS.some(([key])=>Object.hasOwn(planning,key)&&planning[key]!== (idea.planning?.[key]||'')))return false;
+      const text=[idea.title,idea.description,idea.source?.reference,idea.source?.kind,idea.planning?.owner,idea.planning?.team,idea.planning?.target_quarter]
+        .filter(Boolean).join(' ').toLocaleLowerCase();
       return terms.every(term=>text.includes(term));
     });
     const cmp=(a,b)=>a<b?-1:a>b?1:0;
@@ -586,6 +641,25 @@
       return result||cmp(a.idea_id,b.idea_id);
     });
     return view;
+  }
+
+  function shortlistRecord(ideas,scope,total,createdAt){
+    return {format:'openworkgraph.automation-portfolio-shortlist.v1',created_at:createdAt,scope,
+      selected_state_ideas:total,shortlist_ideas:ideas.length,
+      ideas:ideas.map(i=>({idea_id:i.idea_id,revision:i.revision,title:i.title,state:i.state,updated_at:i.updated_at,
+        owner:i.planning?.owner||null,team:i.planning?.team||null,target_quarter:i.planning?.target_quarter||null,
+        ease_score:i.score?.ease_score??null,modeled_hours_per_month:i.score?.modeled_hours_per_month??null,quadrant:i.score?.quadrant??null})),
+      execution_authorized:false,savings_claimed:false};
+  }
+
+  function shortlistCsv(record){
+    const columns=['idea_id','revision','title','state','owner','team','target_quarter','ease_score','modeled_hours_per_month','quadrant','updated_at'];
+    const cell=value=>{
+      const content=String(value??'');
+      const safe=typeof value==='string'&&/^(?:[\t\r\n]|[\s\ufeff]*[=+\-@])/.test(content)?"'"+content:content;
+      return /[",\r\n]/.test(safe)?'"'+safe.replace(/"/g,'""')+'"':safe;
+    };
+    return [columns,...record.ideas.map(row=>columns.map(key=>row[key]))].map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n';
   }
 
   function comparisonRows(ideas){
@@ -627,13 +701,20 @@
     const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Idea',title),field('Details',description),field('Found in',source),field('Reference',reference),add);
     const filter=select('owgPipelineFilter',[['','All states'],...Object.entries(STATE_LABELS)]);
     const exportLink=button('Download state CSV','secondary');exportLink.id='owgPipelineCsv';
-    const tools=el('div',null,'row');tools.style.alignItems='end';const search=input('owgPipelineSearch','search','Title, details or source reference');search.maxLength=200;
+    const shortlistLink=button('Download shortlist CSV','secondary');shortlistLink.id='owgPipelineShortlistCsv';shortlistLink.disabled=true;
+    const shortlistJson=button('Download shortlist JSON','secondary');shortlistJson.id='owgPipelineShortlistJson';shortlistJson.disabled=true;
+    const tools=el('div',null,'row');tools.style.alignItems='end';const search=input('owgPipelineSearch','search','Title, source or planning labels');search.maxLength=200;
     const quadrant=select('owgPipelineQuadrant',[['','All priorities'],...Object.entries(QUADRANTS),['unassessed','Not assessed']]);
     const sort=select('owgPipelineSort',[['priority','Priority (default)'],['impact','Modeled hours: highest first'],['ease','Ease: highest first'],['recent','Recently updated'],['title','Title A–Z']]);
     const reset=button('Reset view','secondary');reset.id='owgPipelineReset';
     const reload=button('Refresh opportunities','secondary');reload.id='owgPipelineRefresh';
-    tools.append(field('Show',filter),field('Search ideas',search),field('Priority',quadrant),field('Sort',sort),reset,reload,exportLink);
-    exportLink.title='Exports every idea in the selected state; search and priority filters apply only to the table.';
+    tools.append(field('Show',filter),field('Search ideas',search),field('Priority',quadrant),field('Sort',sort),reset,reload,shortlistLink,shortlistJson,exportLink);
+    exportLink.title='Exports every idea in the selected state.';
+    const planningFilters=document.createElement('details');planningFilters.id='owgPipelinePlanningFilters';
+    const planningFields=el('div',null,'row');planningFilters.append(el('summary','Planning filters'),planningFields);
+    const planning=Object.fromEntries(PLANNING_FILTERS.map(([key,label])=>{
+      const control=select('owgPipelineView_'+key,[['','Any']]);planningFields.append(field(label,control));return [key,control];
+    }));
     const status=el('div',null,'muted');status.id='owgPipelineStatus';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
     const counts=el('div',null,'muted');counts.id='owgPipelineCounts';
     const list=el('div');list.id='owgPipelineList';
@@ -719,6 +800,360 @@
           el('p',r.interpretation,'muted'));
       }catch(e){status.textContent=e.message;}
       finally{portfolioButton.disabled=false;}
+    };
+    const budgetScenarioButton=button('Plan a budget-constrained portfolio','secondary');
+    budgetScenarioButton.id='owgPipelineBudgetScenario';
+    const budgetScenarioHost=el('div');budgetScenarioHost.id='owgPipelineBudgetScenarioResult';
+    let budgetGeneration=0;
+    budgetScenarioButton.onclick=async()=>{
+      const n=++budgetGeneration,root=el('div');budgetScenarioHost.replaceChildren(root);
+      const active=()=>n===budgetGeneration&&root.isConnected;
+      root.append(el('p','Loading current portfolio revisions…','muted'));
+      try{
+        const inv=await(await api('/v1/automation-pipeline/budget-scenario/inventory')).json();
+        if(!active())return;
+        const heading=el('h4','Budget-constrained portfolio planner');
+        const description=el('p','Select up to 18 opportunities, assign explicit priority points, and choose a single currency and budget basis. Include unfinished prerequisites; implemented ones do not consume this scenario budget. This is not a delivery plan or approval.','muted');
+        const currency=el('input');currency.type='text';currency.maxLength=3;currency.placeholder='SEK';currency.id='owgBudgetCurrency';
+        const basis=el('select');basis.id='owgBudgetBasis';
+        for(const value of ['estimate','approved_budget']){const opt=el('option',value);opt.value=value;basis.append(opt);}
+        const limit=el('input');limit.type='number';limit.min='0';limit.max='1000000000000';limit.step='any';limit.id='owgBudgetLimit';
+        const max=el('input');max.type='number';max.min='1';max.max='18';max.value='18';max.id='owgBudgetMax';
+        const labelled=(label,node)=>{const wrapper=el('label',label+' ');wrapper.append(node);return wrapper;};
+        const controls=el('div',null,'row');controls.append(labelled('Currency',currency),labelled('Budget basis',basis),labelled('Budget limit',limit),labelled('Maximum selected ideas',max));
+        const sensitivity=el('input');sensitivity.type='checkbox';sensitivity.id='owgBudgetSensitivity';sensitivity.checked=false;
+        const sensitivityTargets=el('input');sensitivityTargets.type='text';sensitivityTargets.id='owgBudgetPriorityTargets';sensitivityTargets.maxLength=80;sensitivityTargets.placeholder='50, 100, 150';sensitivityTargets.disabled=true;
+        controls.append(labelled('Include within-budget tie-break sensitivity',sensitivity),labelled('Optional within-budget priority targets (comma-separated)',sensitivityTargets));
+        const frontierOn=el('input');frontierOn.type='checkbox';frontierOn.id='owgBudgetFrontier';
+        const targets=el('input');targets.type='text';targets.id='owgBudgetFrontierTargets';targets.value='50,100,200';targets.maxLength=80;targets.disabled=true;
+        const checkpoints=el('input');checkpoints.type='text';checkpoints.id='owgBudgetFrontierCheckpoints';checkpoints.maxLength=200;checkpoints.disabled=true;checkpoints.placeholder='Optional: 10000,50000,100000';
+        const profileInput=el('textarea');profileInput.id='owgBudgetPreferenceProfiles';profileInput.rows=6;profileInput.maxLength=8192;profileInput.disabled=true;profileInput.value='[]';profileInput.style.cssText='width:100%;box-sizing:border-box';
+        const profileTemplate=button('Create editable alternate preference profile','secondary');profileTemplate.disabled=true;
+        const frontierControls=el('div');frontierControls.append(labelled('Include exact budget frontier and candidate sensitivity',frontierOn),
+          labelled('Priority targets (0–1800, comma separated)',targets),labelled('Optional budget checkpoints, comma separated',checkpoints),profileTemplate,labelled('Optional preference profiles JSON (up to three, 16 candidates maximum)',profileInput));
+        frontierOn.onchange=()=>{targets.disabled=checkpoints.disabled=profileInput.disabled=profileTemplate.disabled=!frontierOn.checked;invalidate();};targets.oninput=checkpoints.oninput=profileInput.oninput=()=>invalidate();
+        const options=el('div'),out=el('div'),status=el('p');status.setAttribute('role','status');
+        const run=button('Evaluate exact portfolio combinations','secondary'),download=button('Download scenario report','secondary');download.disabled=true;
+        let attempt=0,report=null;const controlsById=new Map();
+        function invalidate(){attempt++;report=null;download.disabled=true;out.replaceChildren();status.textContent='Review inputs and evaluate again.';run.disabled=false;}
+        for(const control of [currency,basis,limit,max,sensitivity,sensitivityTargets])control.addEventListener('input',invalidate);
+        sensitivity.onchange=()=>{sensitivityTargets.disabled=!sensitivity.checked;invalidate();};
+        const query=el('input');query.type='search';query.placeholder='Find opportunity by name or ID';query.setAttribute('aria-label','Find opportunities');
+        function renderChoices(){
+          options.replaceChildren();
+          const term=query.value.toLowerCase();
+          for(const idea of inv.ideas.filter(i=>['idea','assessing','approved','on_hold'].includes(i.state))){
+            if(term&&!(idea.title+' '+idea.idea_id).toLowerCase().includes(term))continue;
+            let entry=controlsById.get(idea.idea_id);
+            if(!entry){
+              const selected=el('input');selected.type='checkbox';selected.setAttribute('aria-label','Select '+idea.title);
+              const priority=el('input');priority.type='number';priority.min='0';priority.max='100';priority.step='1';priority.value='0';priority.disabled=true;
+              priority.setAttribute('aria-label','Priority points for '+idea.title);
+              const required=el('input');required.type='checkbox';required.disabled=true;required.setAttribute('aria-label','Require '+idea.title);
+              selected.onchange=()=>{priority.disabled=required.disabled=!selected.checked;if(!selected.checked)required.checked=false;invalidate();};
+              priority.oninput=invalidate;required.onchange=invalidate;entry={idea,selected,priority,required};controlsById.set(idea.idea_id,entry);
+            }
+            const row=el('fieldset');row.append(el('legend',idea.title),labelled('Include candidate',entry.selected),
+              el('p',idea.idea_id+' · revision '+idea.revision+' · '+idea.state+' · '+(idea.budget?idea.budget.amount+' '+idea.budget.currency+' ('+idea.budget.basis+')':'No budget'),'muted'),
+              labelled('Priority points (0–100)',entry.priority),labelled('Required in every scenario',entry.required));
+            if(idea.depends_on.length)row.append(el('p','Declared prerequisites: '+idea.depends_on.map(id=>inv.ideas.find(i=>i.idea_id===id)?.title||id).join('; '),'muted'));
+            options.append(row);
+          }
+        }
+        query.oninput=renderChoices;renderChoices();
+        profileTemplate.onclick=()=>{const selected=[...controlsById.values()].filter(x=>x.selected.checked);if(!selected.length||selected.length>16){status.textContent='Select 1–16 candidates first.';return;}if(profileInput.value.trim()!=='[]'&&!window.confirm('Replace existing alternate preference profiles?'))return;profileInput.value=JSON.stringify([{label:'Alternate stakeholder',priorities:Object.fromEntries(selected.map(x=>[x.idea.idea_id,Number(x.priority.value)]))}],null,2);invalidate();};
+        download.onclick=()=>{if(!report)return;const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const a=el('a');a.href=url;a.download='owg-portfolio-budget-scenario.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+        run.onclick=async()=>{
+          invalidate();const k=attempt;
+          const candidates=[...controlsById.values()].filter(c=>c.selected.checked).map(c=>({idea_id:c.idea.idea_id,revision:c.idea.revision,priority:Number(c.priority.value),required:c.required.checked}));
+          if(!/^[A-Z]{3}$/.test(currency.value)||!limit.value||!max.value||!candidates.length||candidates.length>18||
+            [...controlsById.values()].some(c=>c.selected.checked&&!c.priority.value)){
+            status.textContent='Enter an uppercase currency, budget, selection limit and priorities for 1–18 candidates.';return;
+          }
+          const parts=sensitivity.checked&&sensitivityTargets.value.trim()?sensitivityTargets.value.split(',').map(v=>v.trim()):[];
+          if(parts.length>12||parts.some(v=>!/^\d{1,4}$/.test(v)||Number(v)>1800)||new Set(parts.map(Number)).size!==parts.length){
+            status.textContent='Enter up to 12 distinct integer priority targets from 0 to 1800.';return;
+          }
+          let frontierReview;
+          if(frontierOn.checked){
+            const values=targets.value.split(',').map(x=>x.trim());
+            if(values.length>12||values.some(x=>!/^\d{1,4}$/.test(x)||Number(x)>1800)||new Set(values.map(Number)).size!==values.length){
+              status.textContent='Enter one to twelve distinct integer targets from 0 to 1800.';return;
+            }
+            const budgets=checkpoints.value.trim()?checkpoints.value.split(',').map(x=>x.trim()):[];
+            if(budgets.length>12||budgets.some(x=>!/^\d+(?:\.\d+)?$/.test(x)||!Number.isFinite(Number(x))||Number(x)>1e12)||new Set(budgets.map(Number)).size!==budgets.length){
+              status.textContent='Enter up to twelve distinct nonnegative budget checkpoints.';return;
+            }
+            let profiles;
+            try{profiles=JSON.parse(profileInput.value);}
+            catch(_){status.textContent='Invalid preference profile JSON.';return;}
+            if(!Array.isArray(profiles)||profiles.length>3||(profiles.length&&candidates.length>16)){
+              status.textContent='Use at most three alternate profiles and sixteen candidates.';return;
+            }
+            frontierReview={priority_targets:values.map(Number),budget_checkpoints:budgets.map(Number),preference_profiles:profiles};
+          }
+          run.disabled=true;status.textContent='Evaluating all bounded candidate subsets…';
+          try{
+            const data=await(await api('/v1/automation-pipeline/budget-scenario',{method:'POST',headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({snapshot_sha256:inv.snapshot_sha256,currency:currency.value,budget_basis:basis.value,budget_limit:Number(limit.value),max_selected:Number(max.value),candidates,...(frontierReview?{frontier_review:frontierReview}:{}),...(sensitivity.checked?{include_sensitivity:true,priority_targets:parts.map(Number)}:{})})})).json();
+            if(!active()||k!==attempt)return;
+            if(data.snapshot_sha256!==inv.snapshot_sha256)throw Error('Unexpected portfolio snapshot.');
+            report=data;download.disabled=false;status.textContent=data.feasible_subsets+' feasible subsets of '+data.subsets_considered+' examined.';
+            const titles=new Map(data.candidates.map(i=>[i.idea_id,i.title]));
+            const show=(row)=>{const item=el('div');item.append(el('strong',row.priority_points+' priority points · '+row.budget_used+' '+data.currency),
+              el('p',row.selected_idea_ids.map(id=>titles.get(id)||id).join('; ')||'No ideas selected'),
+              el('p',row.budget_remaining+' '+data.currency+' remaining; '+row.selected_count+' ideas','muted'));return item;};
+            out.replaceChildren(el('h4',data.status==='feasible'?'Highest-ranked feasible alternatives':'No feasible portfolio under these constraints'),
+              ...data.alternatives.map(show));
+            if(data.frontier_review){
+              const f=data.frontier_review,host=el('div');host.id='owgBudgetFrontierResult';
+              const grid=(headers,rows)=>{const wrap=el('div',null,'table-wrap');wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label','Table: '+headers.join(', ').slice(0,120));
+                const t=el('table'),h=el('thead'),hr=el('tr'),b=el('tbody');for(const x of headers){const th=el('th',x);th.scope='col';hr.append(th);}h.append(hr);
+                for(const row of rows){const tr=el('tr');for(const x of row)tr.append(el('td',String(x??'—')));b.append(tr);}t.append(h,b);wrap.append(t);return wrap;};
+              const names=r=>r?r.selected_idea_ids.map(id=>titles.get(id)||id).join('; ')||'Empty portfolio':'Infeasible';
+              host.append(el('h4','Exact spending versus priority frontier'),
+                el('p',f.structurally_feasible_subsets+' structurally feasible subsets; '+f.current_budget_feasible_subsets+' within budget. '+f.frontier.length+' nondominated cost/priority points.'),
+                el('p',f.maximum_priority_portfolios+' portfolios tie for maximum priority within current budget (before cost/count/ID tie-breaks).'),
+                grid(['Target points','Minimum budget ('+data.currency+')','Extra budget required','Representative portfolio'],
+                  f.priority_targets.map(x=>[x.minimum_priority_points,x.least_cost_portfolio?.budget_used,x.least_cost_portfolio?.additional_budget_required,names(x.least_cost_portfolio)])));
+              if(f.budget_checkpoints.length)host.append(el('h4','Budget checkpoint sensitivity'),
+                grid(['Budget','Best priority','Used budget','Unused budget','Priority delta vs current budget','Extra to next breakpoint','Best portfolio'],
+                  f.budget_checkpoints.map(x=>[x.budget_limit,x.best_portfolio?.priority_points,x.best_portfolio?.budget_used,x.unused_budget,
+                    x.priority_delta_vs_current_budget,x.additional_budget_to_next_breakpoint,names(x.best_portfolio)])));
+              const view=el('div'),prev=button('Previous frontier page','secondary'),next=button('Next frontier page','secondary');let offset=0;
+              const page=()=>{view.replaceChildren(el('p',(offset+1)+'–'+Math.min(offset+30,f.frontier.length)+' of '+f.frontier.length+' frontier points.'),
+                grid(['Priority points','Minimum cost','Within budget','Representative portfolio'],f.frontier.slice(offset,offset+30).map(x=>[x.priority_points,x.budget_used,x.within_current_budget?'Yes':'No',names(x)])));
+                prev.disabled=offset===0;next.disabled=offset+30>=f.frontier.length;};
+              prev.onclick=()=>{offset=Math.max(0,offset-30);page();};next.onclick=()=>{offset+=30;page();};
+              if(f.frontier.length){page();host.append(view,prev,next);}else host.append(el('p','No structurally feasible portfolio.'));
+              host.append(el('h4','Candidate inclusion and exclusion sensitivity'),
+                grid(['Opportunity','In all/some/no maximum-priority portfolios','Feasible with','Feasible without','Priority loss if required','Priority loss if excluded'],
+                  f.candidate_sensitivity.map(x=>[titles.get(x.idea_id)||x.idea_id,x.membership_among_max_priority_portfolios,x.feasible_subsets_including,x.feasible_subsets_excluding,
+                    x.forced_in.priority_loss_vs_optimum??'Infeasible',x.forced_out.priority_loss_vs_optimum??'Infeasible'])));
+              const details=el('details');details.append(el('summary','Exact forced-in and forced-out alternatives'));
+              for(const x of f.candidate_sensitivity)details.append(el('h5',titles.get(x.idea_id)||x.idea_id),
+                grid(['Constraint','Points','Budget used','Budget delta vs ranked optimum','Selected opportunities'],
+                  [['Required',x.forced_in.best_portfolio?.priority_points,x.forced_in.best_portfolio?.budget_used,x.forced_in.budget_delta_vs_ranked_optimum,names(x.forced_in.best_portfolio)],
+                   ['Excluded',x.forced_out.best_portfolio?.priority_points,x.forced_out.best_portfolio?.budget_used,x.forced_out.budget_delta_vs_ranked_optimum,names(x.forced_out.best_portfolio)]]),
+                grid(['Structural constraint (any budget)','Feasible subsets','Minimum cost','Extra budget required','Least-cost portfolio'],
+                  [['Required',x.structural_subsets_including,x.least_cost_portfolio_including?.budget_used,x.least_cost_portfolio_including?.additional_budget_required,names(x.least_cost_portfolio_including)],
+                   ['Excluded',x.structural_subsets_excluding,x.least_cost_portfolio_excluding?.budget_used,x.least_cost_portfolio_excluding?.additional_budget_required,names(x.least_cost_portfolio_excluding)]]));
+              if(f.preference_review){
+                const r=f.preference_review,display=el('details');display.open=true;display.append(el('summary','Stakeholder preference robustness'),
+                  el('p',r.feasible_subsets+' identical feasible portfolios evaluated against '+r.profiles.length+' declared profiles.'));
+                if(r.status==='feasible'){
+                  const showProfile=(label,p)=>[label,p.priority_points,p.worst_profile_priority_points,p.maximum_regret_points,p.total_regret_points,p.budget_used,names(p)];
+                  display.append(el('p',r.simultaneously_optimal_portfolios+' portfolios achieve every individual profile optimum.'),
+                    grid(['Choice rule','Original points','Worst profile points','Maximum regret','Total regret','Budget used','Selected portfolio'],
+                      [...r.individual_optima.map(x=>showProfile('Optimum: '+x.label,x.portfolio)),showProfile('Minimax regret',r.minimax_regret_portfolio),showProfile('Maximin priority',r.maximin_priority_portfolio)]),
+                    grid(['Choice rule','Profile','Score','Regret'],[['Minimax regret',r.minimax_regret_portfolio],['Maximin priority',r.maximin_priority_portfolio]].flatMap(([label,p])=>p.profile_scores.map(x=>[label,x.label,x.priority_points,x.regret_points]))),el('p',r.interpretation,'muted'));
+                }else display.append(el('p','No feasible portfolio within the original budget.'));
+                host.append(display);
+              }
+              host.append(details,grid(['Selected count','Feasible subsets'],f.feasible_subset_counts_by_size.map(x=>[x.selected_count,x.count])),el('p',f.interpretation,'muted'));out.append(host);
+            }
+            const details=el('details');details.append(el('summary','Best feasible alternative by selected count'),...data.best_by_selected_count.map(show));out.append(details);
+            if(data.sensitivity){
+              const d=data.sensitivity;
+              const table=(headers,rows)=>{const wrap=el('div',null,'table-wrap'),t=el('table'),head=el('thead'),hr=el('tr'),body=el('tbody');
+                for(const h of headers){const th=el('th',h);th.scope='col';hr.append(th);}head.append(hr);
+                for(const values of rows){const row=el('tr');for(const v of values)row.append(el('td',v==null?'—':String(v)));body.append(row);}
+                t.append(head,body);wrap.append(t);return wrap;};
+              const summary=el('section');summary.id='owgBudgetSensitivityResults';
+              const names=row=>row?.selected_idea_ids.map(id=>titles.get(id)||id).join('; ')||'No ideas selected';
+              summary.append(el('h4','Exact within-budget tie-break sensitivity'),
+                el('p',d.frontier_point_count+' non-dominated points within the reviewed cap. '+d.maximum_priority_subset_count+
+                  ' maximum-priority subsets; '+d.maximum_priority_min_cost_subset_count+' also achieve minimum cost.'),
+                table(['Budget used ('+data.currency+')','Priority points','Selected ideas','Witness'],
+                  d.frontier.map(r=>[r.budget_used,r.priority_points,r.selected_count,names(r)])));
+              if(d.priority_targets.length)summary.append(el('h5','Minimum budget for declared priority targets'),
+                table(['Priority target','Status','Minimum budget ('+data.currency+')','Witness'],
+                  d.priority_targets.map(r=>[r.target_priority_points,r.status.replaceAll('_',' '),r.minimum_budget,r.witness?names(r.witness):null])));
+              summary.append(el('h5','Exact opportunity inclusion sensitivity'),
+                table(['Opportunity','Feasible with','Feasible without','All feasible','Max priority','Max priority / min cost'],
+                  d.candidate_sensitivity.map(r=>[titles.get(r.idea_id)||r.idea_id,r.feasible_with_count,r.feasible_without_count,
+                    r.membership_in_all_feasible,r.membership_among_max_priority,r.membership_among_max_priority_min_cost])));
+              const picker=el('select');picker.id='owgBudgetSensitivityCandidate';
+              for(const r of d.candidate_sensitivity){const o=el('option',titles.get(r.idea_id)||r.idea_id);o.value=r.idea_id;picker.append(o);}
+              const result=el('div');result.setAttribute('aria-live','polite');
+              const inspect=()=>{const r=d.candidate_sensitivity.find(x=>x.idea_id===picker.value);if(!r)return;
+                result.replaceChildren(table(['Constraint','Status','Best priority','Priority loss','Cost difference ('+data.currency+')','Witness'],
+                  [['Force inclusion',r.force_include],['Force exclusion',r.force_exclude]].map(([label,v])=>
+                    [label,v.status,v.best?.priority_points,v.priority_loss,v.additional_budget_at_best,v.best?names(v.best):null])));};
+              picker.onchange=inspect;summary.append(el('h5','Inspect forced inclusion or exclusion'),labelled('Opportunity',picker),result);inspect();
+              for(const note of d.interpretation)summary.append(el('p',note,'muted'));
+              out.append(summary);
+            }
+            for(const candidate of data.candidates.filter(c=>c.blockers.length))out.append(el('p',candidate.title+': '+candidate.blockers.map(b=>b.code+(b.dependency_id?' ('+(titles.get(b.dependency_id)||b.dependency_id)+')':'')).join('; ')));
+            out.append(el('p','Required ideas and unfinished selected prerequisites: '+data.required_closure_ids.map(id=>titles.get(id)||id).join('; ')));
+            out.append(el('p','Priority points are entered by you; no measured or modeled savings are summed. This scenario makes no changes to the portfolio.','muted'));
+          }catch(e){if(active()&&k===attempt)status.textContent=e.message;}
+          finally{if(active()&&k===attempt)run.disabled=false;}
+        };
+        root.replaceChildren(heading,description,controls,frontierControls,query,options,run,download,status,out);
+      }catch(e){if(active())root.replaceChildren(el('p',e.message,'muted'));}
+    };
+    const capacityButton=button('Plan resource-constrained implementation','secondary');
+    capacityButton.id='owgPipelineResourceSchedule';
+    const capacityHost=el('div');capacityHost.id='owgPipelineResourceScheduleResult';
+    let capacityGeneration=0;
+    capacityButton.onclick=async()=>{
+      const generation=++capacityGeneration, root=el('section');capacityHost.replaceChildren(root);
+      const active=()=>generation===capacityGeneration&&root.isConnected;
+      root.append(el('p','Loading exact opportunity revisions…','muted'));
+      try{
+        const inv=await(await api('/v1/automation-pipeline/resource-schedule/inventory')).json();
+        if(!active())return;
+        const chosen=new Map(), options=el('div'), output=el('div'), status=el('p');
+        status.setAttribute('role','status');
+        const find=input('owgCapacityFind','search','Find opportunities');
+        find.setAttribute('aria-label','Find implementation opportunities');
+        const pools=el('textarea');pools.id='owgCapacityPools';pools.rows=3;pools.style.width='100%';
+        pools.placeholder='{"engineering":2,"operations":1}';
+        const alternatives=el('textarea');alternatives.id='owgCapacityAlternatives';alternatives.rows=3;alternatives.style.width='100%';
+        alternatives.value='[]';
+        const prepare=button('Prepare reviewed capacity input','secondary'),run=button('Evaluate implementation schedules','secondary'),
+          save=button('Download schedule report','secondary');
+        prepare.id='owgCapacityPrepare';run.id='owgCapacityRun';save.id='owgCapacityDownload';
+        const reviewed=el('textarea');reviewed.id='owgCapacityReviewed';reviewed.readOnly=true;reviewed.rows=9;reviewed.style.width='100%';
+        run.disabled=save.disabled=true;
+        let version=0, draft=null, report=null;
+        function invalidate(){
+          version++;draft=report=null;reviewed.value='';run.disabled=save.disabled=true;output.replaceChildren();
+          status.textContent='Review assumptions and prepare the exact input again.';
+        }
+        const label=(title,node)=>{const wrapper=el('label',title+' ');wrapper.append(node);return wrapper;};
+        const number=(name,min,max,value='')=>{
+          const node=el('input');node.type='number';node.min=String(min);node.max=String(max);node.step='1';
+          node.value=value;node.setAttribute('aria-label',name);node.oninput=invalidate;return node;
+        };
+        function drawChoices(){
+          options.replaceChildren();
+          const term=find.value.toLowerCase(), eligible=inv.ideas.filter(i=>['idea','assessing','approved','on_hold'].includes(i.state));
+          const matches=eligible.filter(i=>(i.title+' '+i.idea_id).toLowerCase().includes(term));
+          options.append(el('p',matches.length+' matching opportunities; showing up to 100. Selected: '+[...chosen.values()].filter(x=>x.check.checked).length+'.','muted'));
+          for(const idea of matches.slice(0,100)){
+            let c=chosen.get(idea.idea_id);
+            if(!c){
+              const check=el('input');check.type='checkbox';check.setAttribute('aria-label','Schedule '+idea.title);
+              const pool=el('input');pool.type='text';pool.maxLength=40;pool.placeholder='engineering';
+              pool.setAttribute('aria-label','Resource pool for '+idea.title);pool.oninput=invalidate;
+              const duration=number('Duration days for '+idea.title,1,180),units=number('Resource units for '+idea.title,1,50),
+                release=number('Release day for '+idea.title,0,730,'0'),deadline=number('Deadline day for '+idea.title,1,730);
+              const controls=[pool,duration,units,release,deadline];controls.forEach(node=>node.disabled=true);
+              check.onchange=()=>{controls.forEach(node=>node.disabled=!check.checked);invalidate();};
+              c={idea,check,pool,duration,units,release,deadline};chosen.set(idea.idea_id,c);
+            }
+            const box=el('fieldset');box.append(el('legend',idea.title),label('Include opportunity',c.check),
+              el('p',idea.idea_id+' · revision '+idea.revision+' · '+idea.state+' · declared team '+(idea.team||'none'),'muted'),
+              label('Resource pool',c.pool),label('Duration days',c.duration),label('Units throughout task',c.units),
+              label('Earliest start day',c.release),label('Deadline day (optional)',c.deadline));
+            if(idea.depends_on.length)box.append(el('p','Prerequisites: '+idea.depends_on.map(id=>inv.ideas.find(i=>i.idea_id===id)?.title||id).join('; '),'muted'));
+            options.append(box);
+          }
+        }
+        find.oninput=drawChoices;pools.oninput=alternatives.oninput=invalidate;drawChoices();
+        prepare.onclick=()=>{
+          invalidate();
+          try{
+            const selected=[...chosen.values()].filter(c=>c.check.checked);
+            if(!selected.length||selected.length>30)throw Error('Select 1–30 opportunities and include every unfinished prerequisite.');
+            const integer=(node,name,optional=false)=>{
+              if(!node.value){if(optional)return null;throw Error('Enter '+name+' for each selected opportunity.');}
+              const value=Number(node.value);
+              if(!Number.isInteger(value)||value<Number(node.min)||value>Number(node.max))throw Error('Invalid '+name+'.');
+              return value;
+            };
+            const tasks=selected.map(c=>{
+              if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(c.pool.value))throw Error('Enter an exact pool identifier for each selected opportunity.');
+              return {idea_id:c.idea.idea_id,revision:c.idea.revision,pool:c.pool.value,
+                duration_days:integer(c.duration,'duration'),units:integer(c.units,'resource units'),
+                release_day:integer(c.release,'release day'),deadline_day:integer(c.deadline,'deadline',true)};
+            });
+            draft={format:'openworkgraph.portfolio-resource-schedule.v1',snapshot_sha256:inv.snapshot_sha256,
+              tasks,capacities:JSON.parse(pools.value),alternatives:JSON.parse(alternatives.value)};
+            reviewed.value=JSON.stringify(draft,null,2);run.disabled=false;
+            status.textContent='Review the exact assumptions above, then evaluate. No opportunity will be modified.';
+          }catch(error){status.textContent=error.message;}
+        };
+        const table=(headers,rows)=>{
+          const wrap=el('div',null,'table-wrap'), table=el('table'),head=el('thead'),hr=el('tr'),body=el('tbody');
+          headers.forEach(h=>{const cell=el('th',h);cell.scope='col';hr.append(cell);});head.append(hr);
+          for(const row of rows){const tr=el('tr');row.forEach(value=>tr.append(el('td',value??'—')));body.append(tr);}
+          table.append(head,body);wrap.append(table);return wrap;
+        };
+        const timeline=(scenario,name)=>{
+          const chart=el('div');chart.setAttribute('role','group');chart.setAttribute('aria-label','Relative planning-day timeline for '+scenario.label);
+          chart.append(el('p','Day 0 to '+scenario.makespan_days+'; bar positions show relative time, not calendar dates. Exact dates are in the table below.','muted'));
+          for(const row of scenario.schedule){
+            const item=el('div');item.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px;align-items:center;margin:5px 0';
+            const title=el('span',name(row.idea_id)+' · '+row.pool);title.style.overflowWrap='anywhere';
+            const track=el('div');track.style.cssText='height:22px;border:1px solid var(--line);border-radius:4px;position:relative;background:var(--soft)';
+            const bar=el('div');bar.style.cssText='height:100%;position:absolute;border-radius:3px;background:var(--green)';
+            bar.style.left=(100*row.start_day/scenario.makespan_days)+'%';
+            bar.style.width=(100*row.duration_days/scenario.makespan_days)+'%';
+            bar.title='Day '+row.start_day+' to '+row.finish_day_exclusive+' (exclusive)';
+            track.setAttribute('aria-hidden','true');track.append(bar);item.append(title,track);chart.append(item);
+          }
+          return chart;
+        };
+        run.onclick=async()=>{
+          if(!draft)return;
+          const n=++version, spec=draft;report=null;save.disabled=true;run.disabled=true;output.replaceChildren();
+          status.textContent='Evaluating feasible schedules and makespan bounds…';
+          try{
+            const data=await(await api('/v1/automation-pipeline/resource-schedule',{method:'POST',
+              headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
+            if(!active()||n!==version)return;
+            if(data.snapshot_sha256!==inv.snapshot_sha256)throw Error('Unexpected portfolio snapshot.');
+            report=data;save.disabled=false;
+            const titles=new Map(data.selected_ideas.map(i=>[i.idea_id,i.title]));
+            const name=id=>titles.get(id)||id;
+            status.textContent=data.blockers.length?'Selected portfolio has unresolved prerequisite blockers.':'Schedule scenarios evaluated. No saved plan changed.';
+            if(data.blockers.length){
+              output.append(el('h4','Resolve prerequisite blockers'));
+              for(const b of data.blockers)output.append(el('p',(b.idea_id?name(b.idea_id)+': ':'')+b.code.replaceAll('_',' ')+(b.dependency_id?' · '+name(b.dependency_id):'')));
+            }
+            if(data.scenarios.length){
+              output.append(el('h4','Resource capacity comparison'),table(
+                ['Design','Makespan (days)','Optimum bounds','Proof','Deadline misses','Change vs baseline'],
+                data.scenarios.map(s=>[s.label,s.makespan_days,s.optimization?s.optimization.lower_bound_days+'–'+s.optimization.upper_bound_days:null,
+                  s.optimization?(s.optimization.optimal_makespan_proven?'Proven makespan':'Feasible heuristic'):s.status.replaceAll('_',' '),
+                  s.deadline_misses_in_returned_schedule,s.makespan_change_vs_baseline_days])));
+              for(const s of data.scenarios){
+                const section=el('details');section.append(el('summary',s.label+' schedule and resource load'));
+                if(!s.schedule){section.append(el('p','Demand exceeds capacity for: '+s.oversized_task_ids.map(name).join('; ')));output.append(section);continue;}
+                section.append(el('p','Resource-free precedence bound '+s.resource_free_precedence_bound_days+
+                  ' days; returned makespan '+s.makespan_days+' days. '+s.deadline_misses_even_without_resource_constraints+
+                  ' declared deadlines missed even without resource constraints.','muted'),timeline(s,name),
+                  table(['Opportunity','Pool','Units','Start day','Finish (exclusive)','Duration','Wait after prerequisites','Deadline','Late days','Precedence slack'],
+                    s.schedule.map(t=>[name(t.idea_id),t.pool,t.units,t.start_day,t.finish_day_exclusive,t.duration_days,
+                      t.delay_after_dependency_ready_days,t.deadline_day,t.deadline_lateness_days,t.resource_free_total_slack_days])),
+                  table(['Pool','Capacity','Peak','Used unit-days','Available unit-days','Utilization','Fully occupied days'],
+                    s.resource_load.map(p=>[p.pool,p.capacity_units,p.peak_units,p.used_unit_days,p.available_unit_days,
+                      (p.utilization*100).toFixed(1)+'%',p.fully_occupied_days])),
+                  el('p','Optimum change bounds versus baseline: '+(s.optimal_makespan_change_bounds_days?s.optimal_makespan_change_bounds_days.join(' to ')+' days.':'Unavailable because the baseline is infeasible.'),'muted'));
+                output.append(section);
+              }
+            }
+            output.append(el('p',data.interpretation,'muted'));
+            if(data.status==='evaluated'&&!data.blockers.length){const deadlineHost=el('div');output.append(deadlineHost);
+              import('/deadline-schedule-ui.js').then(m=>{if(deadlineHost.isConnected&&active()&&n===version&&report===data)m.mount(deadlineHost,{report:data,isCurrent:()=>deadlineHost.isConnected&&active()&&n===version&&report===data});}).catch(()=>{if(deadlineHost.isConnected)deadlineHost.textContent='Deadline review unavailable; the original resource schedule remains available.';});}
+          }catch(error){if(active()&&n===version)status.textContent=error.message;}
+          finally{if(active()&&n===version)run.disabled=false;}
+        };
+        save.onclick=()=>{
+          if(!report)return;
+          const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+          const a=el('a');a.href=url;a.download='owg-portfolio-resource-schedule.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        };
+        root.replaceChildren(el('h4','Resource-constrained implementation planning'),
+          el('p','Select opportunities and enter explicit uninterrupted planning-day durations and units of one resource pool. Include unfinished prerequisites. No default durations or capacity are assumed. Deadlines are diagnostics; only makespan is optimized.','muted'),
+          find,options,field('Baseline pool capacities (JSON object)',pools),
+          field('Optional alternatives (JSON array of label and capacities objects)',alternatives),
+          el('p','Example alternative: [{"label":"More engineering","capacities":{"engineering":3,"operations":1}}]. Every alternative uses the same pools.','muted'),
+          prepare,field('Exact reviewed input',reviewed),run,save,status,output);
+      }catch(error){if(active())root.replaceChildren(el('p',error.message,'muted'));}
     };
     const benefitOverlapButton=button('Review overlapping benefit evidence','secondary');
     benefitOverlapButton.id='owgPipelineBenefitOverlap';
@@ -817,8 +1252,10 @@
     dependencyScheduleHost.setAttribute('aria-live','polite');
     dependencyScheduleButton.onclick=async()=>{
       dependencyScheduleButton.disabled=true;
+      const generation=refreshGeneration;
       try{
         const r=await (await api('/v1/automation-pipeline/dependency-schedule')).json();
+        if(generation!==refreshGeneration)return;
         if(!Array.isArray(r.risk_candidates)||typeof r.active_ideas!=='number')
           throw new Error('Unexpected dependency schedule review');
         const name=id=>(latestIdeas.find(idea=>idea.idea_id===id)||{}).title||id;
@@ -830,22 +1267,64 @@
             ' ('+finding.dependency_state.replaceAll('_',' ')+')';
           lines.appendChild(el('li',finding.kind.replaceAll('_',' ')+': '+path+'. '+basis+'.'));
         }
+        const wavesHost=el('section');wavesHost.append(el('h5','Prerequisite planning waves'));
+        const w=r.dependency_waves;
+        if(w){
+          wavesHost.append(el('p',w.layered_idea_count+' ideas assigned to '+w.wave_count+
+            ' precedence waves · '+w.blocked_idea_count+' blocked · '+w.cycle_or_downstream_idea_count+
+            ' unresolved solely by cycle precedence. These are not durations, dates or execution approvals.','muted'));
+          if(w.cycle_groups?.length){
+            const cycles=el('details');cycles.append(el('summary','Exact dependency cycles ('+w.cycle_groups.length+' groups)'));
+            cycles.append(el('p',w.exact_cycle_member_count+' cycle members and '+w.exact_cycle_downstream_count+
+              ' additional ideas depending on cycles, including ideas with separate state blockers.','muted'));
+            const cycleList=el('ul');
+            for(const group of w.cycle_groups)cycleList.append(el('li','Cycle group '+group.group+': '+group.idea_ids.map(name).join(', ')));
+            cycles.append(cycleList);wavesHost.append(cycles);
+          }
+          const choose=el('select');choose.setAttribute('aria-label','Dependency planning wave');
+          for(const group of w.waves){
+            const option=el('option','Wave '+group.wave+' ('+group.idea_ids.length+' ideas)');
+            option.value=String(group.wave);choose.append(option);
+          }
+          if(w.blocked_idea_count||w.cycle_or_downstream_idea_count){
+            const option=el('option','Blocked or unresolved ideas');option.value='blocked';choose.append(option);
+          }
+          const waveRows=el('ul');
+          const renderWave=()=>{
+            waveRows.replaceChildren();
+            const selected=w.ideas.filter(i=>choose.value==='blocked'?i.wave===null:String(i.wave)===choose.value);
+            for(const idea of selected){
+              const item=el('li',name(idea.idea_id)+' · '+idea.state.replaceAll('_',' ')+
+                ' · '+idea.status.replaceAll('_',' ')+'. Target '+(idea.target_quarter||'not set')+
+                '; latest declared target in unfinished chain '+(idea.latest_declared_target_in_unfinished_chain||'unknown')+'.');
+              if(idea.unfinished_prerequisite_ids.length)item.append(el('p','Unfinished prerequisites: '+idea.unfinished_prerequisite_ids.map(name).join(', '),'muted'));
+              if(idea.cycle_group!==null)item.append(el('p','Member of exact cycle group '+idea.cycle_group+'.','muted'));
+              if(idea.depends_on_cycle)item.append(el('p','Depends on a cyclic prerequisite.','muted'));
+              if(idea.direct_blockers.length)item.append(el('p','Direct blockers: '+idea.direct_blockers.map(b=>name(b.idea_id)+' ('+b.state.replaceAll('_',' ')+')').join(', '),'muted'));
+              waveRows.append(item);
+            }
+          };
+          if(choose.options.length){choose.addEventListener('change',renderWave);wavesHost.append(choose,waveRows);renderWave();}
+          else wavesHost.append(el('p','No active ideas.'));
+          wavesHost.append(el('p','Snapshot basis: '+w.portfolio_basis_sha256.slice(0,12)+'… · implementation states are reviewer declarations.','muted'));
+        }
         const caveat=r.risk_candidates_truncated||!r.review_complete?
-          'The review was truncated or reached a depth boundary: unlisted issues remain unknown.':
+          'The review has unresolved integrity findings or bounded risk paths; unlisted issues may remain unknown.':
           'No live source was queried. These are plan consistency candidates, not forecast delivery dates.';
         dependencyScheduleHost.replaceChildren(el('h4','Dependency schedule review'),
           el('p',r.active_ideas+' active ideas; '+r.active_ideas_with_dependencies+
             ' declare dependencies, '+r.active_ideas_with_target_quarter+
             ' have target quarters; '+r.risk_candidates.length+' candidates shown.','muted'),
           ...(r.risk_candidates.length?[lines]:[]),
-          el('p',caveat,'muted'),el('p',r.interpretation,'muted'));
-      }catch(e){dependencyScheduleHost.replaceChildren(el('p',e.message,'muted'));}
+          el('p',caveat,'muted'),el('p',r.interpretation,'muted'),wavesHost);
+      }catch(e){if(generation===refreshGeneration)dependencyScheduleHost.replaceChildren(el('p',e.message,'muted'));}
       finally{dependencyScheduleButton.disabled=false;}
     };
-    card.append(row,resumeSection,auditSection,tools,status,counts,portfolioButton,portfolioHost,benefitOverlapButton,benefitOverlapHost,benefitReadinessButton,benefitReadinessHost,dependencyScheduleButton,dependencyScheduleHost,viewCount,list,comparison,detail);
+    card.append(row,resumeSection,auditSection,tools,planningFilters,status,counts,portfolioButton,portfolioHost,budgetScenarioButton,budgetScenarioHost,benefitOverlapButton,benefitOverlapHost,benefitReadinessButton,benefitReadinessHost,dependencyScheduleButton,dependencyScheduleHost,capacityButton,capacityHost,viewCount,list,comparison,detail);
     panel.appendChild(card);
 
     let latestIdeas=[],refreshGeneration=0,resumeGeneration=0,auditGeneration=0,auditPageIndex=0,auditAbort=null;
+    let loadedState=null,currentView=null;
     const compared=new Set();
     const auditPages=new Map();let auditBasis=null,triageGeneration=0;
     const pilotInspected=new Set(); // Ephemeral local inspection only; never approval or execution.
@@ -1193,11 +1672,27 @@
       if((auditPageIndex+1)*12>=auditEligible().length)return;
       auditPageIndex++;auditButton.onclick();
     };
+    function setPlanningOptions(){
+      for(const [key,,missing] of PLANNING_FILTERS){
+        const control=planning[key],selected=control.value;
+        const values=new Set(latestIdeas.map(i=>i.planning?.[key]||''));
+        const choices=[['','Any'],[JSON.stringify(''),missing],...[...values].filter(Boolean).sort((a,b)=>a.localeCompare(b)).map(value=>[JSON.stringify(value),value])];
+        if(selected&&!choices.some(([key])=>key===selected))choices.push([selected,JSON.parse(selected)+' (none in this state)']);
+        control.replaceChildren(...choices.map(([key,text])=>{const option=el('option',text);option.value=key;return option;}));
+        control.value=selected;
+      }
+    }
     function render(){
-      const ideas=portfolioView(latestIdeas,{query:search.value,quadrant:quadrant.value,sort:sort.value});
-      viewCount.textContent=ideas.length+' shown of '+latestIdeas.length+' in selected state. CSV includes the entire selected state.';
+      const selectedPlanning=Object.fromEntries(Object.entries(planning).filter(([,control])=>control.value!=='')
+        .map(([key,control])=>[key,JSON.parse(control.value)]));
+      const options={query:search.value.trim(),quadrant:quadrant.value,sort:sort.value,planning:selectedPlanning};
+      const ideas=portfolioView(latestIdeas,options);
+      currentView=loadedState===filter.value?{ideas,scope:{state:loadedState||null,...options},total:latestIdeas.length}:null;
+      shortlistLink.disabled=shortlistJson.disabled=!currentView||!ideas.length;
+      viewCount.textContent=currentView?ideas.length+' shown of '+latestIdeas.length+' in selected state. Shortlist downloads follow the current filters and sort.':
+        'Shortlist downloads are available after the selected state loads.';
       const wrap=el('div',null,'table-wrap');const t=el('table');const head=el('tr');
-      ['Compare','Idea','State','Ease','Modeled hours / month','Priority',''].forEach(h=>head.appendChild(el('th',h)));
+      ['Compare','Idea','State','Ease','Modeled hours / month','Priority','Planning',''].forEach(h=>head.appendChild(el('th',h)));
       const thead=el('thead');thead.appendChild(head);const body=el('tbody');
       ideas.forEach(idea=>{
         const tr=el('tr');const open=button('Open','secondary');open.setAttribute('aria-label','Open idea '+idea.title);open.onclick=()=>show(idea.idea_id).catch(e=>{status.textContent=e.message;});
@@ -1209,6 +1704,8 @@
         };
         const choiceCell=el('td');choiceCell.appendChild(choose);tr.appendChild(choiceCell);
         [idea.title,STATE_LABELS[idea.state],idea.score?idea.score.ease_score:'—',idea.score?idea.score.modeled_hours_per_month:'—',idea.score?QUADRANTS[idea.score.quadrant]:'Not assessed'].forEach(v=>tr.appendChild(el('td',v)));
+        const planningLabels=PLANNING_FILTERS.filter(([key])=>idea.planning?.[key]).map(([key,label])=>label+' · '+idea.planning[key]);
+        tr.appendChild(el('td',planningLabels.join(' / ')||'—'));
         const cell=el('td');cell.appendChild(open);tr.appendChild(cell);body.appendChild(tr);
       });
       t.append(thead,body);wrap.appendChild(t);list.replaceChildren(ideas.length?wrap:el('div','No ideas in this view.','muted'));
@@ -1216,7 +1713,7 @@
       const clear=button('Clear comparison','secondary');clear.id='owgPipelineCompareClear';clear.disabled=!selected.length;
       clear.onclick=()=>{compared.clear();render();};
       comparison.replaceChildren(el('h4','Compare opportunities'),
-        el('div',selected.length+' of 4 selected. Choose ideas in the table; search and priority filters may hide selected rows. Changing state clears ideas unavailable in that state. Values are from the last list refresh.','muted'),clear);
+        el('div',selected.length+' of 4 selected. View filters may hide selected rows. Changing state clears ideas unavailable in that state. Values are from the last list refresh.','muted'),clear);
       if(selected.length<2){comparison.appendChild(el('div','Select at least two ideas to compare their saved assessments.','muted'));return;}
       const compareWrap=el('div',null,'table-wrap'),compareTable=el('table');compareTable.id='owgPipelineComparisonTable';
       const compareHead=el('thead'),compareHeader=el('tr');
@@ -1232,12 +1729,17 @@
 
     async function refresh(){
       clearCumulative('Portfolio review cleared; explicitly check again after the list refresh.');
+      capacityGeneration++;if(capacityHost.childNodes.length)capacityHost.replaceChildren(el('p','Resource plan cleared; reload the portfolio before preparing another scenario.','muted'));
+      if(dependencyScheduleHost.childNodes.length)dependencyScheduleHost.replaceChildren(el('p','Dependency review cleared; run it again after the portfolio refresh.','muted'));
       const generation=++refreshGeneration;
-      const q=filter.value?'?state='+encodeURIComponent(filter.value):'';
+      const requested=filter.value;
+      loadedState=currentView=null;shortlistLink.disabled=shortlistJson.disabled=true;
+      viewCount.textContent='Shortlist downloads are available after the selected state loads.';
+      const q=requested?'?state='+encodeURIComponent(requested):'';
       const r=await (await api('/v1/automation-pipeline'+q)).json();
       if(generation!==refreshGeneration)return false;
       counts.textContent=Object.entries(r.counts).filter(([,n])=>n).map(([s,n])=>STATE_LABELS[s]+': '+n).join(' · ')||'No ideas yet.';
-      latestIdeas=r.ideas;
+      latestIdeas=r.ideas;loadedState=requested;setPlanningOptions();
       for(const id of compared)if(!latestIdeas.some(i=>i.idea_id===id))compared.delete(id);
       syncAuditPages();updateCumulative();render();return true;
     }
@@ -1366,10 +1868,42 @@
                   fmt(cc.case_volume_change_per_month)+'.')
               );
               analysis.appendChild(stats);
+              const sensitivity=adjusted.sensitivity;
+              if(sensitivity){
+                const decomposition=sensitivity.monthly_hours_change_decomposition;
+                const coverage=sensitivity.calendar_coverage;
+                const omitted=sensitivity.leave_one_period_out;
+                analysis.append(el('h5','Measurement sensitivity and volume effects'),
+                  el('p','Reported baseline minus after hours/month: '+fmt(decomposition.reported_baseline_minus_after_hours)+
+                    ' = effort per case '+fmt(decomposition.effort_per_case_component_hours)+
+                    ' + case volume '+fmt(decomposition.case_volume_component_hours)+' (rounded).'),
+                  el('p','Measured days: baseline '+coverage.baseline.measured_days+' of '+coverage.baseline.span_days+
+                    '; after '+coverage.after.measured_days+' of '+coverage.after.span_days+
+                    '. Unmeasured days are not treated as zero activity.'),
+                  el('p','Declared measurement sources: baseline '+Object.keys(coverage.baseline.source_kind_exposure).join(', ')+
+                    '; after '+Object.keys(coverage.after.source_kind_exposure).join(', ')+
+                    (sensitivity.declared_source_kind_sets_match?'.':'. Source composition differs; review comparability.'),'muted'));
+                if(omitted.scenario_count){
+                  analysis.append(el('p','Leave-one-period-out: '+omitted.scenario_count+' comparisons, effort change at after-volume '+
+                    omitted.scenario_range_hours_per_month.map(fmt).join(' to ')+' hours/month.'+
+                    (omitted.direction_differs_from_full_comparison?' Direction differs from the full comparison; review influential periods.':''),
+                    'muted'));
+                  const details=el('details');details.append(el('summary','Inspect omitted-period scenarios'));
+                  const list=el('ul');
+                  for(const scenario of omitted.scenarios){
+                    const measurement=r.measurements.find(m=>m.measurement_id===scenario.measurement_id);
+                    list.append(el('li',scenario.omitted_period+' '+(measurement?measurement.start+' – '+measurement.end:scenario.measurement_id)+
+                      ': '+fmt(scenario.effort_change_at_after_volume_hours_per_month)+' hours/month · '+scenario.direction.replaceAll('_',' ')));
+                  }
+                  details.append(list);analysis.append(details);
+                }
+                if(!omitted.baseline_period_omission_supported||!omitted.after_period_omission_supported)
+                  analysis.append(el('p','At least two periods on each side are needed for omission sensitivity on both sides.','muted'));
+              }
             }else{
               const reasons={
                 missing_periods:'Record both a baseline and an after period to compare.',
-                overlapping_periods:'Overlapping dates within one period type. Correct duplicate calendar coverage before interpreting adjusted results.',
+                overlapping_periods:'Overlapping dates within or across period types. Correct duplicate calendar coverage before interpreting adjusted results.',
                 zero_case_period:'At least one measurement has zero cases. Verify the case-exposure denominator before comparing.'
               };
               const warning=el('p',reasons[adjusted.status]||'Coverage-adjusted comparison unavailable.','muted');
@@ -1391,6 +1925,289 @@
             parts.push(list);
             if(c.single_period_each)parts.push(el('div','Only one baseline and one after period: no range of variation yet.','muted'));
           }else if(r.measurements.length)parts.push(el('div','Record at least one baseline and one after period to compare.','muted'));
+          if(idea.state==='implemented'){
+            const launch=button('Review quality, adoption and cost','secondary');
+            launch.id='owgQualityBenefitOpen';
+            const scenarioHost=el('div');scenarioHost.id='owgQualityBenefitResult';
+            let invocation=0;
+            launch.onclick=async()=>{
+              const current=++invocation;scenarioHost.replaceChildren(el('p','Reading retained measurement snapshot…','muted'));
+              const active=()=>current===invocation&&generation===detailGeneration&&scenarioHost.isConnected;
+              const path='/v1/automation-pipeline/'+encodeURIComponent(idea.idea_id)+'/quality-benefit';
+              try{
+                const inv=await(await api(path+'/inventory')).json();
+                if(!active())return;
+                if(inv.idea_revision!==idea.revision)throw Error('Idea changed; reopen it before comparing.');
+                const output=el('div'),message=el('p');message.setAttribute('role','status');
+                const numeric=(label,max,step='any')=>{const i=el('input');i.type='number';i.min='0';i.max=String(max);i.step=step;i.required=true;i.setAttribute('aria-label',label);return i;};
+                const label=(name,node)=>{const l=el('label',name+' ');l.appendChild(node);return l;};
+                const currency=el('input');currency.maxLength=3;currency.placeholder='SEK';currency.setAttribute('aria-label','Currency');
+                const hourly=numeric('Loaded labor cost per hour',1e12),investment=numeric('One-time cost',1e12),
+                  coverage=numeric('Minimum quality coverage percent',100),adoption=numeric('Minimum attempted adoption percent',100),
+                  failure=numeric('Maximum failure-rate increase percentage points',100);
+                const fields=el('div',null,'row');
+                fields.append(label('Currency',currency),label('Loaded labor cost per hour',hourly),label('One-time cost',investment),
+                  label('Minimum quality coverage (%)',coverage),label('Minimum after attempted adoption (%)',adoption),
+                  label('Maximum failure rate increase (percentage points)',failure));
+                const selections=[];
+                const periodHost=el('div');
+                for(const period of inv.measurements){
+                  const group=el('fieldset');group.appendChild(el('legend',period.period+' · '+period.start+' – '+period.end+' · '+period.cases+' cases'));
+                  const include=el('input');include.type='checkbox';
+                  const names=[['eligible_cases','Eligible cases'],['automation_attempted_cases','Cases with automation attempted'],
+                    ['automation_handoff_cases','Attempted cases handed to a human'],['quality_checked_cases','Quality checked cases'],
+                    ['quality_failed_cases','Checked cases failing quality'],['extra_review_hours','Additional review hours'],['nonlabor_cost','Nonlabor operating cost for period']];
+                  const inputs={};const controls=el('div');
+                  for(const [key,title] of names){const isCount=key.endsWith('_cases');const node=numeric(title,isCount?period.cases:1e12,isCount?'1':'any');node.disabled=true;inputs[key]=node;controls.appendChild(label(title,node));}
+                  const basis=el('select');basis.disabled=true;basis.setAttribute('aria-label','Review effort accounting basis');
+                  for(const [v,t] of [['','Choose basis'],['already_in_retained_effort','Review already included in retained effort'],['additional_to_retained_effort','Review effort additional to retained effort']]){
+                    const o=el('option',t);o.value=v;basis.appendChild(o);}
+                  include.onchange=()=>{Object.values(inputs).forEach(n=>n.disabled=!include.checked);basis.disabled=!include.checked;};
+                  group.append(label('Include measurement',include),controls,label('Review effort accounting basis',basis));periodHost.appendChild(group);
+                  selections.push({period,include,inputs,basis});
+                }
+                const run=button('Calculate quality and adoption scenario','secondary'),download=button('Download scenario JSON','secondary');download.disabled=true;
+                let serial=0,result=null;
+                const invalidate=()=>{serial++;result=null;output.replaceChildren();download.disabled=true;run.disabled=false;message.textContent='Inputs changed; calculate again.';};
+                for(const n of [fields,periodHost])n.addEventListener('input',invalidate);
+                for(const n of [fields,periodHost])n.addEventListener('change',invalidate);
+                download.onclick=()=>{if(!active()||!result)return;const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}));const a=el('a');a.href=url;a.download='owg-quality-benefit-scenario.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+                run.onclick=async()=>{
+                  invalidate();const ticket=serial;
+                  const selected=selections.filter(p=>p.include.checked);
+                  const required=[hourly,investment,coverage,adoption,failure,...selected.flatMap(p=>Object.values(p.inputs))];
+                  if(!/^[A-Z]{3}$/.test(currency.value)||required.some(n=>n.value===''||!n.checkValidity())||
+                      selected.some(p=>!p.basis.value)||!selected.some(p=>p.period.period==='baseline')||!selected.some(p=>p.period.period==='after')){
+                    message.textContent='Enter all values explicitly, including zeros, and select both a baseline and after period.';return;
+                  }
+                  const body={snapshot_sha256:inv.snapshot_sha256,currency:currency.value,labor_cost_per_hour:Number(hourly.value),
+                    one_time_cost:Number(investment.value),minimum_quality_coverage:Number(coverage.value)/100,
+                    minimum_after_adoption:Number(adoption.value)/100,maximum_quality_failure_rate_increase:Number(failure.value)/100,
+                    periods:selected.map(p=>({measurement_id:p.period.measurement_id,review_effort_basis:p.basis.value,
+                      ...Object.fromEntries(Object.entries(p.inputs).map(([k,v])=>[k,Number(v.value)]))}))};
+                  run.disabled=true;message.textContent='Calculating against selected measurement snapshot…';
+                  try{
+                    const data=await post(path,body);
+                    if(!active()||ticket!==serial)return;
+                    if(data.snapshot_sha256!==inv.snapshot_sha256||data.idea_id!==idea.idea_id)throw Error('Unexpected measurement snapshot.');
+                    result=data;download.disabled=false;message.textContent=data.all_declared_gates_met?'Entered evidence meets all selected review gates.':'One or more selected review gates are unmet or unknown.';
+                    const pct=v=>v===null?'Unknown':(v*100).toFixed(2)+'%';
+                    const table=el('table'),thead=el('thead'),tr=el('tr');['Metric','Baseline','After'].forEach(x=>tr.appendChild(el('th',x)));thead.appendChild(tr);table.appendChild(thead);
+                    const tbody=el('tbody');for(const [key,name] of [['cases','Cases'],['eligible','Eligible'],['attempts','Attempted'],['handoffs','Handoffs'],['checked','Quality checked'],['failed','Quality failures'],['quality_coverage','Quality coverage'],['quality_failure_rate','Failure among checked'],['attempted_share_of_eligible','Attempted adoption'],['handoff_share_of_attempts','Handoff share'],['non_handoff_share_of_eligible','Non-handoff share of eligible']]){
+                      const row=el('tr');const ratio=['quality_coverage','quality_failure_rate','attempted_share_of_eligible','handoff_share_of_attempts','non_handoff_share_of_eligible'].includes(key);
+                      for(const v of [name,ratio?pct(data.baseline[key]):data.baseline[key],ratio?pct(data.after[key]):data.after[key]])row.appendChild(el('td',String(v)));tbody.appendChild(row);
+                    }table.appendChild(tbody);
+                    const wrap=el('div',null,'table-wrap');wrap.appendChild(table);
+                    const money=data.financial_scenario;output.replaceChildren(el('h5','Pooled period evidence'),wrap,el('h5','Review gates'));
+                    for(const g of data.review_gates)output.appendChild(el('p',g.gate+' · '+g.status+' · observed '+pct(g.observed)+' · threshold '+pct(g.threshold)));
+                    const population=data.whole_population_quality;
+                    if(population){
+                      const range=(lo,hi)=>pct(lo)+' to '+pct(hi);
+                      output.append(el('h5','Whole-population quality bounds'),
+                        el('p','Baseline failure rate: '+range(population.baseline.failure_rate_lower,population.baseline.failure_rate_upper)+'; '+population.baseline.unchecked_cases+' unchecked cases.'),
+                        el('p','After failure rate: '+range(population.after.failure_rate_lower,population.after.failure_rate_upper)+'; '+population.after.unchecked_cases+' unchecked cases.'),
+                        el('p','After minus baseline failure-rate change: '+range(population.failure_rate_change_lower,population.failure_rate_change_upper)+' (percentage points).'),
+                        el('p','Whole-population threshold: '+population.threshold_status.replaceAll('_',' ')+' · maximum increase '+pct(population.maximum_declared_increase)+'. Separate from the checked-case gates above.'),
+                        el('p','After cases both attempted without handoff and passing quality: '+population.after.nonhandoff_and_quality_pass_count_lower+'–'+population.after.nonhandoff_and_quality_pass_count_upper+'; share of eligible '+range(population.after.nonhandoff_and_quality_pass_share_of_eligible_lower,population.after.nonhandoff_and_quality_pass_share_of_eligible_upper)+'. No case-level linkage or autonomous success proven.'),
+                        el('p','Best-case additional checks to establish within threshold: '+(population.minimum_favorable_new_checks_to_establish_within??'not attainable')+'; to establish above threshold under adverse outcomes: '+(population.minimum_adverse_new_checks_to_establish_above??'not attainable')+'.'),
+                        el('p',population.interpretation,'muted'));
+                    }
+                    output.append(el('h5','Conditional cost and effort scenario'),
+                      el('p','Retained effort change at after volume: '+money.retained_effort_change_hours_at_after_volume+' hours/month'),
+                      el('p','Including additional review effort: '+money.effort_change_with_extra_review_hours_at_after_volume+' hours/month'),
+                      el('p','Modeled net value change: '+money.modeled_net_monthly_value_change+' '+data.currency+'/month'),
+                      el('p','Modeled simple payback: '+(money.modeled_simple_payback_months===null?'No positive modeled payback':money.modeled_simple_payback_months+' months')),
+                      el('p',data.interpretation,'muted'));
+                  }catch(e){if(active()&&ticket===serial)message.textContent=e.message;}
+                  finally{if(active()&&ticket===serial)run.disabled=false;}
+                };
+                scenarioHost.replaceChildren(el('h5','Quality and adoption review'),
+                  el('p','Use comparable periods and consistent quality criteria. Enter every count and cost explicitly. Non-handoff does not prove successful completion. Financial arithmetic does not monetize quality.','muted'),fields,periodHost,run,download,message,output);
+              }catch(e){if(active())scenarioHost.replaceChildren(el('p',e.message));}
+            };
+            parts.push(launch,scenarioHost);
+            const investmentLaunch=button('Compare phased investment business cases','secondary');
+            investmentLaunch.id='owgInvestmentOpen';
+            const investmentHost=el('div');investmentHost.id='owgInvestmentResult';
+            let investmentGeneration=0;
+            investmentLaunch.onclick=async()=>{
+              const generationId=++investmentGeneration;
+              investmentHost.replaceChildren(el('p','Reading exact retained measurement inventory…','muted'));
+              const active=()=>generationId===investmentGeneration&&generation===detailGeneration&&investmentHost.isConnected;
+              const path='/v1/automation-pipeline/'+encodeURIComponent(idea.idea_id)+'/investment-case';
+              try{
+                const inv=await(await api(path+'/inventory')).json();
+                if(!active())return;
+                if(inv.idea_revision!==idea.revision)throw Error('Idea changed; reopen before evaluating.');
+                const status=el('p');status.id='owgInvestmentStatus';status.setAttribute('role','status');
+                const resultHost=el('div'),selectionHost=el('div'),designHost=el('div'),review=el('textarea');
+                resultHost.id='owgInvestmentReport';review.id='owgInvestmentReviewed';review.readOnly=true;review.rows=8;review.style.width='100%';
+                const labelled=(text,node)=>{const label=el('label',text+' ');label.append(node);return label;};
+                const numeric=(label,min,max,step='any')=>{const n=el('input');n.type='number';n.min=String(min);n.max=String(max);n.step=step;
+                  n.required=true;n.setAttribute('aria-label',label);return n;};
+                const currency=el('input');currency.maxLength=3;currency.placeholder='SEK';currency.setAttribute('aria-label','Investment currency');
+                const hourly=numeric('Declared labor hour value',0,1e12),discount=numeric('Monthly discount rate percent',0,100),
+                  horizon=numeric('Investment horizon months',1,60,'1');
+                const sensitivity=el('input');sensitivity.value='0,25,50,75,100';sensitivity.setAttribute('aria-label','Cash conversion sensitivity percentages');
+                const prepare=button('Prepare exact investment assumptions','secondary'),run=button('Evaluate phased business cases','secondary'),
+                  download=button('Download investment scenario JSON','secondary'),csv=button('Download monthly cash flows CSV','secondary');
+                prepare.id='owgInvestmentPrepare';run.id='owgInvestmentRun';download.id='owgInvestmentDownload';csv.id='owgInvestmentCsv';
+                let serial=0,draft=null,report=null;
+                const invalidate=()=>{serial++;draft=report=null;review.value='';run.disabled=download.disabled=csv.disabled=true;
+                  resultHost.replaceChildren();status.textContent='Review assumptions and prepare again.';};
+                const inputFields=el('div',null,'row');
+                inputFields.append(labelled('Currency',currency),labelled('Labor hour value',hourly),
+                  labelled('Monthly discount rate (%)',discount),labelled('Horizon months',horizon),
+                  labelled('Cash conversion sensitivity (%)',sensitivity));
+                const choices=[];
+                for(const m of inv.measurements){
+                  const check=el('input');check.type='checkbox';check.setAttribute('aria-label','Include '+m.period+' measurement '+m.start+' '+m.end);
+                  selectionHost.append(labelled(m.period+' · '+m.start+' to '+m.end+' · '+m.cases+' cases · '+m.source,check));
+                  choices.push({m,check});
+                }
+                const designs=[];
+                function addDesign(){
+                  if(designs.length>=4){status.textContent='At most four designs.';return;}
+                  const group=el('fieldset');group.append(el('legend','Investment design'));
+                  const name=el('input');name.maxLength=80;name.setAttribute('aria-label','Investment design name');
+                  const conversion=numeric('Cash conversion percent',0,100),initial=numeric('Initial cash cost',0,1e12);
+                  const phaseHost=el('div'),phases=[];
+                  const design={group,name,conversion,initial,phases};
+                  function addPhase(){
+                    if(phases.length>=12){status.textContent='At most 12 phases per design.';return;}
+                    const panel=el('fieldset');panel.append(el('legend','Monthly phase'));
+                    const start=numeric('Phase start month',1,60,'1'),end=numeric('Phase end month',1,60,'1'),
+                      cases=numeric('Phase monthly cases',0,1e8,'1'),effect=numeric('Retained effort effect percent',0,100),
+                      nonlabor=numeric('Nonlabor cash change per case',-1e12,1e12),fixed=numeric('Recurring fixed cash cost',0,1e12),
+                      oneTime=numeric('One-time cost at phase start',0,1e12);
+                    const row={panel,start,end,cases,effect,nonlabor,fixed,oneTime};
+                    const remove=button('Remove phase','secondary');remove.onclick=()=>{phases.splice(phases.indexOf(row),1);panel.remove();invalidate();};
+                    panel.append(labelled('Start month',start),labelled('End month (inclusive)',end),labelled('Monthly cases',cases),
+                      labelled('Retained effort effect (%)',effect),labelled('Nonlabor cash change per case (positive = reduction)',nonlabor),
+                      labelled('Recurring fixed cost per month',fixed),labelled('One-time cost at phase start',oneTime),remove);
+                    phases.push(row);phaseHost.append(panel);invalidate();
+                  }
+                  const add=button('Add monthly phase','secondary');add.onclick=addPhase;
+                  const remove=button('Remove design','secondary');remove.onclick=()=>{designs.splice(designs.indexOf(design),1);group.remove();invalidate();};
+                  group.append(labelled('Design name',name),labelled('Cash conversion of positive capacity value (%)',conversion),
+                    labelled('Initial cash cost at month zero',initial),phaseHost,add,remove);
+                  designs.push(design);designHost.append(group);addPhase();
+                }
+                const add=button('Add alternative investment design','secondary');add.onclick=addDesign;
+                for(const node of [inputFields,selectionHost,designHost]){
+                  node.addEventListener('input',invalidate);node.addEventListener('change',invalidate);
+                }
+                function read(n){
+                  if(n.value===''||!n.checkValidity()||!Number.isFinite(Number(n.value)))throw Error('Enter every numerical assumption explicitly, including zeros.');
+                  return Number(n.value);
+                }
+                prepare.onclick=()=>{
+                  invalidate();
+                  try{
+                    const measurement_ids=choices.filter(c=>c.check.checked).map(c=>c.m.measurement_id);
+                    if(!choices.some(c=>c.check.checked&&c.m.period==='baseline')||!choices.some(c=>c.check.checked&&c.m.period==='after'))throw Error('Select comparable baseline and after measurements.');
+                    if(!/^[A-Z]{3}$/.test(currency.value)||!designs.length)throw Error('Enter one uppercase currency and at least one design.');
+                    const shares=sensitivity.value.split(',').map(x=>{if(!x.trim()||!Number.isFinite(Number(x))||Number(x)<0||Number(x)>100)throw Error('Enter valid comma-separated percentages.');return Number(x)/100;});
+                    draft={snapshot_sha256:inv.snapshot_sha256,measurement_ids,currency:currency.value,
+                      labor_hour_value:read(hourly),monthly_discount_rate:read(discount)/100,horizon_months:read(horizon),
+                      conversion_sensitivity:shares,designs:designs.map(d=>{
+                        if(!d.name.value.trim()||!d.phases.length)throw Error('Every design needs a name and explicit monthly phases.');
+                        return {label:d.name.value.trim(),cash_conversion_share:read(d.conversion)/100,initial_cash_cost:read(d.initial),
+                          phases:d.phases.map(p=>({start_month:read(p.start),end_month:read(p.end),monthly_cases:read(p.cases),
+                            retained_effort_effect_share:read(p.effect)/100,nonlabor_cash_change_per_case:read(p.nonlabor),
+                            recurring_fixed_cash_cost:read(p.fixed),one_time_cash_cost_at_phase_start:read(p.oneTime)}))};
+                      })};
+                    review.value=JSON.stringify(draft,null,2);run.disabled=false;
+                    status.textContent='Review the exact assumptions, then evaluate. No financial record or implementation state will change.';
+                  }catch(error){status.textContent=error.message;}
+                };
+                function table(headers,rows){
+                  const wrap=el('div');wrap.style.cssText='max-width:100%;overflow-x:auto';
+                  const t=el('table'),h=el('thead'),hr=el('tr'),b=el('tbody');
+                  headers.forEach(x=>{const th=el('th',x);th.scope='col';hr.append(th);});h.append(hr);
+                  for(const row of rows){const tr=el('tr');row.forEach(x=>tr.append(el('td',x??'Not within horizon')));b.append(tr);}
+                  t.append(h,b);wrap.append(t);return wrap;
+                }
+                function cashChart(d){
+                  const section=el('div');section.setAttribute('role','group');section.setAttribute('aria-label','Discounted cash balance by month for '+d.label);
+                  const values=d.months.map(m=>Number(m.cumulative_discounted_cash_flow));
+                  const scale=Math.max(1,...values.map(Math.abs));
+                  section.append(el('p','Discounted cumulative cash balance; zero is the center line. Exact values are in the monthly table.','muted'));
+                  for(const [i,v] of values.entries()){
+                    const row=el('div');row.style.cssText='display:grid;grid-template-columns:52px minmax(0,1fr);align-items:center;gap:8px;margin:3px 0';
+                    row.append(el('span','M'+i));
+                    const track=el('div');track.style.cssText='position:relative;height:12px;border:1px solid currentColor;border-radius:3px;opacity:.85';
+                    const zero=el('div');zero.style.cssText='position:absolute;left:50%;height:100%;border-left:1px solid currentColor';
+                    const bar=el('div');bar.style.cssText='position:absolute;height:100%;background:currentColor';
+                    const width=50*Math.abs(v)/scale;
+                    bar.style.left=(v<0?50-width:50)+'%';bar.style.width=width+'%';
+                    track.title=d.months[i].cumulative_discounted_cash_flow;track.setAttribute('aria-hidden','true');track.append(zero,bar);row.append(track);section.append(row);
+                  }
+                  return section;
+                }
+                function exportFile(value,type,name){
+                  const url=URL.createObjectURL(new Blob([value],{type})),a=el('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+                }
+                download.onclick=()=>{if(report&&active())exportFile(JSON.stringify(report,null,2),'application/json','owg-phased-investment.json');};
+                csv.onclick=()=>{
+                  if(!report||!active())return;
+                  const fields=['month','cases','released_hours','additional_hours','converted_positive_labor_value','unconverted_capacity_value',
+                    'additional_labor_cash_cost','nonlabor_cash_change','fixed_cash_cost','one_time_cash_cost','net_cash_flow','net_economic_value',
+                    'discounted_cash_flow','discounted_economic_value','cumulative_cash_flow','cumulative_discounted_cash_flow','cumulative_economic_value'];
+                  const quote=v=>'"'+String(v??'').replaceAll('"','""')+'"';
+                  const safeLabel=v=>/^[=+\-@\t\r\n]/.test(v)?"'"+v:v;
+                  const rows=[['design','currency',...fields],...report.designs.flatMap(d=>d.months.map(m=>[safeLabel(d.label),report.currency,...fields.map(k=>m[k])]))];
+                  exportFile(rows.map(r=>r.map(quote).join(',')).join('\r\n'),'text/csv','owg-phased-investment-months.csv');
+                };
+                run.onclick=async()=>{
+                  if(!draft)return;
+                  const n=++serial,body=draft;report=null;run.disabled=download.disabled=csv.disabled=true;resultHost.replaceChildren();
+                  status.textContent='Evaluating exact phased cash-flow scenarios…';
+                  try{
+                    const data=await post(path,body);
+                    if(!active()||n!==serial)return;
+                    if(data.snapshot_sha256!==inv.snapshot_sha256||data.idea_id!==idea.idea_id)throw Error('Unexpected measurement basis.');
+                    report=data;download.disabled=csv.disabled=false;
+                    const b=data.retained_effort_basis;
+                    resultHost.append(el('h5','Phased investment comparison'),
+                      el('p','Reported effort: '+b.baseline.minutes_per_case+' → '+b.after.minutes_per_case+
+                        ' minutes/case. '+data.selected_measurement_ids.length+' measurements included; '+data.excluded_measurement_ids.length+' excluded.'),
+                      el('p','Currency '+data.currency+' · first design is the explicit comparison baseline. Economic value includes released capacity; cash flow includes only declared cash conversion.','muted'),
+                      table(['Design','Cash NPV','Economic NPV','Peak cash funding','Released hours','Discounted cash sustained break-even month'],
+                        data.designs.map(d=>[d.label,d.cash_npv,d.economic_npv,d.peak_undiscounted_cash_funding_requirement,d.released_hours,
+                          d.discounted_cash_break_even.sustained_nonnegative_from_month])));
+                    for(const d of data.designs){
+                      const details=el('details');details.append(el('summary',d.label+' · monthly cash flow and sensitivity'));
+                      const s=d.cash_conversion_review;
+                      details.append(el('p','Cash NPV change vs first design: '+d.change_vs_first_design.cash_npv+
+                        ' · minimum conversion for nonnegative cash NPV: '+(s.minimum_cash_conversion_share_for_nonnegative_npv??'Not attainable')+
+                        ' (fraction). '+s.status.replaceAll('_',' ')+'.'),
+                        el('p','Unconverted released hours: '+d.unconverted_released_hours+'; additional hours: '+d.additional_hours+
+                          '. Initial investment and additional phase costs are included.'),
+                        table(['Cash conversion fraction','Cash NPV','Nonnegative'],s.sensitivity.map(x=>[x.cash_conversion_share,x.cash_npv,x.cash_npv_nonnegative?'Yes':'No'])),
+                        cashChart(d),table(['Month','Cases','Released hours','Extra hours','Cash flow','Economic value','Cumulative cash','Discounted cumulative cash'],
+                          d.months.map(m=>[m.month,m.cases,m.released_hours,m.additional_hours,m.net_cash_flow,m.net_economic_value,
+                            m.cumulative_cash_flow,m.cumulative_discounted_cash_flow])),
+                        el('p','First discounted cash crossing: '+(d.discounted_cash_break_even.first_nonnegative_month??'none')+
+                          '; sustained crossing within horizon: '+(d.discounted_cash_break_even.sustained_nonnegative_from_month??'none')+
+                          '; later reversal: '+String(d.discounted_cash_break_even.returns_below_zero_after_first_crossing)+'.','muted'));
+                      resultHost.append(details);
+                    }
+                    resultHost.append(el('p',data.interpretation,'muted'));status.textContent='Conditional business cases evaluated; no actual cash savings verified.';
+                    const stressHost=el('div');resultHost.append(stressHost);
+                    import('/investment-stress.js').then(m=>{if(active()&&n===serial&&stressHost.isConnected)m.mount(stressHost,{investment:body,post:payload=>post(path+'/stress',payload),snapshot:data.snapshot_sha256});}).catch(()=>{if(stressHost.isConnected)stressHost.textContent='Stress review unavailable; original investment report remains available.';});
+                  }catch(error){if(active()&&n===serial)status.textContent=error.message;}
+                  finally{if(active()&&n===serial)run.disabled=false;}
+                };
+                addDesign();invalidate();
+                investmentHost.replaceChildren(el('h5','Phased investment business cases'),
+                  el('p','Select exact before/after measurements. Enter every monthly phase and alternative explicitly. The retained effort difference is not causal and no quality/adoption assessment is inferred. Cash flow and economic capacity value are separate.','muted'),
+                  selectionHost,inputFields,designHost,add,prepare,field('Exact reviewed investment assumptions',review),run,download,csv,status,resultHost);
+              }catch(error){if(active())investmentHost.replaceChildren(el('p',error.message));}
+            };
+            parts.push(investmentLaunch,investmentHost);
+
+          }
           parts.push(el('p',r.interpretation,'muted'));host.replaceChildren(...parts);
         };
         addMeasure.onclick=async()=>{
@@ -1401,7 +2218,70 @@
         };
         const grid=el('div',null,'row');grid.style.alignItems='end';
         grid.append(field('Period',kind),field('From',start),field('To',end),field('Cases handled',cases),field('Minutes per case',minutes),field('Source',source),field('Reference',ref),addMeasure);
-        value.append(grid,measStatus,host);box.appendChild(value);
+        const effortPanel=el('details');effortPanel.append(el('summary','Derive effort from a retained event log'),
+          el('p','Use a numeric event attribute that records additive work effort. Never use elapsed case time. All cases starting during the selected UTC dates must finish during the period with the exact completion activity; missing or shared effort evidence blocks recording.','muted'));
+        const effortLog=select('owgRetainedEffortLog',[['','Choose retained log']]);
+        const loadLogs=button('Load local logs','secondary');
+        const notion=input('owgRetainedEffortType','text','case');notion.value='case';notion.maxLength=200;
+        const terminal=input('owgRetainedEffortCompletion','text','Exact stored activity');terminal.maxLength=200;
+        const effortActivity=input('owgRetainedEffortActivity','text','Exact stored effort activity');effortActivity.maxLength=200;
+        const attr=input('owgRetainedEffortAttribute','text','Exact event attribute');attr.maxLength=120;
+        const unit=select('owgRetainedEffortUnit',[['seconds','Seconds'],['minutes','Minutes'],['hours','Hours']]);
+        const confirm=input('owgRetainedEffortConsent','checkbox');
+        const effortStatus=el('div',null,'muted');effortStatus.setAttribute('role','status');
+        const effortPreview=button('Preview retained effort','secondary'),effortSave=button('Record reviewed measurement','secondary');
+        effortSave.disabled=true;
+        let effortSnapshot=null,effortTurn=0;
+        const currentEffort=()=>generation===detailGeneration&&effortPanel.isConnected;
+        const clearEffort=()=>{effortTurn++;effortSnapshot=null;effortSave.disabled=true;effortStatus.replaceChildren();};
+        for(const control of [kind,start,end,effortLog,notion,terminal,effortActivity,attr,unit]){
+          control.addEventListener('input',()=>{confirm.checked=false;clearEffort();});
+          control.addEventListener('change',()=>{confirm.checked=false;clearEffort();});
+        }
+        confirm.addEventListener('change',clearEffort);
+        loadLogs.onclick=async()=>{
+          clearEffort();const turn=effortTurn;loadLogs.disabled=true;
+          try{
+            const data=await (await api('/v1/event-logs')).json();
+            if(!currentEffort()||turn!==effortTurn)return;
+            effortLog.replaceChildren(el('option','Choose retained log'));effortLog.options[0].value='';
+            for(const log of data.logs||[]){const opt=el('option',log.name+' · '+log.events+' events');opt.value=log.log_id;effortLog.appendChild(opt);}
+            confirm.checked=false;
+          }catch(e){if(currentEffort()&&turn===effortTurn)effortStatus.textContent=e.message;}
+          finally{loadLogs.disabled=false;}
+        };
+        const effortSpec=()=>({expected_revision:idea.revision,log_id:effortLog.value,case_type:notion.value,
+          period:kind.value,start:start.value,end:end.value,completion_activity:terminal.value,
+          effort_activity:effortActivity.value,effort_attribute:attr.value,unit:unit.value,effort_semantics_confirmed:confirm.checked});
+        const effortBase='/v1/automation-pipeline/'+encodeURIComponent(idea.idea_id)+'/retained-effort';
+        effortPreview.onclick=async()=>{
+          clearEffort();const turn=effortTurn;const spec=effortSpec();
+          if(!spec.effort_semantics_confirmed){effortStatus.textContent='Confirm the attribute measures additive work effort.';return;}
+          effortPreview.disabled=true;effortStatus.textContent='Checking complete retained cohort…';
+          try{
+            const result=await post(effortBase+'/preview',spec);
+            if(!currentEffort()||turn!==effortTurn)return;
+            effortStatus.replaceChildren(el('p',result.counts.started_cases+' started cases; '+result.counts.complete_cases+' complete. '+result.counts.effort_events+' effort-event links.'),
+              el('p',Object.entries(result.counts).map(([key,count])=>key.replaceAll('_',' ')+': '+count).join(' · ')),
+              el('p',result.recordable?result.total_hours+' reported effort hours · '+result.minutes_per_case+' minutes/case':('Blocked: '+result.blockers.join(', '))),
+              el('p','Retained log revision '+result.log_revision+' · '+result.preview_sha256),el('p',result.interpretation));
+            if(result.recordable){effortSnapshot={spec,digest:result.preview_sha256};effortSave.disabled=false;}
+          }catch(e){if(currentEffort()&&turn===effortTurn)effortStatus.textContent=e.message;}
+          finally{effortPreview.disabled=false;}
+        };
+        effortSave.onclick=async()=>{
+          const snap=effortSnapshot;
+          if(!snap||!currentEffort()||JSON.stringify(effortSpec())!==JSON.stringify(snap.spec))return;
+          const turn=++effortTurn;effortSave.disabled=true;effortSnapshot=null;
+          try{const result=await post(effortBase+'/record',{...snap.spec,expected_preview:snap.digest});
+            if(currentEffort()){draw(result);if(turn===effortTurn)effortStatus.textContent='Retained effort measurement recorded. Preview again before another save.';}
+          }catch(e){if(currentEffort()&&turn===effortTurn)effortStatus.textContent=e.message;}
+        };
+        const effortFields=el('div',null,'row');effortFields.append(loadLogs,field('Retained log',effortLog),field('Case type',notion),
+          field('Final completion activity',terminal),field('Effort-bearing activity',effortActivity),field('Numeric event attribute',attr),field('Effort unit',unit));
+        effortPanel.append(effortFields,el('p','Uses the Period, From and To controls above.'),
+          field('I confirm the selected attribute measures additive effort, not elapsed or waiting time',confirm),effortPreview,effortSave,effortStatus);
+        value.append(grid,measStatus,effortPanel,host);box.appendChild(value);
         api('/v1/automation-pipeline/'+encodeURIComponent(idea.idea_id)+'/realized-value').then(r=>r.json()).then(r=>{if(generation===detailGeneration)draw(r);}).catch(e=>{measStatus.textContent=e.message;});
       }
       // These selections are navigation hints only, never an authorization or a source read.
@@ -1417,9 +2297,49 @@
           const stages=el('ol');
           if(data.dataset_origins?.length){
             data.dataset_origins.forEach(item=>{
-              const labels={current:'source data unchanged',source_advanced:'source data changed since snapshot',unavailable:'snapshot unavailable',check_failed:'source could not be checked',reference_mismatch:'snapshot metadata no longer matches its reference',not_checked_work_budget:'source not checked: fingerprint work budget exceeded'};
+              const labels={current:'source data unchanged',source_advanced:'source data changed since snapshot',unavailable:'snapshot unavailable',check_failed:'source could not be checked',reference_mismatch:'snapshot metadata no longer matches its reference',not_checked_work_budget:'source not checked: fingerprint work budget exceeded',projection_changed:'effective discovery input changed',projection_not_checked:'effective discovery input not checked'};
               stages.appendChild(el('li','Dataset and cohort → process: '+(labels[item.status]||'unknown status')+
                 (item.source_content_sha256?' · source SHA-256 '+item.source_content_sha256+' · selection SHA-256 '+item.selection_sha256:'')+'. User-selected reference; derivation and business rules are not independently verified.'));
+              const pinnedProcess=data.process_status?.process_reference;
+              if(item.effective_input){
+                const line=el('li','Effective discovery input: '+item.effective_input.cases+' cases · '+item.effective_input.events+' case-event rows · '+String(item.effective_input_status||'unknown')+'.');
+                stages.appendChild(line);
+              }
+              if(pinnedProcess&&/^urn:openworkgraph:local-log-discovery:[a-f0-9]{64}$/.test(item.reference||'')&&/^log_[a-f0-9]{16}$/.test(item.log_id||'')){
+                const line=el('li','Reopen the original saved process selection. ');
+                const openSelection=button('Inspect exact discovery cohort','secondary');
+                openSelection.onclick=async()=>{
+                  if(generation!==detailGeneration)return;
+                  openSelection.disabled=true;
+                  try{
+                    if(typeof window.owgEventLogWorkspace?.openDiscoverySelection!=='function')throw Error('Event-log workspace unavailable.');
+                    await window.owgEventLogWorkspace.openDiscoverySelection({...pinnedProcess,reference:item.reference,log_id:item.log_id});
+                  }catch(error){if(generation===detailGeneration)line.appendChild(el('p',String(error.message||error),'muted'));}
+                  finally{openSelection.disabled=false;}
+                };
+                line.appendChild(openSelection);stages.appendChild(line);
+              }
+              const observed=minimizedObservedOrigin(item);
+              if(observed){
+                const line=el('li','Original observed execution snapshot · manifest '+(observed.retained_manifest_status==='matches'?'matches':'unavailable or changed')+'. Original history not rechecked. No business outcome verified.');
+                if(observed.retained_manifest_status==='matches'&&/^log_[a-f0-9]{16}$/.test(item.log_id||'')){
+                  const openOriginal=button('Open exact observed execution log','secondary');
+                  openOriginal.onclick=async()=>{
+                    if(generation!==detailGeneration)return;
+                    openOriginal.disabled=true;
+                    try{
+                      if(typeof window.owgEventLogWorkspace?.openSaved!=='function')throw Error('Local event-log workspace unavailable.');
+                      await window.owgEventLogWorkspace.openSaved(item.log_id);
+                      if(generation!==detailGeneration)return;
+                      document.querySelector('[role=tab][data-tab=evidence]')?.click();
+                      document.getElementById('owgEventLogCard')?.scrollIntoView({block:'start'});
+                    }catch(error){if(generation===detailGeneration)line.appendChild(el('p',String(error.message||error),'muted'));}
+                    finally{openOriginal.disabled=false;}
+                  };
+                  line.appendChild(openOriginal);
+                }
+                stages.appendChild(line);
+              }
             });
           }else stages.appendChild(el('li',data.dataset_origin_check_available===false?'Dataset and cohort → process: source references could not be checked.':'Dataset and cohort → process: origin is not linked.'));
           const process=data.process_status,ref=process.process_reference;
@@ -1679,7 +2599,7 @@
             review.appendChild(el('div','Handoff review: '+packet.readiness.blockers.length+' outstanding checks. This is not permission to execute an agent.'));
             const issues=el('ul');
             const names={no_exact_saved_process:'Exact saved process missing',process_not_current:'Process revision changed or unavailable',
-              dataset_origin_not_linked:'Source dataset/cohort not linked',dataset_origin_not_current:'Source dataset/cohort changed or unavailable',
+              dataset_origin_not_linked:'Source dataset/cohort not linked',dataset_origin_not_current:'Source dataset/cohort changed or unavailable',effective_discovery_input_not_current:'Effective discovery input changed or not checked',
               dataset_origin_list_truncated:'Source dataset/cohort checks truncated to 64',reported_specification_list_truncated:'Reported specification checks truncated to 64',
               idea_not_approved:'Human opportunity approval missing',project_uses_historical_idea_revision:'Project based on historical idea revision',
               no_imported_report:'No imported run report',reported_specification_unverified:'Reported specification unavailable or mismatched',
@@ -1705,6 +2625,7 @@
               process_not_current:'Only the pinned revision may be opened. If unavailable, return to the catalog; a newer design cannot be substituted.',
               dataset_origin_not_linked:'Return to the originating event-log workspace, confirm opt-in and source/cohort selection, then create a newly linked design and opportunity.',
               dataset_origin_not_current:'Recheck consent, retention, dataset availability and completeness in the originating workspace; do not assume the saved snapshot is current.',
+              effective_discovery_input_not_current:'Reopen the exact discovery selection and review changed activity mappings, hidden activities or cohort membership before relying on the saved design.',
               dataset_origin_list_truncated:'Only 64 source/cohort checks are included. Inspect the original workspace; this summary cannot certify full coverage.',
               reported_specification_list_truncated:'Only 64 reported specifications are summarized. Review the full report-link list before drawing conclusions.',
               project_uses_historical_idea_revision:'This export is historical. A new reviewed idea revision requires its own explicitly requested project.',
@@ -2100,7 +3021,36 @@
           }catch(e){if(generation===detailGeneration)message.textContent=e.message;}
           finally{download.disabled=!['approved','implemented'].includes(idea.state);}
         };
-        projects.append(download,message,exports);
+        const archiveFile=input('owgPipelineArchiveReviewFile','file');
+        archiveFile.accept='.zip,application/zip';
+        const archiveReview=button('Verify original project ZIP','secondary');
+        const archiveStatus=el('div');archiveStatus.setAttribute('role','status');
+        let archiveVersion=0;
+        archiveFile.onchange=()=>{archiveVersion++;archiveStatus.replaceChildren();};
+        archiveReview.onclick=async()=>{
+          const file=archiveFile.files?.[0],version=++archiveVersion;
+          if(!file||!file.size||file.size>16*1024*1024){
+            archiveStatus.textContent='Choose the original project ZIP of at most 16 MiB.';return;
+          }
+          archiveReview.disabled=true;
+          try{
+            const result=await (await api('/v1/automation-pipeline/'+encodeURIComponent(idea.idea_id)+'/project-archive-review',{
+              method:'POST',headers:{'Content-Type':'application/zip'},body:file})).json();
+            if(generation!==detailGeneration||version!==archiveVersion)return;
+            archiveStatus.replaceChildren(
+              el('p','Exact retained project ZIP matches · '+result.exported_at),
+              el('p',result.generated_file_inventory_status==='complete_generated_file_inventory_matches'?
+                result.verified_generated_file_count+' generated files match the complete release inventory.':
+                'Historical ZIP without a generated-file manifest; original archive digest matches.'),
+              el('p','Idea revision '+result.idea_revision_at_export+' (current '+result.current_idea_revision+
+                ') · saved design '+result.process_reference_status.replaceAll('_',' ')+'.'),
+              el('p','No extraction, execution, remote deployment or business outcome was verified.','muted'));
+          }catch(e){if(generation===detailGeneration&&version===archiveVersion)archiveStatus.textContent=e.message;}
+          finally{archiveReview.disabled=false;if(version===archiveVersion)archiveFile.value='';}
+        };
+        projects.append(download,message,exports,el('h5','Verify a previous project export'),
+          el('p','Select the unchanged original ZIP. OWG compares the retained archive hash and complete generated-file inventory without extracting or running its contents.','muted'),
+          field('Original tracked project ZIP',archiveFile),archiveReview,archiveStatus);
         const reviewReports=button('Review imported run reports','secondary');reviewReports.id='owgPipelineReviewReports';
         const reports=el('div');reports.id='owgPipelineReportLinks';let reportVersion=0;
         const renderReports=async()=>{
@@ -2161,6 +3111,34 @@
             const confirmed=input('owgPipelineSourceConsent','checkbox');const consentText=el('label');consentText.append(confirmed,document.createTextNode(' Read this exact observed record and download the minimized source-check document. Existing provider opt-ins still apply.'));
             const run=button('Read source and download check','secondary');run.id='owgPipelineSourceExport';run.disabled=true;
             const note=el('div',null,'muted');note.setAttribute('role','status');const history=el('div');
+            const reviewFile=input('owgPipelineSourceReviewFile','file');reviewFile.accept='.json,application/json';
+            const reviewButton=button('Reconcile original downloaded check','secondary');
+            const reviewResult=el('div');reviewResult.setAttribute('role','status');
+            let reviewVersion=0;
+            reviewFile.onchange=()=>{reviewVersion++;reviewResult.replaceChildren();};
+            reviewButton.onclick=async()=>{
+              const file=reviewFile.files?.[0],path=base(),version=++reviewVersion;
+              if(!file||!file.size||file.size>65536){reviewResult.textContent='Choose the original JSON download of at most 64 KiB.';return;}
+              if(!selected.value){reviewResult.textContent='Choose the original exported project first.';return;}
+              reviewButton.disabled=true;
+              try{
+                const response=await api(path+'/source-check-review',{method:'POST',
+                  headers:{'Content-Type':'application/json'},body:file});
+                const value=await response.json();
+                if(generation!==detailGeneration||view!==sourceView||version!==reviewVersion)return;
+                reviewResult.replaceChildren(
+                  el('p','Exact retained export bytes match · exported '+value.exported_at),
+                  el('p','Historical source operation: '+(value.historical_source_operation_reported_verified?'reported verified':'not established')+
+                    ' · '+(value.historical_source_availability||'unknown')),
+                  el('p','Saved design: '+value.current_process_reference_status.replaceAll('_',' ')+
+                    (value.latest_process_revision!==null?' · latest revision '+value.latest_process_revision:'')),
+                  el('p','Historical expectation: '+value.process_expectation_status.replaceAll('_',' ')+
+                    ' · Run association: '+value.run_attribution_status.replaceAll('_',' ')),
+                  el('p','Idea revision at export '+value.idea_revision_at_export+'; current '+value.current_idea_revision+
+                    '. No fresh source read, agent causality or business outcome verified.','muted'));
+              }catch(e){if(generation===detailGeneration&&view===sourceView&&version===reviewVersion)reviewResult.textContent=e.message;}
+              finally{reviewButton.disabled=false;if(version===reviewVersion)reviewFile.value='';}
+            };
             let entries=[],formVersion=0,optionsVersion=0,pending=false;
             const ready=()=>{run.disabled=pending||!entries.length||!confirmed.checked||!/^owg:r:[0-9a-f]{32}$/.test(sourceRef.value.trim());confirmed.disabled=pending||!entries.length;};
             const invalidate=()=>{formVersion++;confirmed.checked=false;ready();};
@@ -2186,7 +3164,7 @@
               }
               ready();
             };
-            selected.onchange=()=>{sourceRef.value='';loadOptions().catch(e=>{if(generation===detailGeneration)note.textContent=e.message;});};
+            selected.onchange=()=>{sourceRef.value='';reviewVersion++;reviewFile.value='';reviewResult.replaceChildren();loadOptions().catch(e=>{if(generation===detailGeneration)note.textContent=e.message;});};
             run.onclick=async()=>{
               if(run.disabled)return;
               const entry=entries[Number(expectation.value)],path=base(),version=formVersion;
@@ -2205,7 +3183,13 @@
               finally{pending=false;ready();}
             };
             checkHost.replaceChildren(el('h4','Selected source-state check'),el('div','This performs an explicitly authorized read through existing source adapters. The receipt is downloaded only; OWG retains a checksum, not the receipt or a verified-state value.','muted'),
-              field('Exported project for source check',selected),field('Confirmed source-state expectation',expectation),field('Reported run (only runs that reported this project\'s exact specification, from linked reports)',runChoice),field('Observed record reference (owg:r:…)',sourceRef),consentText,run,note,history);
+              field('Exported project for source check',selected),field('Confirmed source-state expectation',expectation),field('Reported run (only runs that reported this project\'s exact specification, from linked reports)',runChoice),field('Observed record reference (owg:r:…)',sourceRef),consentText,run,note,history,
+              el('h5','Review a previous download'),el('p','Select the unchanged original file to compare its bytes with the retained export hash. This local review does not retain the file or contact a provider.','muted'),
+              field('Original source-check JSON file',reviewFile),reviewButton,reviewResult);
+            const cohortHost=el('div');checkHost.appendChild(cohortHost);
+            import('/project-source-cohort.js').then(m=>{if(generation===detailGeneration&&view===sourceView)m.mountProjectSourceCohort(cohortHost,
+              {api,base,revision:idea.revision,expectations:()=>entries,isCurrent:()=>generation===detailGeneration&&view===sourceView,projectSelect:selected});})
+              .catch(()=>{cohortHost.textContent='Source-check cohort review unavailable.';});
             await loadOptions();
           }catch(e){if(generation===detailGeneration&&view===sourceView)status.textContent=e.message;}
         };
@@ -2400,16 +3384,33 @@
     search.oninput=()=>{clearCumulative('Search changed; review pages again.');render();};
     quadrant.onchange=()=>{clearCumulative('Priority filter changed; review pages again.');render();};
     sort.onchange=()=>{clearCumulative('Sort changed; review pages again.');render();};
-    reset.onclick=()=>{search.value='';quadrant.value='';sort.value='priority';filter.value='';refresh().catch(e=>{status.textContent=e.message;});};
-    reload.onclick=()=>refresh().then(current=>{if(current)status.textContent='Opportunities refreshed.';}).catch(e=>{status.textContent=e.message;});
+    for(const control of Object.values(planning))control.onchange=render;
+    reset.onclick=()=>{search.value='';quadrant.value='';sort.value='priority';filter.value='';
+      for(const control of Object.values(planning))control.value='';
+      refresh().catch(e=>{status.textContent=e.message;});};
+    reload.onclick=()=>{
+      status.textContent='Refreshing opportunities…';
+      refresh().then(current=>{if(current)status.textContent='Opportunities refreshed.';}).catch(e=>{status.textContent=e.message;});
+    };
     filter.onchange=()=>refresh().catch(e=>{status.textContent=e.message;});
+    function saveBlob(blob,name){
+      const url=URL.createObjectURL(blob);const link=el('a');link.href=url;link.download=name;
+      document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }
+    function saveShortlist(format){
+      if(!currentView||currentView.scope.state!==(filter.value||null)||!currentView.ideas.length)return;
+      const record=shortlistRecord(currentView.ideas,currentView.scope,currentView.total,new Date().toISOString());
+      const json=format==='json';
+      saveBlob(new Blob([json?JSON.stringify(record,null,2):shortlistCsv(record)],{type:json?'application/json':'text/csv'}),'automation-shortlist.'+format);
+    }
+    shortlistLink.onclick=()=>saveShortlist('csv');shortlistJson.onclick=()=>saveShortlist('json');
     exportLink.onclick=async()=>{try{
       const blob=await (await api('/v1/automation-pipeline/export.csv'+(filter.value?'?state='+encodeURIComponent(filter.value):''))).blob();
-      const url=URL.createObjectURL(blob);const link=el('a');link.href=url;link.download='automation-pipeline.csv';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      saveBlob(blob,'automation-pipeline.csv');
     }catch(e){status.textContent=e.message;}};
     refresh().catch(e=>{status.textContent=e.message;});
   }
 
-  window.__owgPipelineModel={assessmentBody,portfolioView,comparisonRows,handoffReviewPacket,handoffDependencyReview,compareHandoffReviewPackets,compareRecordedProjects,compareProjectHandoffReadiness,portfolioHandoffRow,combinedPortfolioHandoffReview,portfolioReviewTriage,handoffInspectionWorklist,handoffInspectionSnapshotDigest,restoreHandoffInspectionKeys,pilotDispositionWorklist};
+  window.__owgPipelineModel={assessmentBody,portfolioView,shortlistRecord,shortlistCsv,comparisonRows,handoffReviewPacket,handoffDependencyReview,compareHandoffReviewPackets,compareRecordedProjects,compareProjectHandoffReadiness,portfolioHandoffRow,combinedPortfolioHandoffReview,portfolioReviewTriage,handoffInspectionWorklist,handoffInspectionSnapshotDigest,restoreHandoffInspectionKeys,pilotDispositionWorklist};
   if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('DOMContentLoaded',build);
 })();

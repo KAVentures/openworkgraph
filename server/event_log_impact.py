@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Valida
 
 from . import event_log_cohorts as cohorts
 from . import event_log_workspace as workspace
+from . import event_log_impact_time_profile as time_profile
 
 MIN_CASES = 10                 # per period and cohort before an estimate is shown
 MAX_SAMPLE = 5000              # cases per cell used for the bootstrap (seeded sample; counts stay exact)
@@ -41,6 +42,14 @@ UNITS = {"cycle_time": "seconds", "rework": "share of cases", "sla_breach": "sha
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class TimeProfileSpec(_Strict):
+    bin_days: StrictInt = Field(ge=1,le=90)
+    baseline_bins: StrictInt = Field(ge=1,le=12)
+    follow_up_bins: StrictInt = Field(ge=1,le=12)
+    reference_bin: StrictInt = Field(default=-1,ge=-12,le=-1)
+    minimum_cases: StrictInt = Field(default=10,ge=1,le=10000)
 
 
 class ImpactSpec(_Strict):
@@ -56,6 +65,7 @@ class ImpactSpec(_Strict):
     case_type: Annotated[str, Field(min_length=1, max_length=200)] | None = None
     rounds: StrictInt = Field(default=400, ge=100, le=2000)
     seed: StrictInt = Field(default=20261101, ge=0, le=2 ** 31)
+    time_profile: TimeProfileSpec | None = None
 
     @field_validator("intervention_at")
     @classmethod
@@ -86,6 +96,18 @@ def parse(spec: Any) -> ImpactSpec:
         raise workspace.EventLogWorkspaceError("sla_seconds applies only to sla_breach")
     if parsed.control is not None and parsed.treated is None:
         raise workspace.EventLogWorkspaceError("a control cohort needs a treated cohort")
+    profile=parsed.time_profile
+    if profile is not None:
+        if profile.reference_bin < -profile.baseline_bins:
+            raise workspace.EventLogWorkspaceError("time profile reference must be a selected baseline bin")
+        if parsed.window_days is not None and max(profile.baseline_bins,profile.follow_up_bins)*profile.bin_days>parsed.window_days:
+            raise workspace.EventLogWorkspaceError("time profile bins must fit inside the selected main window")
+        try:
+            at=datetime.fromisoformat(parsed.intervention_at.replace("Z","+00:00"))
+            at-timedelta(days=profile.baseline_bins*profile.bin_days)
+            at+timedelta(days=profile.follow_up_bins*profile.bin_days)
+        except OverflowError:
+            raise workspace.EventLogWorkspaceError("time profile dates exceed the supported range") from None
     for cohort in (parsed.treated, parsed.control):
         if cohort is not None:
             cohorts.parse_cohort(cohort)
@@ -179,29 +201,109 @@ def _members(conn, cohort: dict[str, Any] | None, log_id: str) -> set[str] | Non
     return {r[0] for r in conn.execute("SELECT DISTINCT case_id FROM impact_cohort").fetchall()}
 
 
+def _case_period(started, ended, at, start, end, recent_from, exclude_spanning):
+    if (start is not None and started < start) or (end is not None and started >= end):
+        return "outside_window", False
+    if started >= at:
+        if recent_from is not None and started >= recent_from:
+            return "recent_possibly_running", False
+        return "follow_up", False
+    spanning = ended >= at
+    return ("spanning_intervention" if spanning and exclude_spanning else "baseline"), spanning
+
+
 def _split(rows, at: datetime, start: datetime | None, end: datetime | None, recent_from: datetime | None,
            exclude_spanning: bool = False):
     """Values per period by case start, and counts of partly exposed and left-out cases."""
     before, after = [], []
-    left = {"outside_window": 0, "recent_possibly_running": 0, "spanning_intervention": 0}
-    spanning = 0
+    left = {"outside_window": 0, "recent_possibly_running": 0, "spanning_intervention": 0,
+            "baseline_partly_after_intervention": 0}
     for _, started, ended, value in rows:
-        if (start is not None and started < start) or (end is not None and started >= end):
-            left["outside_window"] += 1
-        elif started >= at:
-            if recent_from is not None and started >= recent_from:
-                left["recent_possibly_running"] += 1
-            else:
-                after.append(value)
-        elif ended >= at:
-            spanning += 1
-            if exclude_spanning:
-                left["spanning_intervention"] += 1
-            else:
-                before.append(value)
-        else:
+        period, spanning = _case_period(started, ended, at, start, end, recent_from, exclude_spanning)
+        left["baseline_partly_after_intervention"] += spanning
+        if period == "baseline":
             before.append(value)
-    return before, after, {**left, "baseline_partly_after_intervention": spanning}
+        elif period == "follow_up":
+            after.append(value)
+        else:
+            left[period] += 1
+    return before, after, left
+
+
+def _population(conn, log_id, parsed, at, window, *, max_cases=None):
+    _case_values(conn, parsed)
+    if max_cases is not None and conn.execute("SELECT count(*) FROM impact_cases").fetchone()[0]>max_cases:
+        raise workspace.EventLogWorkspaceError("case mix review exceeds the bounded projected case population")
+    rows = conn.execute("SELECT case_id, started, ended, value FROM impact_cases ORDER BY case_id").fetchall()
+    if not rows:
+        raise workspace.EventLogWorkspaceError("the log has no cases to compare")
+    first, last = min(row[1] for row in rows), max(row[2] for row in rows)
+    if not first < at <= last:
+        raise workspace.EventLogWorkspaceError("the intervention date must fall inside the log's time span")
+    recent = last - timedelta(days=parsed.exclude_recent_days) if parsed.exclude_recent_days else None
+    start, end = (at - window, at + window) if window else (None, None)
+    treated, control = _members(conn, parsed.treated, log_id), _members(conn, parsed.control, log_id)
+    if treated is None:
+        groups = {"all": rows}
+    else:
+        if control is None:
+            control = {row[0] for row in rows} - treated
+        if treated & control:
+            raise workspace.EventLogWorkspaceError("treated and control cohorts must not share cases")
+        groups = {"treated": [row for row in rows if row[0] in treated],
+                  "control": [row for row in rows if row[0] in control]}
+    return groups, first, start, end, recent, last, len(rows)
+
+
+def cases(log_id: str, request: Any) -> dict[str, Any]:
+    from .event_log_cases import _integer, _spec, _text
+    request = _spec(request, {"analysis", "group", "period", "after", "limit", "relative_bin", "expected_profile_sha256"})
+    parsed = parse(request.get("analysis"))
+    group, period = request.get("group"), request.get("period")
+    if group not in ("all", "treated", "control") or period not in ("baseline", "follow_up"):
+        raise workspace.EventLogWorkspaceError("choose an impact group and period")
+    if (parsed.treated is None) != (group == "all"):
+        raise workspace.EventLogWorkspaceError("group does not match the analysis")
+    index=request.get("relative_bin")
+    pin=request.get("expected_profile_sha256")
+    if index is not None:
+        profile=parsed.time_profile
+        if (type(index) is not int or profile is None or
+                not -profile.baseline_bins<=index<profile.follow_up_bins or
+                period!=("baseline" if index<0 else "follow_up")):
+            raise workspace.EventLogWorkspaceError("choose a reviewed time profile bin and period")
+        if not isinstance(pin,str) or len(pin)!=64 or any(c not in "0123456789abcdef" for c in pin):
+            raise workspace.EventLogWorkspaceError("time profile evidence requires its exact review digest")
+    elif pin is not None or "relative_bin" in request:
+        raise workspace.EventLogWorkspaceError("select a time profile bin with its digest")
+    after = _text(request["after"]) if request.get("after") is not None else None
+    limit = _integer(request.get("limit", 30), 100)
+    at = datetime.fromisoformat(parsed.intervention_at.replace("Z", "+00:00")).replace(tzinfo=None)
+    window = timedelta(days=parsed.window_days) if parsed.window_days else None
+
+    def run(conn):
+        groups, first, start, end, recent, last, population_count = _population(conn, log_id, parsed, at, window)
+        members=groups[group]
+        if index is not None:
+            report,inventory=time_profile.build(log_id,groups,at,start,end,recent,parsed,first,last,_case_period,population_count)
+            if report["profile_sha256"]!=pin:
+                raise workspace.EventLogWorkspaceError("time profile evidence changed; rerun impact analysis")
+            members=inventory[group][index]
+        total, page = 0, []
+        for row in members:
+            key, started, ended, _ = row
+            bucket, _ = _case_period(started, ended, at, start, end, recent, parsed.exclude_spanning)
+            if bucket != period:
+                continue
+            total += 1
+            if len(page) <= limit and (after is None or key > after):
+                page.append(row)
+        return {**({"relative_bin":index,"profile_sha256":pin} if index is not None else {}),
+                "selected_cases": total, "unit": UNITS[parsed.metric],
+                "cases": [{"case_id": key, "value": value, "started_at": started.isoformat() + "Z",
+                           "ended_at": ended.isoformat() + "Z"} for key, started, ended, value in page[:limit]],
+                "next_after": page[limit - 1][0] if len(page) > limit else None}
+    return workspace._query(log_id, parsed.case_type, run)
 
 
 def analyze(log_id: str, spec: Any) -> dict[str, Any]:
@@ -210,28 +312,13 @@ def analyze(log_id: str, spec: Any) -> dict[str, Any]:
     window = timedelta(days=parsed.window_days) if parsed.window_days else None
 
     def run(conn):
-        _case_values(conn, parsed)
-        rows = conn.execute("SELECT case_id, started, ended, value FROM impact_cases ORDER BY case_id").fetchall()
-        if not rows:
-            raise workspace.EventLogWorkspaceError("the log has no cases to compare")
-        first, last = min(r[1] for r in rows), max(r[2] for r in rows)
-        if not first < at <= last:
-            raise workspace.EventLogWorkspaceError("the intervention date must fall inside the log's time span")
-        recent_from = last - timedelta(days=parsed.exclude_recent_days) if parsed.exclude_recent_days else None
-        start, end = (at - window, at + window) if window else (None, None)
-        treated, control = _members(conn, parsed.treated, log_id), _members(conn, parsed.control, log_id)
-        if treated is not None and control is None:
-            control = {r[0] for r in rows} - treated
-        if treated is not None and treated & control:
-            raise workspace.EventLogWorkspaceError("treated and control cohorts must not share cases")
-        groups = {"all": rows} if treated is None else {
-            "treated": [r for r in rows if r[0] in treated], "control": [r for r in rows if r[0] in control]}
+        groups, first, start, end, recent_from, last, population_count = _population(conn, log_id, parsed, at, window)
         periods, excluded = {}, {}
         for name, members in groups.items():
             before, after, left = _split(members, at, start, end, recent_from, parsed.exclude_spanning)
             periods[name] = (before, after)
             excluded[name] = left
-        main = "all" if treated is None else "treated"
+        main = "all" if parsed.treated is None else "treated"
         before, after = periods[main]
         result: dict[str, Any] = {
             "metric": parsed.metric, "unit": UNITS[parsed.metric],
@@ -246,7 +333,7 @@ def analyze(log_id: str, spec: Any) -> dict[str, Any]:
                        for name, (b, a) in periods.items()},
             "change": _change(before, after, parsed.rounds, parsed.seed),
         }
-        if treated is not None:
+        if parsed.treated is not None:
             cb, ca = periods["control"]
             result["control_adjusted"] = _did({"treated_before": before, "treated_after": after,
                                                "control_before": cb, "control_after": ca}, parsed.rounds, parsed.seed)
@@ -266,6 +353,8 @@ def analyze(log_id: str, spec: Any) -> dict[str, Any]:
         else:
             placebo = {"estimated": False, "reason": "no baseline cases"}
         result["placebo"] = placebo
+        if parsed.time_profile is not None:
+            result["time_profile"]=time_profile.build(log_id,groups,at,start,end,recent_from,parsed,first,last,_case_period,population_count)[0]
         change = result["change"]
         result["reading"] = _reading(parsed, change, result.get("control_adjusted"), placebo)
         result.update({

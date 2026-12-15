@@ -77,6 +77,172 @@ def test_feed_appends_new_settled_files_once(tmp_path):
     assert (folder / "orders-0303.csv").exists(), "files in the folder are never removed"
 
 
+def test_preview_compares_content_and_leaves_feed_history_untouched(tmp_path, monkeypatch):
+    log = _log()
+    folder = tmp_path / "exports"
+    folder.mkdir()
+    feed_id = feeds.create(log, {"folder": str(folder), "pattern": "orders-*.csv",
+                                 "confirm_folder_reads": True})["feed_id"]
+    earlier = _drop(folder, "orders-earlier.csv", HEADER + "o2;Create;04/03/2024 10:00\n")
+    _drop(folder, "orders-failed.csv", "Wrong;Header\n1;2\n")
+    run = feeds.run(feed_id)
+    assert (run["files_appended"], run["files_failed"]) == (1, 1)
+    earlier.rename(folder / "orders-renamed.csv")
+    row = HEADER + "o3;Create;05/03/2024 10:00\n"
+    _drop(folder, "orders-new.csv", row, age=300)
+    _drop(folder, "orders-copy.csv", row, age=200)
+    _drop(folder, "orders-current.csv", row, age=2)
+    _drop(folder, "unmatched.csv", row)
+    (folder / "orders-dir.csv").mkdir()
+    history = feeds.feeds(log)
+    summary = workspace.summary(log)
+
+    def forbid(*args, **kwargs):
+        pytest.fail("the preview must not stage or append content")
+
+    monkeypatch.setattr(feeds, "_snapshot", forbid)
+    monkeypatch.setattr(workspace, "append_log", forbid)
+    review = feeds.preview(feed_id)
+    assert {file["name"]: file["state"] for file in review["files"]} == {
+        "orders-renamed.csv": "already_appended",
+        "orders-failed.csv": "previously_failed",
+        "orders-new.csv": "new_content",
+        "orders-copy.csv": "repeated_content",
+        "orders-current.csv": "settling",
+    }
+    assert review["counts"]["new_content"] == 1 and not review["more_files"]
+    assert all(("sha256" in file) == (file["state"] == "new_content") for file in review["files"])
+    assert feeds.feeds(log) == history and workspace.summary(log) == summary
+
+
+def test_append_one_pins_the_selected_name_and_content(tmp_path):
+    log = _log()
+    folder = tmp_path / "exports"
+    folder.mkdir()
+    feed_id = feeds.create(log, {"folder": str(folder), "confirm_folder_reads": True})["feed_id"]
+    first = HEADER + "o2;Create;04/03/2024 10:00\n"
+    second = HEADER + "o3;Ship;05/03/2024 10:00\n"
+    _drop(folder, "other.csv", first, age=600)
+    chosen = _drop(folder, "chosen.csv", second, age=300)
+    reviewed = next(row for row in feeds.preview(feed_id)["files"] if row["name"] == chosen.name)
+    spec = {"name": reviewed["name"], "sha256": reviewed["sha256"]}
+    _drop(folder, chosen.name, second.replace("Ship", "Edit"), age=300)
+    result = feeds.append_one(feed_id, spec)
+    assert result["selected_changed"] and result["files"] == []
+    assert workspace.summary(log)["events"] == 2
+    assert feeds.feeds(log)["feeds"][0]["recent_files"] == []
+
+    _drop(folder, chosen.name, second, age=300)
+    result = feeds.append_one(feed_id, spec)
+    assert result["files_appended"] == 1 and not result["selected_changed"]
+    assert result["files"][0]["name"] == chosen.name
+    assert workspace.summary(log)["events"] == 3
+    assert feeds.append_one(feed_id, spec)["files_already_appended"] == 1
+    assert next(row for row in feeds.preview(feed_id)["files"] if row["name"] == "other.csv")["state"] == "new_content"
+    assert workspace.summary(log)["events"] == 3
+
+
+def test_mapping_review_ignores_feed_batches_and_preserves_history_and_schedule(tmp_path):
+    log = _log()
+    folder = tmp_path / "exports"
+    folder.mkdir()
+    feed_id = feeds.create(log, {"folder": str(folder), "confirm_folder_reads": True})["feed_id"]
+    schedule = scheduler.create("event_log_folder_feed", feed_id, interval_minutes=60, confirm_scheduled_runs=True)
+    initial = feeds.review_mapping(feed_id)
+    assert initial["mapping_revision"] == 0 and initial["source_batch"] == 0 and not initial["changed"]
+    _drop(folder, "first.csv", HEADER + "o2;Create;03/03/2024 10:00\n", age=600)
+    _drop(folder, "second.csv", HEADER + "o3;Create;04/03/2024 10:00\n", age=2)
+    new_mapping = {"case_column": "case", "activity_column": "activity", "timestamp_column": "time"}
+    workspace.append_log(log, BytesIO(b"case,activity,time\nm,Manual,2024-03-04T00:00:00Z\n"),
+                         source_format="csv", mapping=new_mapping)
+    assert feeds.run(feed_id)["files_appended"] == 1
+    plan = feeds.review_mapping(feed_id)
+    assert plan["changed"] and plan["source_batch"] == 1
+    assert plan["proposed_mapping"]["case_column"] == "case"
+    assert plan["current_mapping"]["delimiter"] == ";"
+    expected = {key: plan[key] for key in ("mapping_revision", "mapping_sha256")}
+    with pytest.raises(workspace.EventLogWorkspaceError, match="review the mapping again"):
+        feeds.apply_mapping(feed_id, {**expected, "mapping_sha256": initial["mapping_sha256"]})
+    records = feeds.feeds(log)["feeds"][0]["recent_files"]
+    applied = feeds.apply_mapping(feed_id, expected)
+    assert applied == {"feed_id": feed_id, "mapping_revision": 1, "changed": True}
+    assert feeds.feeds(log)["feeds"][0]["recent_files"] == records
+    assert scheduler.status()["schedules"][0]["schedule_id"] == schedule["schedule_id"]
+    assert scheduler.status()["schedules"][0]["enabled"]
+    with pytest.raises(workspace.EventLogWorkspaceError, match="review the mapping again"):
+        feeds.apply_mapping(feed_id, expected)
+    _drop(folder, "fresh.csv", "case,activity,time\nn,New,2024-03-05T00:00:00Z\n", age=300)
+    assert feeds.run_scheduled(feed_id)[0].startswith("partial:files_not_ready")
+    assert workspace.summary(log)["events"] == 5
+
+
+def test_mapping_review_refuses_to_strip_source_identity_settings(tmp_path):
+    log = _log()
+    folder = tmp_path / "exports"
+    folder.mkdir()
+    feed_id = feeds.create(log, {"folder": str(folder), "confirm_folder_reads": True})["feed_id"]
+    workspace.append_log(log, BytesIO(b"case,activity,time,id\nm,Manual,2024-03-04T00:00:00Z,e1\n"),
+                         source_format="csv",
+                         mapping={"case_column": "case", "activity_column": "activity", "timestamp_column": "time",
+                                  "event_id_column": "id", "source_namespace": "crm"})
+    with pytest.raises(workspace.EventLogWorkspaceError, match="uses source IDs"):
+        feeds.review_mapping(feed_id)
+    assert feeds.get(feed_id)["mapping_revision"] == 0
+
+
+def test_mapping_change_stops_a_run_before_its_next_append(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+
+    log = _log()
+    folder = tmp_path / "exports"
+    folder.mkdir()
+    feed_id = feeds.create(log, {"folder": str(folder), "confirm_folder_reads": True})["feed_id"]
+    first = _drop(folder, "a.csv", HEADER + "o2;Create;03/03/2024 10:00\n", age=600)
+    second = _drop(folder, "b.csv", HEADER + "o3;Create;04/03/2024 10:00\n", age=300)
+    reviewed = next(row for row in feeds.preview(feed_id)["files"] if row["name"] == second.name)
+    workspace.append_log(log, BytesIO(b"case,activity,time\nm,Manual,2024-03-04T00:00:00Z\n"),
+                         source_format="csv",
+                         mapping={"case_column": "case", "activity_column": "activity", "timestamp_column": "time"})
+    plan = feeds.review_mapping(feed_id)
+    snapshot = feeds._snapshot
+
+    @contextmanager
+    def update_during_second_snapshot(path, info):
+        with snapshot(path, info) as result:
+            if path == second:
+                feeds.apply_mapping(feed_id, {key: plan[key] for key in ("mapping_revision", "mapping_sha256")})
+            yield result
+
+    monkeypatch.setattr(feeds, "_snapshot", update_during_second_snapshot)
+    result = feeds.run(feed_id)
+    assert result["mapping_changed"]
+    assert [file["name"] for file in result["files"]] == [first.name]
+    assert result["files_appended"] == 1 and result["files_failed"] == 0
+    assert workspace.summary(log)["events"] == 4
+    with pytest.raises(workspace.EventLogWorkspaceError, match="preview the folder again"):
+        feeds.append_one(feed_id, {"name": second.name, "sha256": reviewed["sha256"], "mapping_revision": 0})
+    metadata = feeds.feeds(log)["feeds"][0]
+    assert metadata["mapping_revision"] == 1
+    assert [row["name"] for row in metadata["recent_files"]] == [first.name]
+
+
+def test_preview_bounds_hashing_bytes_and_the_number_of_files(tmp_path, monkeypatch):
+    log = _log()
+    folder = tmp_path / "exports"
+    folder.mkdir()
+    feed = feeds.create(log, {"folder": str(folder), "confirm_folder_reads": True})
+    _drop(folder, "first.csv", "x" * 10, age=500)
+    _drop(folder, "over-budget.csv", "y" * 10, age=400)
+    _drop(folder, "too-large.csv", "z" * 20, age=300)
+    _drop(folder, "outside-page.csv", "new", age=200)
+    monkeypatch.setattr(feeds, "MAX_PREVIEW_FILES", 3)
+    monkeypatch.setattr(feeds, "MAX_PREVIEW_BYTES", 15)
+    monkeypatch.setattr(workspace, "MAX_IMPORT_BYTES", 15)
+    result = feeds.preview(feed["feed_id"])
+    assert result["more_files"] is True
+    assert [file["state"] for file in result["files"]] == ["new_content", "preview_limit", "too_large"]
+
+
 def test_feed_needs_a_csv_mapping_and_scheduler_runs_it(tmp_path):
     log = _log()
     folder = tmp_path / "exports"
@@ -131,6 +297,27 @@ with TestClient(app) as client:
     assert r.status_code == 200, r.text
     feed_id = r.json()["feed_id"]
     assert client.post(f"/v1/event-logs/feeds/{feed_id}/run", headers=owner).status_code == 403
+    mapping_url = f"/v1/event-logs/feeds/{feed_id}/mapping"
+    assert client.get(mapping_url, headers=bearer).status_code == 403
+    plan = client.get(mapping_url, headers=owner).json()
+    spec = {key: plan[key] for key in ("mapping_revision", "mapping_sha256")}
+    assert client.post(mapping_url, json=spec, headers=owner).status_code == 403
+    assert client.post(mapping_url, json=spec, headers=store).json()["changed"] is False
+    preview_url = f"/v1/event-logs/feeds/{feed_id}/preview"
+    assert client.get(preview_url, headers=bearer).status_code == 403
+    preview = client.get(preview_url, headers=owner)
+    assert preview.status_code == 200 and preview.headers["cache-control"] == "no-store"
+    assert [(item["name"], item["state"]) for item in preview.json()["files"]] == [("a.csv", "new_content")]
+    candidate = preview.json()["files"][0]
+    single = f"/v1/event-logs/feeds/{feed_id}/append-file"
+    selected = {"name": candidate["name"], "sha256": candidate["sha256"]}
+    assert client.post(single, json=selected, headers=owner).status_code == 403
+    assert client.post(single, json=selected, headers={**bearer, "X-OWG-Local-Storage-Confirmed": "true"}).status_code == 403
+    assert client.post(single, json={**selected, "name": "../a.csv"}, headers=store).status_code == 422
+    moved = client.post(single, json={**selected, "name": "missing.csv"}, headers=store)
+    assert moved.status_code == 200 and moved.json()["selected_changed"]
+
+
     assert client.post(f"/v1/event-logs/feeds/{feed_id}/retry-failed", headers=bearer).status_code == 403
     assert client.post(f"/v1/event-logs/feeds/{feed_id}/retry-failed", headers=owner).status_code == 403
     assert client.get(f"/v1/event-logs/feeds/{feed_id}/failures", headers=bearer).status_code == 403

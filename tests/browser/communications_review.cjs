@@ -38,7 +38,7 @@ const path=require('node:path');
    await page.goto(base+'/#session='+session);await page.locator('[role=tab][data-tab=evidence]').click();
    await page.locator('#owgCommsCard').waitFor();
    // Off by default; turning on needs the acknowledgement checkbox and an explicit save.
-   await page.locator('#owgCommsReview summary').click();
+   await page.locator('#owgCommsReview summary').filter({hasText:'Review examples and learned model'}).click();
    await page.locator('#owgCommsReviewStatus').filter({hasText:'Review examples are off.'}).waitFor();
    assert.equal(await page.locator('#owgCommsReviewTriage').isDisabled(),true,'active triage requires opt-in');
    await page.locator('#owgCommsReviewOn').check();await page.locator('#owgCommsReviewRetention').fill('7');
@@ -63,6 +63,13 @@ const path=require('node:path');
    assert.equal(queue.labels_auto_applied,false);
    assert.equal(queue.learned_predictions_used,false,'keyword-only until model trained');
    assert(!(await page.locator('#owgCommsReviewExamples').textContent()).includes('client.example'));
+   await page.locator('#owgCommsReviewDiverse').click();
+   await page.locator('#owgCommsReviewExamples').getByText(/Diverse order: rotate through declared language and keyword groups/).waitFor();
+   const diversity=await page.evaluate(async()=>await (await fetch('/v1/communications/review/triage?order=diverse&limit=20')).json());
+   assert.equal(diversity.review_order,'diverse');
+   assert.equal(diversity.language_inferred,false);
+   assert.equal(diversity.sampling_representativeness_verified,false);
+   assert.deepEqual(new Set(diversity.examples.map(x=>x.example_id)),new Set(queue.examples.map(x=>x.example_id)));
    await page.locator('#owgCommsReviewNormal').click();
    await page.locator('#owgCommsReviewExamples h3').getByText('Examples to label').waitFor();
    // Label one example in the UI, the rest through the same API.
@@ -81,10 +88,61 @@ const path=require('node:path');
          const r=await fetch('/v1/communications/review/label',{method:'POST',headers:h,body:JSON.stringify({example_id:x.example_id,labels})});if(!r.ok)throw new Error(await r.text());}
      }
    },corpus);
+   // Review a terms-only draft against the labelled training population, then
+   // invalidate the pin on editing and apply the exact re-reviewed draft.
+   await page.getByText('Intent taxonomy',{exact:true}).click();
+   const taxonomyEditor=page.locator('#owgCommsTaxonomy');
+   const originalTaxonomy=await taxonomyEditor.inputValue();
+   const draft=originalTaxonomy.replace(/^Refund request:.*$/m,line=>line+', synthetic future phrase');
+   assert.notEqual(draft,originalTaxonomy);
+   await taxonomyEditor.fill(draft);
+   await page.locator('#owgCommsTaxonomyPreview').click();
+   await page.locator('#owgCommsTaxonomyPreviewResult').getByRole('heading',{name:'Training-only change review'}).waitFor();
+   assert.equal(await page.locator('#owgCommsTaxonomyApply').isEnabled(),true);
+   assert.match(await page.locator('#owgCommsTaxonomyPreviewResult').textContent(),/labelled training messages/);
+   assert.doesNotMatch(await page.locator('#owgCommsTaxonomyPreviewResult').textContent(),/client\.example/);
+   await taxonomyEditor.fill(originalTaxonomy);
+   assert.equal(await page.locator('#owgCommsTaxonomyApply').isDisabled(),true);
+   await taxonomyEditor.fill(draft);
+   await page.locator('#owgCommsTaxonomyPreview').click();
+   await page.locator('#owgCommsTaxonomyPreviewResult').getByRole('heading',{name:'Training-only change review'}).waitFor();
+   await page.locator('#owgCommsTaxonomyApply').click();
+   await page.locator('#owgCommsTaxonomyStatus').getByText('Reviewed taxonomy saved on this computer.').waitFor();
+   const savedTaxonomy=await page.evaluate(async()=>await (await fetch('/v1/communications/taxonomy')).json());
+   assert(savedTaxonomy.taxonomy.intents.find(i=>i.name==='Refund request').terms.includes('synthetic future phrase'));
+   await page.getByText('Intent taxonomy',{exact:true}).click();
    await page.locator('#owgCommsTrain').click();
    await page.locator('#owgCommsReviewStatus').filter({hasText:'Model trained.'}).waitFor({timeout:60000});
    const modelText=await page.locator('#owgCommsModel').textContent();
    assert.match(modelText,/Refund request/);assert.match(modelText,/Account access/);assert.match(modelText,/en .*sv|sv .*en/);
+   await page.locator('#owgCommsModel').getByRole('heading',{name:'Training / holdout overlap check'}).waitFor();
+   assert.match(await page.locator('#owgCommsModel').textContent(),/not proof of independent messages or threads/);
+   const quality=await page.evaluate(async()=>await (await fetch('/v1/communications/review/model')).json());
+   const overlap=quality.evaluation.lexical_overlap;
+   assert.equal(overlap.complete,true);
+   assert.equal(overlap.normalized_exact_overlap+overlap.near_lexical_overlap+overlap.no_detected_overlap,overlap.holdout_examples);
+   assert.equal(quality.evaluation.without_detected_overlap.holdout_examples,overlap.no_detected_overlap);
+   assert(Object.values(quality.holdout_language_gates).every(g=>g.evaluation_basis==='holdout_without_detected_lexical_overlap'));
+
+   await page.locator('#owgCommsPairedEvaluation').click();
+   const paired=page.locator('#owgCommsPairedEvaluationResult');
+   await paired.getByRole('heading',{name:'Paired classifier evaluation'}).waitFor({timeout:60000});
+   await paired.getByLabel('Holdout subset',{exact:true}).selectOption('all_holdout');
+   const sensitivity=paired.locator('#owgCommsLabelSensitivity');
+   await sensitivity.locator('summary').click();
+   await sensitivity.locator('#owgCommsLabelBudget').fill('1000');
+   assert.ok(await sensitivity.locator('#owgCommsLabelRun').isDisabled());
+   await sensitivity.locator('#owgCommsLabelConfirm').check();await sensitivity.locator('#owgCommsLabelRun').click();
+   await sensitivity.getByRole('heading',{name:'Exact annotation sensitivity'}).waitFor();
+   const [labelReview]=await Promise.all([page.waitForEvent('download'),sensitivity.locator('#owgCommsLabelDownload').click()]);
+   const labelReport=JSON.parse(await fs.readFile(await labelReview.path(),'utf8'));
+   assert.equal(labelReport.error_budget_basis_points,1000);assert.equal(labelReport.predictions_changed,false);
+   assert.equal(labelReport.reviewed_messages,overlap.holdout_examples);
+   for(const row of labelReport.per_intent){assert.equal(row.max_label_flips,Math.floor(row.label_decisions/10));assert.ok(row.lower_net_correct<=row.observed_net_correct&&row.upper_net_correct>=row.observed_net_correct);}
+   assert.equal(labelReport.pooled_intent_label_cells.label_decisions,labelReport.reviewed_messages*labelReport.declared_intents);
+   await sensitivity.locator('#owgCommsLabelBudget').fill('0');assert.ok(await sensitivity.locator('#owgCommsLabelDownload').isDisabled());
+   await paired.getByLabel('Holdout language',{exact:true}).selectOption('sv');
+   assert.ok(await paired.locator('#owgCommsLabelDownload').isDisabled());
    // Use the learned model for an analysis; reports stay aggregate.
    await page.locator('#owgCommsFile').setInputFiles({name:'tickets.csv',mimeType:'text/csv',buffer:Buffer.from(rows.join('\n'))});
    await page.waitForFunction(()=>document.querySelectorAll('#owgCommsTextColumns input').length===2);
@@ -103,8 +161,8 @@ const path=require('node:path');
                             language:example.language==='sv'?'en':'sv'})});
      if(!changed.ok)throw new Error(await changed.text());
    });
-   await page.locator('#owgCommsReview summary').click();
-   await page.locator('#owgCommsReview summary').click();
+   await page.locator('#owgCommsReview summary').filter({hasText:'Review examples and learned model'}).click();
+   await page.locator('#owgCommsReview summary').filter({hasText:'Review examples and learned model'}).click();
    await page.locator('#owgCommsModel').getByText('Learned model needs retraining').waitFor();
    assert.doesNotMatch(await page.locator('#owgCommsModel').textContent(),/Macro F1/);
    await page.locator('#owgCommsFile').setInputFiles({name:'tickets.csv',mimeType:'text/csv',buffer:Buffer.from(rows.join('\n'))});

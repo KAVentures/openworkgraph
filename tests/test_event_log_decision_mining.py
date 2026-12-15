@@ -59,6 +59,47 @@ def test_literal_end_activity_and_case_completion_are_separate_branches():
         ("(end)", False), (terminal, True),
     }
     assert set(result["evaluation"]["holdout_confusion"]) == {"(end)", terminal}
+    literal = decisions.branch_cases(log, selection={"activity": "Check", "next_activity": "(end)"})
+    ended = decisions.branch_cases(log, selection={"activity": "Check", "ends_here": True})
+    assert literal["total"] == ended["total"] == 100
+    assert literal["cases"][0] == {"case_id": "c1", "occurrences": 1}
+    assert ended["cases"][0] == {"case_id": "c0", "occurrences": 1}
+    assert decisions.branch_cases(log, selection={"activity": "Check", "next_activity": terminal})["total"] == 0
+
+
+def test_observed_branch_pages_keep_case_counts_and_occurrences_distinct():
+    rows = ["case,activity,time"]
+    for key, path in {"c1": ["Check", "Review", "Check", "Review"],
+                      "c2": ["Start", "Check", "Review"],
+                      "c10": ["Check", "Review", "Other"],
+                      "c11": ["Start", "Check", "Other"]}.items():
+        for hour, activity in enumerate(path):
+            rows.append(f"{key},{activity},2024-03-01T{hour:02d}:00:00Z")
+    log = workspace.import_log(BytesIO("\n".join(rows).encode()), name="repeated reviews", source_format="csv",
+                               mapping={k: MAPPING[k] for k in ("case_column", "activity_column", "timestamp_column")}
+                               )["log_id"]
+    selection = {"activity": "Check", "next_activity": "Review", "limit": 2}
+    first = decisions.branch_cases(log, selection=selection)
+    second = decisions.branch_cases(log, selection={**selection, "after": first["next_after"]})
+    assert first["total"] == second["total"] == 3
+    assert first["occurrences"] == second["occurrences"] == 4
+    assert first["cases"] == [{"case_id": "c1", "occurrences": 2}, {"case_id": "c10", "occurrences": 1}]
+    assert second["cases"] == [{"case_id": "c2", "occurrences": 1}]
+    assert second["next_after"] is None
+    filtered = decisions.branch_cases(log, selection=selection, cohort={"activity": "Start"})
+    assert filtered["total"] == filtered["occurrences"] == 1
+    assert filtered["cases"] == second["cases"]
+
+
+@pytest.mark.parametrize("selection", [
+    "Check", {}, {"activity": "Check"}, {"activity": "Check", "ends_here": False},
+    {"activity": "Check", "ends_here": True, "next_activity": "(end)"},
+    {"activity": "Check", "ends_here": True, "limit": True},
+    {"activity": "Check", "ends_here": True, "after": ""},
+])
+def test_observed_branch_rejects_invalid_selection(selection):
+    with pytest.raises(EventLogWorkspaceError):
+        decisions.branch_cases("unused", selection=selection)
 
 
 def test_decision_points_list_branches():
@@ -85,6 +126,44 @@ def test_rule_recovers_threshold_without_later_data():
     assert evaluation["holdout_accuracy"] == 1.0 and evaluation["beats_baseline"] is True
     assert evaluation["training_occurrences"] + evaluation["holdout_occurrences"] == 200
     assert "not the business rule" in result["caveat"]
+
+
+def test_timed_attribute_scope_excludes_case_attributes_and_later_events():
+    log = _log()
+    with workspace._connect() as conn:
+        conn.execute("""UPDATE objects SET attributes = to_json(struct_pack(
+            final_route := CASE WHEN (try_cast(substr(object_id, 2) AS INTEGER) * 137) % 10000 >= 5000
+                                THEN 'Manager approval' ELSE 'Auto approve' END))
+            WHERE log_id = ?""", [log])
+    combined = decisions.analyse(log, "Check")
+    timed = decisions.analyse(log, "Check", include_case_attributes=False)
+    assert combined["includes_case_attributes"] is True
+    assert "case.final_route" in {field["name"] for field in combined["features"]}
+    assert timed["includes_case_attributes"] is False
+    assert {field["name"] for field in timed["features"]} == {"event.amount", "event.channel"}
+    assert timed["evaluation"]["holdout_accuracy"] == 1.0
+    evaluated = timed["evaluation"]
+    assert evaluated["training_cases"] + evaluated["holdout_cases"] == 200
+    assert sum(branch["actual_occurrences"] for branch in evaluated["holdout_branches"]) == evaluated["holdout_occurrences"]
+    assert {branch["next"] for branch in evaluated["holdout_branches"]} == {"Auto approve", "Manager approval"}
+    assert all(branch["precision"] == branch["recall"] == 1 for branch in evaluated["holdout_branches"])
+    assert "c0" not in str(evaluated)
+
+
+def test_branch_metrics_distinguish_unseen_and_unpredicted_routes():
+    from collections import Counter
+
+    branches = decisions._branch_evaluation(
+        Counter({"A": 9, "B": 2, "Completion": 4}),
+        {"A": Counter({"A": 6, "Completion": 1}), "B": Counter({"A": 2}),
+         "new": Counter({"A": 1})}, "Completion"
+    )
+    by = {row["next"]: row for row in branches}
+    assert by["A"]["precision"] == round(6 / 9, 4)
+    assert by["A"]["recall"] == round(6 / 7, 4)
+    assert by["B"]["precision"] is None and by["B"]["recall"] == 0
+    assert by["new"]["training_occurrences"] == 0 and by["new"]["recall"] == 0
+    assert by["Completion"]["next_is_terminal"] and by["Completion"]["recall"] is None
 
 
 def test_split_is_repeatable_and_case_level():

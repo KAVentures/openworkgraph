@@ -23,11 +23,13 @@ relationships, audit evidence or legal compliance.
 """
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, Union
+import csv
+from typing import Annotated, Any, IO, Literal, TypeVar, Union
 
 import duckdb
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, field_validator
 from shared.event_log_formats import _exact_key,EventLogFormatError
+from shared.spreadsheet_review import review_cell
 
 from . import event_log_workspace as workspace
 from .event_log_analytics import _wilson
@@ -99,23 +101,57 @@ class RuleSet(_Strict):
     rules: list[Rule] = Field(min_length=1, max_length=MAX_RULES)
 
 
-def parse(spec: Any) -> RuleSet:
+class _ComparisonSpec(RuleSet):
+    other_log_id: Label
+
+
+class _GraphPin(_Strict):
+    relationships_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    object_index_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class _ViolationSpec(_Strict):
+    rule: Rule
+    expected_revision: StrictInt | None = Field(default=None, ge=0)
+    expected_graph: _GraphPin | None = None
+    after: tuple[Annotated[str, Field(max_length=200)], Annotated[str, Field(max_length=200)]] | None = None
+    limit: StrictInt = Field(default=50, ge=1, le=100)
+
+
+class _ViolationExportSpec(_Strict):
+    rule: Rule
+    expected_revision: StrictInt = Field(ge=0)
+    expected_graph: _GraphPin | None = None
+
+
+def _validate_rule(rule) -> None:
+    if isinstance(rule, (EventCardinality, ObjectCardinality, SuppliedObjectCardinality)):
+        if rule.max is not None and rule.max < rule.min:
+            raise workspace.EventLogWorkspaceError("a rule's max must not be below its min")
+        if rule.min == 0 and rule.max is None:
+            raise workspace.EventLogWorkspaceError("a cardinality rule needs a min above 0 or a max")
+    if isinstance(rule, Synchronization) and rule.activity == rule.required_activity \
+            and rule.object_type == rule.related_type:
+        raise workspace.EventLogWorkspaceError("a synchronization needs a different activity or object type")
+
+
+_RuleSetType = TypeVar('_RuleSetType', bound=RuleSet)
+
+
+def _parse(spec: Any, model: type[_RuleSetType]) -> _RuleSetType:
     try:
-        parsed = RuleSet.model_validate(spec)
+        parsed = model.model_validate(spec)
     except ValidationError as exc:
         first = exc.errors()[0]
         raise workspace.EventLogWorkspaceError(
             "object rules are invalid: " + ".".join(str(p) for p in first["loc"]) + " " + first["msg"]) from None
     for rule in parsed.rules:
-        if isinstance(rule, (EventCardinality, ObjectCardinality, SuppliedObjectCardinality)):
-            if rule.max is not None and rule.max < rule.min:
-                raise workspace.EventLogWorkspaceError("a rule's max must not be below its min")
-            if rule.min == 0 and rule.max is None:
-                raise workspace.EventLogWorkspaceError("a cardinality rule needs a min above 0 or a max")
-        if isinstance(rule, Synchronization) and rule.activity == rule.required_activity \
-                and rule.object_type == rule.related_type:
-            raise workspace.EventLogWorkspaceError("a synchronization needs a different activity or object type")
+        _validate_rule(rule)
     return parsed
+
+
+def parse(spec: Any) -> RuleSet:
+    return _parse(spec, RuleSet)
 
 
 def _bounds(rule) -> str:
@@ -143,7 +179,7 @@ def describe(rule) -> str:
 # Each template materializes ``oc`` as (unit, activated, violated, detail); ``unit`` is an event ID, an
 # object ID, or "event / object" for synchronization occurrences.
 def _event_cardinality(conn, log_id: str, rule: EventCardinality) -> None:
-    conn.execute("""CREATE OR REPLACE TEMP TABLE oc AS SELECT e.event_id AS unit, TRUE AS activated,
+    conn.execute("""CREATE OR REPLACE TEMP TABLE oc AS SELECT e.event_id AS unit, e.event_id, NULL::VARCHAR AS object_id, TRUE AS activated,
           n < ? OR n > coalesce(?, 9223372036854775807) AS violated, CAST(n AS VARCHAR) || ' linked' AS detail
         FROM (SELECT e.event_id, count(DISTINCT eo.object_id) FILTER (WHERE o.object_type = ?) AS n
               FROM events e LEFT JOIN event_objects eo ON eo.log_id = e.log_id AND eo.event_id = e.event_id
@@ -185,7 +221,7 @@ def _object_cardinality(conn, log_id: str, rule: ObjectCardinality) -> bool:
 
 
 def _cardinality_counts(conn,log_id,rule):
-    conn.execute("""CREATE OR REPLACE TEMP TABLE oc AS SELECT o.object_id AS unit, TRUE AS activated,
+    conn.execute("""CREATE OR REPLACE TEMP TABLE oc AS SELECT o.object_id AS unit, NULL::VARCHAR AS event_id, o.object_id, TRUE AS activated,
           n < ? OR n > coalesce(?, 9223372036854775807) AS violated, CAST(n AS VARCHAR) || ' related' AS detail
         FROM (SELECT o.object_id, count(r.related_id) AS n FROM objects o
               LEFT JOIN rel r ON r.object_id = o.object_id
@@ -226,10 +262,10 @@ def _synchronization(conn, log_id: str, rule: Synchronization) -> bool:
         FROM (SELECT *, min(ts) OVER (PARTITION BY object_id) AS min_ts FROM lu WHERE activity = ?) GROUP BY 1""",
                  [rule.required_activity])
     # A required event counts when it precedes the trigger: earlier time, or the same time and a smaller event ID.
-    conn.execute("""CREATE OR REPLACE TEMP TABLE oc AS SELECT unit, related > 0 AS activated,
+    conn.execute("""CREATE OR REPLACE TEMP TABLE oc AS SELECT event_id || ' / ' || object_id AS unit, event_id, object_id, related > 0 AS activated,
           missing + later > 0 AS violated,
           CAST(missing AS VARCHAR) || ' related without it, ' || CAST(later AS VARCHAR) || ' only later' AS detail
-        FROM (SELECT t.event_id || ' / ' || t.object_id AS unit, count(r.related_id) AS related,
+        FROM (SELECT t.event_id, t.object_id, count(r.related_id) AS related,
                 count(r.related_id) FILTER (WHERE q.object_id IS NULL) AS missing,
                 count(r.related_id) FILTER (WHERE q.ts > t.ts OR (q.ts = t.ts AND q.event_id >= t.event_id)) AS later
               FROM lt t LEFT JOIN rel r ON r.object_id = t.object_id LEFT JOIN req q ON q.object_id = r.related_id
@@ -280,36 +316,42 @@ def evaluate(conn, log_id: str, rule) -> dict[str, Any]:
                           "limits": {"relation_pairs": MAX_RELATION_PAIRS}}
     units, activated, violated = conn.execute(
         "SELECT count(*), count(*) FILTER (WHERE activated), count(*) FILTER (WHERE violated) FROM oc").fetchone()
-    examples = [{"unit": u, "detail": d} for u, d in conn.execute(
-        "SELECT unit, detail FROM oc WHERE violated ORDER BY unit LIMIT ?", [MAX_EXAMPLES]).fetchall()]
+    # Keep the legacy display string while also returning the literal keys.
+    # A delimiter in either key makes the old synchronization string ambiguous.
+    example_rows = conn.execute("""SELECT unit, detail, event_id, object_id FROM oc WHERE violated
+        ORDER BY unit, event_id NULLS FIRST, object_id NULLS FIRST LIMIT ?""", [MAX_EXAMPLES]).fetchall()
+    examples = [{"unit": unit, "detail": detail} for unit, detail, _, _ in example_rows]
+    exact_examples = [{"event_id": event, "object_id": obj, "detail": detail}
+                      for _, detail, event, obj in example_rows]
     return summary | {
         "complete": True, "units": units, "activated": activated, "vacuously_satisfied": units - activated,
         "violating": violated, "satisfied": activated - violated,
         "violation_rate": violated / activated if activated else None,
         "violation_rate_ci95": (list(_wilson(violated, activated, 1.959964))
                                 if activated and not isinstance(rule,SuppliedObjectCardinality) else None),
-        "violating_examples": examples, "examples_truncated": violated > len(examples),
+        "violating_examples": examples, "violating_examples_exact": exact_examples,
+        "examples_truncated": violated > len(examples),
     }
 
 
-def check(log_id: str, spec: Any) -> dict[str, Any]:
-    rules = parse(spec)
+def _snapshot(conn, log_id: str) -> dict[str, Any]:
+    try:
+        return supplied_relationships.snapshot(conn, log_id)
+    except EventLogFormatError as error:
+        raise workspace.EventLogWorkspaceError(str(error)) from None
+    except duckdb.OutOfMemoryException:
+        raise workspace.EventLogWorkspaceError(
+            "The supplied graph snapshot exceeds available analysis memory. No partial result was returned.") from None
+
+
+def _check_report(conn, info: dict[str, Any], rules: RuleSet) -> dict[str, Any]:
+    log_id = info['log_id']
     supplied=any(isinstance(rule,SuppliedObjectCardinality) for rule in rules.rules)
-    basis={}
-    with workspace._LOCK:
-        conn = workspace._connect()
-        try:
-            info = workspace._check_log(conn, log_id)
-            if supplied:
-                try:basis=supplied_relationships.snapshot(conn,log_id)
-                except EventLogFormatError as error:raise workspace.EventLogWorkspaceError(str(error)) from None
-                except duckdb.OutOfMemoryException:
-                    raise workspace.EventLogWorkspaceError('The supplied graph snapshot exceeds available analysis memory. No partial result was returned.') from None
-            results = [evaluate(conn, log_id, rule) for rule in rules.rules]
-        finally:
-            conn.close()
+    revision = supplied_relationships._revision(conn, log_id)
+    basis = _snapshot(conn, log_id) if supplied else None
+    results = [evaluate(conn, log_id, rule) for rule in rules.rules]
     response = {
-        "log": info, "results": results,
+        "log": info, "log_revision": revision, "results": results,
         "rules_with_violations": sum(1 for r in results if r.get("violating")),
         "rules_unknown": sum(1 for r in results if not r["complete"]),
         "ordering_basis": "timestamp_then_event_id",
@@ -331,4 +373,150 @@ def check(log_id: str, spec: Any) -> dict[str, Any]:
     return response
 
 
-__all__ = ["check", "describe", "parse"]
+def check(log_id: str, spec: Any) -> dict[str, Any]:
+    rules = parse(spec)
+    with workspace._LOCK:
+        conn = workspace._connect()
+        try:
+            return _check_report(conn, workspace._check_log(conn, log_id), rules)
+        finally:
+            conn.close()
+
+
+def compare(log_id: str, spec: Any) -> dict[str, Any]:
+    settings = _parse(spec, _ComparisonSpec)
+    if log_id == settings.other_log_id:
+        raise workspace.EventLogWorkspaceError("choose a different retained event log")
+    with workspace._LOCK:
+        conn = workspace._connect()
+        try:
+            baseline_log = workspace._check_log(conn, log_id)
+            comparison_log = workspace._check_log(conn, settings.other_log_id)
+            baseline = _check_report(conn, baseline_log, settings)
+            comparison = _check_report(conn, comparison_log, settings)
+        finally:
+            conn.close()
+
+    changes = []
+    for before, after in zip(baseline['results'], comparison['results'], strict=True):
+        left, right = before.get('violation_rate'), after.get('violation_rate')
+        changes.append(right - left if left is not None and right is not None else None)
+    return {"baseline": baseline, "comparison": comparison, "violation_rate_changes": changes,
+            **workspace.DESCRIPTIVE_ONLY}
+
+
+def violations(log_id: str, spec: Any) -> dict[str, Any]:
+    """Return exact retained violations for one completed rule, ordered by event and object key."""
+    try:
+        settings = _ViolationSpec.model_validate(spec)
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        raise workspace.EventLogWorkspaceError(
+            "object rule evidence is invalid: " + ".".join(str(p) for p in first["loc"]) + " " + first["msg"]) from None
+    rule = settings.rule
+    _validate_rule(rule)
+    supplied = isinstance(rule, SuppliedObjectCardinality)
+    if settings.expected_graph is not None and not supplied:
+        raise workspace.EventLogWorkspaceError("a supplied graph pin requires a supplied relationship rule")
+    with workspace._LOCK:
+        conn = workspace._connect()
+        try:
+            workspace._check_log(conn, log_id)
+            revision = supplied_relationships._revision(conn, log_id)
+            if settings.expected_revision is not None and settings.expected_revision != revision:
+                raise workspace.EventLogWorkspaceError("the retained log has changed; check the object rules again")
+            basis = _snapshot(conn, log_id) if supplied else None
+            if settings.expected_graph is not None:
+                if any(basis[key] != value for key, value in settings.expected_graph.model_dump().items()):
+                    raise workspace.EventLogWorkspaceError("the retained graph has changed; check the object rules again")
+            summary = evaluate(conn, log_id, rule)
+            response = {"complete": summary["complete"], "unit": summary["unit"], "log_revision": revision}
+            if basis is not None:
+                response["supplied_relationship_basis"] = basis
+            if not summary["complete"]:
+                return {**response, "unknown_reason": summary["unknown_reason"], "limits": summary["limits"]}
+            after_event, after_object = settings.after or ("", "")
+            rows = conn.execute("""SELECT oc.event_id, oc.object_id, oc.detail, e.ts,
+                coalesce(oc.event_id, '') AS event_key, coalesce(oc.object_id, '') AS object_key
+                FROM oc LEFT JOIN events e ON e.log_id = ? AND e.event_id = oc.event_id
+                WHERE oc.violated AND (coalesce(oc.event_id, ''), coalesce(oc.object_id, '')) > (?, ?)
+                ORDER BY event_key, object_key LIMIT ?""", [log_id, after_event, after_object, settings.limit + 1]).fetchall()
+            keys = [row[1] for row in rows[:settings.limit] if row[1] is not None]
+            linked = {row[0] for row in conn.execute("""SELECT DISTINCT object_id FROM event_objects
+                WHERE log_id = ? AND object_id IN (SELECT unnest(?))""", [log_id, keys]).fetchall()} if keys else set()
+        finally:
+            conn.close()
+    return {**response, "total": summary["violating"],
+            "violations": [{"event_id": event, "object_id": obj, "detail": detail,
+                            **({"has_events": obj in linked} if obj is not None else {}),
+                            "timestamp": timestamp.isoformat() + "Z" if timestamp is not None else None}
+                           for event, obj, detail, timestamp, _, _ in rows[:settings.limit]],
+            "next_after": list(rows[settings.limit - 1][4:]) if len(rows) > settings.limit else None}
+
+
+def export_violations(log_id: str, spec: Any, out: IO[str]) -> dict[str, int]:
+    """Write one reviewed rule's complete violations with literal keys kept separate.
+
+    The caller owns the output file. The log lock covers revision checks,
+    recomputation and streaming so an append cannot mix different snapshots.
+    """
+    try:
+        settings = _ViolationExportSpec.model_validate(spec)
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        raise workspace.EventLogWorkspaceError(
+            "object rule export is invalid: " + ".".join(str(p) for p in first["loc"]) + " " + first["msg"]) from None
+    rule = settings.rule
+    _validate_rule(rule)
+    supplied = isinstance(rule, SuppliedObjectCardinality)
+    if supplied != (settings.expected_graph is not None):
+        raise workspace.EventLogWorkspaceError("a supplied relationship export requires its reviewed graph pin")
+    with workspace._LOCK:
+        conn = workspace._connect()
+        try:
+            workspace._check_log(conn, log_id)
+            revision = supplied_relationships._revision(conn, log_id)
+            if settings.expected_revision != revision:
+                raise workspace.EventLogWorkspaceError("the retained log has changed; check the object rules again")
+            if supplied:
+                basis = _snapshot(conn, log_id)
+                if any(basis[key] != value for key, value in settings.expected_graph.model_dump().items()):
+                    raise workspace.EventLogWorkspaceError("the retained graph has changed; check the object rules again")
+            try:
+                summary = evaluate(conn, log_id, rule)
+            except duckdb.OutOfMemoryException:
+                raise workspace.EventLogWorkspaceError("the object rule exceeds available analysis memory; no export was produced") from None
+            if not summary["complete"]:
+                raise workspace.EventLogWorkspaceError("the object rule is incomplete; no export was produced")
+            writer = csv.writer(out)
+            writer.writerow(["rule_template", "object_type_review", "related_type_review", "activity_review",
+                             "required_activity_review", "via_activity_review", "unit", "event_id_review",
+                             "object_id_review", "timestamp_utc", "detail_review", "log_id", "log_revision",
+                             "min", "max", "direction", "qualifier_present", "qualifier_review",
+                             "relationships_sha256", "object_index_sha256"])
+            prefix = [rule.template, rule.object_type, getattr(rule, "related_type", None),
+                      getattr(rule, "activity", None), getattr(rule, "required_activity", None),
+                      getattr(rule, "via_activity", None), summary["unit"]]
+            cursor = conn.execute("""SELECT oc.event_id, oc.object_id, e.ts, oc.detail FROM oc
+                LEFT JOIN events e ON e.log_id = ? AND e.event_id = oc.event_id
+                WHERE oc.violated ORDER BY coalesce(oc.event_id, ''), coalesce(oc.object_id, '')""", [log_id])
+            written = 0
+            while batch := cursor.fetchmany(5000):
+                for event, obj, timestamp, detail in batch:
+                    row = [*prefix, event, obj, timestamp.isoformat() + "Z" if timestamp is not None else None,
+                           detail, log_id, revision, getattr(rule, "min", None), getattr(rule, "max", None),
+                           getattr(rule, "direction", None),
+                           str(rule.qualifier is not None).lower() if supplied else None,
+                           rule.qualifier if supplied else None,
+                           settings.expected_graph.relationships_sha256 if supplied else None,
+                           settings.expected_graph.object_index_sha256 if supplied else None]
+                    writer.writerow([review_cell(value) for value in row])
+                    written += 1
+            if written != summary["violating"]:
+                raise workspace.EventLogWorkspaceError("the object-rule evidence changed; no export was produced")
+            return {"violations": written}
+        finally:
+            conn.close()
+
+
+__all__ = ["check", "compare", "violations", "export_violations", "describe", "parse"]

@@ -16,6 +16,7 @@ class ExecutionControl:
         self._lock = threading.RLock()
         self._reason = None
         self._conn = None
+        self._interrupt_retry_started = False
 
     def stop(self, reason='cancelled'):
         with self._lock:
@@ -23,6 +24,22 @@ class ExecutionControl:
                 self._reason = reason
             if self._conn is not None:
                 self._conn.interrupt()
+                if not self._interrupt_retry_started:
+                    self._interrupt_retry_started = True
+                    threading.Thread(target=self._retry_interrupt,
+                                     args=(self._conn,),
+                                     name='owg-analysis-interrupt', daemon=True).start()
+
+    def _retry_interrupt(self, conn):
+        # A first interrupt can arrive between the wrapper's check and the
+        # native driver's start of a query. Keep interrupting only the owned
+        # connection until the connection context detaches it.
+        while True:
+            time.sleep(0.02)
+            with self._lock:
+                if self._conn is not conn:
+                    return
+                conn.interrupt()
 
     def check(self):
         with self._lock:
@@ -80,5 +97,11 @@ class _Connection:
     def fetchall(self):
         self._control.check()
         value = self._conn.fetchall()
+        self._control.check()
+        return value
+
+    def fetchmany(self, size):
+        self._control.check()
+        value = self._conn.fetchmany(size)
         self._control.check()
         return value

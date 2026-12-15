@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import csv
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from io import BytesIO, StringIO
 
 import pytest
 
+from server import event_log_cases
 from server import event_log_log_comparison as comparison
 from server import event_log_workspace as workspace
 
@@ -45,6 +47,7 @@ def test_two_logs_are_compared():
     r = comparison.compare({"baseline": {"log_id": north}, "comparison": {"log_id": south}})
     assert r["format"] == comparison.FORMAT
     assert r["baseline"]["name"] == "north" and r["comparison"]["name"] == "south"
+    assert r["baseline"]["case_notion"] == r["comparison"]["case_notion"] == "case"
     kb, kc, d = r["kpis"]["baseline"], r["kpis"]["comparison"], r["kpis"]["difference"]
     assert kb["cases"] == kc["cases"] == 40 and d["cases"] == 0
     assert kb["repeat_rate"] == 0.25 and kc["repeat_rate"] == 0 and d["repeat_rate"] == -0.25
@@ -73,6 +76,54 @@ def test_one_log_against_a_filtered_version_of_itself_and_limits():
     assert r["variants"]["comparison_cases_in_shared_variants"] == 1.0
     assert r["variants"]["baseline_cases_in_shared_variants"] == 0.25
     assert len(r["activities"]["largest_share_differences"]) <= 2 and len(r["variants"]["largest_share_differences"]) <= 2
+    with pytest.raises(workspace.EventLogWorkspaceError, match="same log, case notion and filter"):
+        comparison.compare({"baseline": {"log_id": north, "case_type": "case"}, "comparison": {"log_id": north}})
+
+
+def test_ranked_variants_resolve_exact_cases_in_each_scope():
+    path = ["Open", "→"] + ["Review"] * 500 + ["Done"]
+    north = _import("north", [(path, 0.001)] * 3)
+    south = _import("south", [(path, 0.001), (["Open", "Done"], 1)])
+    scopes = ({"log_id": north, "cohort": {"started_from": "2024-03-05T00:00:00Z"}},
+              {"log_id": south, "cohort": {"started_before": "2024-03-05T00:00:00Z"}})
+    report = comparison.compare(dict(zip(("baseline", "comparison"), scopes)))
+    variant, = report["variants"]["largest_share_differences"]
+    assert variant["path"] == path
+    for side, scope in zip(("baseline", "comparison"), scopes):
+        request = {"cohort": scope["cohort"], "variant_id": variant["variant_id"], "limit": 1}
+        first = event_log_cases.cases(scope["log_id"], request, report[side]["case_notion"])
+        assert first["selected_cases"] == variant[side + "_cases"]
+        assert first["cases"][0]["case_id"] == ("north1" if side == "baseline" else "south0")
+        if side == "baseline":
+            assert first["next_after"] == "north1"
+            last = event_log_cases.cases(scope["log_id"], {**request, "after": first["next_after"]}, "case")
+            assert [case["case_id"] for case in last["cases"]] == ["north2"]
+            assert last["next_after"] is None
+
+
+def test_profiles_share_one_local_workspace_read_boundary(monkeypatch):
+    log, _ = _logs()
+    profile = comparison._profile
+    after_first = []
+
+    def can_write():
+        acquired = workspace._LOCK.acquire(blocking=False)
+        if acquired:
+            workspace._LOCK.release()
+        return acquired
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        def observed_profile(side):
+            result = profile(side)
+            after_first.append(pool.submit(can_write).result(timeout=10))
+            return result
+
+        monkeypatch.setattr(comparison, "_profile", observed_profile)
+        result = comparison.compare({"baseline": {"log_id": log},
+                                     "comparison": {"log_id": log, "cohort": {"activity": "Receive"}}})
+        assert after_first == [False, False]
+        assert result["kpis"]["difference"]["cases"] == 0
+        assert pool.submit(can_write).result(timeout=10) is True
 
 
 def test_invalid_specs():
@@ -87,6 +138,26 @@ def test_invalid_specs():
     for spec in bad:
         with pytest.raises(workspace.EventLogWorkspaceError):
             comparison.compare(spec)
+
+
+def test_comparison_records_the_resolved_case_notion_on_each_side():
+    import json
+    baseline, _ = _logs()
+    doc = {"objects": [{"id": "o1", "type": "order"}, {"id": "o2", "type": "order"},
+                       {"id": "i1", "type": "invoice"}],
+           "events": [
+               {"id": "e1", "type": "Open", "time": "2024-01-01T00:00:00Z",
+                "relationships": [{"objectId": "o1"}, {"objectId": "i1"}]},
+               {"id": "e2", "type": "Open", "time": "2024-01-02T00:00:00Z",
+                "relationships": [{"objectId": "o2"}]},
+           ]}
+    other = workspace.import_log(BytesIO(json.dumps(doc).encode()), name="objects", source_format="ocel")["log_id"]
+    spec = {"baseline": {"log_id": baseline}, "comparison": {"log_id": other}}
+    default = comparison.compare(spec)
+    assert default["comparison"]["case_notion"] == "order" and default["kpis"]["comparison"]["cases"] == 2
+    selected = comparison.compare({**spec, "comparison": {"log_id": other, "case_type": "invoice"}})
+    assert selected["baseline"]["case_notion"] == "case"
+    assert selected["comparison"]["case_notion"] == "invoice" and selected["kpis"]["comparison"]["cases"] == 1
 
 
 def test_route_requires_the_dashboard(tmp_path):

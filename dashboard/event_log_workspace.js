@@ -6,32 +6,42 @@
   // The global case filter: follower rules plus an optional case-attribute value and/or numeric range.
   // More case filters (Disco-style timeframe, performance and variation filters): end time, events per case,
   // how many cases share the case's path, and rework.
-  const MORE_FILTER_KEYS=['ended_from','ended_before','events','path_cases','rework','tag','without_tag','without_activity'];
+  const START_FILTER_KEYS=['started_from','started_before'];
+  const MORE_FILTER_KEYS=[...START_FILTER_KEYS,'ended_from','ended_before','events','path_cases','rework','tag','without_tag','without_activity','resource','event_attribute'];
   const countText=(r,what)=>what+' '+(r.min!==undefined&&r.max!==undefined?(r.min===r.max?'= '+r.min:r.min+'–'+r.max):r.min!==undefined?'\u2265 '+r.min:'\u2264 '+r.max);
-  const moreFilterText=a=>[a.ended_from?'ended from '+a.ended_from.slice(0,10):'',a.ended_before?'ended before '+a.ended_before.slice(0,10):'',a.events?countText(a.events,'events per case'):'',a.path_cases?countText(a.path_cases,'cases on the same path'):'',a.rework===true?'repeats an activity':a.rework===false?'repeats no activity':'',a.tag?'tagged '+JSON.stringify(a.tag):'',a.without_tag?'not tagged '+JSON.stringify(a.without_tag):'',a.without_activity?'never does '+JSON.stringify(a.without_activity):''].filter(Boolean).join('; ');
+  const utcFilterTime=value=>value.endsWith('T00:00:00Z')?value.slice(0,10):value.replace('T',' ').replace('Z',' UTC');
+  const moreFilterText=a=>[a.started_from?'started from '+utcFilterTime(a.started_from):'',
+    a.started_before?'started before '+utcFilterTime(a.started_before):'',
+    a.resource?'contains resource '+JSON.stringify(a.resource):'',
+    a.event_attribute?'event attribute '+a.event_attribute:'',a.ended_from?'ended from '+a.ended_from.slice(0,10):'',a.ended_before?'ended before '+a.ended_before.slice(0,10):'',a.events?countText(a.events,'events per case'):'',a.path_cases?countText(a.path_cases,'cases on the same path'):'',a.rework===true?'repeats an activity':a.rework===false?'repeats no activity':'',a.tag?'tagged '+JSON.stringify(a.tag):'',a.without_tag?'not tagged '+JSON.stringify(a.without_tag):'',a.without_activity?'never does '+JSON.stringify(a.without_activity):''].filter(Boolean).join('; ');
   const filterOn=()=>state.follows.length>0||!!state.attr.attribute||!!state.attr.attribute_range||!!state.attr.starts_with||!!state.attr.ends_with||!!state.attr.duration||MORE_FILTER_KEYS.some(k=>state.attr[k]!==undefined)||!!state.caseActivity;
   const globalCohort=()=>({...(state.follows.length?{follows:state.follows}:{}),...state.attr,...(state.caseActivity?{activity:state.caseActivity}:{})});
   const rangeText=r=>(r.min!==undefined?r.min+' ≤ ':'')+r.name+(r.max!==undefined?' < '+r.max:'');
   const hoursText=s=>Number((s/3600).toFixed(3))+' h';
   const durationText=d=>'case duration '+(d.min!==undefined?'\u2265 '+hoursText(d.min):'')+(d.min!==undefined&&d.max!==undefined?' and ':'')+(d.max!==undefined?'< '+hoursText(d.max):'');
   const attrText=()=>[state.attr.attribute,state.attr.attribute_range?rangeText(state.attr.attribute_range):'',state.attr.starts_with?'starts with '+JSON.stringify(state.attr.starts_with):'',state.attr.ends_with?'ends with '+JSON.stringify(state.attr.ends_with):'',state.attr.duration?durationText(state.attr.duration):'',moreFilterText(state.attr)].filter(Boolean).join('; ');
-  let activityLookupBusy=false;
+  let labelLookupBusy=false;
   // Views that honour the workspace case filter; every other section uses all cases.
-  const FILTERED=new Set(['automation-candidates','summary','variants','variants/preview','variant-coverage','duration-distribution','activities','kpis','process-map','playback','dotted-chart','performance-spectrum','waiting-time','drift','model-discovery','organization','report.html','decision-points','decision-rules']);
+  const FILTERED=new Set(['automation-candidates','automation-estimate','summary','variants','variants/preview','variant-coverage','duration-distribution','activities','kpis','process-map','playback','dotted-chart','performance-spectrum','waiting-time','drift','model-discovery','organization','report.html','decision-points','decision-rules']);
   FILTERED.add('roles');
+  FILTERED.add('process-map.dot');
   FILTERED.add('anonymized-export');
+  FILTERED.add('organization.graphml');
   FILTERED.add('anonymized-export.csv');
   FILTERED.add('model-discovery.pnml');
+  FILTERED.add('model-discovery.bpmn');
   FILTERED.add('temporal-profile');
   FILTERED.add('heuristics-net');
   FILTERED.add('footprints');
   FILTERED.add('model-quality');
+  FILTERED.add('model-discovery.ptml');
   FILTERED.add('similar-cases');
   FILTERED.add('model-change');
   FILTERED.add('model-comparison');
   FILTERED.add('funnel');
   FILTERED.add('variants.csv');
   FILTERED.add('unusual-cases');
+  FILTERED.add('unusual-cases.csv');
   FILTERED.add('due-dates');
   FILTERED.add('story');
   FILTERED.add('co-occurrence');
@@ -64,15 +74,68 @@
   const button=(text,cls)=>{const node=el('button',text,cls);node.type='button';return node;};
 
   // Pure helpers, exercised by the browser test.
+  // A gzip-compressed file (log.xes.gz, events.csv.gz) is read like the file inside it: the browser
+  // decompresses the first bytes for the column read and the server decompresses the upload.
+  const isGzip=file=>/\.gz$/i.test(String(file&&file.name||''));
+  async function headBlob(file,bytes){
+    if(!isGzip(file))return file.slice(0,bytes);
+    const reader=file.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+    const parts=[];let size=0;
+    try{while(size<bytes){const {done,value}=await reader.read();if(done)break;parts.push(value);size+=value.length;}}
+    finally{reader.cancel().catch(()=>{});}
+    return new Blob(parts).slice(0,bytes);
+  }
+  // Decode the first bytes of a CSV in its declared encoding (utf-8, windows-1252 or utf-16 with a byte-order mark).
+  function decodeHead(bytes,encoding){
+    const view=new Uint8Array(bytes);
+    const label=encoding==='utf-16'?(view[0]===0xFE&&view[1]===0xFF?'utf-16be':'utf-16le'):encoding==='windows-1252'?'windows-1252':'utf-8';
+    return new TextDecoder(label).decode(view);
+  }
+  // The encoding a CSV head most likely uses: a UTF-16 or UTF-8 byte-order mark, else UTF-8 when it decodes
+  // strictly (a character cut at the end of the sample is allowed), else Windows-1252.
+  function guessEncoding(bytes){
+    const view=new Uint8Array(bytes);
+    if((view[0]===0xFF&&view[1]===0xFE)||(view[0]===0xFE&&view[1]===0xFF))return 'utf-16';
+    try{new TextDecoder('utf-8',{fatal:true}).decode(view,{stream:true});return 'utf-8';}catch(_){return 'windows-1252';}
+  }
+  const headText=async(file,bytes,encoding='utf-8')=>{
+    const blob=await headBlob(file,bytes);
+    return encoding==='utf-8'?blob.text():decodeHead(await blob.arrayBuffer(),encoding);
+  };
+  // The first records of a CSV text (quoted cells may hold delimiters and line breaks).
+  function csvRecords(text,delimiter,limit){
+    const line=String(text||'').replace(/^\uFEFF/,''),records=[];let row=[],cell='',quoted=false;
+    for(let i=0;i<line.length&&records.length<limit;i++){
+      const c=line[i];
+      if(quoted){if(c==='"'&&line[i+1]==='"'){cell+='"';i++;}else if(c==='"')quoted=false;else cell+=c;}
+      else if(c==='"')quoted=true;
+      else if(c===delimiter){row.push(cell);cell='';}
+      else if(c==='\n'||c==='\r'){if(c==='\r'&&line[i+1]==='\n')i++;row.push(cell);records.push(row);row=[];cell='';}
+      else cell+=c;
+    }
+    return records;
+  }
+  // The delimiter that splits the header into the most columns, with the next complete rows splitting the same way.
+  // Comma wins ties; a file with one column keeps the comma. Returns the delimiter select's value.
+  function guessDelimiter(text){
+    let best=',',width=1;
+    for(const [value,sep] of [[',',','],[';',';'],['t','\t'],['|','|']]){
+      const [header,...rows]=csvRecords(text,sep,6);
+      if(!header||header.length<2||rows.some(row=>row.length!==header.length))continue;
+      if(header.length>width){best=value;width=header.length;}
+    }
+    return best;
+  }
   function detectFormat(name){
-    const lower=String(name||'').toLowerCase();
+    const lower=String(name||'').toLowerCase().replace(/\.gz$/,'');
     if(lower.endsWith('.xes'))return 'xes';
     if(lower.endsWith('.xmlocel'))return 'ocelxml';
     if(lower.endsWith('.jsonocel')||lower.endsWith('.json'))return 'ocel';
     return 'csv';
   }
   function csvHeader(text,delimiter){
-    const line=String(text||'').replace(/^﻿/,'');
+    // An Excel delimiter hint ("sep=;") on the first line is not the header; the import skips it too.
+    const line=String(text||'').replace(/^﻿/,'').replace(/^sep=[,;|\t]\r?\n/,'');
     const out=[];let cell='',quoted=false;
     for(let i=0;i<line.length;i++){
       const c=line[i];
@@ -84,6 +147,19 @@
     }
     out.push(cell);
     return out.slice(0,200);
+  }
+  // The 1-based line holding the column names: the first line splitting into at least two columns whose
+  // next non-empty line splits the same way, skipping title rows and an Excel "sep=" line. Line 1 otherwise.
+  function headerLine(text,delimiter){
+    const lines=String(text||'').replace(/^\ufeff/,'').split(/\r?\n/).slice(0,51);
+    const width=line=>csvHeader(line,delimiter).length;
+    for(let i=0;i<lines.length-1;i++){
+      if(i===0&&/^sep=/.test(lines[0]))continue;
+      const w=width(lines[i]);if(w<2)continue;
+      let j=i+1;while(j<lines.length&&!lines[j].trim())j++;
+      if(j<lines.length&&width(lines[j])===w)return i+1;
+    }
+    return 1;
   }
   function guess(columns,words){return columns.find(c=>words.some(w=>c.toLowerCase().includes(w)))||'';}
   // One accepted path per line, activities separated by ">" or "→".
@@ -153,13 +229,22 @@
     card.appendChild(el('h2','Large event logs'));
     card.appendChild(el('div','Import a CSV, XES or OCEL 2.0 event log exported from your own systems and analyse it on this computer. Imported logs are stored locally until you delete them and are never readable by connected AI apps. Results describe the log; they are not verified business policy or causes.','muted'));
 
-    const file=input('owgEventLogFile','file');file.accept='.csv,.tsv,.txt,.xlsx,.xes,.json,.jsonocel,.xmlocel,.xml';
+    const file=input('owgEventLogFile','file');file.accept='.csv,.tsv,.txt,.xlsx,.sqlite,.sqlite3,.db,.jsonl,.ndjson,.parquet,.xes,.json,.jsonocel,.xmlocel,.xml';
     const format=select('owgEventLogFormat',[['csv','CSV'],['xes','XES'],['ocel','OCEL 2.0 JSON'],['ocelxml','OCEL 2.0 XML']]);
     const name=input('owgEventLogName','text','Log name');name.maxLength=120;
     const row=el('div',null,'row');row.style.alignItems='end';row.append(field('File',file),field('Format',format),field('Name',name));
+    // XES and OCEL files written without UTC offsets (as PM4Py writes naive times) need the same explicit decision as CSV.
+    const standardOffset=input('owgEventLogStandardOffset','text','none: reject them');standardOffset.maxLength=6;standardOffset.size=8;
+    standardOffset.pattern='Z|[+-][0-9]{2}:[0-9]{2}';
+    const standardOffsetField=field('Offset for times without one',standardOffset);standardOffsetField.hidden=true;row.append(standardOffsetField);
     const mapping=el('div',null,'row');mapping.id='owgEventLogMapping';mapping.style.alignItems='end';
     const cols={case:select('owgEventLogCase',[]),activity:select('owgEventLogActivity',[]),time:select('owgEventLogTime',[]),resource:select('owgEventLogResource',[])};
     const delimiter=select('owgEventLogDelimiter',[[',','Comma'],[';','Semicolon'],['t','Tab'],['|','Pipe']]);
+    const clock=select('owgEventLogTimeOfDay',[['','(none)']]);
+    // Exports with a title above the column names: the line is found when the file is read and can be changed.
+    const headerRow=input('owgEventLogHeaderRow','number');headerRow.min='1';headerRow.max='50';headerRow.value='1';
+    let headerRowManual=false;
+    const encoding=select('owgEventLogEncoding',[['utf-8','UTF-8'],['windows-1252','Windows-1252 (Western European)'],['utf-16','UTF-16 (Excel Unicode text)']]);
     const extras=select('owgEventLogAttributes',[]);extras.multiple=true;extras.size=3;
     extras.title='Only the columns you choose are stored, for example a lifecycle (start/complete) or end-time column.';
     // Times written without an offset (always the case for Excel dates) are read with this offset.
@@ -167,7 +252,7 @@
     naiveOffset.title='For timestamps without a time zone, e.g. +01:00 or -05:00. Leave empty to reject such rows.';
     // Times such as 03/04/2024 14:05 need a declared format; the dashboard suggests one from the first rows.
     const timeFormat=select('owgEventLogTimeFormat',[['','ISO 8601 (2024-03-04T14:05:00Z)']]);
-    mapping.append(field('Case column',cols.case),field('Activity column',cols.activity),field('Timestamp column (with timezone)',cols.time),field('Timestamp format',timeFormat),field('Resource column',cols.resource),field('Extra columns to keep (optional)',extras),field('Delimiter',delimiter),field('Offset for times without one',naiveOffset));
+    mapping.append(field('Case column',cols.case),field('Activity column',cols.activity),field('Timestamp column (with timezone)',cols.time),field('Time-of-day column (if separate)',clock),field('Timestamp format',timeFormat),field('Resource column',cols.resource),field('Extra columns to keep (optional)',extras),field('Delimiter',delimiter),field('Text encoding',encoding),field('Column names on line',headerRow),field('Offset for times without one',naiveOffset));
     const identity=el('fieldset');identity.id='owgEventLogIdentity';identity.append(el('legend','Supplied source-event IDs (optional)'));
     const useIdentity=input('owgEventLogUseIdentity','checkbox');
     const identityFields=el('div',null,'row');identityFields.style.alignItems='end';
@@ -176,17 +261,23 @@
     sourceNamespace.maxLength=40;caseNamespace.maxLength=40;
     identityFields.append(field('Event ID column',eventId),field('Source namespace',sourceNamespace),field('Or source namespace column',sourceColumn),field('Case namespace (optional)',caseNamespace),field('Or case namespace column',caseColumn),field('Attribute JSON column (optional; replaces extra columns)',jsonColumn));
     identity.append(field('Deduplicate using supplied source-event IDs',useIdentity),identityFields,el('p','Namespaces are your declarations, not verified provider identities. Different source IDs keep otherwise identical events; conflicting reuse refuses the entire file. A shared case namespace joins exact case keys across sources. Every row must be valid; rejected-row retention is incompatible. Use Source-ID CSV to preserve these keys on export.'));
+    file.accept+=',.gz';      // gzip-compressed logs, e.g. BPI Challenge .xes.gz files
     const consentLabel=el('label');consentLabel.style.cssText='display:flex;gap:6px;align-items:center;margin-top:8px';
     const consent=input('owgEventLogConsent','checkbox');consentLabel.append(consent,document.createTextNode(' Store this log on this computer until I delete it'));
     const keepLabel=el('label');keepLabel.style.cssText='display:flex;gap:6px;align-items:center';
     const keep=input('owgEventLogKeepRejected','checkbox');keepLabel.append(keep,document.createTextNode(' Also keep rejected CSV rows with the log so I can review, release or discard them'));
     const importButton=button('Import log');importButton.id='owgEventLogImport';importButton.disabled=true;
+    const previewImport=button('Preview CSV mapping','secondary');previewImport.id='owgEventLogPreviewImport';previewImport.disabled=true;
+    const previewMessage=el('div',null,'muted');previewMessage.id='owgEventLogImportPreviewStatus';previewMessage.setAttribute('role','status');
+    const previewExamples=el('div');previewExamples.id='owgEventLogImportPreviewExamples';
+    const previewPanel=el('div');previewPanel.append(previewImport,previewMessage,previewExamples);
     const statusLine=el('div',null,'muted');statusLine.id='owgEventLogStatus';statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
     const appendButton=button('Add file to selected log','secondary');appendButton.id='owgEventLogAppend';appendButton.disabled=true;
     appendButton.title='Adds events from a newer export to the stored log chosen below; events it already holds are skipped.';
     const sampleButton=button('Try with a sample log','secondary');sampleButton.id='owgEventLogSample';
     sampleButton.title='Stores a synthetic order-to-cash log (no real data) on this computer and analyses it';
     const importRow=el('div',null,'row');importRow.append(importButton,appendButton,sampleButton);
+    const saveMessage=el('div',null,'muted');saveMessage.id='owgEventLogSaveStatus';saveMessage.setAttribute('role','status');
     // Storage used by the saved logs on this computer, largest first.
     const storageButton=button('Storage used','secondary');storageButton.id='owgEventLogStorage';storageButton.setAttribute('aria-expanded','false');storageButton.setAttribute('aria-controls','owgEventLogStorageList');
     const storageList=el('div');storageList.id='owgEventLogStorageList';storageList.setAttribute('role','region');storageList.setAttribute('aria-label','Storage used by saved logs');show(storageList,false);
@@ -201,10 +292,10 @@
         storageList.replaceChildren(head,t,el('div',r.estimate,'muted'));}
       catch(error){storageList.replaceChildren(el('div',error.message));}};
     const storageRow=el('div',null,'row');storageRow.append(storageButton);
-    card.append(row,mapping,identity,consentLabel,keepLabel,importRow,statusLine,storageRow,storageList);
+    card.append(row,mapping,identity,previewPanel,consentLabel,keepLabel,importRow,statusLine,saveMessage,storageRow,storageList);
 
     const pick=select('owgEventLogPick',[]);const caseType=select('owgEventLogCaseType',[]);
-    const exportFormat=select('owgEventLogExportFormat',[['csv','CSV (exact interchange)'],['csv-review','CSV for spreadsheet review'],['sourcecsv','Source-ID CSV (exact interchange)'],['sourcecsv-review','Source-ID CSV for spreadsheet review'],['xes','XES'],['xes-attributes','XES with retained attributes'],['ocel','OCEL 2.0 JSON'],['ocelxml','OCEL 2.0 XML']]);
+    const exportFormat=select('owgEventLogExportFormat',[['csv','CSV (exact interchange)'],['csv-attributes','CSV with retained event attributes'],['csv-review','CSV for spreadsheet review'],['sourcecsv','Source-ID CSV (exact interchange)'],['sourcecsv-review','Source-ID CSV for spreadsheet review'],['jsonl','JSON Lines'],['xes','XES'],['xes-attributes','XES with retained attributes'],['ocel','OCEL 2.0 JSON'],['ocelxml','OCEL 2.0 XML']]);
     const analyze=button('Analyse');analyze.id='owgEventLogAnalyze';
     const exportButton=button('Export','secondary');exportButton.id='owgEventLogExport';
     const remove=button('Delete log','secondary');remove.id='owgEventLogDelete';
@@ -218,7 +309,7 @@
     let salesforceStagedFile=null;
     const unstageSalesforce=()=>{
       if(salesforceStagedFile&&file.files?.[0]===salesforceStagedFile){
-        file.value='';consent.checked=false;refreshImport();
+        file.value='';consent.checked=false;clearImportPreview();refreshImport();
         status('Earlier Salesforce selection cleared from the import form.');
       }
       salesforceStagedFile=null;
@@ -226,15 +317,15 @@
     card.append(manage,savedList,results,salesforceSourceSection((csv,namespace,isCurrent)=>{
       if(!isCurrent())return;
       // Invalidate any in-flight column read for the previous import file.
-      columnReadSequence++;readingColumns=false;columnsReady=true;
+      columnReadSequence++;clearImportPreview();readingColumns=false;columnsReady=true;
       const transfer=new DataTransfer();transfer.items.add(new File([csv],'selected-salesforce-cases.csv',{type:'text/csv'}));
       file.files=transfer.files;salesforceStagedFile=file.files[0];
-      name.value='Selected Salesforce cases';format.value='csv';delimiter.value=',';
+      name.value='Selected Salesforce cases';format.value='csv';delimiter.value=',';encoding.value='utf-8';
       // The projection has a fixed, reviewed four-column schema; use it directly
       // so a delayed column read cannot overwrite another chosen file's mapping.
       const options=['case_id','activity','timestamp','source_event_id'].map(x=>[x,x]);
       for(const column of [cols.case,cols.activity,cols.time])setOptions(column,options);
-      setOptions(cols.resource,[['','(none)'],...options]);setOptions(extras,options);
+      setOptions(cols.resource,[['','(none)'],...options]);setOptions(extras,options);setOptions(clock,[['','(none)']]);
       setOptions(eventId,[['','Choose a column'],...options]);
       for(const column of [sourceColumn,caseColumn,jsonColumn])setOptions(column,[['','(none)'],...options]);
       cols.case.value='case_id';cols.activity.value='activity';cols.time.value='timestamp';cols.resource.value='';
@@ -248,26 +339,113 @@
     const browse=document.getElementById('owgProcessCSV');
     if(browse)browse.insertAdjacentElement('afterend',card);else panel.appendChild(card);
 
-    let readingColumns=false,columnsReady=false,columnReadSequence=0;
+    let readingColumns=false,columnsReady=false,columnReadSequence=0,savingImport=false;
+    let previewTurn=0,previewBusy=false;
+    function clearImportPreview(){
+      previewTurn++;previewBusy=false;previewMessage.textContent='';previewExamples.replaceChildren();
+    }
     const refreshImport=()=>{const csv=format.value==='csv',active=csv&&useIdentity.checked;
       const valid=!active||(eventId.value&&!!sourceNamespace.value!==!!sourceColumn.value&&!(caseNamespace.value&&caseColumn.value)&&!keep.checked);
-      const ready=!readingColumns&&(!csv||columnsReady)&&file.files&&file.files[0]&&consent.checked&&valid;importButton.disabled=!(ready&&name.value.trim());appendButton.disabled=!(ready&&state.logId);show(mapping,csv);show(identity,csv);show(identityFields,active);};
+      const ready=!readingColumns&&(!csv||columnsReady)&&file.files&&file.files[0]&&valid;
+      importButton.disabled=savingImport||!(ready&&consent.checked&&name.value.trim());
+      appendButton.disabled=savingImport||!(ready&&consent.checked&&state.logId&&!state.logs.find(log=>log.log_id===state.logId)?.observed_execution_snapshot);
+      previewImport.disabled=!(csv&&ready&&!previewBusy);show(previewPanel,csv);
+      show(mapping,csv);show(identity,csv);show(identityFields,active);
+      standardOffsetField.hidden=csv||!(file.files&&file.files[0]);};
     for(const control of [useIdentity,eventId,sourceNamespace,sourceColumn,caseNamespace,caseColumn,jsonColumn]){
       control.addEventListener('change',()=>{consent.checked=false;refreshImport();});
       if(control.tagName==='INPUT'&&control.type==='text')control.addEventListener('input',()=>{consent.checked=false;refreshImport();});
     }
-    keep.addEventListener('change',refreshImport);
+    for(const control of [mapping,identity,keep])for(const event of ['input','change']){
+      control.addEventListener(event,()=>{clearImportPreview();refreshImport();});
+    }
     function csvMapping(q){
       q.set('case_column',cols.case.value);q.set('activity_column',cols.activity.value);q.set('timestamp_column',cols.time.value);q.set('resource_column',cols.resource.value);
-      if(!(useIdentity.checked&&jsonColumn.value))[...extras.selectedOptions].forEach(o=>{if(![cols.case.value,cols.activity.value,cols.time.value,cols.resource.value].includes(o.value))q.append('attribute_column',o.value);});
+      if(clock.value)q.set('time_column',clock.value);
+      if(!(useIdentity.checked&&jsonColumn.value))[...extras.selectedOptions].forEach(o=>{if(![cols.case.value,cols.activity.value,cols.time.value,cols.resource.value,clock.value].includes(o.value))q.append('attribute_column',o.value);});
       q.set('delimiter',delimiter.value);if(keep.checked)q.set('keep_rejected','true');
+      if(encoding.value!=='utf-8')q.set('encoding',encoding.value);
+      if((Number(headerRow.value)||1)>1)q.set('header_row',String(Number(headerRow.value)));
       if(naiveOffset.value.trim())q.set('naive_timestamp_offset',naiveOffset.value.trim());
       if(timeFormat.value)q.set('timestamp_format',timeFormat.value);
       if(useIdentity.checked)for(const [key,value] of Object.entries({event_id_column:eventId.value,source_namespace:sourceNamespace.value,source_namespace_column:sourceColumn.value,case_namespace:caseNamespace.value,case_namespace_column:caseColumn.value,attributes_json_column:jsonColumn.value}))if(value)q.set(key,value);
     }
+    function previewMapping(){
+      const params=new URLSearchParams();csvMapping(params);return params;
+    }
+    previewImport.onclick=async()=>{
+      const chosen=file.files?.[0];
+      if(!chosen||previewImport.disabled)return;
+      const ticket=++previewTurn,params=previewMapping(),basis=params.toString();
+      const current=()=>ticket===previewTurn&&file.files?.[0]===chosen&&format.value==='csv'&&previewMapping().toString()===basis;
+      previewBusy=true;refreshImport();previewMessage.textContent='Checking CSV sample…';previewExamples.replaceChildren();
+      try{
+        const limit=512*1024,sample=await headBlob(chosen,limit+1);
+        if(!current())return;
+        params.set('partial',String(sample.size>limit));
+        const r=await (await api('/v1/event-logs/import/preview?'+params,{method:'POST',
+          headers:{'Content-Type':'application/octet-stream'},body:sample.slice(0,limit)})).json();
+        if(!current())return;
+        const count=(value,singular)=>Number(value).toLocaleString()+' '+singular+(value===1?'':'s');
+        previewMessage.textContent=count(r.sample_rows,'row')+' checked. '+count(r.accepted_events,'accepted event')+' in '+
+          count(r.distinct_cases,'case')+'. '+count(r.rejected_rows,'row')+' rejected.'+
+          (r.duplicate_source_ids_skipped?' '+count(r.duplicate_source_ids_skipped,'duplicate source ID')+' skipped.':'')+
+          (r.timestamps_with_assumed_offset?' '+count(r.timestamps_with_assumed_offset,'timestamp')+' read with the chosen offset.':'')+
+          (r.sample_limited?' The preview covers only this sample.':'');
+        if(Object.keys(r.rejected_by_reason).length)previewExamples.appendChild(el('p',reasonText(r.rejected_by_reason)+'.','muted'));
+        if(r.examples.length){
+          const includeResource=!!params.get('resource_column');
+          const headers=['Case','Activity','Timestamp (UTC)',...(includeResource?['Resource']:[])];
+          previewExamples.appendChild(table(headers,r.examples.map(event=>[
+            event.case_id,event.activity,event.timestamp,...(includeResource?[event.resource]:[])
+          ])));
+        }
+      }catch(error){if(current())previewMessage.textContent=error.message;}
+      finally{if(ticket===previewTurn){previewBusy=false;refreshImport();}}
+    };
+    function setMappingColumns(columns){
+      const options=columns.map(c=>[c,c]);
+      setOptions(cols.case,options);setOptions(cols.activity,options);setOptions(cols.time,options);setOptions(cols.resource,[['','(none)'],...options]);
+      cols.case.value=guess(columns,['case','order','ticket','id'])||columns[0]||'';
+      cols.activity.value=guess(columns,['activity','event','step','action'])||columns[1]||'';
+      cols.time.value=guess(columns,['time','date','ts'])||columns[2]||'';
+      cols.resource.value=guess(columns,['resource','user','who','agent','owner']);
+      // Exports that split date and time (such as "Posting Date" and "Time"): the date column is the
+      // timestamp column and the time column is joined to it.
+      setOptions(clock,[['','(none)'],...options]);clock.value='';
+      const dateOnly=columns.find(c=>/(^|[ _-])(date|datum|fecha|data)$/i.test(c.trim()));
+      const timeOnly=columns.find(c=>/^(time|uhrzeit|zeit|hora|ora|time of day)$|[ _-](time|uhrzeit|zeit)$/i.test(c.trim())&&c!==dateOnly);
+      if(dateOnly&&timeOnly){cols.time.value=dateOnly;clock.value=timeOnly;}
+      setOptions(extras,options);[...extras.options].forEach(o=>{o.selected=/lifecycle/i.test(o.value);});
+      setOptions(eventId,[['','Choose a column'],...options]);
+      for(const control of [sourceColumn,caseColumn,jsonColumn])setOptions(control,[['','(none)'],...options]);
+      eventId.value=columns.includes('source_event_id')?'source_event_id':'';
+      sourceColumn.value=columns.includes('source_namespace')?'source_namespace':'';
+      caseColumn.value=columns.includes('case_namespace')?'case_namespace':'';
+      jsonColumn.value=columns.includes('attributes')?'attributes':'';
+      columnsReady=!!(cols.case.value&&cols.activity.value&&cols.time.value);
+    }
+    function clearReusableMapping(){reuseRow.hidden=true;reuseRow.replaceChildren();}
+    // Look at the first times in an XES or OCEL file: when some have no UTC offset, propose this computer's offset.
+    async function checkUnzonedTimes(chosen,sequence){
+      try{
+        const text=new TextDecoder().decode(await (await headBlob(chosen,256*1024)).arrayBuffer());
+        const pattern=/key="time:timestamp"\s+value="([^"]{10,40})"|"time"\s*:\s*"([^"]{10,40})"|\btime="([^"]{10,40})"/g;
+        let naive=0,seen=0,example='';
+        for(const match of text.matchAll(pattern)){
+          const value=match[1]||match[2]||match[3];seen++;
+          if(/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(value)){naive++;example=example||value;}
+          if(seen>=500)break;
+        }
+        if(sequence!==columnReadSequence||file.files?.[0]!==chosen||format.value==='csv'||!naive)return;
+        if(!standardOffset.value.trim())standardOffset.value=localOffset();
+        status('Times in this file have no UTC offset (for example '+example+'). They will be read at '+standardOffset.value.trim()+'. Change "Offset for times without one" if the source system used another.');
+      }catch(_){/* a convenience; the import still validates every time */}
+    }
     async function readColumns(){
       const sequence=++columnReadSequence;
-      const staleOffer=document.getElementById('owgEventLogReuse');if(staleOffer){staleOffer.hidden=true;staleOffer.replaceChildren();}
+      formatSequence++;
+      clearImportPreview();clearReusableMapping();
       const chosen=file.files&&file.files[0];
       columnsReady=false;
       if(!chosen||format.value!=='csv'){
@@ -276,29 +454,27 @@
         // CSV read from changing this status or the current file's readiness.
         readingColumns=false;
         status(chosen?'File mapping ready. Review the selected columns before storing.':'');
-        refreshImport();return;
+        refreshImport();
+        if(chosen)void checkUnzonedTimes(chosen,sequence);
+        return;
       }
-      const sep=delimiter.value==='t'?'\t':delimiter.value;
+      const selectedDelimiter=delimiter.value;
+      const sep=selectedDelimiter==='t'?'\t':selectedDelimiter;
       readingColumns=true;status('Reading file columns…');refreshImport();
       try{
-        const columns=csvHeader(await chosen.slice(0,65536).text(),sep);
+        const text=await headText(chosen,65536,encoding.value);
+        if(!headerRowManual)headerRow.value=String(headerLine(text,sep));
+        const skip=Math.max(0,Math.min(49,(Number(headerRow.value)||1)-1));
+        const columns=csvHeader(skip?text.split(/\r?\n/).slice(skip).join('\n'):text,sep);
+        // A delimiter at the end of every line leaves an unnamed last column; it holds nothing to map.
+        if(columns.length>1&&!columns[columns.length-1].trim()&&columns[columns.length-2].trim())columns.pop();
         if(sequence!==columnReadSequence||file.files?.[0]!==chosen||format.value!=='csv'||(delimiter.value==='t'?'\t':delimiter.value)!==sep)return;
-        const options=columns.map(c=>[c,c]);
-        setOptions(cols.case,options);setOptions(cols.activity,options);setOptions(cols.time,options);setOptions(cols.resource,[['','(none)'],...options]);
-        cols.case.value=guess(columns,['case','order','ticket','id'])||columns[0]||'';
-        cols.activity.value=guess(columns,['activity','event','step','action'])||columns[1]||'';
-        cols.time.value=guess(columns,['time','date','ts'])||columns[2]||'';
-        cols.resource.value=guess(columns,['resource','user','who','agent','owner']);
-        setOptions(extras,options);[...extras.options].forEach(o=>{o.selected=/lifecycle/i.test(o.value);});
-        setOptions(eventId,[['','Choose a column'],...options]);
-        for(const control of [sourceColumn,caseColumn,jsonColumn])setOptions(control,[['','(none)'],...options]);
-        eventId.value=columns.includes('source_event_id')?'source_event_id':'';
-        sourceColumn.value=columns.includes('source_namespace')?'source_namespace':'';
-        caseColumn.value=columns.includes('case_namespace')?'case_namespace':'';
-        jsonColumn.value=columns.includes('attributes')?'attributes':'';
-        columnsReady=!!(cols.case.value&&cols.activity.value&&cols.time.value);
+        setMappingColumns(columns);
         status(columnsReady?'File mapping ready. Review the selected columns before storing.':'Choose a CSV with case, activity and time columns.');
-        if(columnsReady)detectTimeFormat().then(()=>findReusableMapping(columns));
+        if(columnsReady)void detectTimeFormat();
+        const headers=[selectedDelimiter,...[',',';','t','|'].filter(candidate=>candidate!==selectedDelimiter)]
+          .map(candidate=>({delimiter:candidate,columns:csvHeader(text,candidate==='t'?'\t':candidate)}));
+        void findReusableMapping(headers,()=>sequence===columnReadSequence&&file.files?.[0]===chosen&&format.value==='csv');
       }catch(_){
         if(sequence===columnReadSequence)status('Could not read the column names.');
       }finally{
@@ -309,37 +485,100 @@
     const localOffset=()=>{const m=-new Date().getTimezoneOffset(),a=Math.abs(m);return (m<0?'-':'+')+String(Math.floor(a/60)).padStart(2,'0')+':'+String(a%60).padStart(2,'0');};
     // A workbook with several sheets: choose which one to import (the first by default).
     const sheetSelect=select('owgEventLogSheet',[]),sheetField=field('Worksheet',sheetSelect);sheetField.hidden=true;mapping.prepend(sheetField);
-    let workbook=null;
+    let workbook=null,stagedSheet=null;
+    const clearWorkbook=()=>{workbook=null;stagedSheet=null;sheetField.hidden=true;};
+    const isDatabase=n=>/\.(sqlite3?|db)$/i.test(n),isJsonLines=n=>/\.(jsonl|ndjson)$/i.test(n),isParquet=n=>/\.parquet$/i.test(n);
     async function convertWorkbook(chosen,sheet){
       workbook=chosen;
-      columnReadSequence++;readingColumns=true;refreshImport();status('Reading '+(sheet?'worksheet \u201c'+sheet+'\u201d':'the first worksheet')+' of '+chosen.name+'…');
+      // A SQLite database file is read like a workbook: its tables take the place of worksheets.
+      const database=isDatabase(chosen.name),unit=database?'table':'worksheet';
+      let sequence=++columnReadSequence,expectedFile=file.files?.[0];
+      const current=()=>sequence===columnReadSequence&&workbook===chosen&&file.files?.[0]===expectedFile;
+      formatSequence++;clearImportPreview();clearReusableMapping();readingColumns=true;consent.checked=false;refreshImport();
+      status(isParquet(chosen.name)?'Reading the Parquet file '+chosen.name+'…':isJsonLines(chosen.name)?'Reading the JSON lines of '+chosen.name+'…':'Reading '+(sheet?unit+' “'+sheet+'”':'the first '+unit)+' of '+chosen.name+'…');
       try{
-        const r=await (await api('/v1/event-logs/xlsx-to-csv'+(sheet?'?sheet='+encodeURIComponent(sheet):''),{method:'POST',body:chosen,headers:{'Content-Type':'application/octet-stream'}})).json();
-        setOptions(sheetSelect,r.sheets.map(n=>[n,n]));sheetSelect.value=r.sheet;sheetField.hidden=r.sheets.length<2;
-        const transfer=new DataTransfer();transfer.items.add(new File([r.csv],chosen.name.replace(/\.xlsx$/i,'')+'.csv',{type:'text/csv'}));
-        file.files=transfer.files;format.value='csv';delimiter.value=',';
+        const url=isParquet(chosen.name)?'/v1/event-logs/parquet-to-csv':isJsonLines(chosen.name)?'/v1/event-logs/jsonl-to-csv':database?'/v1/event-logs/sqlite-to-csv'+(sheet?'?table='+encodeURIComponent(sheet):''):'/v1/event-logs/xlsx-to-csv'+(sheet?'?sheet='+encodeURIComponent(sheet):'');
+        const r=await (await api(url,{method:'POST',body:chosen,headers:{'Content-Type':'application/octet-stream'}})).json();
+        if(!current())return;
+        if(r.ocel){
+          // Preserve object-centric data and ignore conversion results for a superseded selection.
+          status('Reading the OCEL 2.0 database '+chosen.name+'…');
+          const o=await (await api('/v1/event-logs/ocel-sqlite-to-json',{method:'POST',body:chosen,headers:{'Content-Type':'application/octet-stream'}})).json();
+          if(!current())return;
+          const transfer=new DataTransfer();transfer.items.add(new File([o.document],chosen.name.replace(/\.(sqlite3?|db)$/i,'')+'.jsonocel',{type:'application/json'}));
+          file.files=transfer.files;const converted=file.files[0];format.value='ocel';clearWorkbook();
+          const read=readColumns();const readSequence=columnReadSequence;await read;
+          if(columnReadSequence!==readSequence||file.files?.[0]!==converted||format.value!=='ocel')return;
+          status('Read an OCEL 2.0 database: '+Number(o.events).toLocaleString()+' events and '+Number(o.objects).toLocaleString()+' objects.'+(o.times_without_offset_read_as_utc?' '+Number(o.times_without_offset_read_as_utc).toLocaleString()+' times without an offset are read as UTC.':'')+(o.events_without_time?' '+Number(o.events_without_time).toLocaleString()+' events without a time are left out.':''));
+          return;
+        }
+        const transfer=new DataTransfer();transfer.items.add(new File([r.csv],chosen.name.replace(/\.(xlsx|sqlite3?|db|jsonl|ndjson|parquet)$/i,'')+(database?'-'+r.sheet:'')+'.csv',{type:'text/csv'}));
+        file.files=transfer.files;expectedFile=file.files[0];format.value='csv';delimiter.value=',';encoding.value='utf-8';
+        stagedSheet=r.sheet;
+        setOptions(sheetSelect,r.sheets.map(n=>[n,n]));sheetSelect.value=stagedSheet;sheetField.hidden=r.sheets.length<2;
         if(r.dates_have_no_offset&&!naiveOffset.value.trim())naiveOffset.value=localOffset();
-        readingColumns=false;await readColumns();
-        status('Read worksheet “'+r.sheet+'”'+(r.sheets.length>1?' ('+(r.sheets.indexOf(r.sheet)+1)+' of '+r.sheets.length+'; choose another under Worksheet)':'')+': '+Number(r.rows).toLocaleString()+' rows.'+(r.dates_have_no_offset?' Excel dates have no time zone; they will be read with offset '+naiveOffset.value+' (change it under Offset for times without one).':''));
-      }catch(error){readingColumns=false;file.value='';refreshImport();status(error.message);}
+        const read=readColumns();sequence=columnReadSequence;
+        await read;
+        if(!current())return;
+        if(r.kind==='parquet'){status('Read '+Number(r.rows).toLocaleString()+(r.rows===1?' row':' rows')+' with '+r.columns+' columns from '+chosen.name+'.'+(r.binary_cells_left_empty?' '+Number(r.binary_cells_left_empty).toLocaleString()+' binary values were left empty.':'')+(r.dates_have_no_offset?' Some times have no time zone; they will be read with offset '+naiveOffset.value+' (change it under Offset for times without one).':''));return;}
+        if(r.kind==='lines'){status('Read '+Number(r.rows).toLocaleString()+(r.rows===1?' JSON line':' JSON lines')+' with '+r.columns+' columns from '+chosen.name+'; nested fields are named with dots (customer.id).');return;}
+        status('Read '+unit+' “'+r.sheet+'”'+(r.sheets.length>1?' ('+(r.sheets.indexOf(r.sheet)+1)+' of '+r.sheets.length+'; choose another under Worksheet)':'')+': '+Number(r.rows).toLocaleString()+(r.rows===1?' row.':' rows.')+(r.binary_cells_left_empty?' '+Number(r.binary_cells_left_empty).toLocaleString()+' binary values were left empty.':'')+(r.dates_have_no_offset?' '+(database?'SQLite':'Excel')+' dates have no time zone; they will be read with offset '+naiveOffset.value+' (change it under Offset for times without one).':''));
+      }catch(error){
+        if(!current())return;
+        readingColumns=false;
+        if(stagedSheet!==null&&expectedFile!==chosen){
+          sheetSelect.value=stagedSheet;
+          status(error.message+' Still using “'+stagedSheet+'”.');
+        }else{
+          file.value='';columnsReady=false;clearWorkbook();status(error.message);
+        }
+        refreshImport();
+      }
     }
-    file.onchange=()=>{const chosen=file.files&&file.files[0];if(chosen){if(!name.value)name.value=chosen.name.replace(/\.[^.]+$/,'').slice(0,120);if(chosen.name.toLowerCase().endsWith('.xlsx')){consent.checked=false;convertWorkbook(chosen);return;}workbook=null;sheetField.hidden=true;format.value=detectFormat(chosen.name);if(chosen.name.toLowerCase().endsWith('.tsv'))delimiter.value='t';}consent.checked=false;readColumns();};
-    format.onchange=()=>{consent.checked=false;readColumns();};
-    sheetSelect.onchange=()=>{if(workbook){consent.checked=false;convertWorkbook(workbook,sheetSelect.value);}};
+    file.onchange=()=>{
+      const chosen=file.files?.[0];clearWorkbook();consent.checked=false;
+      if(chosen){
+        if(!name.value)name.value=chosen.name.replace(/\.[^.]+$/,'').slice(0,120);
+        if(chosen.name.toLowerCase().endsWith('.xlsx')||isDatabase(chosen.name)||isJsonLines(chosen.name)||isParquet(chosen.name)){
+          void convertWorkbook(chosen);return;
+        }
+        format.value=detectFormat(chosen.name);
+        if(format.value==='csv'){
+          // Semicolon, tab and pipe exports are common (for example from spreadsheets in many locales).
+          // A newer file or a delimiter chosen by hand while this read runs starts its own column read.
+          const before=delimiter.value+'|'+encoding.value;status('Reading file columns…');
+          void headBlob(chosen,65536).then(blob=>blob.arrayBuffer()).then(bytes=>{
+            const detected=guessEncoding(bytes),tsv=/\.tsv(\.gz)?$/i.test(chosen.name);
+            return {encoding:detected,delimiter:tsv?'t':guessDelimiter(decodeHead(bytes,detected))};
+          },()=>null).then(guess=>{
+            if(file.files?.[0]!==chosen||delimiter.value+'|'+encoding.value!==before)return;
+            if(guess&&format.value==='csv'){delimiter.value=guess.delimiter;encoding.value=guess.encoding;}
+            void readColumns();
+          });
+          return;
+        }
+      }
+      void readColumns();
+    };
+    format.onchange=()=>{clearWorkbook();consent.checked=false;readColumns();};
+    sheetSelect.onchange=()=>{if(workbook)void convertWorkbook(workbook,sheetSelect.value);};
     delimiter.onchange=()=>{consent.checked=false;readColumns();};
+    encoding.onchange=()=>{consent.checked=false;readColumns();};
+    headerRow.onchange=()=>{headerRowManual=true;consent.checked=false;readColumns();};
+    file.addEventListener('change',()=>{headerRowManual=false;headerRow.value='1';});
     // Suggest a timestamp format from the first rows of the chosen time column (sent to this computer only).
     let formatSequence=0;
     async function detectTimeFormat(){
-      const sequence=++formatSequence,chosen=file.files&&file.files[0],column=cols.time.value;
+      const sequence=++formatSequence,chosen=file.files&&file.files[0],column=cols.time.value,selectedDelimiter=delimiter.value,timeColumn=clock.value;
       setOptions(timeFormat,[['','ISO 8601 (2024-03-04T14:05:00Z)']]);timeFormat.value='';
       if(!chosen||format.value!=='csv'||!column)return;
       try{
-        const q=new URLSearchParams({column,delimiter:delimiter.value});
-        const r=await (await api('/v1/event-logs/timestamp-formats?'+q,{method:'POST',body:await chosen.slice(0,256*1024).text(),headers:{'Content-Type':'text/plain'}})).json();
-        if(sequence!==formatSequence)return;
+        const q=new URLSearchParams({column,delimiter:selectedDelimiter});if(timeColumn)q.set('time_column',timeColumn);
+        const r=await (await api('/v1/event-logs/timestamp-formats?'+q,{method:'POST',body:await headText(chosen,256*1024,encoding.value),headers:{'Content-Type':'text/plain'}})).json();
+        if(sequence!==formatSequence||file.files?.[0]!==chosen||format.value!=='csv'||delimiter.value!==selectedDelimiter||cols.time.value!==column||clock.value!==timeColumn)return;
         setOptions(timeFormat,[['','ISO 8601 (2024-03-04T14:05:00Z)'],...r.candidates.map(c=>[c.pattern,c.pattern+' \u2014 '+c.order+': '+c.first_value+' reads as '+c.first_value_reads_as])]);
         if(r.suggested){
-          timeFormat.value=r.suggested;
+          clearImportPreview();timeFormat.value=r.suggested;refreshImport();
           const pick=r.candidates.find(c=>c.pattern===r.suggested);
           if(!pick.has_offset&&!naiveOffset.value.trim())naiveOffset.value=localOffset();
           status('Times look like '+pick.first_value+', read as '+pick.first_value_reads_as+' with format '+r.suggested+(pick.has_offset?'.':' at offset '+naiveOffset.value+'. Change the format or offset if that is wrong.'));
@@ -347,48 +586,112 @@
         else if(r.samples&&!r.candidates.length&&r.iso_with_offset+r.iso_without_offset<r.samples)status('Some times in the first rows are not ISO 8601 and match no known format; those rows will be rejected.');
       }catch(_){/* detection is a convenience; the import still validates every row */}
     }
-    cols.time.addEventListener('change',detectTimeFormat);
+    cols.time.addEventListener('change',detectTimeFormat);clock.addEventListener('change',detectTimeFormat);
     // Offer the mapping recorded with an earlier import whose columns this file also has.
     const reuseRow=el('div',null,'row');reuseRow.id='owgEventLogReuse';reuseRow.hidden=true;mapping.appendChild(reuseRow);
-    let reuseSequence=0;
-    function applyMapping(m){
+    function applyMapping(m,header){
+      formatSequence++;clearImportPreview();
+      if(delimiter.value!==header.delimiter){
+        delimiter.value=header.delimiter;
+        setMappingColumns(header.columns);
+      }
       cols.case.value=m.case_column;cols.activity.value=m.activity_column;cols.time.value=m.timestamp_column;cols.resource.value=m.resource_column||'';
+      clock.value=m.time_column||'';
       [...extras.options].forEach(o=>{o.selected=(m.attribute_columns||[]).includes(o.value);});
       naiveOffset.value=m.naive_timestamp_offset||'';
       if(m.timestamp_format&&![...timeFormat.options].some(o=>o.value===m.timestamp_format))timeFormat.appendChild(new Option(m.timestamp_format,m.timestamp_format));
       timeFormat.value=m.timestamp_format||'';
       columnsReady=true;consent.checked=false;refreshImport();
     }
-    async function findReusableMapping(columns){
-      const sequence=++reuseSequence;reuseRow.hidden=true;reuseRow.replaceChildren();
+    async function findReusableMapping(headers,current){
+      const [selected,...alternates]=headers;
+      const other_headers=alternates.filter(header=>header.columns.length>=3);
       try{
-        const r=await (await api('/v1/event-logs/mapping-matches',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({columns,delimiter:delimiter.value})})).json();
-        if(sequence!==reuseSequence||!r.matches.length)return;
-        // Appending to the selected log: its own mapping first.
-        const match=r.matches.find(x=>x.log_id===state.logId)||r.matches[0];
-        const use=button('Use the mapping from \u201c'+match.name+'\u201d');use.onclick=()=>{applyMapping(match.mapping);reuseRow.replaceChildren(el('span','Mapping from \u201c'+match.name+'\u201d applied. '+r.note+(match.missing_attribute_columns.length?' Not in this file: '+match.missing_attribute_columns.join(', ')+'.':''),'muted'));status('Mapping applied. Review the selected columns before storing.');};
-        use.id='owgEventLogReuseMapping';
-        reuseRow.append(use,el('span',' This file has the columns mapped when \u201c'+match.name+'\u201d was imported.','muted'));reuseRow.hidden=false;
+        const body={...selected,other_headers,...(state.logId?{preferred_log_id:state.logId}:{})};
+        const r=await (await api('/v1/event-logs/mapping-matches',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+        if(!current()||!r.matches.length)return;
+        const headerFor=match=>{
+          const saved=match.mapping.delimiter||',';
+          return headers.find(header=>header.delimiter===(saved==='\t'?'t':saved));
+        };
+        const delimiterLabel=match=>[...delimiter.options].find(option=>option.value===headerFor(match).delimiter).text;
+        const caption=match=>match.name+' · '+delimiterLabel(match);
+        const choice=select('owgEventLogReuseChoice',r.matches.map(m=>[m.log_id,caption(m)]));
+        const use=button('');use.id='owgEventLogReuseMapping';
+        const note=el('span',null,'muted');
+        const selectedMatch=()=>r.matches.find(m=>m.log_id===choice.value);
+        const describe=()=>{
+          const match=selectedMatch();use.textContent='Use the mapping from “'+match.name+'”';
+          note.textContent='Delimiter: '+delimiterLabel(match)+'. '+r.note+
+            (match.missing_attribute_columns.length?' Missing from this file: '+match.missing_attribute_columns.join(', ')+'.':'');
+        };
+        use.onclick=()=>{
+          if(!current())return;
+          const match=selectedMatch();
+          applyMapping(match.mapping,headerFor(match));
+          describe();note.textContent='Mapping from “'+match.name+'” applied. '+note.textContent;
+          status('Mapping applied. Review the selected columns before storing.');
+        };
+        choice.onchange=describe;describe();
+        reuseRow.replaceChildren(...(r.matches.length>1?[field('Compatible column mapping',choice)]:[]),use,note);
+        reuseRow.hidden=false;
       }catch(_){/* a convenience only */}
     }
-    timeFormat.onchange=()=>{const fmt=timeFormat.value;if(fmt&&!fmt.includes('%z')&&!naiveOffset.value.trim())naiveOffset.value=localOffset();};
+    timeFormat.onchange=()=>{const fmt=timeFormat.value;if(fmt&&!fmt.includes('%z')&&!fmt.startsWith('unix-')&&!naiveOffset.value.trim())naiveOffset.value=localOffset();};
     consent.onchange=refreshImport;name.oninput=refreshImport;
     card.appendChild(agentRunsSection());
-    importButton.onclick=async()=>{
-      const chosen=file.files&&file.files[0];if(!chosen||!consent.checked)return;
-      const q=new URLSearchParams({format:format.value,name:name.value.trim()});
+    function saveParams(target){
+      const q=new URLSearchParams({format:format.value});
+      if(!target)q.set('name',name.value.trim());
       if(format.value==='csv')csvMapping(q);
-      importButton.disabled=true;status('Importing '+chosen.name+'…');
+      else if(standardOffset.value.trim())q.set('naive_timestamp_offset',standardOffset.value.trim());
+      return q;
+    }
+    async function saveSelectedFile(target){
+      const chosen=file.files?.[0],control=target?appendButton:importButton;
+      if(savingImport||!chosen||control.disabled)return;
+      const q=saveParams(target),generation=state.generation;
+      const formKey=()=>[columnReadSequence,name.value,saveParams(target).toString(),consent.checked].join('\n');
+      let expectedFile=chosen,expectedForm=formKey(),preserved=false;
+      const changed=()=>state.generation!==generation||file.files?.[0]!==expectedFile||formKey()!==expectedForm;
+      const report=text=>{
+        if(preserved)saveMessage.textContent=text;
+        else status(text);
+      };
+      savingImport=true;refreshImport();saveMessage.textContent='';
+      status(target?'Adding '+chosen.name+' to '+target.name+'…':'Importing '+chosen.name+'…');
       try{
-        const log=await (await api('/v1/event-logs/import?'+q,{method:'POST',body:chosen,headers:{'Content-Type':'application/octet-stream','X-OWG-Local-Storage-Confirmed':'true'}})).json();
-        const done='Imported '+Number(log.events).toLocaleString()+' events'+(log.rejected_events?' ('+Number(log.rejected_events).toLocaleString()+' rejected: '+reasonText(log.quality&&log.quality.rejected_by_reason)+')':'')+'.'+relationshipText(log.object_relationships)+identityText(log.source_identity)+tieText(log.quality)+keptText(log.quality)+sameSourceText(log.same_source_as);
-        consent.checked=false;keep.checked=false;file.value='';name.value='';
-        // Report the import only once the new log is selected. Selecting it starts a new generation and
-        // clears the results, so an analysis started before that would be dropped and never shown.
-        await refreshLogs(log.log_id);
-        status(done);
-      }catch(error){status(error.message);}finally{refreshImport();}
-    };
+        const endpoint=target?'/v1/event-logs/'+encodeURIComponent(target.log_id)+'/append':'/v1/event-logs/import';
+        const result=await (await api(endpoint+'?'+q,{method:'POST',body:chosen,headers:{
+          'Content-Type':'application/octet-stream','X-OWG-Local-Storage-Confirmed':'true'}})).json();
+        const count=value=>Number(value).toLocaleString();
+        const rejected=result.rejected_events
+          ?count(result.rejected_events)+' rejected: '+reasonText(result.quality&&result.quality.rejected_by_reason):'';
+        const lead=target
+          ?'Added '+count(result.added_events)+' new events to '+target.name+'; skipped '+
+            count(result.duplicate_events_skipped)+' already in the log'+(rejected?' and '+rejected:'')
+          :'Imported '+count(result.events)+' events'+(rejected?' ('+rejected+')':'');
+        const savedLog=target?result.log:result;
+        const done=lead+'.'+relationshipText(savedLog?.object_relationships)+identityText(result.source_identity)+
+          tieText(result.quality)+keptText(result.quality)+sameSourceText(result.same_source_as);
+        preserved=changed();
+        if(!preserved){
+          consent.checked=false;keep.checked=false;file.value='';if(!target)name.value='';
+          clearImportPreview();clearReusableMapping();expectedFile=undefined;expectedForm=formKey();
+        }
+        try{
+          await refreshLogs(target?target.log_id:result.log_id,undefined,()=>{
+            preserved=preserved||changed();
+            return preserved;
+          });
+        }catch(error){
+          report(done+' Could not refresh the saved logs list. '+error.message);return;
+        }
+        report(done);
+      }catch(error){preserved=preserved||changed();report(error.message);}
+      finally{savingImport=false;refreshImport();}
+    }
+    importButton.onclick=()=>saveSelectedFile(null);
     sampleButton.onclick=async()=>{
       sampleButton.disabled=true;status('Creating the synthetic sample log…');
       try{
@@ -401,36 +704,32 @@
         status((r.already_present?'Opened the sample log you already have. ':'Created the sample log: ')+'synthetic order-to-cash data with no real customers or people, analysed by order.');
       }catch(error){status(error.message);}finally{sampleButton.disabled=false;}
     };
-    appendButton.onclick=async()=>{
-      const chosen=file.files&&file.files[0];const target=state.logs.find(l=>l.log_id===state.logId);if(!chosen||!consent.checked||!target)return;
-      const q=new URLSearchParams({format:format.value});
-      if(format.value==='csv')csvMapping(q);
-      appendButton.disabled=true;status('Adding '+chosen.name+' to '+target.name+'…');
-      try{
-        const r=await (await api('/v1/event-logs/'+encodeURIComponent(target.log_id)+'/append?'+q,{method:'POST',body:chosen,headers:{'Content-Type':'application/octet-stream','X-OWG-Local-Storage-Confirmed':'true'}})).json();
-        consent.checked=false;file.value='';
-        await refreshLogs(target.log_id);
-        status('Added '+Number(r.added_events).toLocaleString()+' new events to '+target.name+'; skipped '+Number(r.duplicate_events_skipped).toLocaleString()+' already in the log'+(r.rejected_events?' and rejected '+Number(r.rejected_events).toLocaleString()+' ('+reasonText(r.quality&&r.quality.rejected_by_reason)+')':'')+'.'+relationshipText(r.log&&r.log.object_relationships)+identityText(r.source_identity)+tieText(r.quality)+keptText(r.quality)+sameSourceText(r.same_source_as));keep.checked=false;
-      }catch(error){status(error.message);}finally{refreshImport();}
+    appendButton.onclick=()=>{
+      const target=state.logs.find(log=>log.log_id===state.logId);
+      if(target)void saveSelectedFile(target);
     };
-    pick.onchange=()=>{selectLog(pick.value);refreshImport();};
+    pick.onchange=()=>{++state.refresh;selectLog(pick.value);refreshImport();};
+    pick.addEventListener('owg-saved-log-selected',refreshImport);
     caseType.onchange=()=>{state.generation++;state.caseType=caseType.value;state.follows=[];state.attr={};state.caseActivity='';results.replaceChildren();};
     analyze.onclick=()=>analyse().catch(error=>status(error.message));
-    const relationshipExportNote=()=>{const log=state.logs.find(l=>l.log_id===state.logId);return log&&log.object_relationships&&!['ocel','ocelxml'].includes(exportFormat.value)?' This format omits supplied object relationships; OCEL JSON/XML preserve the retained assertions.':'';};
-    exportFormat.onchange=()=>{const note=relationshipExportNote();const review=exportFormat.value.endsWith('-review')?'Review CSV changes formula-like text and column names; use the regular export for re-import.':'';const attributes=exportFormat.value==='xes-attributes'?'Includes retained trace and event attribute values in the download.':'';if(review||attributes||note)status((review+attributes+note).trim());};
+    const relationshipExportNote=()=>{const log=state.logs.find(l=>l.log_id===state.logId);return log&&log.object_relationships&&!['ocel','ocelxml','ocelsqlite'].includes(exportFormat.value)?' This format omits supplied object relationships; OCEL JSON/XML preserve the retained assertions.':'';};
+    exportFormat.onchange=()=>{const note=relationshipExportNote();const review=exportFormat.value.endsWith('-review')?'Review CSV changes formula-like text and column names; use the regular export for re-import.':'';const attributes=exportFormat.value==='xes-attributes'?'Includes retained trace and event attribute values in the download.':exportFormat.value==='csv-attributes'?'Includes one column per retained event attribute in the download.':'';if(review||attributes||note)status((review+attributes+note).trim());};
+    {const option=document.createElement('option');option.value='ocelsqlite';option.textContent='OCEL 2.0 SQLite';exportFormat.appendChild(option);}
+    {const option=document.createElement('option');option.value='xlsx';option.textContent='Excel workbook (.xlsx)';exportFormat.appendChild(option);}
+    {const option=document.createElement('option');option.value='parquet';option.textContent='Apache Parquet (typed columns)';exportFormat.appendChild(option);}
     exportButton.onclick=async()=>{
       try{
         status('Preparing export…');
-        const response=await api(logPath('export',{format:exportFormat.value}));
+        const response=await api(exportFormat.value==='ocelsqlite'?logPath('ocel.sqlite',{}):exportFormat.value==='xlsx'?logPath('events.xlsx',{}):exportFormat.value==='parquet'?logPath('events.parquet',{}):logPath('export',{format:exportFormat.value}));
         const url=URL.createObjectURL(await response.blob());
-        const link=el('a');link.href=url;link.download=state.logId+'.'+({sourcecsv:'csv','csv-review':'review.csv','sourcecsv-review':'review.csv','xes-attributes':'xes',ocel:'jsonocel',ocelxml:'xmlocel'}[exportFormat.value]||exportFormat.value);
+        const link=el('a');link.href=url;link.download=state.logId+'.'+({'csv-attributes':'csv',sourcecsv:'csv','csv-review':'review.csv','sourcecsv-review':'review.csv','xes-attributes':'xes',ocel:'jsonocel',ocelxml:'xmlocel',ocelsqlite:'ocel.sqlite'}[exportFormat.value]||exportFormat.value);
         document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
         status('Export ready.'+relationshipExportNote());
       }catch(error){status(error.message);}
     };
     // Copies of the report saved on this computer, by hand or by a local schedule (Basic mode › Scheduled jobs).
     const savedBase=()=>'/v1/event-logs/'+encodeURIComponent(state.logId)+'/saved-reports';
-    function savedChanges(c){
+    function savedChanges(c,selectedPair=false){
       if(!c||!c.available)return el('div','Save two copies to see what changed between them.','muted');
       const f=c.figures,sign=v=>v>0?'+':v<0?'−':'';
       const fmt={cases:v=>Number(v).toLocaleString(),events:v=>Number(v).toLocaleString(),activities:v=>Number(v).toLocaleString(),distinct_variants:v=>Number(v).toLocaleString(),
@@ -441,10 +740,12 @@
         return [label[k],x.older===null?'—':fmt[k](x.older),x.newer===null?'—':fmt[k](x.newer),change];});
       if(c.cost){const d=c.cost.change;rows.push(['Total cost ('+c.cost.currency+')',Number(c.cost.older).toLocaleString(undefined,{maximumFractionDigits:2}),Number(c.cost.newer).toLocaleString(undefined,{maximumFractionDigits:2}),d===0?'no change':sign(d)+Math.abs(d).toLocaleString(undefined,{maximumFractionDigits:2})]);}
       const box=el('div');box.id='owgEventLogSavedChanges';
-      box.append(el('h4','Changes since the previous copy'),
+      box.append(el('h4',selectedPair?'Changes between selected copies':'Changes since the previous copy'),
         el('div','From '+String(c.older.generated_at).replace('T',' ').replace('Z',' UTC')+' to '+String(c.newer.generated_at).replace('T',' ').replace('Z',' UTC')+'.','muted'),
         table(['Figure','Previous','Newest','Change'],rows));
       const notes=[];
+      if(c.comparison_scope==='different')notes.push('These copies use different case notions or case filters.');
+      if(c.comparison_scope==='unknown')notes.push('An older copy has no saved case selection.');
       if(c.activities_added.length)notes.push('New activities: '+c.activities_added.slice(0,10).join(', ')+'.');
       if(c.activities_gone.length)notes.push('No longer seen: '+c.activities_gone.slice(0,10).join(', ')+'.');
       if(!c.top_variant.same_path&&c.top_variant.newer)notes.push('The most common variant is now '+c.top_variant.newer.path.join(' → ')+'.');
@@ -453,18 +754,95 @@
       box.appendChild(el('div',c.interpretation,'muted'));
       return box;
     }
+    function savedComparisonControls(reports,initial){
+      const panel=el('div');
+      const result=el('div');result.appendChild(savedChanges(initial));
+      const comparable=reports.filter(report=>report.has_figures);
+      if(comparable.length<2){panel.appendChild(result);return panel;}
+      const logId=state.logId;
+      const options=comparable.map(report=>[report.name,String(report.saved_at).replace('T',' ').replace('Z',' UTC')+' · '+report.name]);
+      const reference=select('owgSavedReportReference',options);
+      const comparison=select('owgSavedReportComparison',options);
+      reference.value=initial?.older?.name||comparable[1].name;
+      comparison.value=initial?.newer?.name||comparable[0].name;
+      const run=button('Compare selected copies','secondary');
+      const statusLine=el('div',null,'muted');statusLine.setAttribute('role','status');
+      const row=el('div',null,'row');row.style.alignItems='end';
+      row.append(field('Reference copy',reference),field('Comparison copy',comparison),run);
+      panel.append(row,statusLine,result);
+      let revision=0;
+      function reset(){
+        revision++;result.replaceChildren();
+        const same=reference.value===comparison.value;
+        run.disabled=same;
+        statusLine.textContent=same?'Choose two different report copies.':'';
+      }
+      reference.onchange=comparison.onchange=reset;
+      run.onclick=async()=>{
+        reset();
+        const ticket=revision;
+        const current=()=>panel.isConnected&&state.logId===logId&&ticket===revision;
+        run.disabled=true;statusLine.textContent='Comparing report copies…';
+        const query=new URLSearchParams({older:reference.value,newer:comparison.value});
+        try{
+          const data=await getJSON('/v1/event-logs/'+encodeURIComponent(logId)+'/saved-report-changes?'+query);
+          if(!current())return;
+          result.replaceChildren(savedChanges(data,true));statusLine.textContent='Comparison ready.';
+        }catch(error){if(current())statusLine.textContent=error.message;}
+        finally{if(current())run.disabled=false;}
+      };
+      return panel;
+    }
     async function showSaved(note){
-      const r=await getJSON(savedBase());
-      let changes=null;try{changes=await getJSON('/v1/event-logs/'+encodeURIComponent(state.logId)+'/saved-report-changes');}catch(_){}
+      const logId=state.logId,base=savedBase();
+      const r=await getJSON(base);
+      let changes=null;try{changes=await getJSON('/v1/event-logs/'+encodeURIComponent(logId)+'/saved-report-changes');}catch(_){}
+      if(state.logId!==logId)return;
       const saveNow=button('Save a copy now','secondary');saveNow.id='owgEventLogSaveCopy';
-      saveNow.onclick=async()=>{saveNow.disabled=true;try{const s2=await (await api(savedBase(),{method:'POST'})).json();await showSaved('Saved '+s2.saved.name+'.');}catch(error){status(error.message);saveNow.disabled=false;}};
+      saveNow.onclick=async()=>{
+        if(state.logId!==logId)return;
+        const scope={cohort:globalCohort()};
+        if(state.caseType)scope.case_type=state.caseType;
+        saveNow.disabled=true;
+        try{
+          const result=await (await api(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(scope)})).json();
+          if(state.logId===logId)await showSaved('Saved '+result.saved.name+'.');
+        }catch(error){if(state.logId===logId)status(error.message);}
+        finally{saveNow.disabled=false;}
+      };
+      const scheduling=document.createElement('details');
+      const interval=input('owgSavedReportScheduleInterval','number');interval.min='15';interval.max='10080';interval.step='1';interval.value='1440';
+      const schedule=button('Start report schedule','secondary');
+      const scheduleStatus=el('div',null,'muted');scheduleStatus.setAttribute('role','status');
+      const scheduleRow=el('div',null,'row');scheduleRow.style.alignItems='end';
+      scheduleRow.append(field('Interval in minutes',interval),schedule);
+      scheduling.append(el('summary','Schedule the current case selection'),
+        el('div','Each run saves a local copy using the case notion and filter selected when you start the schedule. Manage it under Scheduled jobs.','muted'),
+        scheduleRow,scheduleStatus);
+      schedule.onclick=async()=>{
+        if(state.logId!==logId)return;
+        const minutes=Number(interval.value);
+        if(!Number.isInteger(minutes)||minutes<15||minutes>10080){
+          scheduleStatus.textContent='Enter an interval from 15 to 10,080 minutes.';return;
+        }
+        const scope={cohort:globalCohort()};
+        if(state.caseType)scope.case_type=state.caseType;
+        schedule.disabled=true;
+        try{
+          const body={kind:'event_log_report',target_id:logId,interval_minutes:minutes,
+            confirm_scheduled_runs:true,report_scope:scope};
+          await api('/v1/schedules',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+          scheduleStatus.textContent='Report schedule started.';
+        }catch(error){scheduleStatus.textContent=error.message;schedule.disabled=false;}
+      };
       const rows=r.reports.map(c=>{const get=button('Download','secondary');get.setAttribute('aria-label','Download saved report '+c.name);
         get.onclick=async()=>{try{const response=await api(savedBase()+'/'+encodeURIComponent(c.name));const url=URL.createObjectURL(await response.blob());const link=el('a');link.href=url;link.download=state.logId+'-'+c.name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(error){status(error.message);}};
         return [String(c.saved_at).replace('T',' ').replace('Z',' UTC'),Math.max(1,Math.round(c.bytes/1024))+' KB',get];});
       savedList.replaceChildren(el('h3','Saved report copies'),
-        el('div','The newest '+r.keep+' copies of this log’s report are kept on this computer. To save one regularly, add an “Event log report copy” job under Scheduled jobs with this log’s ID: '+state.logId+'.','muted'),
+        el('div','The newest '+r.keep+' copies of this log’s report are kept on this computer. Save a copy now uses the current case selection. To save one regularly, add an “Event log report copy” job under Scheduled jobs with this log’s ID: '+state.logId+'.','muted'),
         ...(note?[el('div',note)]:[]),
-        rows.length?table(['Saved','Size',''],rows):el('div','No saved copies yet.','muted'),saveNow,savedChanges(changes));
+        rows.length?table(['Saved','Size',''],rows):el('div','No saved copies yet.','muted'),saveNow,savedComparisonControls(r.reports,changes));
+      savedList.appendChild(scheduling);
       show(savedList,true);savedButton.setAttribute('aria-expanded','true');
     }
     savedButton.onclick=()=>{if(savedButton.getAttribute('aria-expanded')==='true'){show(savedList,false);savedButton.setAttribute('aria-expanded','false');return;}
@@ -664,7 +1042,7 @@
     return box;
   }
 
-  async function refreshLogs(selectId, preferredCaseType){
+  async function refreshLogs(selectId, preferredCaseType, preserveCurrent){
     const refresh=++state.refresh;
     const data=await getJSON('/v1/event-logs');
     if(refresh!==state.refresh)return;
@@ -672,6 +1050,9 @@
     const pick=document.getElementById('owgEventLogPick');
     setOptions(pick,state.logs.map(l=>[l.log_id,l.name+' · '+Number(l.events).toLocaleString()+' events']));
     show(document.getElementById('owgEventLogManage'),state.logs.length>0);
+    if(preserveCurrent?.()&&state.logs.some(log=>log.log_id===state.logId)){
+      pick.value=state.logId;return;
+    }
     const next=state.logs.some(l=>l.log_id===selectId)?selectId:(state.logs[0]?state.logs[0].log_id:'');
     if(next){pick.value=next;await selectLog(next,next===selectId?preferredCaseType:undefined);}else{state.logId='';state.objectTypes=[];}
   }
@@ -698,48 +1079,104 @@
   // Save the cases matching a filter as a new saved log, to analyse or compare a slice on its own.
   function deriveSection(activityNames){
     const box=section('Save or export matching cases');box.id='owgEventLogDerive';
-    box.appendChild(el('div','Save matching cases as a new log or download their original events in CSV or XES. Saved copies start without the source log’s activity mapping, saved filters, signals and quality reports.','muted'));
+    box.appendChild(el('div','Save matching cases as a new log or download their original events in CSV, JSON Lines, XES, OCEL or Excel. Saved copies start without the source log’s activity mapping, saved filters, signals and quality reports.','muted'));
     const filter=cohortFields('owgDeriveCohort','Cases to include',activityNames);
     const name=input('owgDeriveName','text');name.maxLength=120;name.autocomplete='off';
     const current=state.logs.find(l=>l.log_id===state.logId);name.value=((current&&current.name)||'Log')+' (subset)';
     const run=button('Save as new log','secondary');run.id='owgDeriveRun';
-    const formats=select('owgDeriveExportFormat',[['csv','CSV (exact interchange)'],['csv-review','CSV for spreadsheet review'],
-      ['xes','XES'],['xes-attributes','XES with retained attributes']]);
+    const preview=button('Preview copy','secondary');
+    const previewStatus=el('div',null,'muted');previewStatus.id='owgDerivePreview';previewStatus.setAttribute('role','status');
+    const formatOptions=[['csv','CSV (exact interchange)'],['csv-attributes','CSV with retained event attributes'],['csv-review','CSV for spreadsheet review'],
+      ['xes','XES'],['xes-attributes','XES with retained attributes'],['ocel','OCEL 2.0 JSON'],['ocelxml','OCEL 2.0 XML'],
+      ['xlsx','Excel workbook'],['jsonl','JSON Lines']];
+    if(current?.source_identity&&state.caseType==='source_case'){
+      formatOptions.push(['sourcecsv','Source-ID CSV (exact interchange)'],['sourcecsv-review','Source-ID CSV for spreadsheet review']);
+    }
+    const formats=select('owgDeriveExportFormat',formatOptions);
     const download=button('Download matching cases','secondary');download.id='owgDeriveExport';
     const formatNote=el('p',null,'muted');
     function describeFormat(){
       formatNote.textContent={
         'csv':'Includes case IDs, activity names, timestamps and resources.',
+        'csv-attributes':'Also includes one column per retained event attribute, such as extra columns kept at import.',
         'csv-review':'Changes formula-like cells for spreadsheet review. Use exact CSV for re-import.',
+        'sourcecsv':'Includes supplied event IDs, namespaces, raw case keys and retained event attributes for re-import.',
+        'sourcecsv-review':'Includes supplied IDs and changes formula-like cells for spreadsheet review. Use exact Source-ID CSV for re-import.',
         'xes':'Includes one trace per matching case with activity names, timestamps and resources.',
-        'xes-attributes':'Also includes retained trace and event attribute values. Use OCEL for timed object attributes and relationships.'
+        'xes-attributes':'Also includes retained trace and event attribute values. Use OCEL for timed object attributes and relationships.',
+        'ocel':'Includes objects linked to matching events, their timed attributes, and relationships between included objects.',
+        'ocelxml':'Includes objects linked to matching events, their timed attributes, and relationships between included objects.',
+        'jsonl':'One JSON object per line with case ID, activity, timestamp and resource (null when missing).',
+        'xlsx':'Events worksheets with the exact CSV columns as text cells, a frozen header and a filter. Over 1,048,575 events, the rows continue on further worksheets.'
       }[formats.value];
     }
     formats.onchange=describeFormat;describeFormat();
     const out=el('div');out.id='owgDeriveResult';out.setAttribute('role','status');
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('New log name',name),run);
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('New log name',name),preview,run);
     // Optional time window: keep only the events inside it (trim to timeframe).
     const windowFrom=input('owgDeriveEventsFrom','datetime-local'),windowBefore=input('owgDeriveEventsBefore','datetime-local');
     const windowRow=el('div',null,'row');windowRow.style.alignItems='end';
     windowRow.append(field('Only events from (optional, local time)',windowFrom),field('Only events before (optional)',windowBefore));
+    // Optional activity trim: keep each case's events between two activities (endpoints trim).
+    const trimChoices=activityNames.slice(0,500).map(a=>[a,a]);
+    const trimFrom=select('owgDeriveTrimFrom',[['','case start'],...trimChoices]),trimTo=select('owgDeriveTrimTo',[['','case end'],...trimChoices]);
+    const trimMode=select('owgDeriveTrimMode',[['longest','to its last occurrence'],['first','to its next occurrence']]);
+    const trimRow=el('div',null,'row');trimRow.style.alignItems='end';
+    trimRow.append(field('Keep events from the first',trimFrom),field('until',trimTo),field('End activity',trimMode));
     const exportRow=el('div',null,'row');exportRow.style.alignItems='end';
     exportRow.append(field('Matching case export format',formats),download);
-    box.append(filter.node,windowRow,row,exportRow,formatNote,out);
+    box.append(filter.node,windowRow,trimRow,row,previewStatus,exportRow,formatNote,out);
     const generation=state.generation;
-    function selectedCases(missingFilter){
+    function selectedCases(){
       const cohort=filter.read();delete cohort.label;
       if(filterOn())applyActiveCohort(cohort);
-      if(!Object.keys(cohort).length)throw new Error(missingFilter);
       return state.caseType?{cohort,case_type:state.caseType}:{cohort};
     }
+    function copySelection(action='copy'){
+      const cases=selectedCases(),window={};
+      if(windowFrom.value)window.events_from=new Date(windowFrom.value).toISOString();
+      if(windowBefore.value)window.events_before=new Date(windowBefore.value).toISOString();
+      if(trimFrom.value)window.trim_from_activity=trimFrom.value;
+      if(trimTo.value)window.trim_to_activity=trimTo.value;
+      if(trimFrom.value||trimTo.value)window.trim_mode=trimMode.value;
+      if(!Object.keys(cases.cohort).length&&!Object.keys(window).length){
+        throw new Error('Choose which cases to '+action+'. Or set a time window or an activity trim.');
+      }
+      return {...cases,...window};
+    }
+    let revision=0;
+    const clearPreview=()=>{revision++;preview.disabled=false;previewStatus.textContent='';};
+    for(const control of [filter.node,windowRow,trimRow]){
+      control.addEventListener('input',clearPreview);control.addEventListener('change',clearPreview);
+    }
+    const relationshipCountText=(count,prefix)=>count?' '+prefix+Number(count).toLocaleString()+
+      (count===1?' supplied object relationship.':' supplied object relationships.'):'';
+    preview.onclick=async()=>{
+      const ticket=++revision;
+      const current=()=>ticket===revision&&generation===state.generation&&box.isConnected;
+      preview.disabled=true;previewStatus.textContent='Counting cases and events…';
+      try{
+        const response=await api('/v1/event-logs/'+encodeURIComponent(state.logId)+'/derive/preview',{
+          method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(copySelection())});
+        const result=await response.json();
+        if(!current())return;
+        const n=value=>Number(value).toLocaleString();
+        previewStatus.textContent=n(result.cases)+' of '+n(result.source_cases)+' cases match. The copy would retain '+
+          n(result.events)+' events and '+n(result.objects)+' linked objects'+
+          (result.trimmed||result.trimmed_by_activity?' across '+n(result.kept_cases)+' matching cases'+(result.trimmed?' with events in the window':'')+(result.trimmed_by_activity?(result.trimmed?' and':'')+' with the trim activities':'')+'.':'.')+
+          relationshipCountText(result.object_relationships,'The copy would also retain ');
+      }catch(error){if(current())previewStatus.textContent=error.message;}
+      finally{if(current())preview.disabled=false;}
+    };
     download.onclick=async()=>{
       const logId=state.logId,format=formats.value;
-      const extension=format==='csv-review'?'review.csv':format.startsWith('xes')?'xes':'csv';
+      const extension={'csv-review':'review.csv','sourcecsv-review':'review.csv',xes:'xes','xes-attributes':'xes',ocel:'jsonocel',ocelxml:'xmlocel',xlsx:'xlsx',jsonl:'jsonl'}[format]||'csv';
       download.disabled=true;
       try{
-        const spec=selectedCases('Choose which cases to export.');
+        const spec=copySelection('export');
         out.textContent='Preparing matching cases…';
-        const response=await api('/v1/event-logs/'+encodeURIComponent(logId)+'/export/matching-cases?'+new URLSearchParams({format}),{
+        const target=format==='xlsx'?'/export/matching-cases.xlsx':'/export/matching-cases?'+new URLSearchParams({format});
+        const response=await api('/v1/event-logs/'+encodeURIComponent(logId)+target,{
           method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)});
         const blob=await response.blob();
         if(generation!==state.generation||!box.isConnected)return;
@@ -754,22 +1191,56 @@
     run.onclick=async()=>{
       run.disabled=true;
       try{
-        const window={};
-        if(windowFrom.value)window.events_from=new Date(windowFrom.value).toISOString();
-        if(windowBefore.value)window.events_before=new Date(windowBefore.value).toISOString();
-        let cases;
-        try{cases=selectedCases('Choose which cases to copy. Or set a time window.');}
-        catch(error){if(!Object.keys(window).length)throw error;cases=state.caseType?{cohort:{},case_type:state.caseType}:{cohort:{}};}
-        const spec={...cases,...window,name:name.value.trim()};
+        const spec={...copySelection(),name:name.value.trim()};
         const r=await (await api('/v1/event-logs/'+encodeURIComponent(state.logId)+'/derive',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
         if(generation!==state.generation)return;
         // Add the new log to the picker without leaving the current analysis.
-        const data=await getJSON('/v1/event-logs');state.logs=Array.isArray(data.logs)?data.logs:state.logs;
+        const data=await getJSON('/v1/event-logs');
+        if(generation!==state.generation)return;
+        state.logs=Array.isArray(data.logs)?data.logs:state.logs;
         const pick=document.getElementById('owgEventLogPick');setOptions(pick,state.logs.map(l=>[l.log_id,l.name+' · '+Number(l.events).toLocaleString()+' events']));pick.value=state.logId;
         const open=button('Open '+r.log.name,'secondary');open.id='owgDeriveOpen';
         open.onclick=()=>refreshLogs(r.log.log_id,r.derived_from.case_notion).then(()=>status('Opened '+r.log.name+'. Select Analyse to explore it.')).catch(error=>status(error.message));
+        const cut=r.activity_trim?' Only events between the trim activities were kept: '+Number(r.activity_trim.cases_with_endpoints).toLocaleString()+' cases have them; '+Number(r.activity_trim.events_left_out).toLocaleString()+' events outside were left out.':'';
         const trimmed=r.time_window?' Only events in the time window were kept: '+Number(r.time_window.cases_with_events_in_window).toLocaleString()+' cases have events in it; '+Number(r.time_window.events_outside_left_out).toLocaleString()+' events outside it were left out.':'';
-        out.replaceChildren(el('div','Saved '+r.log.name+': '+Number(r.derived_from.cases_matched).toLocaleString()+' of '+Number(r.derived_from.cases_in_source).toLocaleString()+' cases, '+Number(r.copied.events).toLocaleString()+' events.'+trimmed),open);
+        out.replaceChildren(el('div','Saved '+r.log.name+': '+Number(r.derived_from.cases_matched).toLocaleString()+' of '+Number(r.derived_from.cases_in_source).toLocaleString()+' cases, '+Number(r.copied.events).toLocaleString()+' events.'+trimmed+cut+relationshipCountText(r.copied.object_relationships,'Retained ')),open);
+      }catch(error){out.replaceChildren(el('div',error.message,'muted'));}
+      finally{run.disabled=false;}
+    };
+    return box;
+  }
+
+  // Combine this log with other saved logs into a new log (one export per region, or one system per step).
+  function combineSection(){
+    const box=section('Combine with other saved logs');box.id='owgCombine';
+    const others=state.logs.filter(l=>l.log_id!==state.logId);
+    const current=state.logs.find(l=>l.log_id===state.logId);
+    box.appendChild(el('div','Copies this log and the logs you tick into a new saved log. The logs themselves are unchanged. Every event gets a source_log attribute naming the log it came from.','muted'));
+    if(!others.length){box.appendChild(el('div','Import another log to combine it with this one.','muted'));return box;}
+    const list=el('fieldset');list.id='owgCombineLogs';list.append(el('legend','Logs to add (up to 9)'));
+    const boxes=others.map((l,i)=>{const c=input('owgCombineLog'+i,'checkbox');c.value=l.log_id;const label=el('label');label.style.cssText='display:flex;gap:6px;align-items:center';
+      label.append(c,document.createTextNode(' '+l.name+' · '+Number(l.events).toLocaleString()+' events'));list.append(label);return c;});
+    const cases=select('owgCombineCases',[['shared','Same ID is the same case (join systems of one process)'],['separate','Keep each log’s cases apart (one export per region or period)']]);
+    const name=input('owgCombineName','text');name.maxLength=120;name.autocomplete='off';name.value=((current&&current.name)||'Log')+' (combined)';
+    const run=button('Save combined log','secondary');run.id='owgCombineRun';
+    const out=el('div');out.id='owgCombineResult';out.setAttribute('role','status');
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Case IDs',cases),field('New log name',name),run);
+    box.append(list,row,out);
+    const generation=state.generation;
+    run.onclick=async()=>{
+      const chosen=boxes.filter(c=>c.checked).map(c=>c.value);
+      if(!chosen.length){out.replaceChildren(el('div','Tick at least one log to add.','muted'));return;}
+      run.disabled=true;
+      try{
+        const spec={name:name.value.trim(),log_ids:[state.logId,...chosen],cases:cases.value};
+        const r=await (await api('/v1/event-logs/combine',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
+        if(generation!==state.generation)return;
+        const data=await getJSON('/v1/event-logs');state.logs=Array.isArray(data.logs)?data.logs:state.logs;
+        const pick=document.getElementById('owgEventLogPick');setOptions(pick,state.logs.map(l=>[l.log_id,l.name+' · '+Number(l.events).toLocaleString()+' events']));pick.value=state.logId;
+        const open=button('Open '+r.log.name,'secondary');open.id='owgCombineOpen';
+        open.onclick=()=>refreshLogs(r.log.log_id).then(()=>status('Opened '+r.log.name+'. Select Analyse to explore it.')).catch(error=>status(error.message));
+        const shared=r.cases==='shared'&&r.ids_in_several_sources?' '+Number(r.ids_in_several_sources).toLocaleString()+' IDs appear in more than one log and were joined'+(r.object_type_conflicts?' ('+r.object_type_conflicts+' with different types; the first log’s type was kept)':'')+'.':'';
+        out.replaceChildren(el('div','Saved '+r.log.name+': '+Number(r.copied.events).toLocaleString()+' events from '+r.combined_from.length+' logs.'+shared),open);
       }catch(error){out.replaceChildren(el('div',error.message,'muted'));}
       finally{run.disabled=false;}
     };
@@ -794,37 +1265,56 @@
 
   function anonymizedExportSection(){
     const box=section('Anonymized export');box.id='owgAnonymized';
-    box.appendChild(el('div','Export the cases to share outside this computer with less that points back to people: paths followed by fewer than the chosen number of cases are left out, case IDs are replaced, time is coarsened and attributes are never included. Check what is kept first, then download.','muted'));
+    box.appendChild(el('div','Before sharing a log, check which cases and fields the CSV will contain. Rare paths are left out, case IDs are replaced, and attributes are removed.','muted'));
     const minPick=select('owgAnonymizedMin',[['5','At least 5 cases per path'],['2','At least 2'],['10','At least 10'],['20','At least 20'],['50','At least 50']]);
-    const timePick=select('owgAnonymizedTime',[['relative','Each case moved to the start of its month, gaps kept'],['day','Date of each event only'],['exact','Exact timestamps']]);
+    const timePick=select('owgAnonymizedTime',[['relative','Start of the original month, gaps kept'],['elapsed','Same synthetic start for every case, gaps kept'],['sequence','Event order only, times one second apart'],['day','Date of each event only'],['exact','Exact timestamps']]);
     const resourcePick=select('owgAnonymizedResources',[['drop','Leave resources out'],['pseudonymize','Replace resources with Resource 01, 02, …']]);
+    const activityPick=select('owgAnonymizedActivities',[['keep','Keep activity names'],['pseudonymize','Replace activity names with codes']]);
     const check=button('Check what is kept','secondary');check.id='owgAnonymizedCheck';
     const get=button('Download anonymized CSV','secondary');get.id='owgAnonymizedDownload';
     const row=el('div',null,'row');row.style.alignItems='end';
-    row.append(field('Smallest group',minPick),field('Time',timePick),field('Resources',resourcePick),check,get);
+    row.append(field('Smallest group',minPick),field('Time',timePick),field('Resources',resourcePick),field('Activities',activityPick),check,get);
     const statusLine=el('div',null,'muted');statusLine.id='owgAnonymizedStatus';statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
     const out=el('div');out.id='owgAnonymizedResults';
     box.append(row,statusLine,out);
-    const params=()=>({min_cases:minPick.value,time_mode:timePick.value,resource_mode:resourcePick.value});
-    check.onclick=async()=>{
-      const generation=state.generation;check.disabled=true;statusLine.textContent='Checking…';out.replaceChildren();
-      try{
-        const r=await getJSON(logPath('anonymized-export',params()));
-        if(generation!==state.generation)return;
-        statusLine.textContent=Number(r.cases_kept).toLocaleString()+' of '+Number(r.cases_total).toLocaleString()+' cases would be exported ('+Math.round(r.cases_kept_share*1000)/10+'%); '+Number(r.cases_suppressed).toLocaleString()+' cases on '+Number(r.variants_suppressed).toLocaleString()+' rare paths are left out.';
-        out.appendChild(table(['Kept','Value'],[['Paths',Number(r.variants_kept).toLocaleString()+' of '+Number(r.variants_total).toLocaleString()],['Events',Number(r.events_kept).toLocaleString()],['Columns',r.columns.join(', ')],['Activities left out',r.activities_removed_total?r.activities_removed.join(', ')+(r.activities_removed_total>r.activities_removed.length?' …':''):'none']]));
-        out.appendChild(el('div',r.caveat,'muted'));
-      }catch(error){statusLine.textContent=error.message;}
-      finally{check.disabled=false;}};
-    get.onclick=async()=>{
-      get.disabled=true;
-      try{const response=await api(logPath('anonymized-export.csv',params()));
-        const blob=await response.blob();const link=document.createElement('a');link.href=URL.createObjectURL(blob);
-        link.download=(state.logId||'log')+'-anonymized.csv';document.body.appendChild(link);link.click();link.remove();
-        setTimeout(()=>URL.revokeObjectURL(link.href),1000);
-        statusLine.textContent='Downloaded '+(response.headers.get('X-OWG-Anonymized')||'').replace(/; /g,', ')+'. Review the file before sharing it.';}
-      catch(error){statusLine.textContent=error.message;}
-      finally{get.disabled=false;}};
+    let revision=0;
+    const generation=state.generation;
+    const logId=state.logId;
+    const params=()=>({min_cases:minPick.value,time_mode:timePick.value,resource_mode:resourcePick.value,activity_mode:activityPick.value});
+    const setBusy=busy=>{check.disabled=busy;get.disabled=busy;};
+    for(const control of [minPick,timePick,resourcePick,activityPick])control.addEventListener('change',()=>{
+      revision++;statusLine.textContent='';out.replaceChildren();setBusy(false);
+    });
+    async function withSelection(message,work){
+      const ticket=++revision;
+      const current=()=>ticket===revision&&generation===state.generation&&box.isConnected;
+      setBusy(true);statusLine.textContent=message;
+      try{await work(current);}
+      catch(error){if(current())statusLine.textContent=error.message;}
+      finally{if(current())setBusy(false);}
+    }
+    check.onclick=()=>withSelection('Checking…',async current=>{
+      out.replaceChildren();
+      const r=await getJSON(logPath('anonymized-export',params()));
+      if(!current())return;
+      statusLine.textContent=Number(r.cases_kept).toLocaleString()+' of '+Number(r.cases_total).toLocaleString()+' cases would be exported ('+Math.round(r.cases_kept_share*1000)/10+'%); '+Number(r.cases_suppressed).toLocaleString()+' cases on '+Number(r.variants_suppressed).toLocaleString()+' rare paths are left out.';
+      const rows=[['Paths',Number(r.variants_kept).toLocaleString()+' of '+Number(r.variants_total).toLocaleString()],
+        ['Events',Number(r.events_kept).toLocaleString()],['Columns',r.columns.join(', ')],
+        ['Activity names',r.activity_mode==='pseudonymize'?'Replaced with export-local codes':'Kept'],
+        ['Activities left out',r.activities_removed_total?r.activities_removed.join(', ')+(r.activities_removed_total>r.activities_removed.length?' …':''):'none']];
+      if(r.synthetic_start)rows.push(['Synthetic case start',r.synthetic_start]);
+      out.append(table(['Kept','Value'],rows),el('div',r.caveat,'muted'));
+    });
+    get.onclick=()=>withSelection('Preparing download…',async current=>{
+      const response=await api(logPath('anonymized-export.csv',params()));
+      if(!current())return;
+      const blob=await response.blob();
+      if(!current())return;
+      const link=document.createElement('a');link.href=URL.createObjectURL(blob);
+      link.download=logId+'-anonymized.csv';document.body.appendChild(link);link.click();link.remove();
+      setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+      statusLine.textContent='Downloaded '+(response.headers.get('X-OWG-Anonymized')||'').replace(/; /g,', ')+'. Review the file before sharing it.';
+    });
     return box;
   }
 
@@ -835,9 +1325,15 @@
     const name=input('owgActivityMappingName','text','For example: Data entry steps');name.maxLength=200;
     const label=input('owgActivityGroupLabel','text','Higher-level name');label.maxLength=200;
     const pick=document.createElement('select');pick.id='owgActivityGroupPick';pick.multiple=true;pick.size=6;
+    const search=input('owgActivityMappingSearch','search','Search original activities');search.maxLength=200;
+    const find=button('Find activities','secondary');find.id='owgActivityMappingFind';
+    const more=button('More activities','secondary');more.id='owgActivityMappingMore';more.disabled=true;
+    const searchStatus=el('div',null,'muted');searchStatus.id='owgActivityMappingSearchStatus';searchStatus.setAttribute('role','status');
     const collapse=input('owgActivityMappingCollapse','checkbox');
     const addGroup=button('Add group','secondary');addGroup.id='owgActivityGroupAdd';
     const save=button('Save mapping','secondary');save.id='owgActivityMappingSave';
+    const cancel=button('Cancel editing','secondary');cancel.id='owgActivityMappingCancel';show(cancel,false);
+    let editing=null;
     const msg=el('div',null,'muted');msg.id='owgActivityMappingStatus';msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');
     const generation=state.generation;
     const base=()=>'/v1/event-logs/'+encodeURIComponent(state.logId)+'/activity-mappings';
@@ -853,7 +1349,20 @@
         toggle.onclick=async()=>{try{await post(base()+'/applied',{mapping_id:m.applied?null:m.mapping_id});await analyse();}catch(e){msg.textContent=e.message;}};
         const del=button('Delete','secondary');del.setAttribute('aria-label','Delete mapping '+m.name);
         del.onclick=async()=>{try{await post(base()+'/'+encodeURIComponent(m.mapping_id)+'/delete',{});if(m.applied)await analyse();else render({...r,mappings:(await (await api(base())).json()).mappings});}catch(e){msg.textContent=e.message;}};
-        li.append(toggle,del);list.appendChild(li);
+        const exportMapping=button('Download JSON','secondary');exportMapping.setAttribute('aria-label','Download mapping '+m.name);
+        exportMapping.onclick=()=>download('owg-activity-mapping.json',JSON.stringify({
+          format:'openworkgraph.activity-mapping.v1',
+          mapping:{name:m.name,groups:m.groups,collapse_repeats:m.collapse_repeats}
+        },null,2),'application/json');
+        const edit=button('Edit','secondary');edit.setAttribute('aria-label','Edit mapping '+m.name);edit.disabled=m.applied;
+        edit.title=m.applied?'Stop applying this mapping before editing.':'';
+        edit.onclick=()=>{
+          if(groups.length&&!window.confirm('Replace the current mapping draft?'))return;
+          editing={id:m.mapping_id,revision:m.definition_sha256};groups.splice(0,groups.length,...m.groups.map(g=>({label:g.label,activities:[...g.activities]})));
+          name.value=m.name;collapse.checked=m.collapse_repeats;drawDraft();save.textContent='Save changes';show(cancel,true);
+          msg.textContent='Editing “'+m.name+'”. Changes are saved only when you choose Save changes.';
+        };
+        li.append(toggle,del,edit,exportMapping);list.appendChild(li);
       });
       host.replaceChildren(r.mappings.length?list:el('div','No saved mappings.','muted'));
     };
@@ -864,11 +1373,36 @@
     };
     save.onclick=async()=>{
       if(!groups.length){msg.textContent='Add at least one group.';return;}
-      try{const m=await post(base(),{name:name.value.trim()||'Activity mapping',groups,collapse_repeats:collapse.checked});
-        groups.length=0;drawDraft();msg.textContent='Saved “'+m.name+'”. Apply it to see it in every analysis.'+(m.activities_not_in_log.length?' Not in this log: '+m.activities_not_in_log.join(', ')+'.':'');
+      try{const definition={name:name.value.trim()||'Activity mapping',groups,collapse_repeats:collapse.checked};
+        const m=editing?await post(base()+'/'+encodeURIComponent(editing.id)+'/update',{expected_sha256:editing.revision,mapping:definition}):await post(base(),definition);
+        editing=null;save.textContent='Save mapping';show(cancel,false);groups.length=0;drawDraft();msg.textContent='Saved “'+m.name+'”. Apply it to see it in every analysis.'+(m.activities_not_in_log.length?' Not in this log: '+m.activities_not_in_log.join(', ')+'.':'');
         render(await (await api(base())).json());}
       catch(e){msg.textContent=e.message;}
     };
+    cancel.onclick=()=>{editing=null;groups.length=0;drawDraft();name.value='';collapse.checked=false;save.textContent='Save mapping';show(cancel,false);msg.textContent='Editing cancelled.';};
+    const searchRow=el('div',null,'row');searchRow.style.alignItems='end';searchRow.append(field('Find original activity labels',search),find,more);
+    let lookupTurn=0,lookupQuery='',nextAfter=null;
+    const searchPage=async(after)=>{
+      const ticket=++lookupTurn,query=lookupQuery;
+      const current=()=>ticket===lookupTurn&&generation===state.generation&&box.isConnected;
+      find.disabled=more.disabled=true;searchStatus.textContent='Searching original activities…';
+      try{
+        const result=await post(base()+'/activities/search',{search:query,...(after?{after}:{})});
+        if(!current())return;
+        const present=new Set([...pick.options].map(o=>o.value));let added=0;
+        for(const activity of result.activities){
+          if(present.has(activity.activity))continue;
+          const option=el('option',activity.activity+' ('+Number(activity.events).toLocaleString()+')');
+          option.value=activity.activity;pick.appendChild(option);present.add(option.value);added++;
+        }
+        nextAfter=result.next_after;
+        searchStatus.textContent=result.activities.length+' matching labels found; '+added+' added to the activity choices.'+(nextAfter?' More matches are available.':'');
+      }catch(error){if(current()){nextAfter=null;searchStatus.textContent=error.message;}}
+      finally{if(current()){find.disabled=false;more.disabled=nextAfter===null;}}
+    };
+    search.addEventListener('input',()=>{++lookupTurn;nextAfter=null;more.disabled=true;find.disabled=false;searchStatus.textContent='';});
+    find.onclick=()=>{lookupQuery=search.value;nextAfter=null;if(!lookupQuery){searchStatus.textContent='Enter activity search text.';return;}searchPage(null);};
+    more.onclick=()=>{if(nextAfter!==null)searchPage(nextAfter);};
     const row=el('div',null,'row');row.style.alignItems='end';
     const collapseWrap=el('div');const collapseLabel=el('label',' Collapse consecutive repeats into the first');collapseLabel.htmlFor=collapse.id;collapseWrap.append(collapse,collapseLabel);
     row.append(field('Mapping name',name),field('Group name',label),field('Activities in the group',pick),addGroup);
@@ -895,7 +1429,50 @@
         suggestions.replaceChildren(el('div',r.groups.length+' groups of names that may be the same activity'+(r.groups_total>r.groups.length?' (showing '+r.groups.length+' of '+r.groups_total+')':'')+'. '+r.caveat,'muted'),list,use);
       }catch(e){suggestions.replaceChildren(el('div',e.message,'muted'));}
       finally{suggest.disabled=false;}};
-    box.append(host,row,suggest,suggestions,draft,collapseWrap,save,msg);
+    const transfer=document.createElement('details');transfer.id='owgActivityMappingTransfer';
+    const file=input('owgActivityMappingFile','file');file.accept='.json,application/json';
+    const inspect=button('Preview mapping file','secondary');inspect.disabled=true;
+    const apply=button('Load mapping draft','secondary');apply.disabled=true;
+    const transferStatus=el('div',null,'muted');transferStatus.setAttribute('role','status');
+    const transferRows=el('div');
+    let preview=null,transferTurn=0;
+    file.onchange=()=>{
+      transferTurn++;preview=null;inspect.disabled=!file.files.length;apply.disabled=true;
+      transferStatus.textContent='';transferRows.replaceChildren();
+    };
+    inspect.onclick=async()=>{
+      const selected=file.files[0],ticket=++transferTurn;
+      preview=null;apply.disabled=true;transferRows.replaceChildren();
+      if(!selected)return;
+      if(selected.size>262144){transferStatus.textContent='Choose a JSON file of at most 256 KiB.';return;}
+      const current=()=>generation===state.generation&&box.isConnected&&ticket===transferTurn;
+      inspect.disabled=true;transferStatus.textContent='Checking the mapping…';
+      try{
+        const result=await(await api(base()+'/template/preview',{
+          method:'POST',headers:{'Content-Type':'application/json'},body:selected
+        })).json();
+        if(!current())return;
+        preview=result.mapping;apply.disabled=false;
+        transferStatus.textContent=preview.name+' · '+preview.groups.length+' groups'+
+          (preview.collapse_repeats?' · consecutive repeats will collapse when applied.':'.');
+        transferRows.replaceChildren(table(['Group','Matching events','Missing activity labels'],
+          result.groups.map(group=>[group.label,group.matched_events,
+            group.missing_activities.map(value=>JSON.stringify(value)).join(', ')||'—'])));
+      }catch(error){if(current())transferStatus.textContent=error.message;}
+      finally{if(current())inspect.disabled=false;}
+    };
+    apply.onclick=()=>{
+      if(!preview)return;
+      if(groups.length&&!window.confirm('Replace the current mapping draft?'))return;
+      editing=null;save.textContent='Save mapping';show(cancel,false);
+      name.value=preview.name;collapse.checked=preview.collapse_repeats;
+      groups.splice(0,groups.length,...preview.groups);drawDraft();
+      preview=null;apply.disabled=true;file.value='';inspect.disabled=true;
+      transferRows.replaceChildren();transferStatus.textContent='Loaded the draft. Save it, then apply it when ready.';
+    };
+    transfer.append(el('summary','Import activity mapping'),field('Activity mapping JSON',file),
+      inspect,apply,transferStatus,transferRows);
+    box.append(host,el('div','Activity choices begin with up to 2,000 frequent original labels. Search to add others.','muted'),searchRow,searchStatus,row,suggest,suggestions,draft,collapseWrap,save,cancel,msg,transfer);
     api(base()).then(r=>r.json()).then(render).catch(e=>{msg.textContent=e.message;});
     return box;
   }
@@ -905,27 +1482,58 @@
     const box=section('Hide activities');box.id='owgHiddenActivities';
     box.appendChild(el('div','Leave chosen activities out of variants, maps, KPIs and the other case analyses of this log. The stored events are never changed, and saved signals and object views keep every event.','muted'));
     const pick=document.createElement('select');pick.id='owgHiddenActivitiesPick';pick.multiple=true;pick.size=6;
+    const search=input('owgHiddenActivitiesSearch','search','Search original activities');search.maxLength=200;
+    const find=button('Find activities','secondary');find.id='owgHiddenActivitiesFind';
+    const more=button('More activities','secondary');more.id='owgHiddenActivitiesMore';more.disabled=true;
+    const searchStatus=el('div',null,'muted');searchStatus.id='owgHiddenActivitiesSearchStatus';searchStatus.setAttribute('role','status');
     const save=button('Hide selected','secondary');save.id='owgHiddenActivitiesSave';
     const clear=button('Show all activities','secondary');clear.id='owgHiddenActivitiesClear';
+    const reload=button('Reload hidden activities','secondary');reload.id='owgHiddenActivitiesReload';
+    save.disabled=clear.disabled=true;let revision=null;
     const msg=el('div',null,'muted');msg.id='owgHiddenActivitiesStatus';msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');
     const generation=state.generation;
     const url=()=>'/v1/event-logs/'+encodeURIComponent(state.logId)+'/hidden-activities';
     const render=r=>{
       if(generation!==state.generation)return;
       pick.replaceChildren(...r.activities.map(a=>{const o=el('option',a.activity+' ('+Number(a.events).toLocaleString()+' events)');o.value=a.activity;o.selected=a.hidden;return o;}));
-      clear.disabled=!r.hidden.length;
+      revision=r.definition_sha256;save.disabled=false;clear.disabled=!r.hidden.length;
       msg.textContent=r.hidden.length?'Hidden: '+r.hidden.map(h=>h.activity).join(', ')+' · '+Number(r.events_hidden).toLocaleString()+' of '+Number(r.events_total).toLocaleString()+' events left out.':'No activities are hidden.';
     };
     const store=async names=>{
       save.disabled=clear.disabled=true;
-      try{await api(url(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({activities:names})});
+      try{await api(url(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({activities:names,expected_sha256:revision})});
         if(generation===state.generation)await analyse();}
       catch(e){msg.textContent=e.message;save.disabled=false;clear.disabled=false;}
     };
     save.onclick=()=>{const names=[...pick.selectedOptions].map(o=>o.value);if(!names.length){msg.textContent='Choose at least one activity to hide, or use Show all activities.';return;}store(names);};
     clear.onclick=()=>store([]);
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Activities to hide (stored names)',pick),save,clear);
-    box.append(row,msg);
+    reload.onclick=()=>analyse().catch(e=>{msg.textContent=e.message;});
+    let searchTurn=0,searchQuery='',nextAfter=null;
+    async function searchPage(after){
+      const ticket=++searchTurn,query=searchQuery;
+      const current=()=>ticket===searchTurn&&generation===state.generation&&box.isConnected;
+      find.disabled=more.disabled=true;searchStatus.textContent='Searching original activities…';
+      try{
+        const response=await api(url()+'/search',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({search:query,...(after?{after}:{})})});
+        const result=await response.json();if(!current())return;
+        const present=new Set([...pick.options].map(option=>option.value));let added=0;
+        for(const activity of result.activities){
+          if(present.has(activity.activity))continue;
+          const option=el('option',activity.activity+' ('+Number(activity.events).toLocaleString()+' events)');
+          option.value=activity.activity;pick.appendChild(option);present.add(option.value);added++;
+        }
+        nextAfter=result.next_after;
+        searchStatus.textContent=result.activities.length+' matching '+(result.activities.length===1?'label':'labels')+' found; '+added+' added to the activity choices.'+(nextAfter?' More matches are available.':'');
+      }catch(error){if(current()){nextAfter=null;searchStatus.textContent=error.message;}}
+      finally{if(current()){find.disabled=false;more.disabled=nextAfter===null;}}
+    }
+    search.addEventListener('input',()=>{++searchTurn;nextAfter=null;more.disabled=true;find.disabled=false;searchStatus.textContent='';});
+    find.onclick=()=>{searchQuery=search.value;nextAfter=null;if(!searchQuery){searchStatus.textContent='Enter activity search text.';return;}searchPage(null);};
+    more.onclick=()=>{if(nextAfter!==null)searchPage(nextAfter);};
+    const searchRow=el('div',null,'row');searchRow.style.alignItems='end';searchRow.append(field('Find original activity labels',search),find,more);
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Activities to hide (stored names)',pick),save,clear,reload);
+    box.append(el('div','The picker starts with up to 2,000 frequent labels and all currently hidden labels. Search to add others.','muted'),searchRow,searchStatus,row,msg);
     getJSON(url()).then(render).catch(e=>{msg.textContent=e.message;});
     return box;
   }
@@ -945,13 +1553,20 @@
     if(summary.activity_mapping){const m=summary.activity_mapping;const note=el('div','Activities are grouped by the mapping “'+m.name+'”: '+Number(m.events_relabeled).toLocaleString()+' events relabelled'+(m.repeats_collapsed?', '+Number(m.repeats_collapsed).toLocaleString()+' consecutive repeats collapsed':'')+'. The stored events are unchanged; remove the mapping under Group activities to see the original activities.','note');note.id='owgActivityMappingNotice';overview.appendChild(note);}
     if(summary.hidden_activities){const h=summary.hidden_activities;const note=el('div','Hidden activities left out: '+h.activities.join(', ')+' ('+Number(h.events_hidden).toLocaleString()+' events'+(h.cases_with_only_hidden_events?'; '+Number(h.cases_with_only_hidden_events).toLocaleString()+' cases had only hidden events and are not shown':'')+'). The stored events are unchanged; use Show all activities under Hide activities to include them.','note');note.id='owgHiddenActivitiesNotice';overview.appendChild(note);}
     results.appendChild(overview);
-    results.appendChild(insightSection());
+    // Original source provenance is independent of active case filters and
+    // analysis mappings. Source rechecks are explicit, never automatic.
+    if(summary.log?.observed_execution_snapshot&&window.owgObservedExecutionLog?.renderSource){
+      const logId=state.logId;
+      window.owgObservedExecutionLog.renderSource(overview,summary.log,
+        ()=>generation===state.generation&&state.logId===logId);
+    }
+    results.appendChild(insightSection(inspection));
     results.appendChild(activityMappingSection());
     results.appendChild(hiddenActivitiesSection());
     results.appendChild(qualitySection());
-    results.appendChild(attributeProfileSection());
+    results.appendChild(attributeProfileSection(inspection));
     results.appendChild(caseFilterSection(names));
-    results.appendChild(cohortMetricSection(names));
+    results.appendChild(cohortMetricSection(names,inspection));
 
     const variantBox=section('Most common variants');
     variantBox.appendChild(table(['Path','Cases','Share','Median time','Evidence'],(variants.variants||[]).map(v=>{
@@ -963,22 +1578,25 @@
     // Every variant (not just the top ones) for review in a spreadsheet, with running share and durations.
     const variantsCsv=button('Download all variants (CSV)','secondary');variantsCsv.id='owgVariantsCsv';
     const variantsCsvStatus=el('span',null,'muted');variantsCsvStatus.id='owgVariantsCsvStatus';variantsCsvStatus.setAttribute('role','status');
-    variantsCsv.onclick=async()=>{
-      variantsCsv.disabled=true;
-      try{const response=await api(logPath('variants.csv',{}));const blob=await response.blob();
-        downloadBlob(blob,(state.logId||'log')+'-variants.csv');
+    const exactVariantsCsv=button('Download variants with exact paths (CSV)','secondary');exactVariantsCsv.id='owgVariantsExactCsv';
+    const downloadVariants=async exact=>{
+      variantsCsv.disabled=exactVariantsCsv.disabled=true;
+      try{const response=await api(logPath('variants.csv',exact?{exact_paths:true}:{}));const blob=await response.blob();
+        if(generation!==state.generation)return;
+        downloadBlob(blob,(state.logId||'log')+(exact?'-variants-exact.csv':'-variants.csv'));
         const info=response.headers.get('X-OWG-Variants')||'';
-        variantsCsvStatus.textContent=' Downloaded '+(/written=(\d+)/.exec(info)||[,'the'])[1]+' variants'+(/truncated=true/.test(info)?' (the most common; the list was cut)':'')+'.';}
-      catch(error){variantsCsvStatus.textContent=' '+error.message;}
-      finally{variantsCsv.disabled=false;}};
-    const csvRow=el('div',null,'row');csvRow.append(variantsCsv,variantsCsvStatus);variantBox.appendChild(csvRow);
+        variantsCsvStatus.textContent=' Downloaded '+(/written=(\d+)/.exec(info)||[,'the'])[1]+' variants'+(/truncated=true/.test(info)?' (the most common; the list was cut)':'')+'.'+(exact?' Exact paths are in the path_json column.':'');}
+      catch(error){if(generation===state.generation)variantsCsvStatus.textContent=' '+error.message;}
+      finally{variantsCsv.disabled=exactVariantsCsv.disabled=false;}};
+    variantsCsv.onclick=()=>downloadVariants(false);exactVariantsCsv.onclick=()=>downloadVariants(true);
+    const csvRow=el('div',null,'row');csvRow.append(variantsCsv,exactVariantsCsv,variantsCsvStatus);variantBox.appendChild(csvRow);
     results.appendChild(variantBox);
     results.appendChild(variantCoverageSection(names));
-    results.appendChild(reworkSection());
+    results.appendChild(reworkSection(inspection));
     results.appendChild(statisticsExportSection());
     results.appendChild(objectMapSection());
     if(summary.log&&summary.log.object_relationships)results.appendChild(objectRelationshipSection());
-    results.appendChild(processMapSection());
+    results.appendChild(processMapSection(inspection));
 
     const activityBox=section('Activities');
     activityBox.appendChild(table(['Activity','Events','Cases','Cases repeating activity','Evidence'],(activities.activities||[]).map(a=>{const open=button('Inspect cases','secondary');open.setAttribute('aria-label','Inspect cases containing '+a.activity);open.onclick=()=>inspection.activity(a.activity);return [a.activity,a.events,a.cases,a.repeated_in_cases,open];})));
@@ -987,9 +1605,9 @@
     results.appendChild(workInProgressSection(inspection));
     results.appendChild(durationDistributionSection(inspection));
     results.appendChild(batchingSection(inspection));
-    results.appendChild(benchmarkSection(names));
+    results.appendChild(benchmarkSection(names,inspection));
     results.appendChild(timePatternSection(names,inspection));
-    results.appendChild(impactSection(names));
+    results.appendChild(impactSection(names,inspection));
     results.appendChild(stuckSection(inspection));
     results.appendChild(savedGraphSection(names,inspection));
     results.appendChild(simulationSection());
@@ -1003,7 +1621,7 @@
     results.appendChild(discoverySection());
     results.appendChild(driftSection(inspection));
     results.appendChild(automationSection());
-    results.appendChild(decisionSection());
+    results.appendChild(decisionSection(inspection));
     results.appendChild(descriptionSection());
     results.appendChild(agentRunsRefreshSection());
     results.appendChild(folderFeedSection());
@@ -1011,34 +1629,36 @@
     results.appendChild(expirySection());
     results.appendChild(deriveSection(names));
     results.appendChild(anonymizedExportSection());
-    results.appendChild(dottedSection());
+    results.appendChild(combineSection());
+    results.appendChild(dottedSection(inspection));
     results.appendChild(spectrumSection(inspection));
-    results.appendChild(heuristicsSection());
+    results.appendChild(heuristicsSection(inspection));
     results.appendChild(glossarySection());
-    results.appendChild(activityProfileSection(names));
+    results.appendChild(activityProfileSection(names,inspection));
     results.appendChild(breakdownSection(names,inspection));
-    results.appendChild(pathExplorerSection());
+    results.appendChild(pathExplorerSection(inspection));
     results.appendChild(cooccurrenceSection(inspection));
     results.appendChild(dueDatesSection(names,inspection));
     results.appendChild(unusualCasesSection());
-    results.appendChild(funnelSection(names));
-    results.appendChild(modelQualitySection());
-    results.appendChild(modelChangeSection());
+    results.appendChild(funnelSection(names,inspection));
+    const petriReplay=petriReplaySection(inspection);
+    results.appendChild(modelQualitySection(petriReplay.replayScored));
+    results.appendChild(modelChangeSection(inspection));
     results.appendChild(footprintsSection(inspection));
-    results.appendChild(petriReplaySection());
-    results.appendChild(temporalProfileSection());
+    results.appendChild(petriReplay.node);
+    results.appendChild(temporalProfileSection(inspection));
     results.appendChild(waitingSection(inspection));
     results.appendChild(rootCauseSection((activities.activities||[]).map(a=>a.activity),inspection));
-    results.appendChild(organizationSection());
+    results.appendChild(organizationSection(inspection));
     results.appendChild(privateMapSection());
     results.appendChild(logComparisonSection());
-    results.appendChild(analysisSection(names));
-    results.appendChild(signalSection((activities.activities||[]).map(a=>a.activity)));
-    results.appendChild(predictionSection((activities.activities||[]).map(a=>a.activity)));
-    results.appendChild(nextActivitySection((activities.activities||[]).map(a=>a.activity)));
+    results.appendChild(analysisSection(names,inspection));
+    results.appendChild(signalSection((activities.activities||[]).map(a=>a.activity),inspection));
+    results.appendChild(predictionSection(names,inspection));
+    results.appendChild(nextActivitySection(names,inspection));
     results.appendChild(complianceSection((activities.activities||[]).map(a=>a.activity),inspection));
     results.appendChild(domainPackSection());
-    results.appendChild(costSection(names));
+    results.appendChild(costSection(names,inspection));
     results.prepend(analysisNavigator(results));
     results.prepend(storySection());
     attachCaseAttributeSuggestions(generation);
@@ -1167,7 +1787,7 @@
   }
 
   // Process cost from the user's own cost model: a price per activity execution and an optional hourly cost per open case.
-  function costSection(activityNames){
+  function costSection(activityNames,inspection){
     const box=section('Process cost');box.id='owgEventLogCosts';
     box.appendChild(el('div','Enter what one execution of each activity costs, and optionally what each hour a case stays open costs. The log does not record what work cost: these figures are your model applied to the observed events.','muted'));
     const currency=input('owgCostCurrency','text');currency.value='EUR';currency.maxLength=3;currency.size=4;currency.autocomplete='off';
@@ -1176,75 +1796,207 @@
     const controls=el('div',null,'row');controls.style.alignItems='end';
     controls.append(field('Currency (ISO code)',currency),field('Cost per hour a case is open',hourly),field('Cost of activities left blank',fallback));
     const shown=activityNames.slice(0,200);
-    const prices=shown.map((name,i)=>{const node=input('owgCostActivity'+i,'number');node.min='0';node.step='any';node.setAttribute('aria-label','Cost of one '+name);node.dataset.activity=name;node.style.width='8em';return node;});
-    const priceTable=table(['Activity','Cost per execution'],shown.map((name,i)=>[name,prices[i]]));
+    const suggested=new Set(shown),prices=new Map();let priceId=0;
+    const priceTable=table(['Activity','Cost per execution'],[]),priceBody=priceTable.querySelector('tbody');
+    const extraActivity=input('owgCostExactActivity','text');extraActivity.maxLength=400;
+    const lookup=activityLabelLookup(extraActivity,{id:part=>'owgCostExactActivity'+part,subject:'priced activity'});
+    const addActivity=button('Add activity price','secondary');addActivity.id='owgCostAddActivity';
+    const pricedOnly=input('owgCostPricedOnly','checkbox');
+    const exactPrice=document.createElement('details');
+    exactPrice.append(el('summary','Price another activity'),field('Exact activity label',extraActivity),lookup.wrap,addActivity);
+    extraActivity.addEventListener('input',lookup.reset);
     const run=button('Calculate cost','secondary');run.id='owgCostRun';
     const out=el('div');out.id='owgCostResults';out.setAttribute('role','status');
-    box.append(controls,priceTable);
-    if(activityNames.length>shown.length)box.appendChild(el('div','Only the first '+shown.length+' activities are listed; give the rest a cost with “Cost of activities left blank”.','muted'));
+    box.append(controls,exactPrice,field('Show priced activities only',pricedOnly),priceTable);
+    if(activityNames.length>shown.length)box.appendChild(el('div','The first '+shown.length+' activities are suggested. Search for any other activity or enter its exact label.','muted'));
     const saveModel=button('Save prices','secondary');saveModel.id='owgCostSaveModel';saveModel.title='Keep these prices with the log; the HTML report then includes a cost section';
     const forget=button('Forget saved prices','secondary');forget.id='owgCostForgetModel';forget.disabled=true;
+    const restore=button('Load saved prices','secondary');restore.id='owgCostRestoreModel';restore.disabled=true;
     const modelStatus=el('div',null,'muted');modelStatus.id='owgCostModelStatus';modelStatus.setAttribute('role','status');
-    const actions=el('div',null,'row');actions.append(run,saveModel,forget);
-    box.append(actions,modelStatus,out);
+    const actions=el('div',null,'row');actions.append(run,saveModel,restore,forget);
+    const modelFormat='openworkgraph.event-log-cost-model.v1',modelFileLimit=768*1024;
+    const file=input('owgCostModelFile','file');file.accept='.json,application/json';
+    const loadFile=button('Load previewed prices','secondary');loadFile.id='owgCostLoadFile';loadFile.disabled=true;
+    const downloadFile=button('Download cost model JSON','secondary');downloadFile.id='owgCostDownloadModel';
+    const transfer=document.createElement('details');transfer.id='owgCostTransfer';
+    const transferStatus=el('div',null,'muted');transferStatus.setAttribute('role','status');
+    transfer.append(el('summary','Transfer cost model'),field('Preview cost model JSON',file),loadFile,downloadFile,transferStatus);
+    const evidence=el('div');evidence.id='owgCostCaseReview';
+    box.append(actions,modelStatus,transfer,out,evidence);
     const generation=state.generation;
     const modelPath=()=>'/v1/event-logs/'+encodeURIComponent(state.logId)+'/cost-model';
     const readModel=()=>{
-      const activity_costs={};
-      for(const node of prices){if(node.value.trim()==='')continue;const v=Number(node.value);if(!(v>=0))throw new Error('Costs must be zero or more ('+node.dataset.activity+').');activity_costs[node.dataset.activity]=v;}
-      const model={currency:currency.value.trim().toUpperCase(),activity_costs,hourly_open_case_cost:Number(hourly.value||0)};
-      if(fallback.value.trim()!=='')model.default_activity_cost=Number(fallback.value);
+      const activity_costs=Object.create(null);
+      const price=(value,label)=>{
+        const number=Number(value);
+        if(!(number>=0&&number<=1e9))throw new Error('Enter a cost from 0 to 1 billion for '+label+'.');
+        return number;
+      };
+      for(const [name,{node}] of prices)if(node.value!=='')activity_costs[name]=price(node.value,name);
+      const code=currency.value.trim().toUpperCase();
+      if(!/^[A-Z]{3}$/.test(code))throw new Error('Enter a three-letter currency code.');
+      const model={currency:code,activity_costs,hourly_open_case_cost:price(hourly.value||0,'each open hour')};
+      if(fallback.value!=='')model.default_activity_cost=price(fallback.value,'unpriced activities');
+      const priced=Object.keys(activity_costs).length;
+      if(priced>500)throw new Error('Price at most 500 individual activities.');
+      if(!priced&&model.default_activity_cost===undefined&&!model.hourly_open_case_cost)throw new Error('Enter an activity cost, a default cost, or an hourly cost.');
       return model;
     };
+    let revision=0,formRevision=0,savedVersion=0,saved=null,previewTurn=0,candidate=null,saving=false;
+    const syncSaved=()=>{saveModel.disabled=saving;forget.disabled=restore.disabled=saving||!saved;};
+    function invalidate(){
+      revision++;run.disabled=false;out.replaceChildren();evidence.replaceChildren();
+    }
+    function editPrices(){formRevision++;invalidate();}
+    function updatePriceVisibility(){
+      for(const {node,row} of prices.values())row.hidden=pricedOnly.checked&&node.value==='';
+    }
+    function ensurePrice(name){
+      if(prices.has(name))return prices.get(name).node;
+      const node=input('owgCostActivity'+priceId++,'number');node.min='0';node.step='any';node.style.width='8em';
+      node.setAttribute('aria-label','Cost of one '+name);
+      const row=el('tr'),cell=el('td');cell.append(node);row.append(el('td',name),cell);priceBody.append(row);
+      prices.set(name,{node,row});
+      node.addEventListener('input',()=>{editPrices();if(node.value!=='')updatePriceVisibility();});
+      node.addEventListener('blur',updatePriceVisibility);
+      return node;
+    }
+    shown.forEach(ensurePrice);
+    pricedOnly.onchange=updatePriceVisibility;
+    for(const control of [currency,hourly,fallback])control.addEventListener('input',editPrices);
+    addActivity.onclick=()=>{
+      const name=extraActivity.value;
+      if(!name||Array.from(name).length>200){modelStatus.textContent='Enter an exact activity label of 1 to 200 characters.';return;}
+      if(!prices.has(name)&&prices.size-suggested.size>=500){modelStatus.textContent='Clear unused activity rows by loading a saved or portable model.';return;}
+      pricedOnly.checked=false;
+      const node=ensurePrice(name);editPrices();updatePriceVisibility();node.focus();
+    };
+    function applyModel(model){
+      currency.value=model.currency;hourly.value=String(model.hourly_open_case_cost);
+      fallback.value=model.default_activity_cost==null?'':String(model.default_activity_cost);
+      for(const [name,{node,row}] of prices){
+        if(!suggested.has(name)&&!Object.hasOwn(model.activity_costs,name)){row.remove();prices.delete(name);}
+        else node.value='';
+      }
+      for(const [name,value] of Object.entries(model.activity_costs))ensurePrice(name).value=String(value);
+      editPrices();updatePriceVisibility();
+    }
+    restore.onclick=()=>{if(saved){applyModel(saved);modelStatus.textContent='Loaded saved prices into the editor.';}};
     getJSON(modelPath()).then(r=>{
-      if(generation!==state.generation||!r.saved)return;
-      const m=r.saved.model;currency.value=m.currency;hourly.value=String(m.hourly_open_case_cost||0);
-      fallback.value=m.default_activity_cost===null||m.default_activity_cost===undefined?'':String(m.default_activity_cost);
-      for(const node of prices){const v=m.activity_costs[node.dataset.activity];node.value=v===undefined?'':String(v);}
-      forget.disabled=false;modelStatus.textContent='Prices saved '+String(r.saved.saved_at).slice(0,16).replace('T',' ')+' UTC are filled in. The HTML report includes a cost section.';
+      if(generation!==state.generation||savedVersion||!r.saved)return;
+      saved=r.saved.model;syncSaved();
+      if(formRevision){modelStatus.textContent='Saved prices are available. Load them to replace your edits.';return;}
+      applyModel(saved);
+      modelStatus.textContent='Prices saved '+String(r.saved.saved_at).slice(0,16).replace('T',' ')+' UTC are filled in. The HTML report includes a cost section.';
     }).catch(()=>{});
     saveModel.onclick=async()=>{
-      saveModel.disabled=true;
+      saving=true;syncSaved();
       try{const r=await (await api(modelPath(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(readModel())})).json();
-        forget.disabled=false;modelStatus.textContent='Prices saved. The HTML report and its saved copies now include a cost section.';}
-      catch(error){modelStatus.textContent=error.message;}finally{saveModel.disabled=false;}
+        savedVersion++;saved=r.model;modelStatus.textContent='Prices saved. The HTML report and its saved copies now include a cost section.';}
+      catch(error){modelStatus.textContent=error.message;}finally{saving=false;syncSaved();}
     };
     forget.onclick=async()=>{
-      try{await api(modelPath()+'/delete',{method:'POST'});forget.disabled=true;modelStatus.textContent='Saved prices forgotten. The report no longer includes a cost section.';}
-      catch(error){modelStatus.textContent=error.message;}
+      saving=true;syncSaved();
+      try{await api(modelPath()+'/delete',{method:'POST'});savedVersion++;saved=null;modelStatus.textContent='Saved prices forgotten. The report no longer includes a cost section.';}
+      catch(error){modelStatus.textContent=error.message;}finally{saving=false;syncSaved();}
+    };
+    file.onchange=async()=>{
+      const turn=++previewTurn,selected=file.files[0];
+      candidate=null;loadFile.disabled=true;transferStatus.textContent='';
+      if(!selected)return;
+      if(selected.size>modelFileLimit){transferStatus.textContent='Choose an OWG cost model file of at most 768 KiB.';return;}
+      const current=()=>turn===previewTurn&&generation===state.generation&&box.isConnected;
+      try{
+        const result=await (await api(modelPath()+'/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:selected})).json();
+        if(!current())return;
+        candidate=result.model;loadFile.disabled=false;
+        transferStatus.textContent=candidate.currency+' · '+Object.keys(candidate.activity_costs).length+' activity prices. Load them into the editor to review.';
+      }catch(error){if(current())transferStatus.textContent=error.message;}
+    };
+    loadFile.onclick=()=>{
+      if(!candidate)return;
+      applyModel(candidate);candidate=null;file.value='';loadFile.disabled=true;
+      transferStatus.textContent='Loaded into the editor. Use Save prices to keep this model with the log.';
+    };
+    downloadFile.onclick=()=>{
+      try{
+        const packet={format:modelFormat,model:readModel()};
+        const formatted=JSON.stringify(packet,null,2);
+        const text=new TextEncoder().encode(formatted).length<=modelFileLimit?formatted:JSON.stringify(packet);
+        download('owg-cost-model.json',text,'application/json');
+      }catch(error){transferStatus.textContent=error.message;}
     };
     run.onclick=async()=>{
+      invalidate();
+      const ticket=revision;
+      const current=()=>box.isConnected&&generation===state.generation&&ticket===revision;
       run.disabled=true;
       try{
-        const activity_costs={};
-        for(const node of prices){if(node.value.trim()==='')continue;const v=Number(node.value);if(!(v>=0))throw new Error('Costs must be zero or more ('+node.dataset.activity+').');activity_costs[node.dataset.activity]=v;}
-        const spec={currency:currency.value.trim().toUpperCase(),activity_costs,hourly_open_case_cost:Number(hourly.value||0)};
-        if(fallback.value.trim()!=='')spec.default_activity_cost=Number(fallback.value);
+        const spec=readModel();
         if(state.caseType)spec.case_type=state.caseType;
         if(filterOn())spec.cohort=globalCohort();
         const r=await (await api('/v1/event-logs/'+encodeURIComponent(state.logId)+'/costs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
-        if(generation!==state.generation)return;
+        if(!current())return;
         let money;try{money=new Intl.NumberFormat(undefined,{style:'currency',currency:r.currency});}catch(_){money={format:v=>r.currency+' '+Number(v).toFixed(2)};}
         const m=v=>v===null||v===undefined?'—':money.format(v);
         const cpc=r.cost_per_case;
         const summary=table(['Total','Activities','Time cases are open','Repeated executions','Per case: mean','median','90th percentile'],
           [[m(r.total_cost),m(r.activity_cost),m(r.holding_cost),m(r.repeated_execution_cost)+' ('+pct(r.repeated_execution_share)+')',m(cpc.mean),m(cpc.median),m(cpc.p90)]]);
         const acts=table(['Activity','Executions','Unit cost','Cost','Share','Repeated executions','Their cost'],r.activities.map(a=>[a.activity,Number(a.events).toLocaleString(),a.unit_cost===null?'no price':m(a.unit_cost)+(a.price_source==='default'?' (default)':''),m(a.cost),pct(a.share_of_activity_cost),Number(a.repeated_executions).toLocaleString(),m(a.repeated_execution_cost)]));
-        const variants=table(['Variant','Cases','Cost per case','Total','Repeated executions per case'],r.costliest_variants.map(v=>[v.path.join(' → '),Number(v.cases).toLocaleString(),m(v.cost_per_case),m(v.total_cost),m(v.repeated_execution_cost_per_case)]));
-        const nodes=[el('div',Number(r.cases).toLocaleString()+' cases, '+Number(r.events).toLocaleString()+' events.','muted'),summary];
+        function review(label,variant){
+          const panel=el('div'),heading=el('h4',label);heading.tabIndex=-1;
+          const message=el('div',null,'muted');message.setAttribute('role','status');
+          const list=el('div'),first=button('First case page','secondary'),next=button('Next case page','secondary');
+          panel.append(heading,message,list,first,next);evidence.replaceChildren(panel);heading.focus();
+          let cursor=null;
+          async function load(offset){
+            first.disabled=next.disabled=true;
+            message.textContent='Loading case costs…';
+            try{
+              const path='/v1/event-logs/'+encodeURIComponent(state.logId)+'/costs/cases';
+              const result=await (await api(path,{method:'POST',headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({model:spec,variant_id:variant,offset})})).json();
+              if(!current()||!panel.isConnected)return;
+              cursor=result.next_offset;
+              message.textContent=Number(result.selected_cases).toLocaleString()+' matching cases, highest cost first.';
+              list.replaceChildren(table(['Case','Total','Activity cost','Elapsed-time cost','Repeat cost (included in activity cost)','Unpriced executions'],
+                result.cases.map(c=>{
+                  const open=button(c.case_id,'secondary');
+                  open.setAttribute('aria-label','Open case '+c.case_id);
+                  open.onclick=()=>inspection.open(c.case_id);
+                  return [open,m(c.total_cost),m(c.activity_cost),m(c.holding_cost),m(c.repeated_execution_cost),c.unpriced_events];
+                })));
+              first.disabled=offset===0;next.disabled=cursor===null;
+            }catch(error){
+              if(current()&&panel.isConnected){
+                message.textContent=error.message;
+                const retry=button('Retry','secondary');retry.onclick=()=>load(offset);list.replaceChildren(retry);
+              }
+            }
+          }
+          first.onclick=()=>load(0);next.onclick=()=>load(cursor);load(0);
+        }
+        const browse=button('Review case costs','secondary');browse.onclick=()=>review('Case costs');
+        const variants=table(['Variant','Cases','Cost per case','Total','Repeated executions per case'],r.costliest_variants.map(v=>{
+          const label=v.path.slice(0,20).join(' → ')+(v.path.length>20?' … ('+v.path.length+' steps)':'');
+          const open=button(Number(v.cases).toLocaleString(),'secondary');
+          open.setAttribute('aria-label','Review costs for '+label);open.onclick=()=>review('Case costs for '+label,v.variant_id);
+          return [label,open,m(v.cost_per_case),m(v.total_cost),m(v.repeated_execution_cost_per_case)];
+        }));
+        const nodes=[el('div',Number(r.cases).toLocaleString()+' cases, '+Number(r.events).toLocaleString()+' events.','muted'),summary,browse];
         if(r.unpriced_events)nodes.push(el('div','No price for '+r.unpriced_activities.map(a=>a.activity).join(', ')+': '+Number(r.unpriced_events).toLocaleString()+' executions are left out of the totals.','muted'));
         nodes.push(el('h4','Cost by activity'),acts,el('h4','Costliest variants'),variants,el('div',r.interpretation,'muted'));
         out.replaceChildren(...nodes);
-      }catch(error){out.replaceChildren(el('div',error.message,'muted'));}
-      finally{run.disabled=false;}
+      }catch(error){if(current())out.replaceChildren(el('div',error.message,'muted'));}
+      finally{if(current())run.disabled=false;}
     };
     return box;
   }
 
   // R9: read-only, bounded metrics for selected saved logs.
-  function cohortMetricSection(activityNames){
+  function cohortMetricSection(activityNames,inspection){
     const box=section('Cohort metrics');box.id='owgCohortMetricSection';
-    box.appendChild(el('p','Calculate descriptive metrics or combine two approved case metrics across matching cases. Division by zero and missing values are excluded from numeric summaries. Aggregate results only; maximum 1,000 cases.','muted'));
+    box.appendChild(el('p','Calculate descriptive metrics or combine two approved case metrics across matching cases. Division by zero and missing values are excluded from numeric summaries. Calculate an aggregate or review the individual values for up to 1,000 matching cases.','muted'));
     const metric=select('owgCohortMetricField',[
       ['duration_seconds','Case duration (seconds)'],['event_count','Events per case'],
       ['resource_count','Distinct resources per case'],['duration_hours','Case duration (hours)']
@@ -1315,7 +2067,7 @@
         if(!isCurrent())return;
         await loadSaved();
         if(!isCurrent())return;
-        savedPicker.value=item.metric_id;
+        savedPicker.value=item.metric_id;invalidate();
         savedStatus.textContent='Saved '+item.name+' for this log.';
       }catch(error){if(isCurrent())savedStatus.textContent=error.message;}
       finally{saveButton.disabled=false;}
@@ -1329,7 +2081,7 @@
         await api(path+'/'+encodeURIComponent(id)+'/delete',{method:'POST'});
         if(!isCurrent())return;
         await loadSaved();
-        if(isCurrent())savedStatus.textContent='Saved expression deleted.';
+        if(isCurrent()){invalidate();savedStatus.textContent='Saved expression deleted.';}
       }catch(error){if(isCurrent())savedStatus.textContent=error.message;}
       finally{deleteButton.disabled=false;}
     };
@@ -1343,33 +2095,67 @@
     });
     const filters=cohortFields('owgCohortMetricFilter','Choose matching cases',activityNames);
     const run=button('Calculate cohort metric','secondary');run.id='owgCohortMetricRun';
+    const review=button('Review cohort metric cases','secondary');review.id='owgCohortMetricReview';
     const out=el('div');out.id='owgCohortMetricResult';out.setAttribute('role','status');out.setAttribute('aria-live','polite');
-    const controls=el('div',null,'row');controls.append(field('Metric',metric),field('Calculation',operation),otherWrap,run);
-    box.append(controls,field('Saved expression',savedPicker),field('Name to save',savedName),saveButton,deleteButton,savedStatus,filters.node,out);
+    const cases=el('div');cases.id='owgCohortMetricCases';
+    const controls=el('div',null,'row');controls.append(field('Metric',metric),field('Calculation',operation),otherWrap,run,review);
+    box.append(controls,field('Saved expression',savedPicker),field('Name to save',savedName),saveButton,deleteButton,savedStatus,filters.node,out,cases);
     let turn=0;
-    run.onclick=async()=>{
+    function invalidate(){
+      turn++;run.disabled=review.disabled=false;out.replaceChildren();cases.replaceChildren();
+    }
+    for(const control of [metric,other,operation,savedPicker])control.addEventListener('change',invalidate);
+    filters.node.addEventListener('input',invalidate);
+    filters.node.addEventListener('change',invalidate);
+
+    function showCaseValues(values,caseNotion,isCurrent){
+      const sort=select('owgCohortMetricCaseOrder',[
+        ['highest','Highest values first'],['lowest','Lowest values first'],['missing','Missing values']
+      ]);
+      const previous=button('Previous case page','secondary'),next=button('Next case page','secondary');
+      const status=el('p',null,'muted');status.setAttribute('role','status');
+      const list=el('div'),pageSize=25;
+      const ordered=values.filter(item=>item.value!==null);
+      const series={highest:ordered.slice().reverse(),lowest:ordered,missing:values.filter(item=>item.value===null)};
+      let page=0;
+      function render(){
+        const rows=series[sort.value],offset=page*pageSize;
+        const selection=rows.slice(offset,offset+pageSize);
+        status.textContent=selection.length?'Showing '+(offset+1)+'–'+(offset+selection.length)+' of '+rows.length+' cases.':
+          'No cases in this view.';
+        previous.disabled=page===0;next.disabled=offset+pageSize>=rows.length;
+        list.replaceChildren();
+        if(selection.length)list.append(table(['Case','Metric value','Evidence'],selection.map(item=>{
+          const open=button('Open case','secondary');open.setAttribute('aria-label','Open metric case '+item.case_id);
+          open.onclick=()=>{if(isCurrent())inspection.open(item.case_id,caseNotion);};
+          return [item.case_id,item.value??'Missing',open];
+        })));
+      }
+      sort.onchange=()=>{page=0;render();};
+      previous.onclick=()=>{page--;render();};
+      next.onclick=()=>{page++;render();};
+      cases.replaceChildren(el('h4','Case values'),field('Case value order',sort),previous,next,status,list);
+      render();
+    }
+
+    async function evaluate(includeCaseValues){
       const t=++turn,generation=state.generation,logId=state.logId,caseType=state.caseType;
-      run.disabled=true;out.replaceChildren(el('div','Calculating…','muted'));
+      const current=()=>t===turn&&generation===state.generation&&logId===state.logId&&caseType===state.caseType;
+      run.disabled=review.disabled=true;out.replaceChildren(el('div','Calculating…','muted'));cases.replaceChildren();
       try{
         const cohort=filters.read();
         if(filterOn())applyActiveCohort(cohort);
-        const first=metric.value==='duration_hours'
-          ?{divide:[{field:'duration_seconds'},{literal:3600}]}
-          :{field:metric.value};
-        const expression=operation.value==='single'
-          ?first:{[operation.value]:[first,{field:other.value}]};
         const savedId=savedPicker.value;
         const endpoint='/v1/event-logs/'+encodeURIComponent(logId)+(savedId
           ?'/cohort-metric-definitions/'+encodeURIComponent(savedId)+'/evaluate':'/cohort-metric');
         const url=new URL(endpoint,window.location.origin);
         if(caseType)url.searchParams.set('case_type',caseType);
-        const payload=savedId?{cohort}:{definition:{version:1,expression},cohort};
+        if(includeCaseValues)url.searchParams.set('include_case_values','true');
+        const payload=savedId?{cohort}:{definition:currentDefinition(),cohort};
         const response=await api(url.pathname+url.search,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
         const data=await response.json();
-        if(t!==turn||generation!==state.generation||logId!==state.logId||caseType!==state.caseType)return;
+        if(!current())return;
         const selected=savedId?savedEntries.find(entry=>entry.metric_id===savedId):null;
-        // Never present a result as the selected saved revision if it changed
-        // between the picker load and evaluation. Re-select and recalculate.
         if(savedId&&(!selected||!data.saved_metric||
            data.saved_metric.metric_id!==savedId||
            data.saved_metric.definition_sha256!==selected.definition_sha256)){
@@ -1381,13 +2167,17 @@
         out.replaceChildren(
           el('div',String(m.rows??0)+' matching cases; '+String(m.null??0)+' missing values.','muted'),
           table(['Average','Minimum','Maximum','Sum','Values'],[[m.mean??'—',m.min??'—',m.max??'—',m.sum??'—',String(m.non_null??0)]]),
-          el('div','Complete cohort: '+(data.complete_cohort?'yes':'no')+'. No raw cases returned.','muted'),
+          el('div',includeCaseValues?'Aggregate and case values use the same matching cases.':
+            'Complete cohort: '+(data.complete_cohort?'yes':'no')+'. No raw cases returned.','muted'),
           ...(selected?[el('div','Saved definition SHA-256: '+selected.definition_sha256,'muted')]:[])
         );
+        if(includeCaseValues)showCaseValues(data.case_values,data.case_notion,current);
       }catch(error){
-        if(t===turn&&generation===state.generation)out.replaceChildren(el('div',error.message,'muted'));
-      }finally{if(t===turn)run.disabled=false;}
-    };
+        if(current())out.replaceChildren(el('div',error.message,'muted'));
+      }finally{if(current())run.disabled=review.disabled=false;}
+    }
+    run.onclick=()=>evaluate(false);
+    review.onclick=()=>evaluate(true);
     return box;
   }
 
@@ -1401,7 +2191,7 @@
       if(caseType!==undefined)url.searchParams.set('case_type',caseType);
       return url.pathname+url.search;
     };
-    const filters=cohortFields(prefix+'Filter','Select complete cases',activityNames);
+    const filters=cohortFields(prefix+'Filter','Select complete cases',activityNames,{exactActivity:false,caseType:options.caseType});
     const exactActivity=input(prefix+'ExactActivity','text','Exact activity label (optional)');exactActivity.maxLength=400;
     const activityPicker=filters.node.querySelector('#'+prefix+'FilterActivity');
     const activityLookup=activityLabelLookup(exactActivity,{id:part=>prefix+'Activity'+part,
@@ -1421,19 +2211,25 @@
     const controls=el('div',null,'row');controls.append(browse,reset,first,next);
     box.append(note,filters.node,el('div','Suggestions include up to 500 frequent activities. An exact label overrides the suggestion and is matched literally.','muted'),field('Exact activity to inspect',exactActivity),activityLookup.wrap,chosen,controls,message,list,detail);
     let path=null,transition=null,spec=null,nextAfter=null,listing=0,opening=0,association=false,filterApplied=false;
-    async function load(after){
+    let listEndpoint='cases/query';
+    async function load(after,endpoint='cases/query'){
+      listEndpoint=endpoint;
       const ticket=++listing;first.disabled=true;next.disabled=true;browse.disabled=true;
       message.textContent='Loading cases…';
       try{
         const payload={...spec};if(after!==null)payload.after=after;
-        const result=await (await api(queryPath('cases/query'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+        const result=await (await api(queryPath(endpoint),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
         if(!current()||ticket!==listing)return;
         nextAfter=result.next_after;
         message.textContent=Number(result.selected_cases).toLocaleString()+' matching cases'+(filterApplied?' (case filter applied)':'')+'. Showing '+result.cases.length+' on this page.';
-        list.replaceChildren(table(['Supplied case key','Events','Elapsed time','Equal-timestamp events'],result.cases.map(c=>{
+        const headers=['Supplied case key','Events','Elapsed time','Equal-timestamp events'];
+        if(endpoint==='attribute-profile/cases')headers.push('Events with matching values');
+        list.replaceChildren(table(headers,result.cases.map(c=>{
           const open=button(c.case_id,'secondary');open.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%';
           open.setAttribute('aria-label','Open case '+c.case_id);open.onclick=()=>openCase(c.case_id);
-          return [open,c.events,duration(c.elapsed_seconds),c.timestamp_ties];
+          const cells=[open,c.events,duration(c.elapsed_seconds),c.timestamp_ties];
+          if(endpoint==='attribute-profile/cases')cells.push(c.matching_events);
+          return cells;
         })));
         first.disabled=after===null;next.disabled=nextAfter===null;
       }catch(error){if(current()&&ticket===listing){message.textContent=error.message;list.replaceChildren();}}
@@ -1447,12 +2243,13 @@
         spec={cohort,limit:30};if(path)spec.path=path;if(transition)spec.transition=transition;detail.replaceChildren();opening++;load(null);}
       catch(error){message.textContent=error.message;}
     }
-    browse.onclick=start;first.onclick=()=>load(null);next.onclick=()=>load(nextAfter);
+    browse.onclick=start;first.onclick=()=>load(null,listEndpoint);next.onclick=()=>load(nextAfter,listEndpoint);
     async function openCase(caseId,caseType){
       const ticket=++opening;
       const heading=el('h4','Case '+caseId);heading.tabIndex=-1;
       const progress=el('div','Loading events…');progress.setAttribute('role','status');
       const rows=el('div'),more=button('More case events','secondary');more.id=prefix==='owgEventLogCases'?'owgEventLogCaseEventsMore':prefix+'EventsMore';more.disabled=true;
+      const exportActions=el('div');
       const notes=document.createElement('details');notes.id=prefix+'InlineNotes';
       notes.append(el('summary','Case notes'));
       notes.ontoggle=()=>{
@@ -1460,26 +2257,41 @@
           notes.append(caseNotesPanel(prefix+'InlineNote',caseId,null));
         }
       };
-      detail.replaceChildren(heading,progress,rows,more,notes);
+      detail.replaceChildren(heading,progress,rows,more,exportActions,notes);
       heading.focus();let offset=0,shown=0;
       async function page(){
         more.disabled=true;
         try{
           const result=await (await api(queryPath('case-events/query',caseType),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({case_id:caseId,offset,limit:100})})).json();
           if(!current()||ticket!==opening)return;
+          if(!exportActions.childElementCount){
+            exportActions.appendChild(caseEventDownload(state.logId,result.case_notion,caseId,{},()=>current()&&ticket===opening));
+          }
           shown+=result.events.length;offset=result.next_offset;
           progress.textContent='Showing '+shown+' of '+result.total_events+' events. '+result.timestamp_ties+' equal-timestamp events. '+result.ordering;
           rows.appendChild(table(['Activity','Timestamp (UTC)','Resource label','Event ID'],result.events.map(e=>[e.activity,e.timestamp,e.resource||'(missing)',e.event_id])));
+          const sourceLog=state.logs.find(log=>log.log_id===state.logId);
+          if(sourceLog?.observed_execution_snapshot&&result.case_notion==='case'&&window.owgObservedExecutionLog?.renderObservationCheck){
+            const sourceId=state.logId;
+            window.owgObservedExecutionLog.renderObservationCheck(rows,sourceLog,caseId,result.events,
+              ()=>current()&&ticket===opening&&state.logId===sourceId);
+          }
           more.disabled=offset===null;show(more,offset!==null);
         }catch(error){if(current()&&ticket===opening)progress.textContent=error.message;}
       }
       more.onclick=page;await page();
     }
-    return {node:box,open:openCase,path(value,comparisonCohort){
+    function openSelection(selector,label,cohort={}){
+      path=null;transition=null;association=true;filterApplied=Object.keys(cohort).length>0;
+      spec={cohort,...selector,limit:30};
+      chosen.textContent=label;
+      detail.replaceChildren();opening++;load(null);box.scrollIntoView({block:'nearest'});
+    }
+    return {node:box,open:openCase,openSelection,path(value,comparisonCohort,description){
       if(value.length>500){message.textContent='This path exceeds the 500-step case selector limit. Browse by activity or cohort instead.';box.scrollIntoView({block:'nearest'});return;}
       association=false;path=value.slice();transition=null;chosen.textContent='Exact path: '+JSON.stringify(path);
       if(comparisonCohort!==undefined){
-        chosen.append(' · Saved process comparison cohort. Browse cases uses the fields above.');
+        chosen.append(' · '+(description||'Saved process comparison cohort')+'. Browse cases uses the fields above.');
         filterApplied=true;spec={cohort:comparisonCohort,path,limit:30};
         detail.replaceChildren();opening++;load(null);
       }else start();
@@ -1488,10 +2300,10 @@
       const picker=document.getElementById(prefix+'FilterActivity');
       if(!Array.from(picker.options).some(option=>option.value===value))picker.add(new Option(value,value));
       association=false;exactActivity.value='';activityLookup.reset();path=null;transition=null;chosen.textContent='All paths.';picker.value=value;start();box.scrollIntoView({block:'nearest'});
-    },variant(value,rank,cohort){
+    },variant(value,rank,cohort,description){
       path=null;transition=null;association=true;filterApplied=Object.keys(cohort).length>0;
       spec={cohort,variant_id:value,limit:30};
-      chosen.textContent='Exact path for variant '+rank+'.';
+      chosen.textContent=description||'Exact path for variant '+rank+'.';
       detail.replaceChildren();opening++;load(null);box.scrollIntoView({block:'nearest'});
     },transition(value){
       association=false;exactActivity.value='';activityLookup.reset();path=null;transition=value.slice();document.getElementById(prefix+'FilterActivity').value='';
@@ -1502,6 +2314,16 @@
       spec={cohort,required_activities:required,...(excluded.length?{excluded_activities:excluded}:{}),limit:30};
       const names=values=>values.map(name=>JSON.stringify(name)).join(' and ');
       chosen.textContent='Cases with '+names(required)+(excluded.length?' and without '+names(excluded):'')+'.';
+      detail.replaceChildren();opening++;load(null);box.scrollIntoView({block:'nearest'});
+    },attributeMatch(cohort,attribute,selection,description){
+      path=null;transition=null;association=true;filterApplied=Object.keys(cohort).length>0;
+      spec={cohort,attribute,...selection,limit:30};
+      chosen.textContent=description;
+      detail.replaceChildren();opening++;load(null,'attribute-profile/cases');box.scrollIntoView({block:'nearest'});
+    },selection(cohort,selector,description){
+      path=null;transition=null;association=true;filterApplied=false;
+      spec={cohort,...selector,limit:30};
+      chosen.textContent=description;
       detail.replaceChildren();opening++;load(null);box.scrollIntoView({block:'nearest'});
     },cohort(value,description){
       path=null;transition=null;association=true;filterApplied=Boolean(description)&&filterOn();spec={cohort:value,limit:30};
@@ -1533,7 +2355,7 @@
     return rules;
   }
   // "Where to look first": ranked, descriptive pointers computed automatically after Analyse.
-  function insightSection(){
+  function insightSection(inspection){
     const box=section('Where to look first');box.id='owgEventLogInsights';
     const out=el('div');out.id='owgInsightResults';out.setAttribute('role','status');out.setAttribute('aria-live','polite');
     out.appendChild(el('div','Looking for where case time and repetition concentrate…','muted'));
@@ -1551,12 +2373,19 @@
           const title=el('strong',f.title);
           const meta=el('div',Number(f.cases).toLocaleString()+' cases ('+pct(f.case_share)+')'+(f.impact_seconds?' · about '+duration(f.impact_seconds)+' of case time involved':'')+'. '+f.caveat,'muted');
           item.append(title,meta);
-          if(f.follows&&f.follows.length&&!filterOn()){
+          const finding={...f.cohort,...(f.follows?.length?{follows:f.follows}:{})};
+          const scoped=Object.keys(r.cohort).length>0;
+          const selection=scoped?{all_of:[r.cohort,finding]}:finding;
+          if(Object.keys(finding).length){
+            const review=button('Review cases','secondary');
+            review.setAttribute('aria-label','Review cases for '+f.title);
+            review.onclick=()=>inspection.cohort(selection,f.title);
+            item.appendChild(review);
+          }
+          if(f.follows&&f.follows.length&&!scoped){
             const go=button('Filter to these cases','secondary');go.setAttribute('aria-label','Filter to these cases: '+f.title);
             go.onclick=()=>{state.follows=f.follows;analyse().catch(error=>status(error.message));};
             item.appendChild(go);
-          }else if(f.cohort&&f.cohort.activity){
-            item.appendChild(el('div','To see these cases, choose “'+f.cohort.activity+'” under Contains activity in any filter.','muted'));
           }else if(f.cohort&&(f.cohort.attribute||f.cohort.attribute_range)){
             // Case-attribute groups: list the slowest of exactly these cases, or save them as a log.
             const casesOut=el('div');casesOut.setAttribute('role','status');
@@ -1564,16 +2393,16 @@
             const post=(path,body)=>{if(state.caseType)body.case_type=state.caseType;return api(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(x=>x.json());};
             const slowest=button('Slowest cases','secondary');slowest.setAttribute('aria-label','Slowest cases: '+f.title);
             const save=button('Save as log','secondary');save.setAttribute('aria-label','Save these cases as a new log: '+f.title);
-            slowest.onclick=async()=>{try{const r2=await post('/cases/slowest',{cohort:f.cohort,limit:10});if(generation!==state.generation)return;
+            slowest.onclick=async()=>{try{const r2=await post('/cases/slowest',{cohort:selection,limit:10});if(generation!==state.generation)return;
               const row=el('div',null,'row');r2.cases.forEach(c=>{const b=button(c.case_id+' ('+duration(c.duration_seconds)+')','secondary');b.setAttribute('aria-label','Explain case '+c.case_id);
                 b.onclick=()=>{const id=document.getElementById('owgCaseExplainId'),run=document.getElementById('owgCaseExplainRun');if(!id||!run)return;id.value=c.case_id;run.click();document.getElementById('owgCaseExplain').scrollIntoView({block:'start'});};row.appendChild(b);});
               casesOut.replaceChildren(row);}catch(error){casesOut.replaceChildren(el('div',error.message,'muted'));}};
             save.onclick=async()=>{const name=(window.prompt('Name for a new log with these '+f.cases+' cases',(f.numbers.segment||'segment').slice(0,120))||'').trim();if(!name)return;
-              try{const r2=await post('/derive',{name:name.slice(0,120),cohort:f.cohort});casesOut.replaceChildren(el('div','Saved '+Number(r2.copied.events).toLocaleString()+' events of '+Number(r2.derived_from.cases_matched).toLocaleString()+' cases as “'+r2.log.name+'”. This log is unchanged.'));}
+              try{const r2=await post('/derive',{name:name.slice(0,120),cohort:selection});casesOut.replaceChildren(el('div','Saved '+Number(r2.copied.events).toLocaleString()+' events of '+Number(r2.derived_from.cases_matched).toLocaleString()+' cases as “'+r2.log.name+'”. This log is unchanged.'));}
               catch(error){casesOut.replaceChildren(el('div',error.message,'muted'));}};
             const row=el('div',null,'row');
             // Make the group the global case filter, so every filtered view shows only these cases.
-            if(!filterOn()){const go=button('Filter to these cases','secondary');go.setAttribute('aria-label','Filter to these cases: '+f.title);
+            if(!scoped){const go=button('Filter to these cases','secondary');go.setAttribute('aria-label','Filter to these cases: '+f.title);
               go.onclick=()=>{state.attr={...f.cohort};analyse().catch(error=>status(error.message));};row.appendChild(go);}
             row.append(slowest,save);item.append(row,casesOut);
           }
@@ -1594,8 +2423,23 @@
 
   // Preserve all selected conditions. Incompatible numeric ranges fail closed
   // instead of silently dropping either the operation or workspace constraint.
-  function mergeActiveCohort(cohort,active){
+  function intersectStartPeriod(cohort,period){
     const result={...cohort};
+    // Case filter timestamps are normalized to UTC. Pad the fractional
+    // component so saved subsecond bounds compare in chronological order.
+    const order=value=>value.replace(/(T\d{2}:\d{2}:\d{2})(?:\.(\d+))?Z$/,
+      (_,second,fraction)=>second+'.'+(fraction||'').padEnd(6,'0')+'Z');
+    const lower=period.started_from,upper=period.started_before;
+    if(lower&&(!result.started_from||order(lower)>order(result.started_from)))result.started_from=lower;
+    if(upper&&(!result.started_before||order(upper)<order(result.started_before)))result.started_before=upper;
+    if(result.started_from&&result.started_before&&order(result.started_from)>=order(result.started_before)){
+      throw new Error('A start date must be earlier than its end date.');
+    }
+    return result;
+  }
+
+  function mergeActiveCohort(cohort,active){
+    const result=intersectStartPeriod(cohort,active);
     if(active.follows)result.follows=active.follows;
     if(active.activity){
       if(result.activity&&result.activity!==active.activity)throw new Error('This operation selects a different activity from the active case filter. Clear one activity to continue.');
@@ -1631,7 +2475,7 @@
       result.duration=d;
     }
     for(const key of MORE_FILTER_KEYS){
-      if(active[key]===undefined)continue;
+      if(START_FILTER_KEYS.includes(key)||active[key]===undefined)continue;
       if(result[key]!==undefined&&JSON.stringify(result[key])!==JSON.stringify(active[key]))throw new Error('This operation uses a different '+key.replace('_',' ')+' filter from the active case filter. Clear one to continue.');
       result[key]=active[key];
     }
@@ -1645,6 +2489,7 @@
     const wrap=el('div'),find=button('Find labels','secondary'),more=button('More matches','secondary'),use=button('Use label','secondary');
     find.id=options.id('Find');more.id=options.id('More');use.id=options.id('Use');
     const subject=options.subject;
+    const kind=options.kind||'activity';
     find.setAttribute('aria-label','Find matching '+subject);
     more.setAttribute('aria-label','More matches for '+subject);
     use.setAttribute('aria-label','Use selected '+subject);
@@ -1656,10 +2501,10 @@
     async function load(after){
       const search=exact.value;
       if(!search||Array.from(search).length>200){status.textContent='Enter 1 to 200 characters to search.';return;}
-      if(activityLookupBusy){status.textContent='Wait for the current activity lookup to finish.';return;}
-      const ticket=++turn;activityLookupBusy=true;find.disabled=true;more.disabled=true;use.disabled=true;status.textContent='Searching the current case notion…';
+      if(labelLookupBusy){status.textContent='Wait for the current label lookup to finish.';return;}
+      const ticket=++turn;labelLookupBusy=true;find.disabled=true;more.disabled=true;use.disabled=true;status.textContent='Searching the current case notion…';
       try{
-        const result=await (await api('/v1/event-logs/'+encodeURIComponent(lookupLog)+'/activity-labels/search',{
+        const result=await (await api('/v1/event-logs/'+encodeURIComponent(lookupLog)+'/'+kind+'-labels/search',{
           method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({search,after,case_type:lookupCase||null})})).json();
         if(!current(ticket)||exact.value!==search)return;
         const labels=Array.isArray(result.labels)?result.labels:[];
@@ -1667,7 +2512,7 @@
         show(choiceField,labels.length>0);show(use,labels.length>0);show(more,next!==null);
         status.textContent=labels.length+' matching labels on this page. Search is case-sensitive; results can change between pages.';
       }catch(error){if(current(ticket))status.textContent=error.message;}
-      finally{activityLookupBusy=false;if(wrap.isConnected&&lookupGeneration===state.generation&&lookupLog===state.logId&&activeCase===state.caseType){find.disabled=false;more.disabled=false;use.disabled=false;}}
+      finally{labelLookupBusy=false;if(wrap.isConnected&&lookupGeneration===state.generation&&lookupLog===state.logId&&activeCase===state.caseType){find.disabled=false;more.disabled=false;use.disabled=false;}}
     }
     find.onclick=()=>load('');more.onclick=()=>{if(next!==null)load(next);};
     use.onclick=()=>{if(!choices.value)return;exact.value=choices.value;exact.dispatchEvent(new Event('input',{bubbles:true}));exact.focus();};
@@ -1696,6 +2541,15 @@
     if(state.attr.attribute_range){const r=state.attr.attribute_range;rangeName.value=r.name;if(r.min!==undefined)rangeMin.value=r.min;if(r.max!==undefined)rangeMax.value=r.max;}
     const attrRow=el('div',null,'row');attrRow.style.alignItems='end';
     attrRow.append(field('Case attribute equals (name=value)',attrValue),field('Numeric case attribute',rangeName),field('From',rangeMin),field('Below',rangeMax));
+    const resource=input('owgCaseFilterResource','text','Exact resource label');
+    const eventAttribute=input('owgCaseFilterEventAttribute','text','for example channel=web');
+    for(const node of [resource,eventAttribute]){node.maxLength=400;node.autocomplete='off';}
+    resource.value=state.attr.resource||'';eventAttribute.value=state.attr.event_attribute||'';
+    const resourceLookup=activityLabelLookup(resource,{id:part=>'owgCaseFilterResource'+part,
+      subject:'resource label',kind:'resource'});
+    resource.addEventListener('input',resourceLookup.reset);
+    attrRow.append(field('Case contains exact resource',resource),resourceLookup.wrap,
+      field('Event attribute equals (name=value)',eventAttribute));
     // Endpoints and performance filters (Disco/Celonis): first or last activity, and case duration.
     const startsWith=input('owgCaseFilterStartsWith','text','exact first activity');startsWith.maxLength=400;startsWith.value=state.attr.starts_with||'';
     const endsWith=input('owgCaseFilterEndsWith','text','exact last activity');endsWith.maxLength=400;endsWith.value=state.attr.ends_with||'';
@@ -1704,7 +2558,8 @@
     if(state.attr.duration){if(state.attr.duration.min!==undefined)durMin.value=state.attr.duration.min/3600;if(state.attr.duration.max!==undefined)durMax.value=state.attr.duration.max/3600;}
     const endRow=el('div',null,'row');endRow.style.alignItems='end';
     endRow.append(field('Case starts with',startsWith),field('Case ends with',endsWith),field('Case duration at least (hours)',durMin),field('Case duration below (hours)',durMax));
-    // Timeframe by end, events per case, path frequency (variation) and rework.
+    // Date bounds are inclusive at the start and exclusive at the end.
+    const startedFrom=input('owgCaseFilterStartedFrom','date'),startedBefore=input('owgCaseFilterStartedBefore','date');
     const endedFrom=input('owgCaseFilterEndedFrom','date',''),endedBefore=input('owgCaseFilterEndedBefore','date','');
     const evMin=input('owgCaseFilterEventsMin','number','events'),evMax=input('owgCaseFilterEventsMax','number','events');
     const pathMin=input('owgCaseFilterPathMin','number','cases'),pathMax=input('owgCaseFilterPathMax','number','cases');
@@ -1717,13 +2572,16 @@
     const withoutActivity=input('owgCaseFilterWithoutActivity','text','Exact activity label');withoutActivity.maxLength=200;withoutActivity.autocomplete='off';
     const a0=state.attr;
     if(a0.without_activity)withoutActivity.value=a0.without_activity;
+    const startFields=[['started_from',startedFrom],['started_before',startedBefore]];
+    for(const [key,node] of startFields)if(a0[key])node.value=a0[key].slice(0,10);
     if(a0.ended_from)endedFrom.value=a0.ended_from.slice(0,10);if(a0.ended_before)endedBefore.value=a0.ended_before.slice(0,10);
     if(a0.events){if(a0.events.min!==undefined)evMin.value=a0.events.min;if(a0.events.max!==undefined)evMax.value=a0.events.max;}
     if(a0.path_cases){if(a0.path_cases.min!==undefined)pathMin.value=a0.path_cases.min;if(a0.path_cases.max!==undefined)pathMax.value=a0.path_cases.max;}
     if(a0.rework!==undefined)reworkPick.value=String(a0.rework);
     if(a0.tag){tagName.value=a0.tag;tagMode.value='tag';}else if(a0.without_tag){tagName.value=a0.without_tag;tagMode.value='without_tag';}
     const moreRow=el('div',null,'row');moreRow.style.alignItems='end';
-    moreRow.append(field('Case ended on or after',endedFrom),field('Case ended before',endedBefore),field('Events per case at least',evMin),field('Events per case at most',evMax),
+    moreRow.append(field('Case started on or after (UTC)',startedFrom),field('Case started before (UTC)',startedBefore),
+      field('Case ended on or after',endedFrom),field('Case ended before',endedBefore),field('Events per case at least',evMin),field('Events per case at most',evMax),
       field('Path followed by at least (cases)',pathMin),field('Path followed by at most (cases)',pathMax),field('Rework',reworkPick),
       field('Case tag',tagName),field('Tag condition',tagMode),field('Case never does activity',withoutActivity));
     function readCount(lo,hi,what){
@@ -1736,6 +2594,18 @@
     function readAttr(){
       const out={},value=attrValue.value.trim();
       if(value){if(!value.includes('=')||!value.split('=')[0].trim())throw new Error('Write the case attribute as name=value.');out.attribute=value;}
+      const actor=resource.value, eventValue=eventAttribute.value.trim();
+      if(actor){
+        if(Array.from(actor).length>200)throw new Error('Enter a resource label of at most 200 characters.');
+        out.resource=actor;
+      }
+      if(eventValue){
+        const separator=eventValue.indexOf('=');
+        if(separator<1||!eventValue.slice(0,separator).trim()||Array.from(eventValue).length>200){
+          throw new Error('Write the event attribute as name=value, up to 200 characters.');
+        }
+        out.event_attribute=eventValue;
+      }
       const name=rangeName.value.replace(/^[\p{White_Space}\u001c-\u001f]+|[\p{White_Space}\u001c-\u001f]+$/gu,'');
       if(name||rangeMin.value||rangeMax.value){
         if(!name)throw new Error('Name the numeric case attribute.');
@@ -1753,6 +2623,10 @@
         if([d.min,d.max].some(v=>v!==undefined&&!(Number.isFinite(v)&&v>=0)))throw new Error('Case duration bounds must be zero or more hours.');
         if(d.min!==undefined&&d.max!==undefined&&!(d.min<d.max))throw new Error('The shortest case duration must be below the longest.');
         out.duration=d;}
+      for(const [key,node] of startFields){
+        if(node.value)out[key]=node.value===a0[key]?.slice(0,10)?a0[key]:node.value+'T00:00:00Z';
+      }
+      intersectStartPeriod(out,{});
       if(endedFrom.value)out.ended_from=endedFrom.value+'T00:00:00Z';
       if(endedBefore.value)out.ended_before=endedBefore.value+'T00:00:00Z';
       if(out.ended_from&&out.ended_before&&!(out.ended_from<out.ended_before))throw new Error('The end period is empty: the first date must be before the second.');
@@ -1811,29 +2685,148 @@
     const save=button('Save active filter','secondary');save.id='owgFilterSetSave';save.disabled=!filterOn();
     const message=el('div',filterOn()?'':'Apply a filter to save it.','muted');message.id='owgFilterSetStatus';message.setAttribute('role','status');
     const list=el('div');list.id='owgFilterSetList';
+    const preview=el('div');preview.id='owgFilterSetPreview';
     const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Name for the active filter',name),save);
-    wrap.append(el('h4','Saved filters'),row,message,list);
+    const transfer=document.createElement('details');
+    const file=input('owgFilterSetFile','file');file.accept='.json,application/json';
+    const importButton=button('Import filter','secondary');importButton.disabled=true;
+    const inspect=button('Preview filter file','secondary');inspect.disabled=true;
+    const importPreview=el('div');importPreview.id='owgFilterImportPreview';importPreview.setAttribute('role','status');
+    let selectedDocument=null,importTurn=0;
+    const importRow=el('div',null,'row');importRow.style.alignItems='end';
+    importRow.append(field('OpenWorkGraph filter JSON',file),inspect,importButton);
+    transfer.append(el('summary','Import a filter from another log'),importRow,importPreview);
+    wrap.append(el('h4','Saved filters'),row,transfer,message,list,preview);
     const base=()=>'/v1/event-logs/'+encodeURIComponent(state.logId)+'/filter-sets';
     const generation=state.generation;
+    async function previewFilter(set){
+      const heading=el('h5',set.name);heading.tabIndex=-1;
+      const progress=el('div','Counting matching cases…','muted');progress.setAttribute('role','status');
+      const page=el('div');page.append(heading,progress);
+      preview.replaceChildren(page);heading.focus();
+      const notion=set.case_type||state.caseType;
+      const params=new URLSearchParams();
+      if(notion)params.set('case_type',notion);
+      const url='/v1/event-logs/'+encodeURIComponent(state.logId)+'/cases/query?'+params;
+      const current=()=>generation===state.generation&&page.isConnected;
+      try{
+        const result=await (await api(url,{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({cohort:set.cohort,limit:5})})).json();
+        if(!current())return;
+        const count=result.selected_cases;
+        progress.textContent=Number(count).toLocaleString()+(count===1?' matching case in ':' matching cases in ')+result.case_notion+'.';
+        if(result.cases.length){
+          page.append(el('div','Showing the first '+result.cases.length+' case keys.','muted'),
+            table(['Case','Events'],result.cases.map(item=>[item.case_id,item.events])));
+        }
+      }catch(error){if(current())progress.textContent=error.message;}
+    }
     async function refresh(){
-      const r=await getJSON(base());if(generation!==state.generation)return;
-      list.replaceChildren(r.filter_sets.length?table(['Filter','Rules','Notes',''],r.filter_sets.map(set=>{
+      const params=new URLSearchParams();
+      if(state.caseType)params.set('case_type',state.caseType);
+      const r=await getJSON(base()+'?'+params);if(generation!==state.generation)return;
+      preview.replaceChildren();
+      list.replaceChildren(r.filter_sets.length?table(['Filter','Case notion','Rules','Notes',''],r.filter_sets.map(set=>{
         const follows=set.cohort.follows||[],activity=set.cohort.activity||'',other=Object.keys(set.cohort).filter(k=>!['follows','attribute','attribute_range','activity','starts_with','ends_with','duration',...MORE_FILTER_KEYS].includes(k));
         const attr={...(set.cohort.attribute?{attribute:set.cohort.attribute}:{}),...(set.cohort.attribute_range?{attribute_range:set.cohort.attribute_range}:{}),...(set.cohort.starts_with?{starts_with:set.cohort.starts_with}:{}),...(set.cohort.ends_with?{ends_with:set.cohort.ends_with}:{}),...(set.cohort.duration?{duration:set.cohort.duration}:{}),...Object.fromEntries(MORE_FILTER_KEYS.filter(k=>set.cohort[k]!==undefined).map(k=>[k,set.cohort[k]]))};
         const use=button('Apply','secondary');use.setAttribute('aria-label','Apply saved filter '+set.name);use.disabled=!(follows.length||Object.keys(attr).length||activity)||other.length>0;
-        use.onclick=()=>{state.follows=follows;state.attr=attr;state.caseActivity=activity;analyse().catch(error=>status(error.message));};
+        const casePicker=document.getElementById('owgEventLogCaseType');
+        const available=!set.case_type||Array.from(casePicker.options).some(option=>option.value===set.case_type);
+        if(!available)use.disabled=true;
+        use.onclick=()=>{
+          if(set.case_type&&state.caseType!==set.case_type){
+            casePicker.value=set.case_type;
+            casePicker.dispatchEvent(new Event('change'));
+          }
+          state.follows=follows;state.attr=attr;state.caseActivity=activity;
+          analyse().catch(error=>status(error.message));
+        };
+        const update=button('Update from active filter','secondary');
+        update.setAttribute('aria-label','Update saved filter '+set.name+' from active filter');
+        update.disabled=!filterOn();
+        update.onclick=async()=>{
+          if(!window.confirm('Replace the saved filter “'+set.name+'” with the current active filter?'))return;
+          const actionsToHold=[use,showCases,exportButton,del];
+          const previousDisabled=actionsToHold.map(control=>control.disabled);
+          update.disabled=true;list.inert=true;
+          actionsToHold.forEach(control=>{control.disabled=true;});
+          preview.replaceChildren();
+          message.textContent='Updating saved filter…';
+          try{
+            const body={name:set.name,cohort:globalCohort(),case_type:state.caseType||null,
+              expected_definition_sha256:set.definition_sha256};
+            await api(base()+'/'+encodeURIComponent(set.set_id)+'/update',{
+              method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+            if(generation!==state.generation)return;
+            await refresh();
+            if(generation!==state.generation)return;
+            message.textContent='Updated "'+set.name+'" from the active filter.';
+          }catch(error){if(generation===state.generation){
+            message.textContent=error.message;
+            try{await refresh();}catch(refreshError){message.textContent=error.message+'; refresh failed: '+refreshError.message;}
+          }}
+          finally{list.inert=false;if(generation===state.generation&&update.isConnected){
+            update.disabled=!filterOn();
+            actionsToHold.forEach((control,index)=>{control.disabled=previousDisabled[index];});
+          }}
+        };
         const del=button('Delete','secondary');del.setAttribute('aria-label','Delete saved filter '+set.name);
         del.onclick=async()=>{try{await api(base()+'/'+encodeURIComponent(set.set_id)+'/delete',{method:'POST'});message.textContent='Saved filter deleted.';await refresh();}catch(error){message.textContent=error.message;}};
-        const notes=[...(set.activities_not_in_log.length?['Not in this log: '+set.activities_not_in_log.join(', ')]:[]),
+        const notes=[...(!available?['Saved case notion is unavailable']:[]),
+          ...(set.activities_not_in_log.length?['Unavailable in this case view: '+set.activities_not_in_log.join(', ')]:[]),
           ...(set.log_appended_since_saved?['Newer exports were appended since it was saved']:[]),
           ...(other.length?['Also filters by '+other.join(', ')+', which this panel cannot apply']:[])];
-        const actions=el('span');actions.append(use,' ',del);
-        return [set.name,[...follows.map(followText),...(activity?['contains activity '+JSON.stringify(activity)]:[]),attr.attribute||'',attr.attribute_range?rangeText(attr.attribute_range):'',attr.starts_with?'starts with '+JSON.stringify(attr.starts_with):'',attr.ends_with?'ends with '+JSON.stringify(attr.ends_with):'',attr.duration?durationText(attr.duration):'',moreFilterText(attr)].filter(Boolean).join('; ')||'—',notes.join('. ')||'—',actions];
+        const exportButton=button('Export JSON','secondary');exportButton.setAttribute('aria-label','Export saved filter '+set.name);
+        exportButton.onclick=()=>{
+          const document={format:r.format,name:set.name,cohort:set.cohort};
+          if(set.case_type)document.case_type=set.case_type;
+          download('owg-case-filter.json',JSON.stringify(document,null,2),'application/json');
+        };
+        const showCases=button('Preview','secondary');showCases.setAttribute('aria-label','Preview saved filter '+set.name);
+        showCases.disabled=!available;showCases.onclick=()=>previewFilter(set);
+        const actions=el('span');actions.append(use,' ',showCases,' ',update,' ',exportButton,' ',del);
+        return [set.name,set.case_type||'Current selection',[...follows.map(followText),...(activity?['contains activity '+JSON.stringify(activity)]:[]),attr.attribute||'',attr.attribute_range?rangeText(attr.attribute_range):'',attr.starts_with?'starts with '+JSON.stringify(attr.starts_with):'',attr.ends_with?'ends with '+JSON.stringify(attr.ends_with):'',attr.duration?durationText(attr.duration):'',moreFilterText(attr)].filter(Boolean).join('; ')||'—',notes.join('. ')||'—',actions];
       })):el('div','No saved filters yet.','muted'));
     }
+    file.onchange=()=>{
+      importTurn++;selectedDocument=null;importPreview.replaceChildren();
+      importButton.disabled=true;inspect.disabled=!file.files.length;
+    };
+    inspect.onclick=async()=>{
+      const selected=file.files[0],turn=++importTurn;
+      selectedDocument=null;importButton.disabled=true;importPreview.replaceChildren();
+      if(!selected)return;
+      if(selected.size>65536){importPreview.textContent='Choose a filter file up to 64 KB.';return;}
+      const current=()=>generation===state.generation&&wrap.isConnected&&turn===importTurn;
+      inspect.disabled=true;importPreview.textContent='Checking this filter…';
+      try{
+        const result=await(await api(base()+'/import/preview',{
+          method:'POST',headers:{'Content-Type':'application/json'},body:selected
+        })).json();
+        if(!current())return;
+        selectedDocument=result.definition;importButton.disabled=false;
+        importPreview.textContent=result.definition.name+' · '+Number(result.matching_cases).toLocaleString()+
+          ' of '+Number(result.cases_before_filter).toLocaleString()+' cases match in '+result.case_notion+'. '+
+          (result.activities_not_in_log.length?'Unavailable activities: '+result.activities_not_in_log.map(JSON.stringify).join(', ')+'.':'All named activities are present.');
+      }catch(error){if(current())importPreview.textContent=error.message;}
+      finally{if(current())inspect.disabled=false;}
+    };
+    importButton.onclick=async()=>{
+      const definition=selectedDocument,turn=++importTurn;
+      if(!definition)return;
+      selectedDocument=null;importButton.disabled=inspect.disabled=file.disabled=true;
+      try{
+        const imported=await(await api(base()+'/import',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify(definition)})).json();
+        if(generation!==state.generation||turn!==importTurn)return;
+        file.value='';importPreview.replaceChildren();message.textContent='Imported "'+imported.name+'".';await refresh();
+      }catch(error){if(generation===state.generation&&turn===importTurn)message.textContent=error.message;}
+      finally{if(generation===state.generation&&turn===importTurn){file.disabled=false;inspect.disabled=!file.files.length;}}
+    };
     save.onclick=async()=>{
       try{
-        await api(base(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.value,cohort:globalCohort()})});
+        const definition={name:name.value,cohort:globalCohort(),case_type:state.caseType||null};
+        await api(base(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(definition)});
         message.textContent='Saved "'+name.value.trim()+'".';name.value='';await refresh();
       }catch(error){message.textContent=error.message;}
     };
@@ -1864,12 +2857,14 @@
       spec.attribute_range=r;}
     return spec;
   }
-  function cohortFields(prefix,legend,activityNames){
+  function cohortFields(prefix,legend,activityNames,options={}){
     const box=document.createElement('fieldset');box.id=prefix;box.style.cssText='border:1px solid var(--line,#ccc);border-radius:6px;padding:8px;margin-top:8px';
     box.appendChild(el('legend',legend));
     const label=input(prefix+'Label','text','Name');label.maxLength=80;
     const from=input(prefix+'From','date'),before=input(prefix+'Before','date');
-    const resource=input(prefix+'Resource','text','any');
+    const resource=input(prefix+'Resource','text','Exact resource label (optional)');resource.maxLength=400;resource.autocomplete='off';
+    const resourceLookup=activityLabelLookup(resource,{id:part=>prefix+'Resource'+part,subject:'resource in '+legend,kind:'resource',caseType:options.caseType});
+    resource.addEventListener('input',resourceLookup.reset);
     const activity=select(prefix+'Activity',[['','any'],...activityNames.slice(0,500).map(a=>[a,a])]);
     const attribute=input(prefix+'Attribute','text','name=value');
     const eventAttribute=input(prefix+'EventAttribute','text','name=value');eventAttribute.title='Cases with at least one event carrying this value, such as a column kept from a CSV import';
@@ -1878,11 +2873,31 @@
     const rangeMin=input(prefix+'RangeMin','number','from');rangeMin.step='any';
     const rangeMax=input(prefix+'RangeMax','number','below');rangeMax.step='any';
     const row=el('div',null,'row');row.style.alignItems='end';
-    row.append(field('Name',label),field('Started from (UTC)',from),field('Started before (UTC)',before),field('Resource',resource),field('Contains activity',activity),field('Case attribute',attribute),field('Event attribute',eventAttribute),field('Tagged',tag));
+    row.append(field('Name',label),field('Started from (UTC)',from),field('Started before (UTC)',before),field('Resource',resource),resourceLookup.wrap,field('Contains activity',activity),field('Case attribute',attribute),field('Event attribute',eventAttribute),field('Tagged',tag));
+    let exactActivity=null;
+    if(options.exactActivity!==false){
+      exactActivity=input(prefix+'ExactActivity','text','Exact activity label (optional)');exactActivity.maxLength=400;
+      const lookup=activityLabelLookup(exactActivity,{id:part=>prefix+'Activity'+part,subject:'activity in '+legend});
+      exactActivity.addEventListener('input',lookup.reset);
+      activity.addEventListener('change',()=>{exactActivity.value='';lookup.reset();});
+      row.append(field('Exact activity',exactActivity),lookup.wrap);
+      box.appendChild(el('div','An exact activity overrides the suggestion and is matched literally.','muted'));
+    }
     const rangeRow=el('div',null,'row');rangeRow.style.alignItems='end';
     rangeRow.append(field('Numeric case attribute',rangeName),field('From (inclusive)',rangeMin),field('Below (exclusive)',rangeMax));
     box.append(row,rangeRow);
-    return {node:box,read:()=>cohortSpec({label:label.value,from:from.value,before:before.value,resource:resource.value,activity:activity.value,attribute:attribute.value,eventAttribute:eventAttribute.value,tag:tag.value,rangeName:rangeName.value,rangeMin:rangeMin.value,rangeMax:rangeMax.value})};
+    return {node:box,read:()=>{
+      const spec=cohortSpec({label:label.value,from:from.value,before:before.value,resource:resource.value,activity:activity.value,attribute:attribute.value,eventAttribute:eventAttribute.value,tag:tag.value,rangeName:rangeName.value,rangeMin:rangeMin.value,rangeMax:rangeMax.value});
+      if(resource.value){
+        if(Array.from(resource.value).length>200)throw new Error('Resource labels must have at most 200 characters.');
+        spec.resource=resource.value;
+      }
+      if(exactActivity&&exactActivity.value){
+        if(Array.from(exactActivity.value).length>200)throw new Error('Activity labels must have at most 200 characters.');
+        spec.activity=exactActivity.value;
+      }
+      return spec;
+    }};
   }
   function variantCoverageSection(activityNames){
     const box=section('Variant coverage');
@@ -2063,10 +3078,17 @@
     box.appendChild(el('div','Rank this process\u2019s activities by how often they happen, how fixed their routing is and how much waiting comes right before them. Every component is shown. It is evidence for a review, not a recommendation, and it estimates no savings.','muted'));
     const run=button('Rank activities','secondary');run.id='owgAutomationRun';
     const out=el('div');out.id='owgAutomationResults';out.setAttribute('role','status');
-    box.append(run,out);
+    // The ranking with every score component, for a review document or spreadsheet.
+    let last=null;
+    const exports=exportButtons('owgAutomationReport',()=>last,r=>[
+      ['activity','score','volume_component','routine_component','waiting_component','occurrences','cases','per_week',
+        'routing_pattern','same_predecessor_share','same_successor_share','median_wait_before_seconds','resources','repeats_per_case'],
+      ...r.candidates.map(c=>[c.activity,c.score,c.components.volume,c.components.routine,c.components.time,c.occurrences,c.cases,c.per_week,
+        c.routing_pattern,c.same_predecessor_share,c.same_successor_share,c.median_wait_before_seconds,c.resources,c.repeats_per_case])]);
+    box.append(run,out,exports.node);
     const PATTERNS={fixed:'Fixed',mostly_fixed:'Mostly fixed',variable:'Variable'};
     const pct=x=>Math.round(x*100)+'%';
-    run.onclick=async()=>{run.disabled=true;out.replaceChildren(el('div','Ranking activities\u2026','muted'));
+    run.onclick=async()=>{run.disabled=true;last=null;exports.enable(false);out.replaceChildren(el('div','Ranking activities\u2026','muted'));
       try{
         const r=await getJSON(logPath('automation-candidates',{limit:15}));
         if(!r.candidates.length){out.replaceChildren(el('div','No activity occurs in at least '+r.min_cases+' cases.','muted'));return;}
@@ -2089,48 +3111,204 @@
           el('div','Score = 100 \u00d7 (0.4 volume + 0.4 routine + 0.2 waiting share), over '+Number(r.cases).toLocaleString()+' cases and '+r.weeks_observed+' weeks'+(r.cases_before_filter?' (filtered from '+Number(r.cases_before_filter).toLocaleString()+')':'')+'.'+(r.activities_below_min_cases?' '+r.activities_below_min_cases+' rarer activit'+(r.activities_below_min_cases===1?'y is':'ies are')+' left out.':''),'muted'),
           table(['Activity','Score','Volume / routine / waiting','Per week','Routing','Median wait before','Resources','Per case','Action'],rows),
           el('div','Fixed routing suggests rules may cover the step; variable routing suggests judgement, where an AI agent with human review may fit. '+r.caveat,'muted'));
+        last=r;exports.enable(true);
       }catch(error){out.replaceChildren(el('div',error.message,'muted'));}
       finally{run.disabled=false;}};
+    // Hours-per-week ranges from the owner's own assumptions; only occurrences per week are measured.
+    const est=el('div');est.id='owgAutomationEstimate';
+    est.append(el('h4','Estimate the time automation could free'),
+      el('div','Enter how many minutes one occurrence takes. A log records when steps happened, not how long anyone worked on them, so this is your assumption. Results are ranges, not measured savings.','muted'));
+    const minLow=input('owgAutomationMinutesLow','number'),minHigh=input('owgAutomationMinutesHigh','number'),rate=input('owgAutomationHourlyCost','number');
+    for(const n of [minLow,minHigh,rate]){n.min='0';n.step='any';}
+    minLow.value='3';minHigh.value='8';
+    const estRun=button('Estimate','secondary');estRun.id='owgAutomationEstimateRun';
+    const estRow=el('div',null,'row');estRow.style.alignItems='end';
+    estRow.append(field('Minutes per occurrence, low',minLow),field('Minutes per occurrence, high',minHigh),field('Hourly cost (optional)',rate),estRun);
+    const estOut=el('div');estOut.id='owgAutomationEstimateResults';estOut.setAttribute('role','status');estOut.setAttribute('aria-live','polite');
+    est.append(estRow,estOut);box.appendChild(est);
+    const range=([a,b],f)=>f(a)+'\u2013'+f(b);
+    const hrs=v=>Number(v).toLocaleString(undefined,{maximumFractionDigits:1});
+    estRun.onclick=async()=>{
+      const low=Number(minLow.value),high=Number(minHigh.value);
+      if(!(low>=0)||!(high>=low)){estOut.replaceChildren(el('div','Enter a low and a high number of minutes, with the high at least the low.','muted'));return;}
+      const body={handling_minutes:[low,high],limit:15};
+      if(rate.value!==''){const c=Number(rate.value);if(!(c>0)){estOut.replaceChildren(el('div','The hourly cost must be above 0, or left empty.','muted'));return;}body.hourly_cost=c;}
+      estRun.disabled=true;estOut.replaceChildren(el('div','Estimating\u2026','muted'));
+      try{
+        const r=await (await api(logPath('automation-estimate',{}),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+        const withCost='cost_per_year_total' in r;
+        const shares=r.assumptions.automatable_share;
+        estOut.replaceChildren(
+          el('div','About '+range(r.hours_per_week_total,hrs)+' hours a week across these '+r.candidates.length+' activities'+(withCost?', about '+range(r.cost_per_year_total,hrs)+' a year at '+r.assumptions.hourly_cost+' an hour':'')+'.'),
+          table(['Activity','Routing','Per week (measured)','Share automatable (assumed)','Hours a week','Consider'].concat(withCost?['Cost a year']:[]),
+            r.candidates.map(c=>[c.activity,PATTERNS[c.routing_pattern],String(c.measured.occurrences_per_week),
+              range(c.assumed.automatable_share,v=>Math.round(v*100)+'%'),range(c.hours_per_week,hrs),c.alternative_to_consider].concat(withCost?[range(c.cost_per_year,hrs)]:[]))),
+          el('div','Assumed automatable shares: fixed '+range(shares.fixed,pct)+', mostly fixed '+range(shares.mostly_fixed,pct)+', variable '+range(shares.variable,pct)+'. '+r.interpretation,'muted'));
+      }catch(error){estOut.replaceChildren(el('div',error.message,'muted'));}
+      finally{estRun.disabled=false;}};
     return box;
   }
 
   // Decision mining: which recorded data goes with which branch after an activity.
-  function decisionSection(){
+  function decisionSection(inspection){
     const box=section('Decision rules');box.id='owgDecisions';
     const branch=row=>row.next+(row.next_is_terminal?' · case completion':'');
-    box.appendChild(el('div','Find the activities after which cases go different ways, then learn which recorded data goes with each branch. Only data recorded at or before the decision is used. Rules are associations in this log, checked on held-out cases, not the business rule.','muted'));
+    box.appendChild(el('div','Find the activities after which cases go different ways, then learn which recorded data goes with each branch. Rules describe associations in the log. Compare their predictions with the recorded branches on held-out cases.','muted'));
     const find=button('Find decision points','secondary');find.id='owgDecisionFind';
     const points=el('div');points.id='owgDecisionPoints';points.setAttribute('role','status');
     const out=el('div');out.id='owgDecisionResults';out.setAttribute('role','status');
-    box.append(find,points,out);
+    const quality=el('div');quality.id='owgDecisionHoldout';
+    const scope=select('owgDecisionAttributeScope',[
+      ['combined','Timed event and untimed case attributes'],['events','Timed event attributes only']
+    ]);
+    const observed=el('div');observed.id='owgDecisionObservedBranches';
+    const review=el('div');review.id='owgDecisionBranchCases';
+    box.append(field('Attributes for learning rules',scope),find,points,observed,review,out,quality);
+    const generation=state.generation;
+    let reviewTurn=0,ruleTurn=0;
+    scope.onchange=()=>{
+      ++ruleTurn;quality.replaceChildren();
+      out.replaceChildren(el('p','Attribute selection changed. Learn rules again to apply it.','muted'));
+    };
     const pct=x=>Math.round(x*100)+'%';
+    const number=x=>Number(x).toLocaleString();
     const cond=c=>{
       const value=typeof c.value==='number'?String(c.value):'“'+c.value+'”';
       const comparison=c.attribute+' '+({'==':'is','!=':'is not','>=':'≥','<':'<'}[c.op])+' '+value;
       return c.includes_missing?'('+comparison+' or missing'+(c.includes_non_numeric?' or nonnumeric':'')+')':comparison;
     };
-    const learn=async(activity)=>{out.replaceChildren(el('div','Learning rules for '+activity+'…','muted'));
+    function showCases(endpoint,activity,item){
+      const turn=++reviewTurn,current=()=>generation===state.generation&&turn===reviewTurn;
+      const title=el('h4',activity+' → '+branch(item));title.tabIndex=-1;
+      const status=el('div');status.setAttribute('role','status');
+      const rows=el('div'),nav=el('div',null,'row');
+      const previous=button('Previous case page','secondary'),next=button('Next case page','secondary');
+      nav.append(previous,next);review.replaceChildren(title,status,rows,nav);title.focus();
+      const cursors=[null];let index=0,following=null;
+      async function load(page){
+        previous.disabled=next.disabled=true;status.textContent='Loading cases…';
+        const selection=item.next_is_terminal?{activity,ends_here:true}:{activity,next_activity:item.next};
+        if(cursors[page]!==null)selection.after=cursors[page];
+        try{
+          const response=await api(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(selection)});
+          const result=await response.json();
+          if(!current())return;
+          index=page;following=result.next_after;
+          status.textContent=number(result.occurrences)+' recorded occurrences in '+number(result.total)+' cases. Showing '+number(result.cases.length)+' on this page.';
+          rows.replaceChildren(result.cases.length?table(['Case','Branch occurrences','Evidence'],result.cases.map(c=>{
+            const open=button('Open case','secondary');open.setAttribute('aria-label','Open case '+c.case_id);
+            open.onclick=()=>inspection.open(c.case_id);
+            return [c.case_id,number(c.occurrences),open];
+          })):el('div','No cases on this page.','muted'));
+        }catch(error){if(current())status.textContent=error.message;}
+        finally{if(current()){previous.disabled=index===0;next.disabled=following===null;}}
+      }
+      previous.onclick=()=>load(index-1);
+      next.onclick=()=>{cursors[index+1]=following;load(index+1);};
+      load(0);
+    }
+    function showBranches(url,point){
+      const endpoint=new URL(url,window.location.origin);endpoint.pathname+='/cases';
+      const title=el('h4','Observed branches after '+point.activity);title.tabIndex=-1;
+      const rows=el('div'),nav=el('div',null,'row');
+      const previous=button('Previous branch page','secondary'),next=button('Next branch page','secondary');
+      const status=el('div');status.setAttribute('role','status');
+      nav.append(previous,next);observed.replaceChildren(title,status,rows,nav);
+      let offset=0;
+      function render(){
+        ++reviewTurn;review.replaceChildren();
+        const page=point.branches.slice(offset,offset+25);
+        status.textContent='Showing branches '+number(offset+1)+'–'+number(offset+page.length)+' of '+number(point.branches.length)+'.';
+        rows.replaceChildren(table(['Next','Occurrences','Cases','Share','Evidence'],page.map(item=>{
+          const inspect=button('Inspect cases','secondary');
+          inspect.setAttribute('aria-label',item.next_is_terminal?'Inspect cases ending here':'Inspect cases continuing to '+item.next);
+          inspect.onclick=()=>showCases(endpoint.pathname+endpoint.search,point.activity,item);
+          return [branch(item),number(item.occurrences),number(item.cases),pct(item.share),inspect];
+        })));
+        previous.disabled=offset===0;next.disabled=offset+25>=point.branches.length;
+      }
+      nav.hidden=point.branches.length<=25;
+      previous.onclick=()=>{offset-=25;render();};
+      next.onclick=()=>{offset+=25;render();};
+      render();title.focus();
+    }
+    function reviewTable(headers,rows){
+      const wrap=el('div'),body=el('div'),status=el('span',null,'muted');
+      status.setAttribute('role','status');
+      const previous=button('Previous page','secondary'),next=button('Next page','secondary');
+      let offset=0;
+      const size=25;
+      function render(){
+        const page=rows.slice(offset,offset+size);
+        body.replaceChildren(table(headers,page));
+        status.textContent='Showing '+number(offset+1)+'–'+number(offset+page.length)+' of '+number(rows.length)+'.';
+        previous.disabled=offset===0;next.disabled=offset+size>=rows.length;
+      }
+      previous.onclick=()=>{offset-=size;render();};
+      next.onclick=()=>{offset+=size;render();};
+      wrap.append(body);
+      if(rows.length>size)wrap.append(status,previous,next);
+      render();
+      return wrap;
+    }
+    function heldOutQuality(evaluation,terminal){
+      const score=value=>value===null?'—':(value*100).toFixed(1)+'%';
+      const rows=evaluation.holdout_branches.map(row=>[
+        branch(row),number(row.training_occurrences),number(row.actual_occurrences),
+        number(row.predicted_occurrences),number(row.correct_occurrences),score(row.precision),score(row.recall)
+      ]);
+      const mixups=Object.entries(evaluation.holdout_confusion).flatMap(([actual,predictions])=>
+        Object.entries(predictions).filter(([predicted])=>predicted!==actual).map(([predicted,count])=>({actual,predicted,count})));
+      mixups.sort((a,b)=>b.count-a.count||a.actual.localeCompare(b.actual)||a.predicted.localeCompare(b.predicted));
+      const label=next=>branch({next,next_is_terminal:next===terminal});
+      const details=document.createElement('details');
+      details.append(el('summary','Held-out branch mix-ups'),mixups.length?
+        reviewTable(['Recorded branch','Predicted branch','Occurrences'],mixups.map(item=>[
+          label(item.actual),label(item.predicted),number(item.count)
+        ])):el('p','All held-out predictions matched the recorded branch.','muted'));
+      quality.replaceChildren(el('h4','Held-out results by branch'),
+        el('p','Precision is the share of predictions for a branch that were correct. Recall is the share of recorded occurrences of that branch that the rules found. A dash indicates zero predictions or zero recorded occurrences for the relevant rate.','muted'),
+        reviewTable(['Branch','Training occurrences','Recorded in holdout','Predictions','Correct predictions','Precision','Recall'],rows),details);
+    }
+    const learn=async(activity)=>{
+      const turn=++ruleTurn,current=()=>generation===state.generation&&turn===ruleTurn;
+      out.replaceChildren(el('div','Learning rules for '+activity+'…','muted'));quality.replaceChildren();
       try{
-        const r=await getJSON(logPath('decision-rules',{decision_activity:activity}));
+        const r=await getJSON(logPath('decision-rules',{decision_activity:activity,include_case_attributes:scope.value==='combined'}));
+        if(!current())return;
         const head=el('div','After '+activity+': '+r.branches.map(b=>branch(b)+' '+pct(b.share)).join(', ')+' ('+Number(r.occurrences).toLocaleString()+' occurrences'+(r.occurrences_capped?', the first '+Number(r.occurrences_used).toLocaleString()+' used':'')+').','muted');
-        if(!r.rules.length){out.replaceChildren(head,el('div',r.note,'muted'));return;}
+        const inputSummary=el('p',r.includes_case_attributes?
+          'Inputs include timed event and untimed case attributes.':
+          'Inputs use only event attributes recorded at or before the decision.','muted');
+        if(!r.rules.length){out.replaceChildren(head,inputSummary,el('div',r.note,'muted'));return;}
         const e=r.evaluation,parts=[];
-        if('holdout_accuracy' in e)parts.push('Held-out accuracy '+pct(e.holdout_accuracy)+' on '+e.holdout_occurrences+' occurrences, against '+pct(e.majority_baseline_accuracy)+' for always predicting “'+e.majority_baseline+'”.'+(e.beats_baseline?'':' The rules do not beat that baseline; treat them as noise.'));
+        if('holdout_accuracy' in e)parts.push('Held-out accuracy '+pct(e.holdout_accuracy)+' on '+e.holdout_occurrences+
+          ' occurrences across '+e.holdout_cases+' cases, against '+pct(e.majority_baseline_accuracy)+
+          ' for always predicting “'+branch({next:e.majority_baseline,next_is_terminal:e.majority_baseline_is_terminal})+'”.'+
+          (e.beats_baseline?'':' The rules match or underperform the majority baseline.'));
         else parts.push(e.note);
         const rows=r.rules.map(rule=>[rule.conditions.length?rule.conditions.map(cond).join(' and '):'(all occurrences)',branch(rule),pct(rule.confidence),String(rule.training_occurrences)]);
-        out.replaceChildren(head,el('div',parts.join(' '),'muted'),
+        out.replaceChildren(head,inputSummary,el('div',parts.join(' '),'muted'),
           table(['When','Then usually','Confidence','Training occurrences'],rows),
           el('div','Most informative data: '+(r.feature_importance.length?r.feature_importance.slice(0,5).map(f=>f.attribute+' '+pct(f.share)).join(', '):'none')+'.','muted'),
           el('div',r.caveat,'muted'));
-      }catch(error){out.replaceChildren(el('div',error.message,'muted'));}};
-    find.onclick=async()=>{find.disabled=true;points.replaceChildren(el('div','Looking for decision points…','muted'));out.replaceChildren();
+        if(e.holdout_branches?.length)heldOutQuality(e,r.terminal_label);
+      }catch(error){if(current())out.replaceChildren(el('div',error.message,'muted'));}};
+    find.onclick=async()=>{
+      ++reviewTurn;++ruleTurn;find.disabled=true;
+      points.replaceChildren(el('div','Looking for decision points…','muted'));
+      observed.replaceChildren();review.replaceChildren();out.replaceChildren();quality.replaceChildren();
       try{
-        const r=await getJSON(logPath('decision-points'));
+        const url=logPath('decision-points'),r=await getJSON(url);
+        if(generation!==state.generation)return;
         if(!r.decision_points.length){points.replaceChildren(el('div','No activity is followed by two or more branches seen at least '+r.min_branch_occurrences+' times each.','muted'));return;}
-        points.replaceChildren(table(['Activity','Occurrences','Branches',''],r.decision_points.map(p=>{
+        points.replaceChildren(table(['Activity','Occurrences','Branches','Actions'],r.decision_points.map(p=>{
           const go=button('Learn rules','secondary');go.setAttribute('aria-label','Learn rules after '+p.activity);go.onclick=()=>learn(p.activity);
-          return [p.activity,Number(p.occurrences).toLocaleString(),p.branches.slice(0,4).map(b=>branch(b)+' '+pct(b.share)).join(', ')+(p.branches.length>4?', …':''),go];})));
-      }catch(error){points.replaceChildren(el('div',error.message,'muted'));}
+          const open=button('Review branches','secondary');open.setAttribute('aria-label','Review branches after '+p.activity);open.onclick=()=>showBranches(url,p);
+          const actions=el('div',null,'row');actions.append(go,open);
+          return [p.activity,number(p.occurrences),p.branches.slice(0,4).map(b=>branch(b)+' '+pct(b.share)).join(', ')+(p.branches.length>4?', …':''),actions];
+        })));
+      }catch(error){if(generation===state.generation)points.replaceChildren(el('div',error.message,'muted'));}
       finally{find.disabled=false;}};
     return box;
   }
@@ -2147,29 +3325,137 @@
     const create=button('Create feed','secondary');create.id='owgFolderFeedCreate';create.disabled=true;
     const out=el('div');out.id='owgFolderFeedResult';out.setAttribute('role','status');
     const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Folder',folder),field('File pattern',pattern));
-    box.append(list,row,consentLabel,create,out);
+    const previewOut=el('div');previewOut.id='owgFolderFeedPreview';previewOut.setAttribute('role','status');
+    box.append(list,row,consentLabel,create,out,previewOut);
     const ready=()=>{create.disabled=!(folder.value.trim()&&pattern.value.trim()&&consent.checked);};
     for(const control of [folder,pattern])control.addEventListener('input',ready);consent.addEventListener('change',ready);
     const base='/v1/event-logs/'+encodeURIComponent(state.logId)+'/feeds';
     const generation=state.generation;
-    const describe=r=>r.files_appended+' file(s) appended with '+Number(r.events_added).toLocaleString()+' new events'+(r.files_failed?', '+r.files_failed+' could not be appended':'')+(r.files_already_appended?', '+r.files_already_appended+' already appended':'')+(r.files_previously_failed?', '+r.files_previously_failed+' previously failed (use Retry failed files)':'')+(r.files_still_being_written?', '+r.files_still_being_written+' still being written (next run)':'')+'.'+((r.files||[]).some(file=>file.warning)?' An append committed, but its quality report could not be recorded.':'');
+    let previewTurn=0;
+    const clearPreview=()=>{previewTurn++;previewOut.replaceChildren();};
+    const describe=r=>r.files_appended+' file(s) appended with '+Number(r.events_added).toLocaleString()+' new events'+(r.files_failed?', '+r.files_failed+' could not be appended':'')+(r.files_already_appended?', '+r.files_already_appended+' already appended':'')+(r.files_previously_failed?', '+r.files_previously_failed+' previously failed (use Retry failed files)':'') +(r.files_still_being_written?', '+r.files_still_being_written+' still being written (next run)':'')+'.'+
+      (r.mapping_changed?' The feed mapping changed during this run. Later files are pending.':'')+((r.files||[]).some(file=>file.warning)?' An append committed, but its quality report could not be recorded.':'');
     const render=r=>{
+      clearPreview();
       if(!r.feeds.length){list.replaceChildren(el('div','No folder feed yet.','muted'));return;}
       list.replaceChildren(table(['Folder','Pattern','Files appended','Failed','Latest file',''],r.feeds.map(f=>{
         const wrap=el('div',null,'row');
+        const previewButton=button('Preview files','secondary');
+        previewButton.setAttribute('aria-label','Preview files for '+f.folder);
+        previewButton.onclick=async()=>{
+          const ticket=++previewTurn;
+          const current=()=>ticket===previewTurn&&generation===state.generation&&wrap.isConnected;
+          previewButton.disabled=true;previewOut.replaceChildren(el('div','Checking folder files…','muted'));
+          try{
+            const r=await getJSON('/v1/event-logs/feeds/'+encodeURIComponent(f.feed_id)+'/preview');
+            if(!current())return;
+            const labels={new_content:'New content',already_appended:'Already appended',previously_failed:'Previously failed',
+              repeated_content:'Same content as another file in this preview',settling:'Still settling',
+              too_large:'Above the import size limit',preview_limit:'Content unchecked at the preview limit',unavailable:'File unavailable'};
+            const summary=r.files.length
+              ?'Checked '+r.files.length+' matching files for '+f.pattern+'.'+(r.more_files?' Showing the oldest '+r.max_files+'.':'')
+              :'No matching files in this folder.';
+            const rows=r.files.map(file=>{
+              let action='';
+              if(file.state==='new_content'&&file.sha256){
+                action=button('Append this file','secondary');
+                action.setAttribute('aria-label','Append '+file.name);
+                action.onclick=async()=>{
+                  if(!current())return;
+                  clearPreview();out.replaceChildren(el('div','Checking and appending '+file.name+'…','muted'));
+                  try{
+                    const result=await (await api('/v1/event-logs/feeds/'+encodeURIComponent(f.feed_id)+'/append-file',{
+                      method:'POST',headers:{'Content-Type':'application/json','X-OWG-Local-Storage-Confirmed':'true'},
+                      body:JSON.stringify({name:file.name,sha256:file.sha256,mapping_revision:r.mapping_revision})
+                    })).json();
+                    if(generation!==state.generation||!wrap.isConnected)return;
+                    const summary=result.selected_changed?'The selected file changed or disappeared. Preview the folder again.'
+                      :describe(result)+(result.events_added?' Analyse again to include them.':'');
+                    out.replaceChildren(el('div',summary),...(result.files||[]).filter(item=>item.outcome==='failed')
+                      .map(item=>el('div',item.name+': '+item.error,'muted')));
+                    const updated=await getJSON(base);
+                    if(generation===state.generation)render(updated);
+                  }catch(error){if(generation===state.generation&&wrap.isConnected)out.replaceChildren(el('div',error.message,'muted'));}
+                };
+              }
+              return [file.name,Number(file.bytes).toLocaleString()+' bytes',labels[file.state],action];
+            });
+            previewOut.replaceChildren(el('div',summary,'muted'),
+              ...(rows.length?[table(['File','Size','Status','Actions'],rows),
+                el('div','Appending checks the current file and validates its event rows.','muted')]:[]));
+          }catch(error){if(current())previewOut.replaceChildren(el('div',error.message,'muted'));}
+          finally{previewButton.disabled=false;}
+        };
+        const mappingButton=button('Review mapping','secondary');
+        mappingButton.setAttribute('aria-label','Review mapping for '+f.folder);
+        mappingButton.onclick=async()=>{
+          const ticket=++previewTurn;
+          const current=()=>ticket===previewTurn&&generation===state.generation&&wrap.isConnected;
+          const endpoint='/v1/event-logs/feeds/'+encodeURIComponent(f.feed_id)+'/mapping';
+          mappingButton.disabled=true;previewOut.replaceChildren(el('div','Checking the latest CSV mapping…','muted'));
+          try{
+            const plan=await getJSON(endpoint);
+            if(!current())return;
+            const source=plan.source_batch?'Manual append '+plan.source_batch:'Original CSV import';
+            if(!plan.changed){
+              previewOut.replaceChildren(el('div','This feed already uses the mapping from '+source.toLowerCase()+'.'));
+              return;
+            }
+            const labels={case_column:'Case column',activity_column:'Activity column',timestamp_column:'Timestamp column',
+              resource_column:'Resource column',attribute_columns:'Attribute columns',delimiter:'Delimiter',
+              timestamp_format:'Timestamp format',naive_timestamp_offset:'Offset for unzoned timestamps'};
+            const delimiters={',':'Comma',';':'Semicolon','\t':'Tab','|':'Pipe'};
+            const display=(key,mapping)=>key==='delimiter'?delimiters[mapping[key]||',']:
+              Array.isArray(mapping[key])?mapping[key].join(', '):mapping[key]||'';
+            const rows=Object.keys(labels).filter(key=>display(key,plan.current_mapping)!==display(key,plan.proposed_mapping))
+              .map(key=>[labels[key],display(key,plan.current_mapping)||'—',display(key,plan.proposed_mapping)||'—']);
+            const apply=button('Use latest mapping','secondary');
+            apply.onclick=async()=>{
+              if(!current())return;
+              apply.disabled=true;
+              try{
+                await api(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-OWG-Local-Storage-Confirmed':'true'},
+                  body:JSON.stringify({mapping_revision:plan.mapping_revision,mapping_sha256:plan.mapping_sha256})});
+                if(generation!==state.generation||!wrap.isConnected)return;
+                out.replaceChildren(el('div','Feed mapping updated.'));
+                const updated=await getJSON(base);
+                if(generation===state.generation)render(updated);
+              }catch(error){if(current())previewOut.appendChild(el('div',error.message,'muted'));}
+            };
+            previewOut.replaceChildren(el('div','Latest mapping source: '+source+'.','muted'),
+              table(['Setting','Feed mapping','Latest mapping'],rows),
+              el('p','Apply this mapping to future manual and scheduled runs. Previously appended events and file history stay with this feed.','muted'),apply);
+          }catch(error){if(current())previewOut.replaceChildren(el('div',error.message,'muted'));}
+          finally{mappingButton.disabled=false;}
+        };
         const run=button('Run now','secondary');run.setAttribute('aria-label','Run feed for '+f.folder);
         const retry=button('Retry failed files','secondary');retry.setAttribute('aria-label','Retry failed files for '+f.folder);retry.disabled=!f.files_failed;
         const review=button('Review failures','secondary');review.setAttribute('aria-label','Review failures for '+f.folder);review.disabled=!f.files_failed;
         const schedule=button('Run every day','secondary');schedule.setAttribute('aria-label','Run feed for '+f.folder+' every day');
         const remove=button('Delete feed','secondary');remove.setAttribute('aria-label','Delete feed for '+f.folder);
-        run.onclick=async()=>{run.disabled=true;out.replaceChildren(el('div','Reading the folder\u2026','muted'));
-          try{const r2=await (await api('/v1/event-logs/feeds/'+encodeURIComponent(f.feed_id)+'/run',{method:'POST',headers:{'X-OWG-Local-Storage-Confirmed':'true'}})).json();
-            out.replaceChildren(el('div',describe(r2)+(r2.events_added?' Analyse again to include them.':'')),...(r2.files||[]).filter(file=>file.outcome==='failed').map(file=>el('div',file.name+': '+file.error,'muted')));render(await getJSON(base));}
-          catch(error){out.replaceChildren(el('div',error.message,'muted'));run.disabled=false;}};
-        retry.onclick=async()=>{retry.disabled=true;out.replaceChildren(el('div','Retrying unchanged failed files…','muted'));
-          try{const r2=await (await api('/v1/event-logs/feeds/'+encodeURIComponent(f.feed_id)+'/retry-failed',{method:'POST',headers:{'X-OWG-Local-Storage-Confirmed':'true'}})).json();
-            out.replaceChildren(el('div',describe(r2)+' Only unchanged failed files were retried; new files are left for Run now.'+(!r2.files_appended&&!r2.files_failed?' No matching failed files were ready; they may have changed, been removed or still be settling.':'')+(r2.events_added?' Analyse again to include them.':'')),...(r2.files||[]).filter(file=>file.outcome==='failed').map(file=>el('div',file.name+': '+file.error,'muted')));render(await getJSON(base));}
-          catch(error){out.replaceChildren(el('div',error.message,'muted'));retry.disabled=false;}};
+        const holdFeedActions=()=>{
+          const controls=[previewButton,mappingButton,run,retry,review,schedule,remove];
+          const previous=controls.map(control=>control.disabled);
+          controls.forEach(control=>{control.disabled=true;});
+          clearPreview();failureTurn++;failures.replaceChildren();
+          return ()=>{if(generation===state.generation&&wrap.isConnected)controls.forEach((control,index)=>{control.disabled=previous[index];});};
+        };
+        async function runFeedOperation(suffix,pending,describeResult){
+          const restore=holdFeedActions();out.replaceChildren(el('div',pending,'muted'));
+          let result;
+          try{
+            result=await (await api('/v1/event-logs/feeds/'+encodeURIComponent(f.feed_id)+suffix,{method:'POST',headers:{'X-OWG-Local-Storage-Confirmed':'true'}})).json();
+            const updated=await getJSON(base);
+            if(generation!==state.generation||!wrap.isConnected)return;
+            render(updated);
+            out.replaceChildren(el('div',describeResult(result)),...(result.files||[]).filter(file=>file.outcome==='failed').map(file=>el('div',file.name+': '+file.error,'muted')));
+          }catch(error){if(generation===state.generation&&wrap.isConnected){
+            out.replaceChildren(el('div',result?describeResult(result)+' Feed list refresh failed: '+error.message:error.message,'muted'),
+              ...((result&&result.files)||[]).filter(file=>file.outcome==='failed').map(file=>el('div',file.name+': '+file.error,'muted')));
+          }}finally{restore();}
+        }
+        run.onclick=()=>runFeedOperation('/run','Reading the folder…',r2=>describe(r2)+(r2.events_added?' Analyse again to include them.':''));
+        retry.onclick=()=>runFeedOperation('/retry-failed','Retrying unchanged failed files…',r2=>describe(r2)+' Only unchanged failed files were retried; new files are left for Run now.'+(!r2.files_appended&&!r2.files_failed?' No matching failed files were ready; they may have changed, been removed or still be settling.':'')+(r2.events_added?' Analyse again to include them.':''));
         const failures=el('div');failures.setAttribute('role','status');let failureTurn=0;
         async function failurePage(after){
           const turn=++failureTurn;failures.replaceChildren(el('div','Loading failures…','muted'));
@@ -2179,7 +3465,7 @@
             if(generation!==state.generation||turn!==failureTurn||!wrap.isConnected)return;
             const rows=page.failures.map(item=>{
               const one=button('Retry this file','secondary');one.setAttribute('aria-label','Retry failed file '+item.name+' ('+item.sha256.slice(0,12)+')');
-              one.onclick=async()=>{one.disabled=true;out.replaceChildren(el('div','Retrying selected failed content…','muted'));
+              one.onclick=async()=>{clearPreview();one.disabled=true;out.replaceChildren(el('div','Retrying selected failed content…','muted'));
                 try{const result=await (await api('/v1/event-logs/feeds/'+encodeURIComponent(f.feed_id)+'/retry-failed/'+encodeURIComponent(item.sha256),{method:'POST',headers:{'X-OWG-Local-Storage-Confirmed':'true'}})).json();
                   if(generation!==state.generation)return;
                   out.replaceChildren(el('div',describe(result)+' Only the selected content was considered.'+(result.files.length||result.files_already_appended?'':' The selected content is not currently ready or available.')+(result.events_added?' Analyse again to include them.':'')),...(result.files||[]).filter(file=>file.outcome==='failed').map(file=>el('div',file.name+': '+file.error,'muted')));const updated=await getJSON(base);if(generation===state.generation)render(updated);}
@@ -2199,7 +3485,7 @@
         remove.onclick=async()=>{if(!window.confirm('Delete this feed? Events already appended stay in the log.'))return;
           try{await api('/v1/event-logs/feeds/'+encodeURIComponent(f.feed_id)+'/delete',{method:'POST'});out.replaceChildren(el('div','Feed deleted.'));render(await getJSON(base));}
           catch(error){out.replaceChildren(el('div',error.message,'muted'));}};
-        wrap.append(run,retry,review,schedule,remove,failures);
+        wrap.append(previewButton,mappingButton,run,retry,review,schedule,remove,failures);
         const latest=f.recent_files[0];
         return [f.folder,f.pattern,Number(f.files_appended).toLocaleString(),Number(f.files_failed).toLocaleString(),
           latest?latest.name+' \u2014 '+(latest.outcome==='appended'?Number(latest.added_events).toLocaleString()+' events added'+(latest.warning?' · '+latest.warning:''):'not appended: '+latest.error):'\u2014',wrap];})));
@@ -2241,7 +3527,7 @@
     nav.append(previous,next);show(nav,false);
     panel.append(form,msg,...(fixedCase===null?[searchRow]:[]),list,nav);
     const plural=(n,w)=>Number(n).toLocaleString()+' '+w+(n===1?'':'s');
-    let searchText='',loadTurn=0,pageIndex=0,following=null,cursors=[null],writing=false;
+    let searchText='',loadTurn=0,pageIndex=0,following=null,cursors=[null],writing=false,editing=false,pendingRefresh=false;
     const post=async(url,body)=>(await api(url,{method:'POST',...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})})).json();
     function refreshViews(changedCase){
       document.querySelectorAll('[data-owg-case-notes-view]').forEach(view=>{
@@ -2261,7 +3547,7 @@
           list.replaceChildren(el('div',searchText?'No notes match this search.':'No case notes yet.','muted'));
           return;
         }
-        const headers=[...(fixedCase===null?['Case','Object type']:[]),'Note','Written','Actions'];
+        const headers=[...(fixedCase===null?['Case','Object type']:[]),'Note','Created','Actions'];
         const t=table(headers,r.notes.map(n=>{
           const actions=el('div',null,'row');
           if(inspection&&n.has_events&&n.object_type){
@@ -2279,8 +3565,28 @@
             }catch(error){if(current())msg.textContent=error.message;}
             finally{writing=false;if(current())del.disabled=add.disabled=false;}
           };
-          actions.appendChild(del);
           const body=el('div',n.text);body.style.whiteSpace='pre-wrap';
+          const edit=button('Edit','secondary');edit.setAttribute('aria-label','Edit note on case '+n.case_id);
+          edit.onclick=()=>{
+            if(editing||writing||!current())return;
+            const editor=document.createElement('textarea');editor.maxLength=2000;editor.rows=3;editor.value=n.text;
+            editor.setAttribute('aria-label','Edit note text for case '+n.case_id);
+            const saveEdit=button('Save note','secondary'),cancel=button('Cancel editing','secondary');
+            const originalActions=Array.from(actions.childNodes);
+            editing=true;body.replaceChildren(editor);actions.replaceChildren(saveEdit,cancel);editor.focus();
+            cancel.onclick=()=>{if(writing||!current())return;editing=false;body.textContent=n.text;actions.replaceChildren(...originalActions);if(pendingRefresh){pendingRefresh=false;restart();}else edit.focus();};
+            saveEdit.onclick=async()=>{
+              if(writing||!current())return;
+              if(!editor.value.trim()){msg.textContent='Write something in the note.';return;}
+              writing=true;saveEdit.disabled=cancel.disabled=add.disabled=true;
+              try{
+                await post(endpoint+'/'+encodeURIComponent(n.note_id)+'/update',{expected_text:n.text,text:editor.value});
+                editing=false;pendingRefresh=false;if(current())msg.textContent='Note updated.';refreshViews(n.case_id);
+              }catch(error){if(current())msg.textContent=error.message;}
+              finally{writing=false;if(current())saveEdit.disabled=cancel.disabled=add.disabled=false;}
+            };
+          };
+          actions.append(edit,del);
           return [...(fixedCase===null?[n.case_id,n.object_type||'—']:[]),body,n.created_at.slice(0,16).replace('T',' ')+' UTC',actions];
         }));
         const count=plural(r.notes_total,'note')+' on '+plural(r.matching_cases,'case')+'.';
@@ -2289,13 +3595,15 @@
       finally{if(valid()){list.inert=false;previous.disabled=pageIndex===0;next.disabled=following===null;}}
     }
     const restart=()=>{cursors=[null];pageIndex=0;following=null;load(0);};
-    previous.onclick=()=>load(pageIndex-1);
-    next.onclick=()=>{cursors[pageIndex+1]=following;load(pageIndex+1);};
-    find.onclick=()=>{searchText=search.value.trim();msg.textContent='';restart();};
+    previous.onclick=()=>{if(!editing)load(pageIndex-1);else msg.textContent='Save or cancel your note edit before changing pages.';};
+    next.onclick=()=>{if(editing){msg.textContent='Save or cancel your note edit before changing pages.';return;}cursors[pageIndex+1]=following;load(pageIndex+1);};
+    find.onclick=()=>{if(editing){msg.textContent='Save or cancel your note edit before searching.';return;}searchText=search.value.trim();msg.textContent='';restart();};
     search.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();find.click();}};
-    clear.onclick=()=>{search.value='';find.click();};
+    clear.onclick=()=>{if(editing){msg.textContent='Save or cancel your note edit before searching.';return;}search.value='';find.click();};
     panel.addEventListener('owg-case-note-change',event=>{
-      if(fixedCase===null||event.detail===fixedCase)restart();
+      if(fixedCase!==null&&event.detail!==fixedCase)return;
+      if(editing){pendingRefresh=true;msg.textContent='Notes changed in another view. Your draft is kept; cancel to reload.';return;}
+      restart();
     });
     add.onclick=async()=>{
       if(writing||!current())return;
@@ -2563,16 +3871,21 @@
     const ids=document.createElement('textarea');ids.id='owgCaseTagIds';ids.rows=2;ids.placeholder='case IDs, one per line or comma-separated (leave empty to tag the cases matching the filter below)';
     const filter=cohortFields('owgCaseTagCohort','Or tag every case that matches',activityNames);
     const add=button('Tag cases','secondary');add.id='owgCaseTagAdd';
+    const preview=button('Preview tag selection','secondary');preview.id='owgCaseTagPreview';
+    const previewPanel=el('div');previewPanel.id='owgCaseTagPreviewResult';
     const out=el('div');out.id='owgCaseTagResult';out.setAttribute('role','status');
     const review=el('div');review.id='owgCaseTagReview';
     const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Tag',tag),field('Note',note));
-    box.append(list,row,field('Cases',ids),filter.node,add,out,review);
+    const form=el('div');form.append(row,field('Cases',ids),filter.node);
+    const actions=el('div',null,'row');actions.append(preview,add);
+    box.append(list,form,actions,previewPanel,out,review);
     const generation=state.generation;
     const pageSize=100;
     let openTag=null,openOffset=0,reviewRequest=0;
-    const removeTag=spec=>api(base+'/remove',{
+    const postTag=(suffix,spec)=>api(base+suffix,{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)
     }).then(response=>response.json());
+    const removeTag=spec=>postTag('/remove',spec);
     const loadCases=async(tagName,offset,focus=false)=>{
       openTag=tagName;
       openOffset=offset;
@@ -2594,7 +3907,8 @@
         status.textContent='Showing '+(offset+1).toLocaleString()+'–'+(offset+result.cases.length).toLocaleString()+' of '+total.toLocaleString()+' cases.';
         const selected=new Set();
         const remove=button('Remove tag from selected cases','secondary');remove.disabled=true;
-        const cases=table(['Select','Case','Note','Tagged'],result.cases.map(item=>{
+        const editor=el('div');
+        const cases=table(['Select','Case','Note','Tagged','Edit'],result.cases.map(item=>{
           const checkbox=document.createElement('input');checkbox.type='checkbox';
           checkbox.setAttribute('aria-label','Select case '+item.case_id);
           checkbox.onchange=()=>{
@@ -2602,7 +3916,30 @@
             else selected.delete(item.case_id);
             remove.disabled=!selected.size;
           };
-          return [checkbox,item.case_id,item.note||'—',String(item.tagged_at).slice(0,16).replace('T',' ')];
+          const edit=button('Edit note','secondary');edit.setAttribute('aria-label','Edit tag note for '+item.case_id);
+          const noteCell=el('span',item.note||'—');
+          edit.onclick=()=>{
+            const entry=input('owgCaseTagEditNote','text');entry.value=item.note;entry.maxLength=500;
+            const save=button('Save tag note','secondary'),cancel=button('Cancel','secondary');
+            const message=el('div',null,'muted');message.setAttribute('role','status');
+            editor.replaceChildren(field('Tag note for '+item.case_id,entry),save,cancel,message);entry.focus();
+            cancel.onclick=()=>{editor.replaceChildren();edit.focus();};
+            save.onclick=async()=>{
+              save.disabled=cancel.disabled=true;
+              try{
+                const updated=await postTag('/note',{tag:tagName,case_id:item.case_id,note:entry.value,
+                  expected_note:item.note,expected_tagged_at:item.tagged_at});
+                if(generation!==state.generation)return;
+                render(updated);out.textContent='Saved the tag note for '+item.case_id+'.';
+                if(current()){
+                  item.note=updated.note;noteCell.textContent=item.note||'—';
+                  if(entry.isConnected){editor.replaceChildren();edit.focus();}
+                }
+              }catch(error){if(current())message.textContent=error.message;}
+              finally{save.disabled=cancel.disabled=false;}
+            };
+          };
+          return [checkbox,item.case_id,noteCell,String(item.tagged_at).slice(0,16).replace('T',' '),edit];
         }));
         const previous=button('Previous page','secondary');previous.disabled=offset===0;
         const next=button('Next page','secondary');next.disabled=nextOffset===null;
@@ -2626,7 +3963,7 @@
           }
         };
         const controls=el('div',null,'row');controls.append(previous,next,remove);
-        review.append(cases,controls);
+        review.append(cases,controls,editor);
       }catch(error){if(current())status.textContent=error.message;}
     };
     const refreshReview=(focus=false)=>{if(openTag!==null)loadCases(openTag,openOffset,focus);};
@@ -2657,21 +3994,53 @@
     getJSON(base).then(r=>{if(generation===state.generation)render(r);}).catch(error=>list.replaceChildren(el('div',error.message,'muted')));
     // Cases tagged from other sections (for example unusual cases) appear here without a reload.
     box.addEventListener('owg-tags-changed',()=>{getJSON(base).then(r=>{if(generation===state.generation){render(r);refreshReview();}}).catch(()=>{});});
-    add.onclick=async()=>{
-      add.disabled=true;
+    let selection=null,previewRequest=0,previewPending=false,applying=false;
+    const readSpec=()=>{
+      if(!tag.value.trim())throw new Error('Enter a tag.');
+      const spec={tag:tag.value.trim(),note:note.value.trim()};if(state.caseType)spec.case_type=state.caseType;
+      const keys=ids.value.split(/[\n,]/).map(x=>x.trim()).filter(Boolean);
+      if(keys.length>1000)throw new Error('Enter at most 1,000 case IDs.');
+      if(keys.length)spec.case_ids=keys;
+      else{const cohort=filter.read();delete cohort.label;if(!Object.keys(cohort).length)throw new Error('Enter case IDs or choose which cases match.');spec.cohort=cohort;}
+      return spec;
+    };
+    const syncActions=()=>{preview.disabled=add.disabled=previewPending||applying;};
+    const clearPreview=()=>{
+      ++previewRequest;
+      if(selection||previewPending)out.textContent='';
+      selection=null;previewPending=false;previewPanel.replaceChildren();syncActions();
+    };
+    form.addEventListener('input',clearPreview);form.addEventListener('change',clearPreview);
+    preview.onclick=async()=>{
+      const t=++previewRequest;
+      const current=()=>generation===state.generation&&box.isConnected&&t===previewRequest;
+      previewPending=true;syncActions();out.textContent='Previewing tag selection…';
       try{
-        if(!tag.value.trim())throw new Error('Enter a tag.');
-        const spec={tag:tag.value.trim(),note:note.value.trim()};if(state.caseType)spec.case_type=state.caseType;
-        const list2=ids.value.split(/[\n,]/).map(x=>x.trim()).filter(Boolean);
-        if(list2.length)spec.case_ids=list2.slice(0,1000);
-        else{const cohort=filter.read();delete cohort.label;if(!Object.keys(cohort).length)throw new Error('Enter case IDs or choose which cases match.');spec.cohort=cohort;}
-        const r=await (await api(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
+        const spec=readSpec(),r=await postTag('/preview',spec);
+        if(!current())return;
+        selection={spec:JSON.stringify(spec),digest:r.selection_sha256};
+        out.textContent=r.matched_cases.toLocaleString()+' matching cases. '+r.already_tagged.toLocaleString()+' already have this tag.'+
+          (r.already_tagged?' Applying it will replace their tag note.':'')+
+          (r.unknown_case_ids?' '+r.unknown_case_ids.toLocaleString()+' case IDs did not match.':'');
+        previewPanel.replaceChildren(r.examples.length?table(['Sample case','Current tag','Current note'],r.examples.map(item=>[
+          item.case_id,item.already_tagged?'Already tagged':'New assignment',item.note||'—'
+        ])):el('div','No matching cases.','muted'));
+      }catch(error){if(current())out.textContent=error.message;}
+      finally{if(current()){previewPending=false;syncActions();}}
+    };
+    add.onclick=async()=>{
+      applying=true;syncActions();
+      try{
+        const spec=readSpec();
+        if(selection?.spec===JSON.stringify(spec))spec.expected_selection_sha256=selection.digest;
+        const r=await postTag('',spec);
         if(generation!==state.generation)return;
+        clearPreview();
         render(r);
         if(openTag===r.tag)refreshReview();
         out.replaceChildren(el('div','Tagged '+Number(r.tagged).toLocaleString()+' cases “'+r.tag+'”'+(r.already_tagged?' ('+r.already_tagged+' already had it; their note was replaced)':'')+(r.unknown_case_ids?'; '+r.unknown_case_ids+' IDs are not cases of this log':'')+'.'));
       }catch(error){out.replaceChildren(el('div',error.message,'muted'));}
-      finally{add.disabled=false;}
+      finally{applying=false;syncActions();}
     };
     return box;
   }
@@ -2762,23 +4131,41 @@
     const box=el('div');box.id='owgObjectRules';
     box.append(el('h4','Object rules'),el('div','Check object relations over the whole retained log; the main case filter does not select these graph assertions. Existing rules relate objects through shared events. The separate supplied-assertion rule checks direct graph shape, including objects with no events; it does not infer temporal validity, synchronization or case membership. Results describe retained links, not verified business compliance or source completeness.','muted'));
     const typeLabel=value=>value.trim()===value?value:JSON.stringify(value);
-    const types=(graph.object_types||[]).map(t=>[t.object_type,typeLabel(t.object_type)]);
     const allTypes=(state.objectTypes||[]).map(t=>[t.object_type,typeLabel(t.object_type)]);
+    const types=allTypes.length?allTypes:(graph.object_types||[]).map(t=>[t.object_type,typeLabel(t.object_type)]);
     const acts=[...new Set((graph.object_types||[]).flatMap(t=>t.activities.map(a=>a.activity)))].slice(0,500).map(a=>[a,a]);
     const template=select('owgObjectRuleTemplate',OBJECT_RULE_TEMPLATES);
     const activity=select('owgObjectRuleActivity',acts),objectType=select('owgObjectRuleType',types),relatedType=select('owgObjectRuleRelated',types);
-    if(types.length>1)relatedType.selectedIndex=1;
+    // Preserve the graph's primary type as the default even when the full retained list includes eventless types.
+    const primary=graph.object_types?.[0]?.object_type;
+    if(types.some(([value])=>value===primary))objectType.value=primary;
+    const related=types.find(([value])=>value!==objectType.value);
+    if(related)relatedType.value=related[0];
     const required=select('owgObjectRuleRequired',acts),via=select('owgObjectRuleVia',[['','Any shared event'],...acts]);
     const direction=select('owgObjectRuleDirection',[['outgoing','Outgoing supplied assertions'],['incoming','Incoming supplied assertions'],['both','Incoming and outgoing supplied assertions']]);
     const exact=input('owgObjectRuleExactQualifier','checkbox'),qualifier=input('owgObjectRuleQualifier','text','Exact relationship label');qualifier.maxLength=160;
     const min=input('owgObjectRuleMin','number');min.min='0';min.step='1';const max=input('owgObjectRuleMax','number');max.min='0';max.step='1';
     const add=button('Add object rule','secondary');add.id='owgObjectRuleAdd';
     const run=button('Check object rules');run.id='owgObjectRuleRun';run.disabled=true;
+    const otherLogs=state.logs.filter(l=>l.log_id!==state.logId&&(l.object_relationships||['ocel','ocelxml'].includes(l.source_format)));
+    const compareLog=select('owgObjectRuleCompareLog',[['','Choose a retained object log'],...otherLogs.map(l=>[l.log_id,l.name+' · '+Number(l.events).toLocaleString()+' events'])]);
+    const compare=button('Compare object rules','secondary');compare.id='owgObjectRuleCompare';
+    const checkRow=el('div',null,'row');checkRow.style.alignItems='end';checkRow.append(run);
+    if(otherLogs.length)checkRow.append(field('Object rule comparison log',compareLog),compare);
     const f={activity:field('Activity A',activity),related:field('Related type U',relatedType),required:field('Activity B',required),via:field('Related through',via),direction:field('Supplied assertion direction',direction),exact:field('Match exact supplied qualifier',exact),qualifier:field('Supplied qualifier (empty is a valid exact label)',qualifier),min:field('At least',min),max:field('At most',max)};
-    if(types.length<2&&(allTypes.length>1||graph.log&&(graph.log.object_relationships||['ocel','ocelxml'].includes(graph.log.source_format))))template.value='supplied_object_cardinality';
+    const exactActivity=input('owgObjectRuleExactActivity','text','Exact stored activity A (optional)');
+    const exactRequired=input('owgObjectRuleExactRequired','text','Exact stored activity B (optional)');
+    const exactVia=input('owgObjectRuleExactVia','text','Exact stored linking activity (optional)');
+    for(const [picker,entry] of [[activity,exactActivity],[required,exactRequired],[via,exactVia]]){
+      entry.maxLength=400;picker.addEventListener('change',()=>{entry.value='';});
+    }
+    f.activity.append(field('Exact activity A',exactActivity));
+    f.required.append(field('Exact activity B',exactRequired));
+    f.via.append(field('Exact linking activity',exactVia));
+    box.appendChild(el('div','Object type choices include all retained types, including types with no events. Activity suggestions are limited to the displayed object graph. Exact entries override them and use stored event labels, before any activity mapping or hidden-activity filter.','muted'));
+    if((graph.object_types||[]).length<2&&(allTypes.length>1||graph.log&&(graph.log.object_relationships||['ocel','ocelxml'].includes(graph.log.source_format))))template.value='supplied_object_cardinality';
     const sync=()=>{
       const t=template.value,supplied=t==='supplied_object_cardinality';
-      for(const control of [objectType,relatedType]){const previous=control.value;setOptions(control,supplied&&allTypes.length?allTypes:types);if([...control.options].some(o=>o.value===previous))control.value=previous;}
       show(f.activity,!['object_cardinality','supplied_object_cardinality'].includes(t));show(f.related,t!=='event_cardinality');show(f.required,t==='synchronization');show(f.via,t==='object_cardinality');
       for(const key of ['direction','exact','qualifier'])show(f[key],supplied);
       show(f.min,t!=='synchronization');show(f.max,t!=='synchronization');
@@ -2786,21 +4173,33 @@
     template.onchange=sync;sync();
     const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Rule',template),field('Object type T',objectType),...Object.values(f),add);
     const pending=el('div');pending.id='owgObjectRuleList';
+    const savedPick=select('owgObjectRuleSaved',[]);
+    const savedName=input('owgObjectRuleSavedName','text');savedName.maxLength=120;
+    const loadSet=button('Load rule set','secondary');loadSet.id='owgObjectRuleLoadSet';
+    const saveSet=button('Save as new rule set','secondary');saveSet.id='owgObjectRuleSaveSet';
+    const updateSet=button('Update loaded rule set','secondary');updateSet.id='owgObjectRuleUpdateSet';
+    const deleteSet=button('Delete rule set','secondary');deleteSet.id='owgObjectRuleDeleteSet';
+    const savedRow=el('div',null,'row');savedRow.style.alignItems='end';
+    savedRow.append(field('Saved rule sets',savedPick),loadSet,deleteSet,field('Rule set name',savedName),saveSet,updateSet);
+    const savedStatus=el('div',null,'muted');savedStatus.id='owgObjectRuleSavedStatus';savedStatus.setAttribute('role','status');
     const message=el('div',null,'muted');message.id='owgObjectRuleStatus';message.setAttribute('role','status');
     const out=el('div');out.id='owgObjectRuleResults';
     const review=el('div');review.id='owgObjectRuleViolations';
     const history=el('div');history.id='owgObjectRuleObjectHistory';
-    box.append(row,pending,run,message,out,review,history);
-    const rules=[],generation=state.generation,logId=state.logId;let requestVersion=0,last=null;
+    box.append(row,pending,savedRow,savedStatus,checkRow,message,out,review,history);
+    const rules=[],generation=state.generation,logId=state.logId;let requestVersion=0,last=null,lastComparison=null,busy=false,comparing=false;
     const current=turn=>generation===state.generation&&box.isConnected&&turn===requestVersion;
-    const base='/v1/event-logs/'+encodeURIComponent(logId);
-    const post=async(path,spec)=>(await api(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
+    const logBase=id=>'/v1/event-logs/'+encodeURIComponent(id);
+    const base=logBase(logId);
+    const post=async(path,spec,id=logId)=>(await api(logBase(id)+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
     const number=n=>Number(n).toLocaleString();
+    const unit={events:'events',objects:'objects',event_object_pairs:'event–object pairs'};
+    const unknown=res=>res.unknown_reason==='analysis_memory_limit'?'Unknown within available analysis memory':'Unknown within the disclosed relation work budget';
     const utc=timestamp=>timestamp?.replace('T',' ').replace('Z',' UTC')||'—';
     let reviewTurn=0,historyTurn=0;
     const clearHistory=()=>{++historyTurn;history.replaceChildren();};
     const clearReview=()=>{++reviewTurn;review.replaceChildren();clearHistory();};
-    function showHistory(valid,object,type){
+    function showHistory(valid,object,type,evidenceLogId){
       const ticket=++historyTurn,active=()=>valid()&&ticket===historyTurn;
       const title=el('h4','Event history for '+object);title.tabIndex=-1;
       const status=el('div');status.setAttribute('role','status');
@@ -2810,7 +4209,7 @@
       async function load(){
         more.disabled=true;status.textContent='Loading events…';
         try{
-          const r=await post('/case-events/query?case_type='+encodeURIComponent(type),{case_id:object,offset,limit:50});
+          const r=await post('/case-events/query?case_type='+encodeURIComponent(type),{case_id:object,offset,limit:50},evidenceLogId);
           if(!active())return;
           offset=r.next_offset;shown+=r.events.length;
           status.textContent='Showing '+number(shown)+' of '+number(r.total_events)+' events.';
@@ -2821,12 +4220,17 @@
       }
       more.onclick=load;load();
     }
-    function inspect(turn,report,result){
+    function inspect(turn,report,result,side){
       const ticket=++reviewTurn,valid=()=>current(turn)&&ticket===reviewTurn;
+      const evidenceLogId=report.log.log_id;
       const title=el('h4',result.description);title.tabIndex=-1;
       const status=el('div');status.setAttribute('role','status');
       const rows=el('div'),nav=el('div',null,'row'),previous=button('Previous page','secondary'),next=button('Next page','secondary');
-      nav.append(previous,next);review.replaceChildren(title,status,rows,nav);title.focus();
+      const download=button('Download all violations (CSV)','secondary');download.id='owgObjectRuleViolationsCsv';download.disabled=true;
+      const downloadStatus=el('div',null,'muted');downloadStatus.setAttribute('role','status');
+      nav.append(previous,next,download);review.replaceChildren(title,status,rows,nav,
+        el('div','The review CSV includes event and object keys. Formula-like cells are escaped for spreadsheets.','muted'),downloadStatus);title.focus();
+      if(side)title.after(el('div',side+' log · '+report.log.name,'muted'));
       const spec={rule:result.rule,expected_revision:report.log_revision};
       if(result.relationship_basis){
         const basis=report.supplied_relationship_basis;
@@ -2834,84 +4238,738 @@
       }
       const event=result.unit!=='objects',object=result.unit!=='events';
       const headers=[...(event?['Event','Timestamp (UTC)']:[]),...(object?['Object']:[]),'Finding',...(object?['Evidence']:[])];
-      const cursors=[null];let index=0,following=null;
+      const cursors=[null];let index=0,following=null,available=false,exporting=false;
       async function load(page){
-        clearHistory();previous.disabled=next.disabled=true;rows.inert=true;status.textContent='Loading violations…';
+        clearHistory();previous.disabled=next.disabled=download.disabled=true;available=false;rows.inert=true;status.textContent='Loading violations…';
         try{
-          const r=await post('/object-constraints/violations',{...spec,...(cursors[page]!==null?{after:cursors[page]}:{})});
+          const r=await post('/object-constraints/violations',{...spec,...(cursors[page]!==null?{after:cursors[page]}:{})},evidenceLogId);
           if(!valid())return;
           if(!r.complete){
             following=null;rows.replaceChildren();status.textContent=r.unknown_reason==='analysis_memory_limit'?
               'Unknown within available analysis memory.':'Unknown within the disclosed relation work budget.';
             return;
           }
-          index=page;following=r.next_after;
+          index=page;following=r.next_after;available=r.total>0;
           status.textContent=number(r.total)+(r.total===1?' violation.':' violations.')+' Showing '+number(r.violations.length)+' on this page.';
           rows.replaceChildren(r.violations.length?table(headers,r.violations.map(v=>{
             let evidence='No retained events';
             if(v.has_events){
               evidence=button('Open event history','secondary');evidence.setAttribute('aria-label','Open event history for '+v.object_id);
-              evidence.onclick=()=>showHistory(valid,v.object_id,result.rule.object_type);
+              evidence.onclick=()=>showHistory(valid,v.object_id,result.rule.object_type,evidenceLogId);
             }
             return [...(event?[v.event_id,utc(v.timestamp)]:[]),...(object?[v.object_id]:[]),v.detail,...(object?[evidence]:[])];
           })):el('div','No matching violations.','muted'));
         }catch(error){if(valid())status.textContent=error.message;}
-        finally{if(valid()){rows.inert=false;previous.disabled=index===0;next.disabled=following===null;}}
+        finally{if(valid()){rows.inert=false;previous.disabled=index===0;next.disabled=following===null;download.disabled=!available||exporting;}}
       }
+      download.onclick=async()=>{
+        if(!valid()||!available||exporting)return;
+        exporting=true;download.disabled=true;downloadStatus.textContent='Preparing the complete violation worklist…';
+        try{
+          const response=await api(logBase(evidenceLogId)+'/object-constraints/violations/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)});
+          const blob=await response.blob();if(!valid())return;
+          downloadBlob(blob,evidenceLogId+'-object-rule-violations.review.csv');
+          downloadStatus.textContent='Downloaded '+(response.headers.get('X-OWG-Rows')||'the matching')+' violations.';
+        }catch(error){if(valid())downloadStatus.textContent=error.message;}
+        finally{if(valid()){exporting=false;download.disabled=!available;}}
+      };
       previous.onclick=()=>load(index-1);
       next.onclick=()=>{cursors[index+1]=following;load(index+1);};
       load(0);
     }
+    const savedCurrent=()=>generation===state.generation&&box.isConnected;
+    const savedBase=base+'/object-rule-sets';
+    const templateFormat='openworkgraph.object-rule-set.v1';
+    const transfer=document.createElement('details');transfer.id='owgObjectRuleTransfer';
+    const transferStatus=el('p',null,'muted');transferStatus.setAttribute('role','status');
+    const transferChecks=el('div');
+    const templateFile=input('owgObjectRuleTemplateFile','file');templateFile.accept='.json,application/json';
+    const previewFile=button('Preview rule set file','secondary');previewFile.id='owgObjectRulePreviewTemplate';previewFile.disabled=true;
+    const applyFile=button('Load previewed object rules','secondary');applyFile.id='owgObjectRuleApplyTemplate';applyFile.disabled=true;
+    const downloadDraft=button('Download object rule definitions','secondary');downloadDraft.id='owgObjectRuleDownloadTemplate';
+    transfer.append(el('summary','Transfer object rule definitions'),field('Object rule set JSON',templateFile),
+      previewFile,applyFile,downloadDraft,transferStatus,transferChecks);
+    savedStatus.after(transfer);
+    let sets=[],loaded=null,savedBusy=false,templateTurn=0,previewed=null;
+    function syncSaved(){
+      const selected=sets.find(entry=>entry.set_id===savedPick.value);
+      savedPick.disabled=savedBusy||!sets.length;
+      loadSet.disabled=deleteSet.disabled=savedBusy||!selected;
+      const canSave=!savedBusy&&rules.length>0&&Boolean(savedName.value.trim());
+      saveSet.disabled=downloadDraft.disabled=!canSave;
+      updateSet.disabled=!canSave||!loaded||!selected||loaded.set_id!==selected.set_id;
+      applyFile.disabled=savedBusy||!previewed;
+    }
+    function clearTemplate(){
+      templateTurn++;previewed=null;applyFile.disabled=true;
+      transferStatus.textContent='';transferChecks.replaceChildren();
+      previewFile.disabled=!templateFile.files?.length;
+    }
+    templateFile.onchange=clearTemplate;
+    previewFile.onclick=async()=>{
+      clearTemplate();
+      const file=templateFile.files?.[0],ticket=templateTurn;
+      if(!file)return;
+      if(file.size>128*1024){transferStatus.textContent='Choose a JSON file of at most 128 KiB.';return;}
+      const active=()=>savedCurrent()&&ticket===templateTurn;
+      previewFile.disabled=true;transferStatus.textContent='Checking labels in this log…';
+      try{
+        const result=await(await api(savedBase+'/template/preview',{
+          method:'POST',headers:{'Content-Type':'application/json'},body:file
+        })).json();
+        if(!active())return;
+        previewed=result.definition;
+        const labels=values=>values.length?values.map(value=>JSON.stringify(value)).join(', '):'—';
+        transferChecks.append(table(['Rule','Missing object types','Missing activities','Missing qualifiers'],
+          result.label_checks.map(check=>[check.description,labels(check.missing_object_types),
+            labels(check.missing_activities),labels(check.missing_qualifiers)])));
+        transferStatus.textContent=result.definition.name+' · '+result.definition.rules.length+
+          ' rules. Review the labels, then load the definitions into the editor.';
+        syncSaved();
+      }catch(error){if(active())transferStatus.textContent=error.message;}
+      finally{if(active())previewFile.disabled=false;}
+    };
+    applyFile.onclick=()=>{
+      if(!previewed)return;
+      const definition=previewed;
+      loaded=null;savedPick.value='';savedName.value=definition.name;
+      rules.splice(0,rules.length,...definition.rules);
+      templateFile.value='';clearTemplate();drawPending();
+      transferStatus.textContent='Loaded into the editor. Save as a new rule set to keep it with this log.';
+    };
+    downloadDraft.onclick=()=>download('owg-object-rules.json',JSON.stringify({
+      format:templateFormat,definition:{name:savedName.value.trim(),rules}
+    },null,2),'application/json');
+    async function refreshSaved(preferred=savedPick.value){
+      const data=await getJSON(savedBase);
+      if(!savedCurrent())return;
+      sets=data.sets;
+      setOptions(savedPick,[['','Choose a saved rule set'],...sets.map(s=>[s.set_id,s.name+' ('+s.rule_count+' '+(s.rule_count===1?'rule':'rules')+')'])]);
+      if(sets.some(s=>s.set_id===preferred))savedPick.value=preferred;
+      syncSaved();
+    }
+    async function manageSaved(action){
+      savedBusy=true;syncSaved();
+      try{await action();}
+      catch(error){if(savedCurrent())savedStatus.textContent=error.message;}
+      finally{if(savedCurrent()){savedBusy=false;syncSaved();}}
+    }
+    const sendSaved=async(url,method,spec)=>(await api(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
+    loadSet.onclick=()=>manageSaved(async()=>{
+      const key=savedPick.value,turn=requestVersion;
+      const r=await getJSON(savedBase+'/'+encodeURIComponent(key));
+      if(!savedCurrent())return;
+      if(turn!==requestVersion){savedStatus.textContent='The rule editor changed while this set was loading. Load it again to replace the draft.';return;}
+      loaded=r;savedName.value=r.name;rules.splice(0,rules.length,...r.rules);drawPending();
+      savedStatus.textContent='Loaded '+r.name+'.';
+    });
+    function storeSaved(existing){
+      return manageSaved(async()=>{
+        const spec={name:savedName.value.trim(),rules};
+        const url=existing?savedBase+'/'+encodeURIComponent(loaded.set_id):savedBase;
+        if(existing)spec.expected_revision=loaded.revision;
+        const r=await sendSaved(url,existing?'PUT':'POST',spec);
+        if(!savedCurrent())return;
+        loaded=r;
+        savedStatus.textContent=(existing?'Updated ':'Saved ')+r.name+'.';
+        await refreshSaved(r.set_id);
+      });
+    }
+    saveSet.onclick=()=>storeSaved(false);updateSet.onclick=()=>storeSaved(true);
+    deleteSet.onclick=()=>{
+      const selected=sets.find(entry=>entry.set_id===savedPick.value);
+      if(!selected||!window.confirm('Delete saved rule set “'+selected.name+'”?'))return;
+      manageSaved(async()=>{
+        await api(savedBase+'/'+encodeURIComponent(selected.set_id)+'?expected_revision='+selected.revision,{method:'DELETE'});
+        if(!savedCurrent())return;
+        if(loaded?.set_id===selected.set_id)loaded=null;
+        savedStatus.textContent='Deleted '+selected.name+'.';
+        await refreshSaved('');
+      });
+    };
+    savedPick.onchange=syncSaved;savedName.oninput=syncSaved;
     const exports=exportButtons('owgObjectRuleExport',()=>last,r=>[
       ['Rule','Complete','Units','Activated','Violating retained shape','Satisfied retained shape','Relationship digest','Object ID/type digest','Append revision','Basis','Independently verified','Source completeness','Relationship validity','Business compliance','Execution authorized'],
       ...r.results.map(res=>[res.description,res.complete,res.units??'',res.activated??'',res.violating??'',res.satisfied??'',res.relationship_basis?r.supplied_relationship_basis?.relationships_sha256||'':'',res.relationship_basis?r.supplied_relationship_basis?.object_index_sha256||'':'',res.relationship_basis?r.supplied_relationship_basis?.revision??'':'',res.relationship_basis||'recorded_event_links',false,res.source_completeness||'unknown',res.relationship_validity||'unknown',res.business_compliance||'unknown',false])]);
     show(exports.node,false);box.append(exports.node);
+    const recordedExports=exportButtons('owgObjectRuleRecordedExport',()=>last,r=>[
+      ['template','activity','required_activity','via_activity','object_type','related_type','direction','qualifier_present','qualifier','min','max','complete','unknown_reason','unit','units','activated','violating','satisfied','violation_rate','activity_in_log','required_activity_in_log','object_type_in_log','related_type_in_log','basis','relationship_digest','object_index_digest','log_id','log_name','log_revision'],
+      ...r.results.map(res=>[res.rule.template,res.rule.activity??'',res.rule.required_activity??'',res.rule.via_activity??'',
+        res.rule.object_type,res.rule.related_type??'',res.rule.direction??'',Object.hasOwn(res.rule,'qualifier'),res.rule.qualifier??'',res.rule.min??'',res.rule.max??'',res.complete,res.unknown_reason??'',res.unit,
+        res.units??'',res.activated??'',res.violating??'',res.satisfied??'',res.violation_rate??'',res.activity_in_log??'',
+        res.required_activity_in_log??'',res.object_type_in_log??'',res.related_type_in_log??'',res.relationship_basis||'recorded_event_links',
+        res.relationship_basis?r.supplied_relationship_basis?.relationships_sha256||'':'',res.relationship_basis?r.supplied_relationship_basis?.object_index_sha256||'':'',
+        r.log.log_id,r.log.name,r.log_revision])]);
+    const recordedButtons=recordedExports.node.querySelectorAll('button');
+    recordedButtons[0].textContent='Download object rules JSON';recordedButtons[1].textContent='Download object rules CSV';
+    show(recordedExports.node,false);box.append(recordedExports.node);
+    const comparisonExports=exportButtons('owgObjectRuleComparison',()=>lastComparison,r=>[
+      ['Rule','Side','Log','Log ID','Append revision','Complete','Unknown reason','Unit','Activated','Violating','Violation rate','Rate change (percentage points)','Relationship digest','Object ID/type digest'],
+      ...r.baseline.results.flatMap((_,i)=>[['Baseline',r.baseline],['Comparison',r.comparison]].map(([side,report])=>{
+        const result=report.results[i],change=r.violation_rate_changes[i],basis=report.supplied_relationship_basis;
+        return [result.description,side,report.log.name,report.log.log_id,report.log_revision,result.complete,result.unknown_reason??'',result.unit,
+          result.activated??'',result.violating??'',result.violation_rate??'',side==='Comparison'&&change!==null?change*100:'',
+          result.relationship_basis?basis.relationships_sha256:'',result.relationship_basis?basis.object_index_sha256:''];
+      }))]);
+    show(comparisonExports.node,false);box.append(comparisonExports.node);
     const counts=r=>r.max===undefined?'at least '+r.min:r.min===r.max?'exactly '+r.min:r.min+'–'+r.max;
     const label=r=>r.template==='supplied_object_cardinality'?'supplied assertions: each '+typeLabel(r.object_type)+' has '+counts(r)+' distinct '+typeLabel(r.related_type)+' neighbors ('+r.direction+(r.qualifier!==undefined?', exact qualifier '+JSON.stringify(r.qualifier):', all qualifiers')+')':({event_cardinality:'each '+r.activity+' involves '+counts(r)+' '+r.object_type,object_cardinality:'each '+r.object_type+' is related to '+counts(r)+' '+r.related_type+(r.via_activity?' through '+r.via_activity:''),synchronization:r.activity+' events of '+r.object_type+' objects come after '+r.required_activity+' of every related '+r.related_type}[r.template]);
-    function drawPending(){
-      requestVersion++;last=null;exports.enable(false);show(exports.node,false);out.replaceChildren();clearReview();
-      pending.replaceChildren(rules.length?table(['Rule',''],rules.map((r,i)=>{const del=button('Remove','secondary');del.setAttribute('aria-label','Remove object rule '+label(r));del.onclick=()=>{rules.splice(i,1);drawPending();};return [label(r),del];})):el('div','No object rules added yet.','muted'));
-      run.disabled=!rules.length;
+    function syncChecks(){
+      run.disabled=busy||!rules.length;
+      compare.disabled=run.disabled||!compareLog.value;
     }
+    function resetResults(){
+      requestVersion++;last=lastComparison=null;message.textContent='';out.replaceChildren();clearReview();
+      for(const group of [exports,recordedExports,comparisonExports]){group.enable(false);show(group.node,false);}
+    }
+    function drawPending(){
+      resetResults();busy=comparing=false;
+      pending.replaceChildren(rules.length?table(['Rule',''],rules.map((r,i)=>{const del=button('Remove','secondary');del.setAttribute('aria-label','Remove object rule '+label(r));del.onclick=()=>{rules.splice(i,1);drawPending();};return [label(r),del];})):el('div','No object rules added yet.','muted'));
+      syncChecks();
+      syncSaved();
+    }
+    compareLog.onchange=()=>{
+      if(comparing){resetResults();busy=comparing=false;message.textContent='';}
+      syncChecks();
+    };
     drawPending();
-    add.onclick=()=>{try{if(rules.length>=20)throw new Error('Check at most 20 object rules at once.');rules.push(objectRule({template:template.value,activity:activity.value,objectType:objectType.value,relatedType:relatedType.value,required:required.value,via:via.value,min:min.value,max:max.value,direction:direction.value,exactQualifier:exact.checked,qualifier:qualifier.value}));message.textContent='';drawPending();}catch(error){message.textContent=error.message;}};
+    manageSaved(()=>refreshSaved());
+    add.onclick=()=>{try{
+      if(rules.length>=20)throw new Error('Check at most 20 object rules at once.');
+      const chosen=(entry,picker)=>{const value=entry.value||picker.value;if(value&&Array.from(value).length>200)throw new Error('Activity labels must have at most 200 characters.');return value;};
+      const t=template.value;
+      const a=['event_cardinality','synchronization'].includes(t)?chosen(exactActivity,activity):'';
+      const b=t==='synchronization'?chosen(exactRequired,required):'';
+      const link=t==='object_cardinality'?chosen(exactVia,via):'';
+      rules.push(objectRule({template:t,activity:a,objectType:objectType.value,relatedType:relatedType.value,required:b,via:link,min:min.value,max:max.value,direction:direction.value,exactQualifier:exact.checked,qualifier:qualifier.value}));
+      message.textContent='';drawPending();
+    }catch(error){message.textContent=error.message;}};
     run.onclick=async()=>{
-      const turn=++requestVersion;run.disabled=true;last=null;exports.enable(false);show(exports.node,false);clearReview();
+      resetResults();busy=true;comparing=false;syncChecks();message.textContent='Checking object rules…';
+      const turn=requestVersion;
       try{
         const r=await post('/object-constraints',{rules});
         if(!current(turn))return;
-        const unit={events:'events',objects:'objects',event_object_pairs:'event–object pairs'};
         const examples=res=>{
-          const shown=res.violating_examples.slice(0,5),text=shown.map(e=>e.unit+' ('+e.detail+')').join(', ');
+          const exact=Array.isArray(res.violating_examples_exact)?res.violating_examples_exact:null;
+          const shown=(exact||res.violating_examples).slice(0,5),text=shown.map(e=>{
+            const unit=exact?[e.event_id!==null?'event '+JSON.stringify(e.event_id):'',e.object_id!==null?'object '+JSON.stringify(e.object_id):''].filter(Boolean).join(' · '):e.unit;
+            return unit+' ('+e.detail+')';
+          }).join(', ');
           return text+(res.violating>shown.length?'; showing '+shown.length+' of '+res.violating+' retained violations':'');
         };
         const rows=r.results.map(res=>{
+          const absent=[['activity_in_log',res.rule.activity??res.rule.via_activity,'activity'],
+            ['required_activity_in_log',res.rule.required_activity,'required activity'],
+            ['object_type_in_log',res.rule.object_type,'object type'],['related_type_in_log',res.rule.related_type,'related object type']]
+            .filter(([key])=>res[key]===false).map(([,value,name])=>name+' '+JSON.stringify(value));
+          const description=el('div');description.appendChild(el('div',res.description));
+          if(absent.length)description.appendChild(el('div','Absent from this log · '+absent.join(', '),'muted'));
+          else if(res.complete&&res.activated===0)description.appendChild(el('div','No activated units; this does not establish compliance.','muted'));
           const open=button('Inspect violations','secondary');open.setAttribute('aria-label','Inspect violations for '+res.description);
           open.onclick=()=>inspect(turn,r,res);
-          return res.complete?[res.description,Number(res.activated).toLocaleString()+' '+unit[res.unit],Number(res.violating).toLocaleString(),
+          return res.complete?[description,Number(res.activated).toLocaleString()+' '+unit[res.unit],Number(res.violating).toLocaleString(),
           res.violation_rate===null?'—':pct(res.violation_rate)+(res.violation_rate_ci95?' ['+pct(res.violation_rate_ci95[0])+', '+pct(res.violation_rate_ci95[1])+']':' (retained set)'),
-          examples(res),res.violating?open:'']:[res.description,'—',res.unknown_reason==='analysis_memory_limit'?'Unknown within available analysis memory':'Unknown within the disclosed relation work budget','—','',''];
+          examples(res),res.violating?open:'']:[description,'—',unknown(res),'—','',''];
         });
         out.replaceChildren(el('div',r.rules_with_violations+' of '+r.results.length+' object rules have violations.','muted'),
           table(['Rule','Applies to','Violating','Violation rate (95% CI)','Examples','Evidence'],rows),el('div',r.interpretation,'muted'));
+        last=r;
+        if(r.results.some(result=>result.rule.template!=='supplied_object_cardinality')){
+          show(recordedExports.node,true);recordedExports.enable(true);
+          out.appendChild(el('p','Object-rule JSON includes up to 50 violation example identifiers per rule; CSV contains rule labels and aggregate counts.','muted'));
+        }
         if(r.supplied_relationship_basis){
-          const basis=r.supplied_relationship_basis;last=r;show(exports.node,true);exports.enable(true);
+          const basis=r.supplied_relationship_basis;show(exports.node,true);exports.enable(true);
           out.append(el('p','Supplied retained graph: '+basis.retained_relationships+' assertions; digest '+basis.relationships_sha256+'; object ID/type digest '+basis.object_index_sha256+'; append revision '+basis.revision+'. This pins the retained assertion set and object population, not source completeness or verified business compliance.','muted'));
         }
       }catch(error){if(current(turn))out.replaceChildren(el('div',error.message,'muted'));}
-      finally{if(current(turn))run.disabled=!rules.length;}
+      finally{if(current(turn)){busy=false;syncChecks();message.textContent='';}}
+    };
+    compare.onclick=async()=>{
+      const other_log_id=compareLog.value;
+      resetResults();busy=comparing=true;syncChecks();message.textContent='Comparing object rules…';
+      const turn=requestVersion;
+      try{
+        const data=await post('/object-constraints/compare',{rules,other_log_id});
+        if(!current(turn))return;
+        const {baseline,comparison,violation_rate_changes}=data;
+        function sideResult(side,report,result){
+          if(!result.complete)return unknown(result);
+          const cell=el('div');
+          cell.append(el('div',result.activated?number(result.violating)+' of '+number(result.activated)+' activated '+unit[result.unit]+' violate ('+pct(result.violation_rate)+')':'0 activated '+unit[result.unit]));
+          const absent=[['activity','activity'],['object_type','object type'],['related_type','related type'],['required_activity','required activity']]
+            .filter(([key])=>result[key+'_in_log']===false).map(([key,name])=>name+' '+JSON.stringify(key==='activity'?(result.rule.activity??result.rule.via_activity):result.rule[key]));
+          if(absent.length)cell.append(el('div','Absent from this log · '+absent.join(', '),'muted'));
+          if(result.violating){
+            const open=button('Inspect violations','secondary');
+            open.setAttribute('aria-label','Inspect '+side.toLowerCase()+' violations for '+result.description);
+            open.onclick=()=>inspect(turn,report,result,side);cell.append(open);
+          }
+          return cell;
+        }
+        const title=(side,r)=>side+' · '+r.log.name+' (revision '+number(r.log_revision)+')';
+        const rows=baseline.results.map((result,i)=>{
+          const change=violation_rate_changes[i];
+          const points=change===null?null:Number((change*100).toFixed(1));
+          return [result.description,sideResult('Baseline',baseline,result),sideResult('Comparison',comparison,comparison.results[i]),
+            points===null?'Unavailable':(points>0?'+':'')+points.toFixed(1)+' pp'];
+        });
+        out.replaceChildren(table(['Rule',title('Baseline',baseline),title('Comparison',comparison),'Rate change'],rows),
+          el('div','Rate change is comparison minus baseline in percentage points. It requires activated units and complete results on both sides. Object rules describe recorded links across each whole log.','muted'));
+        lastComparison=data;show(comparisonExports.node,true);comparisonExports.enable(true);
+      }catch(error){if(current(turn))out.replaceChildren(el('div',error.message,'muted'));}
+      finally{if(current(turn)){busy=false;syncChecks();message.textContent='';}}
     };
     return box;
   }
 
   // Discovered or edited object-centric model: arcs as Single/Variable/Removed choices.
   const ARC_CHOICES=[['single','Exactly one'],['variable','One or more'],['remove','Not involved']];
+  const OBJECT_MODEL_FILE_LIMIT=256*1024;
   function objectModelArcs(arcs,choices){
     return arcs.map((a,i)=>[a,choices[i]??(a.variable?'variable':'single')]).filter(([,c])=>c!=='remove')
       .map(([a,c])=>({activity:a.activity,object_type:a.object_type,variable:c==='variable'}));
   }
   const OBJECT_ARC_ISSUES={missing_object:'No object of the type',several_objects_on_single_arc:'Several objects where one is expected',type_without_arc:'Type involved without an arc'};
   // Plain reading of an object-centric conformance result.
+  function objectStateCheckSection(){
+    const box=el('div');box.id='owgObjectStateCheck';
+    box.append(el('h4','Event-time object state check'),el('p','Check recorded object attribute values at each event of an exact stored activity. This uses the retained object log and optional UTC date window, not the case filter or activity mappings. Value lookup searches retained history for the selected type, including values from other times. Missing, future-only and conflicting values are unknown; recorded values do not verify policy compliance or business state.','muted'));
+    const activity=input('owgObjectStateActivity','text','Exact stored activity');activity.maxLength=400;
+    const types=(state.objectTypes||[]).map(t=>[t.object_type,t.object_type.trim()===t.object_type?t.object_type:JSON.stringify(t.object_type)]);
+    const objectType=select('owgObjectStateType',types);if(state.caseType&&types.some(([value])=>value===state.caseType))objectType.value=state.caseType;
+    const attribute=input('owgObjectStateAttribute','text','Exact attribute name');attribute.maxLength=400;
+    const operator=select('owgObjectStateOperator',[['eq','Equals'],['ne','Does not equal']]);
+    const value=el('textarea');value.id='owgObjectStateValue';value.rows=2;value.placeholder='Exact recorded value';value.maxLength=8192;
+    const valueNote=el('p','The selected value contains carriage returns. Its exact stored text is preserved until you edit it.','muted');show(valueNote,false);
+    let preservedValue=null;
+    const rememberValue=raw=>{preservedValue={raw,display:value.value};show(valueNote,raw!==value.value);};
+    value.addEventListener('input',()=>{preservedValue=null;show(valueNote,false);});
+    const quantifier=select('owgObjectStateQuantifier',[['all','All linked objects'],['any','Any linked object']]);
+    const exact=input('owgObjectStateExactQualifier','checkbox'),qualifier=input('owgObjectStateQualifier','text','Exact qualifier');qualifier.maxLength=160;
+    const qualifierField=field('Qualifier (empty is a valid exact label)',qualifier);show(qualifierField,false);
+    function labelLookup(kind,target,subject,maxLength){
+      const wrap=document.createElement('details');wrap.id='owgObjectStateLookup-'+kind;
+      const find=button('Find '+subject,'secondary'),more=button('More matches','secondary'),use=button('Use selected '+subject,'secondary');
+      more.setAttribute('aria-label','More '+subject+' matches');
+      const choices=select('owgObjectStateLookupChoice-'+kind,[]),choiceField=field('Matching '+subject+' labels',choices);
+      const status=el('div',null,'muted');status.setAttribute('role','status');
+      wrap.append(el('summary','Find '+subject),find,choiceField,use,more,status);
+      show(choiceField,false);show(use,false);show(more,false);
+      let lookupTurn=0,nextAfter=null,lookupRevision=null,items=[],checkable=[];
+      const reset=()=>{++lookupTurn;nextAfter=null;lookupRevision=null;items=[];checkable=[];choices.replaceChildren();find.disabled=more.disabled=use.disabled=false;show(choiceField,false);show(use,false);show(more,false);status.textContent='';};
+      const active=t=>box.isConnected&&generation===state.generation&&logId===state.logId&&t===lookupTurn;
+      const updateUse=()=>{use.disabled=choices.selectedIndex<0||!checkable[Number(choices.value)];};
+      choices.onchange=updateUse;
+      async function load(after){
+        const text=target.value,type=objectType.value,name=attribute.value;
+        if(Array.from(text).length>maxLength){status.textContent='Search text is too long for this lookup.';return;}
+        if(kind!=='activity'&&!type){status.textContent='Choose an object type first.';return;}
+        if(kind==='value'&&!name.trim()){status.textContent='Enter an exact attribute name first.';return;}
+        const ticket=++lookupTurn;find.disabled=more.disabled=use.disabled=true;status.textContent='Searching retained data…';
+        const payload={kind,search:text,...(kind!=='activity'?{object_type:type}:{}),...(kind==='value'?{attribute:name}:{}),
+          ...(after!==null?{after,expected_revision:lookupRevision}:{})};
+        try{
+          const response=await (await api(base+'/labels',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+          if(!active(ticket)||target.value!==text||(kind!=='activity'&&objectType.value!==type)||(kind==='value'&&attribute.value!==name))return;
+          items=response.labels;checkable=response.checkable;lookupRevision=response.revision;nextAfter=response.next_after;
+          setOptions(choices,items.map((label,index)=>[String(index),JSON.stringify(label)]));
+          [...choices.options].forEach((option,index)=>{option.disabled=!checkable[index];});
+          if(choices.selectedIndex>=0&&!checkable[Number(choices.value)])choices.selectedIndex=[...choices.options].findIndex(option=>!option.disabled);
+          show(choiceField,items.length>0);show(use,items.length>0);show(more,nextAfter!==null);
+          status.textContent=items.length+(items.length===1?' match':' matches')+' on this page. Matching is case-sensitive and literal.'+(checkable.some(item=>!item)?' Some stored labels cannot be used in this check.':'');
+          updateUse();
+        }catch(error){if(active(ticket)){items=[];checkable=[];nextAfter=null;lookupRevision=null;choices.replaceChildren();show(choiceField,false);show(use,false);show(more,false);status.textContent=error.message;}}
+        finally{if(active(ticket)){find.disabled=more.disabled=false;updateUse();}}
+      }
+      find.onclick=()=>{reset();load(null);};more.onclick=()=>{if(nextAfter!==null)load(nextAfter);};
+      use.onclick=()=>{if(choices.selectedIndex<0)return;const index=Number(choices.value);if(!checkable[index])return;const selected=items[index];target.value=selected;target.dispatchEvent(new Event('input',{bubbles:true}));if(kind==='value')rememberValue(selected);target.focus();};
+      target.addEventListener('input',reset);
+      wrap.addEventListener('input',event=>event.stopPropagation());wrap.addEventListener('change',event=>event.stopPropagation());
+      return {wrap,reset};
+    }
+    const activityLookup=labelLookup('activity',activity,'stored activities',200);
+    const attributeLookup=labelLookup('attribute',attribute,'attributes',200);
+    const valueLookup=labelLookup('value',value,'recorded values',500);
+    const qualifierLookup=labelLookup('qualifier',qualifier,'link qualifiers',80);
+    objectType.addEventListener('change',()=>{attributeLookup.reset();valueLookup.reset();qualifierLookup.reset();});
+    attribute.addEventListener('input',valueLookup.reset);
+    qualifierField.append(qualifierLookup.wrap);
+    const fromDate=input('owgObjectStateFromDate','date'),untilDate=input('owgObjectStateUntilDate','date');
+    const scopeEvent=input('owgObjectStateScopeEvent','text','Exact event ID');scopeEvent.maxLength=400;
+    const scopeObject=input('owgObjectStateScopeObject','text','Exact object ID');scopeObject.maxLength=400;
+    const eventLookup=(()=>{
+      const wrap=document.createElement('details');wrap.id='owgObjectStateEventLookup';
+      const find=button('Find event IDs','secondary'),more=button('More event IDs','secondary'),use=button('Use selected event ID','secondary');
+      const choices=select('owgObjectStateEventLookupChoice',[]),choiceField=field('Matching event IDs',choices),status=el('div',null,'muted');status.setAttribute('role','status');
+      wrap.append(el('summary','Find an event ID'),el('p','Search the selected stored activity and UTC date window. If an object ID is set, only events linked to that object are shown. Results are ordered by exact ID.','muted'),find,choiceField,use,more,status);
+      show(choiceField,false);show(use,false);show(more,false);
+      let lookupTurn=0,nextAfter=null,lookupRevision=null,items=[];
+      const reset=()=>{++lookupTurn;nextAfter=null;lookupRevision=null;items=[];choices.replaceChildren();find.disabled=more.disabled=use.disabled=false;show(choiceField,false);show(use,false);show(more,false);status.textContent='';};
+      const active=t=>box.isConnected&&generation===state.generation&&logId===state.logId&&t===lookupTurn;
+      async function load(after){
+        const text=scopeEvent.value,label=activity.value,from=fromDate.value,until=untilDate.value,objectId=scopeObject.value,type=objectType.value,qualified=exact.checked,linkQualifier=qualifier.value;
+        if(!label.trim()||Array.from(label).length>200){status.textContent='Enter an exact stored activity first.';return;}
+        if(Array.from(text).length>200){status.textContent='Event ID search is too long.';return;}
+        if(objectId&&(!objectId.trim()||Array.from(objectId).length>200||!type)){status.textContent='Enter an exact object ID and choose its type.';return;}
+        if(from&&until&&from>=until){status.textContent='The exclusive end date must be after the start date.';return;}
+        const ticket=++lookupTurn;find.disabled=more.disabled=use.disabled=true;status.textContent='Searching retained events…';
+        const payload={activity:label,search:text,...(from?{from_date:from}:{}),...(until?{until_date:until}:{}),...(objectId?{scope_object_id:objectId,object_type:type,...(qualified?{event_qualifier:linkQualifier}:{})}:{}),...(after!==null?{after,expected_revision:lookupRevision}:{})};
+        try{
+          const result=await (await api(base+'/events/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+          if(!active(ticket)||scopeEvent.value!==text||activity.value!==label||fromDate.value!==from||untilDate.value!==until||scopeObject.value!==objectId||objectType.value!==type||exact.checked!==qualified||qualifier.value!==linkQualifier)return;
+          items=result.events;lookupRevision=result.revision;nextAfter=result.next_after;
+          setOptions(choices,items.map((item,index)=>[String(index),JSON.stringify(item.event_id)+' · '+item.at]));
+          show(choiceField,items.length>0);show(use,items.length>0);show(more,nextAfter!==null);
+          status.textContent=items.length+(items.length===1?' match':' matches')+' on this page. Matching is case-sensitive and literal.';use.disabled=choices.selectedIndex<0;
+        }catch(error){if(active(ticket)){items=[];nextAfter=null;lookupRevision=null;choices.replaceChildren();show(choiceField,false);show(use,false);show(more,false);status.textContent=error.message;}}
+        finally{if(active(ticket)){find.disabled=more.disabled=false;use.disabled=choices.selectedIndex<0;}}
+      }
+      find.onclick=()=>{reset();load(null);};more.onclick=()=>{if(nextAfter!==null)load(nextAfter);};
+      use.onclick=()=>{if(choices.selectedIndex<0)return;const selected=items[Number(choices.value)];scopeEvent.value=selected.event_id;scopeEvent.dispatchEvent(new Event('input',{bubbles:true}));scopeEvent.focus();};
+      scopeEvent.addEventListener('input',reset);scopeObject.addEventListener('input',reset);objectType.addEventListener('change',reset);exact.addEventListener('change',reset);qualifier.addEventListener('input',reset);activity.addEventListener('input',reset);fromDate.addEventListener('input',reset);fromDate.addEventListener('change',reset);untilDate.addEventListener('input',reset);untilDate.addEventListener('change',reset);
+      wrap.addEventListener('input',event=>event.stopPropagation());wrap.addEventListener('change',event=>event.stopPropagation());
+      return {wrap,reset};
+    })();
+    const objectLookup=(()=>{
+      const wrap=document.createElement('details');wrap.id='owgObjectStateObjectLookup';
+      const find=button('Find object IDs','secondary'),more=button('More object IDs','secondary'),use=button('Use selected object ID','secondary');
+      const choices=select('owgObjectStateObjectLookupChoice',[]),choiceField=field('Matching object IDs',choices),status=el('div',null,'muted');status.setAttribute('role','status');
+      wrap.append(el('summary','Find an object ID'),el('p','Only objects linked to the selected activity, date window, optional event ID and exact qualifier are shown. Results are ordered by exact ID.','muted'),find,choiceField,use,more,status);
+      show(choiceField,false);show(use,false);show(more,false);
+      let lookupTurn=0,nextAfter=null,lookupRevision=null,items=[];
+      const reset=()=>{++lookupTurn;nextAfter=null;lookupRevision=null;items=[];choices.replaceChildren();find.disabled=more.disabled=use.disabled=false;show(choiceField,false);show(use,false);show(more,false);status.textContent='';};
+      const active=t=>box.isConnected&&generation===state.generation&&logId===state.logId&&t===lookupTurn;
+      async function load(after){
+        const text=scopeObject.value,label=activity.value,type=objectType.value,from=fromDate.value,until=untilDate.value,eventId=scopeEvent.value,qualified=exact.checked,linkQualifier=qualifier.value;
+        if(!label.trim()||Array.from(label).length>200||!type){status.textContent='Enter an exact stored activity and choose an object type first.';return;}
+        if(Array.from(text).length>200){status.textContent='Object ID search is too long.';return;}
+        if(eventId&&(!eventId.trim()||Array.from(eventId).length>200)){status.textContent='Enter an exact event ID of at most 200 characters.';return;}
+        if(from&&until&&from>=until){status.textContent='The exclusive end date must be after the start date.';return;}
+        const ticket=++lookupTurn;find.disabled=more.disabled=use.disabled=true;status.textContent='Searching linked objects…';
+        const payload={activity:label,object_type:type,search:text,...(eventId?{scope_event_id:eventId}:{}),...(qualified?{event_qualifier:linkQualifier}:{}),...(from?{from_date:from}:{}),...(until?{until_date:until}:{}),...(after!==null?{after,expected_revision:lookupRevision}:{})};
+        try{
+          const result=await (await api(base+'/objects/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+          if(!active(ticket)||scopeObject.value!==text||activity.value!==label||objectType.value!==type||fromDate.value!==from||untilDate.value!==until||scopeEvent.value!==eventId||exact.checked!==qualified||qualifier.value!==linkQualifier)return;
+          items=result.objects;lookupRevision=result.revision;nextAfter=result.next_after;
+          setOptions(choices,items.map((item,index)=>[String(index),JSON.stringify(item)]));
+          show(choiceField,items.length>0);show(use,items.length>0);show(more,nextAfter!==null);
+          status.textContent=items.length+(items.length===1?' match':' matches')+' on this page. Matching is case-sensitive and literal.';use.disabled=choices.selectedIndex<0;
+        }catch(error){if(active(ticket)){items=[];nextAfter=null;lookupRevision=null;choices.replaceChildren();show(choiceField,false);show(use,false);show(more,false);status.textContent=error.message;}}
+        finally{if(active(ticket)){find.disabled=more.disabled=false;use.disabled=choices.selectedIndex<0;}}
+      }
+      find.onclick=()=>{reset();load(null);};more.onclick=()=>{if(nextAfter!==null)load(nextAfter);};
+      use.onclick=()=>{if(choices.selectedIndex<0)return;const selected=items[Number(choices.value)];scopeObject.value=selected;scopeObject.dispatchEvent(new Event('input',{bubbles:true}));scopeObject.focus();};
+      scopeObject.addEventListener('input',reset);scopeEvent.addEventListener('input',reset);activity.addEventListener('input',reset);objectType.addEventListener('change',reset);exact.addEventListener('change',reset);qualifier.addEventListener('input',reset);fromDate.addEventListener('input',reset);fromDate.addEventListener('change',reset);untilDate.addEventListener('input',reset);untilDate.addEventListener('change',reset);
+      wrap.addEventListener('input',event=>event.stopPropagation());wrap.addEventListener('change',event=>event.stopPropagation());
+      return {wrap,reset};
+    })();
+    const run=button('Check recorded state');run.id='owgObjectStateRun';
+    const form=el('div',null,'row');form.style.alignItems='end';
+    form.append(field('Stored activity',activity),activityLookup.wrap,field('Only this event ID (optional)',scopeEvent),eventLookup.wrap,field('From date (UTC, inclusive)',fromDate),field('Until date (UTC, exclusive)',untilDate),field('Object type',objectType),field('Only this object ID (optional)',scopeObject),objectLookup.wrap,field('Attribute',attribute),attributeLookup.wrap,field('Comparison',operator),field('Expected value (empty is allowed)',value),valueNote,valueLookup.wrap,field('Match',quantifier),field('Match an exact event-link qualifier',exact),qualifierField,run);
+    const savedPick=select('owgObjectStateSaved',[]),savedName=input('owgObjectStateSavedName','text','Name this check');savedName.maxLength=120;
+    const savedLoad=button('Load saved check','secondary'),savedRefresh=button('Refresh saved checks','secondary'),savedCreate=button('Save as new check','secondary'),savedUpdate=button('Update loaded check','secondary'),savedDelete=button('Delete loaded check','secondary');
+    const savedRow=el('div',null,'row');savedRow.style.alignItems='end';savedRow.append(field('Saved state checks',savedPick),savedLoad,savedRefresh,field('Saved check name',savedName),savedCreate,savedUpdate,savedDelete);
+    const savedStatus=el('div',null,'muted');savedStatus.id='owgObjectStateSavedStatus';savedStatus.setAttribute('role','status');
+    const transfer=document.createElement('details');transfer.id='owgObjectStateTransfer';
+    const transferFile=input('owgObjectStateTemplateFile','file');transferFile.accept='.json,application/json';
+    const transferPreview=button('Preview definition file','secondary'),transferApply=button('Load previewed definition','secondary'),transferDownload=button('Download current definition','secondary');
+    const transferStatus=el('div',null,'muted');transferStatus.setAttribute('role','status');const transferChecks=el('div');
+    transfer.append(el('summary','Transfer a check definition'),el('p','The JSON contains the check name and settings, including its expected value. It does not include event IDs, object IDs or results. Previewing does not save or run it. Label presence covers the whole retained log, regardless of any date window.','muted'),field('Object state definition JSON',transferFile),transferPreview,transferApply,transferDownload,transferStatus,transferChecks);
+    const notice=el('div',null,'muted');notice.id='owgObjectStateStatus';notice.setAttribute('role','status');notice.tabIndex=-1;
+    const summary=el('div');summary.id='owgObjectStateSummary';
+    const resultFilter=select('owgObjectStateResultFilter',[['','All results'],['matched','Matched'],['not_matched','Not matched'],['unknown','Unknown'],['no_linked_object','No linked object']]);
+    const eventIdFilter=input('owgObjectStateEventFilter','text','Exact event ID');eventIdFilter.maxLength=400;
+    const findEvent=button('Apply event ID filter','secondary'),clearEvent=button('Clear event ID filter','secondary'),clearGroup=button('Clear object value filter','secondary');
+    const resultControls=el('div',null,'row'),previous=button('Previous state results','secondary'),next=button('Next state results','secondary');
+    resultControls.append(field('Result status',resultFilter),field('Exact event ID filter',eventIdFilter),findEvent,clearEvent,clearGroup,previous,next);show(resultControls,false);
+    const exportBar=el('div');exportBar.id='owgObjectStateExports';
+    const exportEvents=button('Download event results (CSV)','secondary'),exportObjects=button('Download object evidence (CSV)','secondary');
+    const exportStatus=el('div',null,'muted');exportStatus.setAttribute('role','status');
+    exportBar.append(el('p','Downloads cover the applied result status and event ID filters and include event or object IDs and recorded values. Formula-like cells are escaped for spreadsheet review.','muted'),exportEvents,exportObjects,exportStatus);show(exportBar,false);
+    const trend=document.createElement('details');trend.id='owgObjectStateTimeline';
+    const trendBucket=select('owgObjectStateTimelineBucket',[['day','UTC day'],['week','UTC week (Monday start)'],['month','UTC month']]);
+    const trendRun=button('Show state timeline','secondary'),trendDownload=button('Download timeline (CSV)','secondary'),trendPrev=button('Previous timeline periods','secondary'),trendNext=button('Next timeline periods','secondary');
+    const trendStatus=el('div',null,'muted');trendStatus.setAttribute('role','status');const trendRows=el('div');
+    trend.append(el('summary','Outcome timeline'),el('p','Counts cover non-empty UTC periods and the applied result filters. Inspecting a period narrows the date window while retaining the other filters. These describe retained data and do not establish compliance.','muted'),field('Timeline period',trendBucket),trendRun,trendDownload,trendPrev,trendNext,trendStatus,trendRows);show(trend,false);
+    const distribution=document.createElement('details');distribution.id='owgObjectStateDistribution';
+    const distRun=button('Show recorded value distribution','secondary'),distDownload=button('Download value distribution (CSV)','secondary'),distPrev=button('Previous value groups','secondary'),distNext=button('Next value groups','secondary');
+    const distStatus=el('div',null,'muted');distStatus.setAttribute('role','status');const distRows=el('div');
+    distribution.append(el('summary','Recorded values at events'),el('p','Counts are event-object links, not distinct objects. Missing history, future-only history and conflicting values are separate unknown groups. Events without a linked object have no link to count. Inspecting a group finds events with at least one matching object; their evidence still includes every selected object. The current result filters apply.','muted'),distRun,distDownload,distPrev,distNext,distStatus,distRows);show(distribution,false);
+    const results=el('div');results.id='owgObjectStateResults';
+    const witness=el('div');witness.id='owgObjectStateWitness';
+    box.append(form,el('p','Optional event and object IDs narrow analysis before its event limit. Object scope includes only events linked to that object and evaluates that object alone, not all linked objects. IDs are temporary and are not saved or transferred with check definitions.','muted'),el('p','Saved checks are stored locally with this log and can include exact recorded values. Loading one does not run it.','muted'),savedRow,savedStatus,transfer,notice,summary,resultControls,trend,distribution,exportBar,results,witness);
+    const generation=state.generation,logId=state.logId,base='/v1/event-logs/'+encodeURIComponent(logId)+'/object-state-check';
+    let turn=0,witnessTurn=0,exportTurn=0,trendTurn=0,distTurn=0,formVersion=0,settings=null,revision=null,offset=0,following=null;
+    const current=t=>generation===state.generation&&box.isConnected&&t===turn;
+    const resetTrend=()=>{++trendTurn;trendRows.replaceChildren();trendStatus.textContent='';trendRun.disabled=false;trendDownload.disabled=trendPrev.disabled=trendNext.disabled=true;show(trend,false);};
+    const resetDistribution=()=>{++distTurn;distRows.replaceChildren();distStatus.textContent='';distRun.disabled=false;distDownload.disabled=distPrev.disabled=distNext.disabled=true;show(distribution,false);};
+    const clear=()=>{++turn;++exportTurn;++formVersion;resetTrend();resetDistribution();settings=null;revision=null;offset=0;following=null;run.disabled=false;notice.textContent='';exportStatus.textContent='';summary.replaceChildren();results.replaceChildren();witness.replaceChildren();show(resultControls,false);show(exportBar,false);};
+    form.addEventListener('input',clear);form.addEventListener('change',clear);
+    exact.addEventListener('change',()=>show(qualifierField,exact.checked));
+    const statusLabel={matched:'Matched',not_matched:'Not matched',unknown:'Unknown',no_linked_object:'No linked object',missing_history:'No timed history',before_first_value:'Before first value',ambiguous_value:'Conflicting values'};
+    const read=()=>{
+      for(const [name,entry] of [['Activity',activity],['Object type',objectType],['Attribute',attribute]]){
+        if(!entry.value.trim())throw new Error('Enter '+name.toLowerCase()+'.');
+        if(Array.from(entry.value).length>200)throw new Error(name+' must have at most 200 characters.');
+      }
+      if(fromDate.value&&untilDate.value&&fromDate.value>=untilDate.value)throw new Error('The exclusive end date must be after the start date.');
+      const exactValue=preservedValue&&preservedValue.display===value.value?preservedValue.raw:value.value;
+      if(Array.from(exactValue).length>4096)throw new Error('Expected value must have at most 4,096 characters.');
+      if(exact.checked&&Array.from(qualifier.value).length>80)throw new Error('Qualifier must have at most 80 characters.');
+      return {activity:activity.value,object_type:objectType.value,attribute:attribute.value,expected_value:exactValue,
+        operator:operator.value,quantifier:quantifier.value,...(fromDate.value?{from_date:fromDate.value}:{}),...(untilDate.value?{until_date:untilDate.value}:{}),...(exact.checked?{event_qualifier:qualifier.value}:{})};
+    };
+    let savedTurn=0,savedBusy=false,loadedSaved=null;
+    const savedCurrent=t=>generation===state.generation&&logId===state.logId&&box.isConnected&&t===savedTurn;
+    const syncSaved=()=>{savedPick.disabled=savedRefresh.disabled=savedBusy;savedLoad.disabled=savedBusy||!savedPick.value;savedCreate.disabled=savedBusy;
+      savedUpdate.disabled=savedDelete.disabled=savedBusy||!loadedSaved||savedPick.value!==loadedSaved.check_id;};
+    async function refreshSaved(ticket,preferred){
+      const result=await getJSON(base+'/saved');if(!savedCurrent(ticket))return;
+      setOptions(savedPick,[['','Choose a saved check'],...result.checks.map(item=>[item.check_id,item.name+' · revision '+item.revision])]);
+      if(preferred&&result.checks.some(item=>item.check_id===preferred))savedPick.value=preferred;
+    }
+    const templateFormat='openworkgraph.object-state-check.v1';
+    let transferTurn=0,transferCandidate=null;
+    const transferCurrent=t=>generation===state.generation&&logId===state.logId&&box.isConnected&&t===transferTurn;
+    const resetTransfer=()=>{++transferTurn;transferCandidate=null;transferPreview.disabled=!transferFile.files.length;transferApply.disabled=true;transferDownload.disabled=false;transferStatus.textContent='';transferChecks.replaceChildren();};
+    transferFile.onchange=resetTransfer;form.addEventListener('input',resetTransfer);form.addEventListener('change',resetTransfer);savedName.addEventListener('input',resetTransfer);resetTransfer();
+    function applyDefinition(d,name){
+      clear();activityLookup.reset();attributeLookup.reset();valueLookup.reset();qualifierLookup.reset();eventLookup.reset();objectLookup.reset();
+      if(![...objectType.options].some(option=>option.value===d.object_type)){const option=el('option',JSON.stringify(d.object_type)+' (not currently present)');option.value=d.object_type;objectType.appendChild(option);}
+      scopeEvent.value='';scopeObject.value='';fromDate.value=d.from_date??'';untilDate.value=d.until_date??'';activity.value=d.activity;objectType.value=d.object_type;attribute.value=d.attribute;value.value=d.expected_value;rememberValue(d.expected_value);
+      operator.value=d.operator;quantifier.value=d.quantifier;exact.checked=Object.hasOwn(d,'event_qualifier');qualifier.value=d.event_qualifier??'';show(qualifierField,exact.checked);
+      savedName.value=name;
+    }
+    transferPreview.onclick=async()=>{
+      const file=transferFile.files[0];if(!file)return;
+      if(file.size>65536){transferStatus.textContent='Choose a definition file of at most 64 KiB.';return;}
+      const ticket=++transferTurn;transferCandidate=null;transferPreview.disabled=transferApply.disabled=transferDownload.disabled=true;transferChecks.replaceChildren();transferStatus.textContent='Checking definition against this log…';
+      try{
+        const result=await (await api(base+'/template/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:file})).json();
+        if(!transferCurrent(ticket)||transferFile.files[0]!==file)return;
+        transferCandidate=result;
+        const labels=[['Stored activity',result.label_checks.activity_present],['Object type',result.label_checks.object_type_present],
+          ['Timed attribute',result.label_checks.timed_attribute_present],['Expected value in retained history',result.label_checks.expected_value_present],
+          ['Activity linked to object type',result.label_checks.activity_type_link_present],['Exact qualifier on such a link',result.label_checks.qualified_activity_type_link_present]];
+        transferChecks.replaceChildren(table(['Destination check','Result'],labels.map(([label,present])=>[label,present===null?'Not restricted':present?'Present':'Not found'])));
+        transferStatus.textContent='Previewed against append revision '+result.log_revision+'. Presence describes retained data and may change; it does not establish compliance.';transferApply.disabled=false;
+      }catch(error){if(transferCurrent(ticket))transferStatus.textContent=error.message;}
+      finally{if(transferCurrent(ticket)){transferPreview.disabled=false;transferDownload.disabled=false;}}
+    };
+    transferApply.onclick=()=>{
+      if(!transferCandidate)return;const candidate=transferCandidate;resetTransfer();applyDefinition(candidate.definition,candidate.name);
+      loadedSaved=null;savedPick.value='';syncSaved();savedStatus.textContent='Loaded the preview as a draft. Save or run it explicitly.';
+    };
+    transferDownload.onclick=async()=>{
+      let definition;try{definition=read();if(!savedName.value.trim())throw new Error('Enter a saved check name.');}catch(error){transferStatus.textContent=error.message;return;}
+      const ticket=++transferTurn,version=formVersion,name=savedName.value;transferPreview.disabled=transferApply.disabled=transferDownload.disabled=true;transferStatus.textContent='Preparing definition…';
+      try{
+        const response=await (await api(base+'/template/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({format:templateFormat,name,definition})})).json();
+        if(!transferCurrent(ticket)||formVersion!==version||savedName.value!==name)return;
+        download('object-state-check.json',JSON.stringify({format:response.format,name:response.name,definition:response.definition},null,2),'application/json');
+        transferStatus.textContent='Downloaded the definition only.';
+      }catch(error){if(transferCurrent(ticket))transferStatus.textContent=error.message;}
+      finally{if(transferCurrent(ticket)){transferPreview.disabled=!transferFile.files.length;transferDownload.disabled=false;}}
+    };
+    savedPick.onchange=()=>{loadedSaved=null;savedStatus.textContent='';syncSaved();};
+    savedRefresh.onclick=async()=>{
+      const selected=savedPick.value,ticket=++savedTurn;loadedSaved=null;savedBusy=true;syncSaved();savedStatus.textContent='Refreshing saved checks…';
+      try{await refreshSaved(ticket,selected);if(savedCurrent(ticket))savedStatus.textContent='Saved checks refreshed; load a check to edit it.';}
+      catch(error){if(savedCurrent(ticket))savedStatus.textContent=error.message;}
+      finally{if(savedCurrent(ticket)){savedBusy=false;syncSaved();}}
+    };
+    savedLoad.onclick=async()=>{
+      const selected=savedPick.value,startVersion=formVersion,startName=savedName.value,ticket=++savedTurn;
+      if(!selected)return;savedBusy=true;syncSaved();savedStatus.textContent='Loading saved check…';
+      try{
+        const result=await getJSON(base+'/saved/'+encodeURIComponent(selected));if(!savedCurrent(ticket))return;
+        if(formVersion!==startVersion||savedName.value!==startName){savedStatus.textContent='The form changed while loading; load the saved check again.';return;}
+        resetTransfer();applyDefinition(result.definition,result.name);loadedSaved={check_id:result.check_id,revision:result.revision};
+        savedStatus.textContent='Loaded revision '+result.revision+'. Run the check to review current data.';
+      }catch(error){if(savedCurrent(ticket))savedStatus.textContent=error.message;}
+      finally{if(savedCurrent(ticket)){savedBusy=false;syncSaved();}}
+    };
+    async function writeSaved(update){
+      let definition;try{definition=read();if(!savedName.value.trim())throw new Error('Enter a saved check name.');}catch(error){savedStatus.textContent=error.message;return;}
+      if(update&&(!loadedSaved||savedPick.value!==loadedSaved.check_id))return;
+      const ticket=++savedTurn,startVersion=formVersion,startName=savedName.value,prior=loadedSaved;
+      const payload={name:savedName.value,definition,...(update?{expected_revision:prior.revision}:{})};
+      savedBusy=true;syncSaved();savedStatus.textContent='Saving check…';
+      let completed=null;
+      try{
+        const endpoint=base+'/saved'+(update?'/'+encodeURIComponent(prior.check_id):'');
+        const result=await (await api(endpoint,{method:update?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+        if(!savedCurrent(ticket))return;completed=result;loadedSaved={check_id:result.check_id,revision:result.revision};
+        await refreshSaved(ticket,result.check_id);if(!savedCurrent(ticket))return;
+        savedStatus.textContent='Saved revision '+result.revision+'.'+(formVersion!==startVersion||savedName.value!==startName?' The current form changed while saving.':'');
+      }catch(error){if(savedCurrent(ticket))savedStatus.textContent=completed?'Saved revision '+completed.revision+', but the list could not be refreshed: '+error.message:error.message;}
+      finally{if(savedCurrent(ticket)){savedBusy=false;syncSaved();}}
+    }
+    savedCreate.onclick=()=>writeSaved(false);savedUpdate.onclick=()=>writeSaved(true);
+    savedDelete.onclick=async()=>{
+      if(!loadedSaved||savedPick.value!==loadedSaved.check_id||!window.confirm('Delete the loaded saved state check?'))return;
+      const prior=loadedSaved,ticket=++savedTurn;savedBusy=true;syncSaved();savedStatus.textContent='Deleting saved check…';
+      let completed=false;
+      try{
+        await api(base+'/saved/'+encodeURIComponent(prior.check_id)+'?expected_revision='+encodeURIComponent(prior.revision),{method:'DELETE'});
+        if(!savedCurrent(ticket))return;completed=true;loadedSaved=null;await refreshSaved(ticket,'');if(savedCurrent(ticket))savedStatus.textContent='Deleted saved check.';
+      }catch(error){if(savedCurrent(ticket))savedStatus.textContent=completed?'Deleted the saved check, but the list could not be refreshed: '+error.message:error.message;}
+      finally{if(savedCurrent(ticket)){savedBusy=false;syncSaved();}}
+    };
+    {const ticket=++savedTurn;savedBusy=true;syncSaved();refreshSaved(ticket,'').catch(error=>{if(savedCurrent(ticket))savedStatus.textContent=error.message;}).finally(()=>{if(savedCurrent(ticket)){savedBusy=false;syncSaved();}});}
+    function inspectWitnesses(item,spec,filter,basis,reviewTurn){
+      const ticket=++witnessTurn,active=()=>current(reviewTurn)&&ticket===witnessTurn;
+      const heading=el('h4','Object evidence for event '+item.event_id);heading.tabIndex=-1;
+      const status=el('div',null,'muted');status.setAttribute('role','status');
+      const rows=el('div'),nav=el('div',null,'row'),prev=button('Previous objects','secondary'),nextPage=button('Next objects','secondary');nav.append(prev,nextPage);
+      witness.replaceChildren(heading,status,rows,nav);heading.focus();
+      const cursors=[null];let index=0,following=null;
+      async function page(target){
+        prev.disabled=nextPage.disabled=true;rows.replaceChildren();status.textContent='Loading object evidence…';
+        const payload={...spec,event_id:item.event_id,expected_revision:basis,witness_limit:50,
+          ...(filter?{status:filter}:{}),...(cursors[target]!==null?{after:cursors[target]}:{})};
+        try{
+          const response=await (await api(base+'/witnesses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+          if(!active())return;
+          index=target;following=response.next_after;
+          const start=index*50;status.textContent=response.total_objects?'Showing '+(start+1).toLocaleString()+'–'+(start+response.witnesses.length).toLocaleString()+' of '+Number(response.total_objects).toLocaleString()+' linked objects.':'No objects of the selected type are linked to this event.';
+          if(response.witnesses.length)rows.replaceChildren(table(['Object ID','Result','Recorded from (UTC)','Value'],response.witnesses.map(w=>[w.object_id,statusLabel[w.status]||w.status,w.valid_from||'—',w.recorded_value===null?'—':JSON.stringify(w.recorded_value)])));
+          prev.disabled=index===0;nextPage.disabled=following===null;
+        }catch(error){if(active())status.textContent=error.message;}
+      }
+      prev.onclick=()=>page(index-1);nextPage.onclick=()=>{cursors[index+1]=following;page(index+1);};page(0);
+    }
+    async function load(spec,start,filter,pin,focusResult=false){
+      const request=++turn;++exportTurn;resetTrend();resetDistribution();run.disabled=true;resultFilter.disabled=findEvent.disabled=clearEvent.disabled=clearGroup.disabled=previous.disabled=next.disabled=true;show(exportBar,false);exportStatus.textContent='';
+      notice.textContent='Checking recorded state…';summary.replaceChildren();results.replaceChildren();witness.replaceChildren();
+      try{
+        const payload={...spec,offset:start,limit:30,...(filter?{status:filter}:{}),...(pin!==null?{expected_revision:pin}:{})};
+        const response=await (await api(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+        if(!current(request))return;
+        settings=spec;revision=response.revision;offset=start;following=response.next_offset;
+        notice.textContent='Checked '+Number(response.selected_events).toLocaleString()+' recorded events; '+Number(response.matching_events).toLocaleString()+' match the result filter.';
+        summary.replaceChildren(table(['Matched','Not matched','Unknown','No linked object'],[[...['matched','not_matched','unknown','no_linked_object'].map(key=>Number(response.event_counts[key]).toLocaleString())]]),
+          ...(response.selected_events===0?[el('p',spec.scope_object_id?'No event matches this activity, object scope and selected restrictions. This does not establish compliance.':spec.scope_event_id?'No event matches this activity, event ID and date window. This does not establish compliance.':spec.from_date||spec.until_date?'No events have this stored activity in the selected date window. This does not establish compliance.':'No events have this stored activity. This does not establish compliance.','muted')]:[]),
+          el('p','Summary counts cover all selected events before result filters. '+(spec.scope_event_id?'Analysis scoped to exact event ID: '+JSON.stringify(spec.scope_event_id)+'. ':'')+(spec.scope_object_id?'Only object '+JSON.stringify(spec.scope_object_id)+' and its linked events are analyzed; other objects are excluded. ':'')+(spec.result_event_id?'Applied exact event ID: '+JSON.stringify(spec.result_event_id)+'. ':'')+(spec.object_status_filter?'Object filter: '+(statusLabel[spec.object_status_filter]||spec.object_status_filter)+(Object.hasOwn(spec,'object_value_filter')?' '+JSON.stringify(spec.object_value_filter):'')+'. Events include all linked object evidence. ':'')+'Values at the event timestamp apply immediately. 1970-01-01 denotes an initial value without a known time. Counts describe retained data, not verified source completeness or compliance.','muted'));
+        const headers=['Event','Timestamp (UTC)','Result','Linked objects','Matched','Not matched','Unknown','Evidence'];
+        results.replaceChildren(response.rows.length?table(headers,response.rows.map(item=>{
+          const inspect=button('View object evidence','secondary');inspect.setAttribute('aria-label','View object evidence for event '+JSON.stringify(item.event_id));
+          inspect.onclick=()=>inspectWitnesses(item,spec,filter,response.revision,request);
+          return [item.event_id,item.at,statusLabel[item.status]||item.status,Number(item.linked_objects).toLocaleString(),Number(item.matched_objects).toLocaleString(),Number(item.not_matched_objects).toLocaleString(),Number(item.unknown_objects).toLocaleString(),inspect];
+        })):el('p','No events match this result filter.','muted'));
+        show(resultControls,true);show(trend,true);show(distribution,true);resultFilter.disabled=findEvent.disabled=clearEvent.disabled=false;clearGroup.disabled=!spec.object_status_filter;previous.disabled=offset===0;next.disabled=following===null;
+        exportEvents.disabled=exportObjects.disabled=false;show(exportBar,true);if(focusResult)notice.focus();
+      }catch(error){if(current(request)){settings=null;revision=null;notice.textContent=error.message;show(resultControls,false);}}
+      finally{if(current(request))run.disabled=false;}
+    }
+    run.onclick=()=>{try{const spec=read();if(scopeEvent.value){if(!scopeEvent.value.trim()||Array.from(scopeEvent.value).length>200)throw new Error('Enter an exact event ID of at most 200 characters.');spec.scope_event_id=scopeEvent.value;}if(scopeObject.value){if(!scopeObject.value.trim()||Array.from(scopeObject.value).length>200)throw new Error('Enter an exact object ID of at most 200 characters.');spec.scope_object_id=scopeObject.value;}resultFilter.value='';eventIdFilter.value='';load(spec,0,'',null);}catch(error){notice.textContent=error.message;}};
+    findEvent.onclick=()=>{
+      if(!settings)return;
+      const id=eventIdFilter.value;
+      if(!id.trim()||Array.from(id).length>200){notice.textContent='Enter an exact event ID of at most 200 characters.';return;}
+      load({...settings,result_event_id:id},0,resultFilter.value,revision);
+    };
+    clearEvent.onclick=()=>{if(settings){const spec={...settings};delete spec.result_event_id;eventIdFilter.value='';load(spec,0,resultFilter.value,revision);}};
+    clearGroup.onclick=()=>{if(settings){const spec={...settings};delete spec.object_status_filter;delete spec.object_value_filter;load(spec,0,resultFilter.value,revision,true);}};
+    resultFilter.onchange=()=>{if(settings)load(settings,0,resultFilter.value,revision);};
+    previous.onclick=()=>{if(settings)load(settings,Math.max(0,offset-30),resultFilter.value,revision);};
+    next.onclick=()=>{if(settings&&following!==null)load(settings,following,resultFilter.value,revision);};
+    let trendOffset=0,trendFollowing=null;
+    async function loadTrend(start){
+      if(!settings||revision===null)return;
+      const review=turn,ticket=++trendTurn,bucket=trendBucket.value,active=()=>current(review)&&ticket===trendTurn;
+      trendRun.disabled=trendDownload.disabled=trendPrev.disabled=trendNext.disabled=true;trendRows.replaceChildren();trendStatus.textContent='Calculating timeline…';
+      const payload={...settings,expected_revision:revision,bucket,offset:start,limit:50,...(resultFilter.value?{status:resultFilter.value}:{})};
+      try{
+        const result=await (await api(base+'/timeline',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+        if(!active())return;trendOffset=start;trendFollowing=result.next_offset;
+        trendStatus.textContent=result.total_buckets?'Showing '+(start+1)+'–'+(start+result.rows.length)+' of '+result.total_buckets+' non-empty periods; '+result.matching_events+' events match the applied filters.':'No events match the applied filters.';
+        if(result.rows.length)trendRows.replaceChildren(table(['Period start (UTC)','Events','Matched','Not matched','Unknown','No linked object','Evidence'],result.rows.map(row=>{
+          const inspect=button('Inspect period','secondary');inspect.setAttribute('aria-label','Inspect period starting '+row.start_utc);
+          inspect.onclick=()=>{
+            if(!active()||!settings||revision===null)return;
+            const end=new Date(row.start_utc+'T00:00:00Z');
+            if(bucket==='month')end.setUTCMonth(end.getUTCMonth()+1);else end.setUTCDate(end.getUTCDate()+(bucket==='week'?7:1));
+            const endDate=end.getUTCFullYear()>9999?null:end.toISOString().slice(0,10);
+            const from=settings.from_date&&settings.from_date>row.start_utc?settings.from_date:row.start_utc;
+            const until=settings.until_date&&(!endDate||settings.until_date<endDate)?settings.until_date:endDate;
+            const spec={...settings,from_date:from};if(until)spec.until_date=until;else delete spec.until_date;
+            const filter=resultFilter.value,pin=revision;fromDate.value=from;untilDate.value=until||'';eventLookup.reset();objectLookup.reset();resetTransfer();clear();load(spec,0,filter,pin,true);
+          };
+          return [row.start_utc,row.events,row.matched,row.not_matched,row.unknown,row.no_linked_object,inspect];
+        })));
+        trendDownload.disabled=false;trendPrev.disabled=start===0;trendNext.disabled=trendFollowing===null;
+      }catch(error){if(active())trendStatus.textContent=error.message;}
+      finally{if(active())trendRun.disabled=false;}
+    }
+    trendBucket.onchange=()=>{++trendTurn;trendRows.replaceChildren();trendStatus.textContent='Period changed; show the timeline again.';trendRun.disabled=false;trendDownload.disabled=trendPrev.disabled=trendNext.disabled=true;};
+    trendRun.onclick=()=>loadTrend(0);trendPrev.onclick=()=>loadTrend(Math.max(0,trendOffset-50));trendNext.onclick=()=>{if(trendFollowing!==null)loadTrend(trendFollowing);};
+    trendDownload.onclick=async()=>{
+      if(!settings||revision===null)return;
+      const review=turn,ticket=trendTurn,active=()=>current(review)&&ticket===trendTurn;
+      const payload={...settings,expected_revision:revision,bucket:trendBucket.value,...(resultFilter.value?{status:resultFilter.value}:{})};
+      trendRun.disabled=trendDownload.disabled=trendPrev.disabled=trendNext.disabled=true;trendStatus.textContent='Preparing timeline download…';
+      try{
+        const response=await api(base+'/timeline/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+        const blob=await response.blob();if(!active())return;
+        downloadBlob(blob,logId+'-object-state-timeline.review.csv');trendStatus.textContent='Downloaded '+(response.headers.get('X-OWG-Rows')||'the matching')+' periods.';
+      }catch(error){if(active())trendStatus.textContent=error.message;}
+      finally{if(active()){trendRun.disabled=trendDownload.disabled=false;trendPrev.disabled=trendOffset===0;trendNext.disabled=trendFollowing===null;}}
+    };
+    let distOffset=0,distFollowing=null;
+    async function loadDistribution(start){
+      if(!settings||revision===null)return;
+      const review=turn,ticket=++distTurn,active=()=>current(review)&&ticket===distTurn;
+      distRun.disabled=distDownload.disabled=distPrev.disabled=distNext.disabled=true;distRows.replaceChildren();distStatus.textContent='Calculating recorded values…';
+      const payload={...settings,expected_revision:revision,offset:start,limit:50,...(resultFilter.value?{status:resultFilter.value}:{})};
+      try{
+        const result=await (await api(base+'/distribution',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+        if(!active())return;distOffset=start;distFollowing=result.next_offset;
+        distStatus.textContent=result.total_groups?'Showing '+(start+1)+'–'+(start+result.rows.length)+' of '+result.total_groups+' groups across '+result.event_object_links+' event-object links.':'No event-object links match the applied filters.';
+        if(result.rows.length)distRows.replaceChildren(table(['Object result','Recorded value','Event-object links','Evidence'],result.rows.map(row=>{
+          const inspect=button('Inspect value group','secondary');inspect.setAttribute('aria-label','Inspect '+(statusLabel[row.status]||row.status)+(row.recorded_value===null?'': ' value '+JSON.stringify(row.recorded_value)));
+          inspect.onclick=()=>{if(!active()||!settings||revision===null)return;const spec={...settings,object_status_filter:row.status};
+            if(row.recorded_value===null)delete spec.object_value_filter;else spec.object_value_filter=row.recorded_value;
+            load(spec,0,resultFilter.value,revision,true);};
+          return [statusLabel[row.status]||row.status,row.recorded_value===null?'—':JSON.stringify(row.recorded_value),row.event_object_links,inspect];
+        })));
+        distDownload.disabled=false;distPrev.disabled=start===0;distNext.disabled=distFollowing===null;
+      }catch(error){if(active())distStatus.textContent=error.message;}
+      finally{if(active())distRun.disabled=false;}
+    }
+    distRun.onclick=()=>loadDistribution(0);distPrev.onclick=()=>loadDistribution(Math.max(0,distOffset-50));distNext.onclick=()=>{if(distFollowing!==null)loadDistribution(distFollowing);};
+    distDownload.onclick=async()=>{
+      if(!settings||revision===null)return;
+      const review=turn,ticket=distTurn,active=()=>current(review)&&ticket===distTurn;
+      const payload={...settings,expected_revision:revision,...(resultFilter.value?{status:resultFilter.value}:{})};
+      distRun.disabled=distDownload.disabled=distPrev.disabled=distNext.disabled=true;distStatus.textContent='Preparing value distribution download…';
+      try{
+        const response=await api(base+'/distribution/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+        const blob=await response.blob();if(!active())return;
+        downloadBlob(blob,logId+'-object-state-values.review.csv');distStatus.textContent='Downloaded '+(response.headers.get('X-OWG-Rows')||'the matching')+' groups.';
+      }catch(error){if(active())distStatus.textContent=error.message;}
+      finally{if(active()){distRun.disabled=distDownload.disabled=false;distPrev.disabled=distOffset===0;distNext.disabled=distFollowing===null;}}
+    };
+    async function downloadWorklist(kind){
+      if(!settings||revision===null)return;
+      const request=turn,ticket=++exportTurn,active=()=>current(request)&&ticket===exportTurn;
+      const payload={...settings,expected_revision:revision,kind,...(resultFilter.value?{status:resultFilter.value}:{})};
+      exportEvents.disabled=exportObjects.disabled=true;exportStatus.textContent='Preparing the complete worklist…';
+      let success=false;
+      try{
+        const response=await api(base+'/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+        const blob=await response.blob();if(!active())return;
+        downloadBlob(blob,logId+'-object-state-'+kind+'.review.csv');
+        exportStatus.textContent='Downloaded '+(response.headers.get('X-OWG-Rows')||'the matching')+' evidence rows.';success=true;
+      }catch(error){if(active())exportStatus.textContent=error.message+' Rerun the check to retry.';}
+      finally{if(active()&&success)exportEvents.disabled=exportObjects.disabled=false;}
+    }
+    exportEvents.onclick=()=>downloadWorklist('events');exportObjects.onclick=()=>downloadWorklist('objects');
+    return box;
+  }
+
   function objectModelText(r){
     const s=r.summary,ratio=(n,d)=>Number(n).toLocaleString()+' of '+Number(d).toLocaleString();
     const deviating=t=>Object.entries({...t.missing_tokens_by_activity}).slice(0,3).map(([a,n])=>a+' ('+n+')').join(', ')||'—';
@@ -2922,11 +4980,123 @@
       examples:r.arcs.examples.slice(0,5).map(e=>e.event_id+' ('+e.activity+', '+e.object_type+': '+e.objects+')')};
   }
 
+  function objectLifecycleReviewPanel(spec,types,post,url,valid){
+    const panel=document.createElement('details');panel.id='owgObjectLifecycleReview';
+    const type=select('owgLifecycleReviewType',types.map(t=>[t.object_type,t.object_type]));
+    const run=button('Review lifecycle population','secondary');run.id='owgLifecycleReviewRun';
+    const notice=el('p',null,'muted');notice.setAttribute('role','status');
+    const summary=el('div'),pages=el('div'),trace=el('div');
+    const exportSummary=button('Download lifecycle coverage JSON','secondary');exportSummary.disabled=true;
+    let ticket=0,listTicket=0,traceTicket=0,review=null;
+    const active=t=>valid()&&panel.isConnected&&t===ticket;
+    const base=()=>({model:spec.model,object_type:type.value,max_variants:spec.max_variants||200});
+    const clear=()=>{++ticket;++listTicket;++traceTicket;review=null;summary.replaceChildren();pages.replaceChildren();trace.replaceChildren();
+      exportSummary.disabled=true;run.disabled=false;type.disabled=false;};
+    type.onchange=()=>{clear();notice.textContent='Choose Review to inspect this object type.';};
+    const page=(view,status,variant,object)=>{
+      const t=ticket,identity=review;
+      if(!identity)return;
+      const isTrace=view==='object';
+      const lane=isTrace?++traceTicket:++listTicket;
+      const isLive=()=>active(t)&&(isTrace?lane===traceTicket:lane===listTicket);
+      const container=isTrace?trace:pages;
+      if(!isTrace){++traceTicket;trace.replaceChildren();}
+      const title=el('h5',view==='variants'?'Replayed lifecycle variants':view==='objects'?'Objects in reviewed population':'Object '+object);
+      title.tabIndex=-1;
+      const statusText=el('p',null,'muted');statusText.setAttribute('role','status');
+      const body=el('div'),prev=button('Previous page','secondary'),next=button('Next page','secondary');
+      container.replaceChildren(title,statusText,body,prev,next);title.focus();
+      let offset=0,following=null,sequence=0;
+      async function load(start){
+        if(!isLive())return;
+        const request=++sequence;
+        const live=()=>isLive()&&request===sequence;
+        if(!isTrace){++traceTicket;trace.replaceChildren();}
+        prev.disabled=next.disabled=true;statusText.textContent='Loading source-bound evidence…';
+        try{
+          const packet={...base(),view,status,offset:start,limit:50,expected_review_sha256:identity.review_sha256,
+            ...(variant?{variant_sha256:variant}:{}),...(object?{object_id:object}:{})};
+          const data=await post(url,packet);
+          if(!live())return;
+          offset=start;following=data.next_offset;
+          if(view==='variants'){
+            statusText.textContent=data.total+' replayed variants in this selection.';
+            body.replaceChildren(table(['Activity sequence','Objects','Status','Token fitness','Missing','Remaining','Evidence'],
+              data.variants.map(v=>{
+                const inspect=button('Review objects','secondary');inspect.onclick=()=>{if(live())page('objects','all',v.variant_sha256);};
+                return [v.path.join(' → '),v.objects,v.status,Number(v.fitness).toFixed(3),v.missing,v.remaining,inspect];
+              })));
+          }else if(view==='objects'){
+            statusText.textContent=data.total+' registered objects in this selection.';
+            body.replaceChildren(table(['Object','Visible events','Status','Unknown reason','Token fitness','Evidence'],
+              data.objects.map(o=>{
+                const inspect=button('Inspect object','secondary');inspect.setAttribute('aria-label','Inspect object '+o.object_id);
+                inspect.onclick=()=>{if(live())page('object',status,variant,o.object_id);};
+                return [o.object_id,o.events,o.status,o.unknown_reason||'—',o.fitness==null?'—':Number(o.fitness).toFixed(3),inspect];
+              })));
+          }else{
+            statusText.textContent=data.total_events+' visible events · '+data.status+(data.unknown_reason?' · '+data.unknown_reason:'');
+            const diag=data.token_replay;
+            body.replaceChildren(...(diag?[table(['Produced','Consumed','Missing','Remaining','Fitness'],[
+              [diag.produced,diag.consumed,diag.missing,diag.remaining,Number(diag.fitness).toFixed(3)]]),
+              table(['Diagnostic','Activity','Tokens'],['missing_by_activity','remaining_by_activity','unmodelled_activities'].flatMap(key=>
+                Object.entries(diag[key]).map(([activity,n])=>[key,activity,n]))),
+              el('p','Token counts are per-activity replay diagnostics, not attribution to a particular event.','muted')]:
+              [el('p','This object was not replayed in the reviewed population. Unknown is not a fitting or failing result.','muted')]),
+              table(['Event','Activity','Timestamp (UTC)','Tied time'],data.events.map(e=>
+                [e.event_id,e.activity,e.timestamp,e.timestamp_tied?'Yes':'No'])));
+          }
+        }catch(error){if(live()){statusText.textContent=error.message;body.replaceChildren();following=null;}}
+        finally{if(live()){prev.disabled=offset===0;next.disabled=following===null;}}
+      }
+      prev.onclick=()=>load(Math.max(0,offset-50));next.onclick=()=>load(following);load(0);
+    };
+    run.onclick=async()=>{
+      clear();const t=ticket;run.disabled=type.disabled=true;notice.textContent='Reviewing exact lifecycle population…';
+      try{
+        const result=await post(url,base());if(!active(t))return;
+        review=result;
+        const variants=button('Browse replayed variants','secondary');variants.onclick=()=>page('variants','all');
+        const all=button('All objects','secondary');all.onclick=()=>page('objects','all');
+        const fitting=button('Fitting objects','secondary');fitting.onclick=()=>page('objects','fitting');
+        const deviations=button('Deviating objects','secondary');deviations.onclick=()=>page('objects','deviating');
+        const unknown=button('Unknown objects','secondary');unknown.onclick=()=>page('objects','unknown');
+        summary.replaceChildren(table(['Registered objects','Fitting','Deviating','Unknown','Replayed variants'],[
+          [result.registered_objects,result.fitting_objects,result.deviating_objects,result.unknown_objects,result.replayed_variants]]),
+          el('p','Fitting share across all registered objects: '+(result.fitting_share_bounds.lower==null?'—':
+            pct(result.fitting_share_bounds.lower)+' – '+pct(result.fitting_share_bounds.upper)),'note'),
+          el('p',result.ambiguous_order_objects+' objects have different activities at an identical timestamp. Event-ID ordering is deterministic, not verified chronology.','muted'),
+          el('p','Order-sensitive fitting bounds: '+(result.order_sensitive_fitting_share_bounds.lower==null?'—':
+            pct(result.order_sensitive_fitting_share_bounds.lower)+' – '+pct(result.order_sensitive_fitting_share_bounds.upper))+
+            '. All ambiguous replayed objects are treated as uncertain in these bounds; alternate orders were not replayed.','note'),
+          table(['Unknown reason','Objects'],Object.entries(result.unknown_reasons)),
+          variants,all,fitting,deviations,unknown);
+        exportSummary.disabled=false;notice.textContent='Review complete. Evidence pages require the same projected source and model.';
+      }catch(error){if(active(t))notice.textContent=error.message;}
+      finally{if(active(t))run.disabled=type.disabled=false;}
+    };
+    exportSummary.onclick=()=>{if(review)download('owg-object-lifecycle-review.json',
+      JSON.stringify({review,submitted_model:spec.model},null,2),'application/json');};
+    panel.append(el('summary','Exact lifecycle population and object evidence'),
+      el('p','Inspect the same bounded replay population, including registered objects with no visible events. Changes to the selected projected source or model invalidate evidence pages. This is projection-based replay, not full object-binding conformance.','muted'),
+      field('Object type',type),run,notice,exportSummary,summary,pages,trace);
+    return panel;
+  }
+
   function objectModelSection(){
     const box=el('div');box.id='owgObjectModel';
     box.append(el('h4','Object process model'),el('div','Discover one lifecycle model per object type and which object types each activity involves, then check every object and event of the log against it. Edit the arcs to state what you expect. This checks lifecycles and arcs separately; use object rules to check that objects move together. Results describe recorded links, not verified business relationships.','muted'));
     const discover=button('Discover object model','secondary');discover.id='owgObjectModelDiscover';
+    const discoveryTypes=select('owgObjectModelDiscoveryTypes',(state.objectTypes||[]).map(t=>[t.object_type,t.object_type.trim()===t.object_type?t.object_type:JSON.stringify(t.object_type)]));
+    discoveryTypes.multiple=true;discoveryTypes.size=4;discoveryTypes.selectedIndex=-1;
     const check=button('Check object model');check.id='owgObjectModelCheck';check.disabled=true;
+    const save=button('Download object model','secondary');save.id='owgObjectModelDownload';save.disabled=true;
+    const file=input('owgObjectModelFile','file');file.accept='.json,application/json';
+    const use=button('Load previewed model','secondary');use.id='owgObjectModelLoad';use.disabled=true;
+    const portability=el('div',null,'row');portability.style.alignItems='end';
+    portability.append(field('Object types for discovery (optional, up to 8)',discoveryTypes),discover,field('Preview object model JSON',file),use,save);
+    portability.append(el('div','Select up to eight types for the next discovery. With none selected, discovery uses the first eight retained types. Use Ctrl or Command to select multiple types.','muted'));
+    const importStatus=el('div',null,'muted');importStatus.setAttribute('role','status');
     const message=el('div',null,'muted');message.id='owgObjectModelStatus';message.setAttribute('role','status');
     const arcsOut=el('div');arcsOut.id='owgObjectModelArcs';
     const out=el('div');out.id='owgObjectModelResults';
@@ -2934,8 +5104,9 @@
     const eventList=el('div');eventList.id='owgObjectModelArcEvents';
     const objectList=el('div');objectList.id='owgObjectModelEventObjects';
     const lifecycle=el('div');lifecycle.id='owgObjectModelObjectEvents';
-    box.append(discover,arcsOut,check,message,out,eventList,objectList,lifecycle);
-    const generation=state.generation,logId=state.logId;let turn=0,model=null,selects=[];
+    box.append(portability,importStatus,arcsOut,check,message,out,eventList,objectList,lifecycle);
+    const generation=state.generation,logId=state.logId;
+    let turn=0,previewTurn=0,model=null,selects=[],candidate=null,busy=false;
     const current=t=>generation===state.generation&&box.isConnected&&t===turn;
     const base='/v1/event-logs/'+encodeURIComponent(logId);
     const path=p=>base+'/object-process-model/'+p;
@@ -2946,6 +5117,58 @@
     const clearLifecycle=()=>{++lifecycleTurn;lifecycle.replaceChildren();};
     const clearObjects=()=>{++objectTurn;objectList.replaceChildren();clearLifecycle();};
     const clearEvents=()=>{++eventTurn;eventList.replaceChildren();clearObjects();};
+    function clearCheck(){out.replaceChildren();issueList.replaceChildren();clearEvents();}
+    function syncModel(){
+      discover.disabled=discoveryTypes.disabled=busy;check.disabled=save.disabled=busy||!model;use.disabled=busy||!candidate;
+      selects.forEach(control=>{control.disabled=busy;});
+    }
+    const draft=()=>({...model,arcs:objectModelArcs(model.arcs,selects.map(s=>s.value))});
+    function drawDraft(next,measurements){
+      model=next;
+      const types=document.createElement('details');
+      types.append(el('summary','Lifecycle activities by object type'),table(['Object type','Activities'],model.types.map(t=>[
+        t.object_type,t.process_model.activities.filter(a=>a.kind===undefined||a.kind==='activity')
+          .map(a=>Object.hasOwn(t.activities,a.label)?t.activities[a.label]:a.label).join(', ')
+      ])));
+      selects=model.arcs.map((arc,i)=>{
+        const s=select('owgObjectModelArc'+i,ARC_CHOICES);s.value=arc.variable?'variable':'single';
+        s.setAttribute('aria-label',arc.activity+' involves '+arc.object_type);
+        s.onchange=()=>{++turn;clearCheck();message.textContent='Arc expectations updated.';};
+        return s;
+      });
+      arcsOut.replaceChildren(types,model.arcs.length?table(
+        ['Activity','Object type',...(measurements?['Objects per event (measured)']:[]),'Expected'],model.arcs.map((arc,i)=>{
+          const m=measurements?.find(x=>x.activity===arc.activity&&x.object_type===arc.object_type);
+          return [arc.activity,arc.object_type,...(measurements?[m?m.objects_per_event.min+'–'+m.objects_per_event.max+' in '+number(m.events_with_type)+' events':'—']:[]),selects[i]];
+        })):el('p','This model has no event–object arcs.','muted'));
+      syncModel();
+    }
+    file.onchange=async()=>{
+      const request=++previewTurn,selected=file.files[0];
+      const active=()=>generation===state.generation&&box.isConnected&&request===previewTurn;
+      candidate=null;importStatus.textContent='';syncModel();
+      if(!selected)return;
+      if(selected.size>OBJECT_MODEL_FILE_LIMIT){importStatus.textContent='Choose a model JSON file of at most 256 KiB.';return;}
+      importStatus.textContent='Checking model compatibility…';
+      try{
+        const result=await (await api(path('preview'),{method:'POST',headers:{'Content-Type':'application/json'},body:selected})).json();
+        if(!active())return;
+        candidate=result.model;
+        importStatus.textContent='Ready for '+result.log.name+' · '+candidate.types.map(t=>t.object_type).join(', ')+
+          ' · '+number(candidate.arcs.length)+' event–object arcs.';
+      }catch(error){if(active())importStatus.textContent=error.message;}
+      finally{if(active())syncModel();}
+    };
+    use.onclick=()=>{
+      ++turn;clearCheck();drawDraft(candidate);candidate=null;file.value='';syncModel();
+      importStatus.textContent='Loaded the reviewed definitions. Check the object model to run conformance.';
+      message.textContent='';
+    };
+    save.onclick=()=>{
+      const value=draft(),formatted=JSON.stringify(value,null,2);
+      const text=new TextEncoder().encode(formatted).length<=OBJECT_MODEL_FILE_LIMIT?formatted:JSON.stringify(value);
+      download('owg-object-process-model.json',text,'application/json');
+    };
     function pageReview(panel,titleText,url,spec,valid,render,reset){
       const heading=el('h4',titleText);heading.tabIndex=-1;
       const status=el('div');status.setAttribute('role','status');
@@ -3038,33 +5261,32 @@
       render();
     }
     discover.onclick=async()=>{
-      const t=++turn;discover.disabled=check.disabled=true;out.replaceChildren();issueList.replaceChildren();clearEvents();message.textContent='Discovering…';
+      const chosen=[...discoveryTypes.selectedOptions].map(option=>option.value);
+      if(chosen.length>8){message.textContent='Choose at most eight object types for discovery.';return;}
+      const t=++turn;busy=true;syncModel();clearCheck();message.textContent='Discovering…';
       try{
-        const r=await (await api(path('discovery'),{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json();
+        const r=await (await api(path('discovery'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(chosen.length?{object_types:chosen}:{})})).json();
         if(!current(t))return;
-        model=r.model;selects=model.arcs.map((a,i)=>{const s=select('owgObjectModelArc'+i,ARC_CHOICES);s.value=a.variable?'variable':'single';s.setAttribute('aria-label',a.activity+' involves '+a.object_type);return s;});
+        drawDraft(r.model,r.arc_measurements);
         const skipped=r.types_not_discovered.map(x=>x.object_type+': '+x.reason);
-        message.textContent='Discovered '+model.types.length+' object type models with '+model.arcs.length+' arcs.'+(skipped.length?' Not discovered: '+skipped.join('; '):'');
-        arcsOut.replaceChildren(table(['Activity','Object type','Objects per event (measured)','Expected'],model.arcs.map((a,i)=>{
-          const m=r.arc_measurements.find(x=>x.activity===a.activity&&x.object_type===a.object_type);
-          return [a.activity,a.object_type,m?m.objects_per_event.min+'–'+m.objects_per_event.max+' in '+Number(m.events_with_type).toLocaleString()+' events':'—',selects[i]];})));
-        check.disabled=false;
+        const omitted=r.types_omitted_over_limit||[];
+        message.textContent='Discovered '+model.types.length+' object type models with '+model.arcs.length+' arcs.'+(skipped.length?' Not discovered: '+skipped.join('; '):'')+(omitted.length?' '+number(omitted.length)+' other retained object types were omitted by the discovery limit; select types to discover them.':'');
       }catch(error){if(current(t))message.textContent=error.message;}
-      finally{if(current(t))discover.disabled=false;}
+      finally{if(current(t)){busy=false;syncModel();}}
     };
     check.onclick=async()=>{
-      const t=++turn;check.disabled=true;out.replaceChildren(el('div','Checking…','muted'));issueList.replaceChildren();clearEvents();
+      const t=++turn;busy=true;syncModel();clearCheck();out.append(el('div','Checking…','muted'));
       try{
-        const spec={model:{...model,arcs:objectModelArcs(model.arcs,selects.map(s=>s.value))}};
+        const spec={model:draft()};
         const r=await post(path('conformance'),spec);
         if(!current(t))return;
         const v=objectModelText(r);
         out.replaceChildren(el('div',v.summary,'note'),table(['Object type','Objects','Fitting','Token fitness','Unknown','Missing tokens at'],v.lifecycles),
           ...(v.issues.length?[]:[el('div','Every checked event matches its arcs.','muted')]),
-          el('div',r.interpretation,'muted'),issueList);
+          el('div',r.interpretation,'muted'),objectLifecycleReviewPanel(spec,spec.model.types,post,path('conformance/lifecycle-review'),()=>current(t)),issueList);
         showIssues(t,spec,r.arcs.issues_by_arc);
       }catch(error){if(current(t))out.replaceChildren(el('div',error.message,'muted'));}
-      finally{if(current(t))check.disabled=false;}
+      finally{if(current(t)){busy=false;syncModel();}}
     };
     return box;
   }
@@ -3101,35 +5323,62 @@
     const pctInput=select('owgStuckPercentile',[['0.9','Longer than 90% of past waits'],['0.95','Longer than 95%'],['0.75','Longer than 75%']]);
     const run=button('Find stuck cases','secondary');run.id='owgStuckRun';
     const out=el('div');out.id='owgStuckResults';out.setAttribute('role','status');
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Activities that end a case (comma-separated or JSON array)',ends),field('Stuck when idle',pctInput),run);
+    const csvRun=button('Download all stuck cases (CSV)','secondary');csvRun.id='owgStuckCsv';
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Activities that end a case (comma-separated or JSON array)',ends),field('Stuck when idle',pctInput),run,csvRun);
     box.append(row,out);
     const generation=state.generation;
+    let revision=0;
+    const invalidate=()=>{revision++;run.disabled=false;out.replaceChildren();};
+    ends.addEventListener('input',invalidate);
+    pctInput.addEventListener('change',invalidate);
+    const stuckSpec=()=>{
+      const raw=ends.value.trim();
+      const endActivities=/^\[\s*(?:"|\])/.test(raw)?JSON.parse(raw):raw.split(',').map(x=>x.trim()).filter(Boolean);
+      const spec={end_activities:endActivities,percentile:Number(pctInput.value),cohort:globalCohort()};
+      if(state.caseType)spec.case_type=state.caseType;
+      return spec;
+    };
+    // The whole worklist, not only the rows shown, for a spreadsheet or a follow-up queue.
+    csvRun.onclick=async()=>{
+      const logId=state.logId;
+      try{
+        csvRun.disabled=true;
+        const response=await api('/v1/event-logs/'+encodeURIComponent(logId)+'/stuck-cases.csv',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(stuckSpec())});
+        download(logId+'-stuck-cases.csv',await response.text(),'text/csv');
+        out.replaceChildren(el('div','Downloaded every stuck case ('+(response.headers.get('X-OWG-Stuck-Cases')||'').replace(/; /g,', ').replace(/_/g,' ')+'), most overdue first.','muted'));
+      }catch(error){out.replaceChildren(el('div',error.message,'muted'));}
+      finally{csvRun.disabled=false;}
+    };
     run.onclick=async()=>{
+      const ticket=++revision,logId=state.logId,caseType=state.caseType;
+      const current=()=>box.isConnected&&generation===state.generation&&ticket===revision&&
+        logId===state.logId&&caseType===state.caseType;
+      out.replaceChildren();
       run.disabled=true;
       try{
         const raw=ends.value.trim();
         const endActivities=/^\[\s*(?:"|\])/.test(raw)?JSON.parse(raw):raw.split(',').map(x=>x.trim()).filter(Boolean);
         const spec={end_activities:endActivities,percentile:Number(pctInput.value),cohort:globalCohort()};
-        if(state.caseType)spec.case_type=state.caseType;
-        const r=await (await api('/v1/event-logs/'+encodeURIComponent(state.logId)+'/stuck-cases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
-        if(generation!==state.generation)return;
+        if(caseType)spec.case_type=caseType;
+        const r=await (await api('/v1/event-logs/'+encodeURIComponent(logId)+'/stuck-cases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
+        if(!current())return;
         const parts=[el('div',Number(r.stuck_cases).toLocaleString()+' of '+Number(r.judged_open_cases).toLocaleString()+' judged open cases look stuck'+(r.not_judged_open_cases?'; '+Number(r.not_judged_open_cases).toLocaleString()+' open cases sit at activities with too little history to judge':'')+'.')];
         if(r.cases.length)parts.push(table(['Case','Latest activity','Idle for','Usually waits','Stuck after','Events so far','Evidence'],r.cases.map(c=>{
           const open=button('Open case','secondary');open.setAttribute('aria-label','Open case '+c.case_id);
-          open.onclick=()=>inspection.open(c.case_id);
+          open.onclick=()=>{if(current())inspection.open(c.case_id,caseType);};
           return [c.case_id,c.latest_activity,duration(c.idle_seconds),duration(c.usual_wait_seconds),duration(c.threshold_seconds),c.events_so_far,open];
         })));
         if(r.cases_truncated)parts.push(el('div','Showing '+r.cases.length+' of '+Number(r.stuck_cases).toLocaleString()+' stuck cases.','muted'));
         const acts=r.by_activity.filter(a=>a.stuck_cases);
         if(acts.length)parts.push(el('h4','Where they wait'),table(['Latest activity','Open cases','Stuck'],acts.map(a=>[a.activity,a.open_cases,a.stuck_cases])));
         parts.push(el('div',r.interpretation,'muted'));out.replaceChildren(...parts);
-      }catch(error){out.replaceChildren(el('div',error.message,'muted'));}
-      finally{run.disabled=false;}
+      }catch(error){if(current())out.replaceChildren(el('div',error.message,'muted'));}
+      finally{if(current())run.disabled=false;}
     };
     return box;
   }
 
-  function impactSection(activityNames){
+  function impactSection(activityNames,inspection){
     const box=section('Intervention impact');box.id='owgImpact';
     box.appendChild(el('div','Compare cases that started before and after a change went live, such as an automation or a new rule. Optionally compare with cases the change did not apply to. Results show what changed between the periods, not proof that the change caused it.','muted'));
     const date=input('owgImpactDate','date'),metric=select('owgImpactMetric',[['cycle_time','Cycle time'],['rework','Rework (an activity repeated)'],['sla_breach','SLA breaches'],['activity_count','Count of one activity']]);
@@ -3144,6 +5393,19 @@
     const sync=()=>{show(f.sla,metric.value==='sla_breach');show(f.activity,metric.value==='activity_count');};metric.onchange=sync;sync();
     const row=el('div',null,'row');row.style.alignItems='end';
     row.append(field('Change went live (UTC)',date),field('Measure',metric),...Object.values(f),field('Days on each side',windowDays),field('Leave out the last … days',recent),field('Change applies to',treatedActivity),field('…or to resource',treatedResource),run);
+    const profileOn=input('owgImpactProfileOn','checkbox');
+    const binDays=input('owgImpactBinDays','number'),beforeBins=input('owgImpactBeforeBins','number'),afterBins=input('owgImpactAfterBins','number');
+    const refBin=input('owgImpactReferenceBin','number'),minCases=input('owgImpactProfileMinCases','number');
+    for(const [c,min,max,value] of [[binDays,1,90,7],[beforeBins,1,12,4],[afterBins,1,12,4],[refBin,-12,-1,-1],[minCases,1,10000,10]]){
+      c.min=String(min);c.max=String(max);c.step='1';c.value=String(value);}
+    const profileFields=el('div',null,'row');
+    profileFields.append(field('Days per bin',binDays),field('Baseline bins',beforeBins),field('Follow-up bins',afterBins),
+      field('Baseline reference bin',refBin),field('Minimum cases per bin',minCases));
+    profileFields.hidden=true;
+    const profilePanel=el('div');profilePanel.append(field('Include time-resolved impact profile',profileOn),profileFields,
+      el('p','Equal-width case-start bins around the intervention; no bin-specific confidence intervals or causal inference.','muted'));
+    profileOn.onchange=()=>{profileFields.hidden=!profileOn.checked;};
+    const profileOut=el('div');
     const out=el('div');out.id='owgImpactResults';out.setAttribute('role','status');
     // Change markers: pick a saved date, or save this one with a label, so the change is recorded once.
     const markerPick=select('owgImpactMarker',[['','Pick a saved change']]);
@@ -3153,7 +5415,20 @@
     const markerStatus=el('div',null,'muted');markerStatus.id='owgImpactMarkerStatus';markerStatus.setAttribute('role','status');
     const markerRow=el('div',null,'row');markerRow.style.alignItems='end';
     markerRow.append(field('Saved changes',markerPick),markerRemove,field('Label for this date',markerLabel),markerSave);
-    box.append(markerRow,markerStatus,row,out);
+    const evidence=el('div');evidence.id='owgImpactCaseReview';
+    let lastReport=null;
+    const exports=exportButtons('owgImpactReport',()=>lastReport,packet=>[
+      ['group','period','cases','mean','median','unit'],
+      ...Object.entries(packet.report.groups).flatMap(([group,values])=>
+        ['baseline','follow_up'].map(period=>[
+          group,period,values[period].cases,values[period].mean,values[period].median,packet.report.unit
+        ])),
+      ...(packet.report.time_profile?[
+        [],['relative_bin','from_utc','before_utc','group','cases','mean','median','change_from_reference_mean','treated_minus_control_mean','control_adjusted_change_from_reference','profile_sha256'],
+        ...packet.report.time_profile.bins.flatMap(b=>Object.entries(b.groups).map(([g,s])=>[b.relative_bin,b.from_utc,b.before_utc,g,s.cases,s.mean,s.median,s.change_from_reference_mean,b.treated_minus_control_mean,b.control_adjusted_change_from_reference,packet.report.time_profile.profile_sha256]))
+      ]:[])
+    ]);
+    box.append(markerRow,markerStatus,row,profilePanel,out,profileOut,evidence,exports.node);
     const markersBase='/v1/event-logs/'+encodeURIComponent(state.logId)+'/change-markers';let markerList=[];
     const showMarkers=r=>{markerList=r.markers;
       setOptions(markerPick,[['',r.markers.length?'Pick a saved change':'No saved changes yet'],...r.markers.map(m=>[m.marker_id,m.marked_at.slice(0,10)+' — '+m.label+(m.within_log?'':' (outside this log)')])]);
@@ -3174,16 +5449,95 @@
     const markersGeneration=state.generation;
     getJSON(markersBase).then(r=>{if(markersGeneration===state.generation)showMarkers(r);}).catch(error=>{markerStatus.textContent=error.message;});
     const generation=state.generation,logId=state.logId;let turn=0;
+    const invalidate=()=>{turn++;lastReport=null;exports.enable(false);run.disabled=false;out.replaceChildren();profileOut.replaceChildren();evidence.replaceChildren();};
+    for(const control of [date,metric,sla,activity,windowDays,recent,treatedActivity,treatedResource,profileOn,binDays,beforeBins,afterBins,refBin,minCases]){
+      control.addEventListener('input',invalidate);control.addEventListener('change',invalidate);
+    }
+    markerPick.addEventListener('change',invalidate);
+    function showTimeProfile(profile,spec,t,unit){
+      const metricValue=v=>v==null?'—':unit==='seconds'?(v<0?'−':'')+duration(Math.abs(v)):Number(v).toLocaleString(undefined,{maximumFractionDigits:4});
+      function reviewBin(bin,group){
+        const panel=el('div'),status=el('p','Loading reviewed cases…','muted'),list=el('div'),next=button('Next bin case page','secondary');
+        panel.append(el('h4',group+' · relative bin '+bin.relative_bin),status,list,next);evidence.replaceChildren(panel);
+        let cursor=null;
+        async function load(after){
+          next.disabled=true;
+          try{
+            const data=await (await api('/v1/event-logs/'+encodeURIComponent(logId)+'/impact/cases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({analysis:spec,group,period:bin.period,relative_bin:bin.relative_bin,expected_profile_sha256:profile.profile_sha256,after})})).json();
+            if(t!==turn||generation!==state.generation||!panel.isConnected)return;
+            if(data.profile_sha256!==profile.profile_sha256)throw Error('Profile changed; rerun impact analysis.');
+            cursor=data.next_after;status.textContent=data.selected_cases+' matching cases.';
+            list.replaceChildren(table(['Case','Started','Ended','Value'],data.cases.map(c=>{
+              const open=button(c.case_id,'secondary');open.onclick=()=>inspection.open(c.case_id);
+              return [open,c.started_at,c.ended_at,metricValue(c.value)];
+            })));next.disabled=cursor===null;
+          }catch(error){if(t===turn&&panel.isConnected){list.replaceChildren();status.textContent=error.message;}}
+        }
+        next.onclick=()=>load(cursor);load(null);
+      }
+      const names=Object.keys(profile.reference_group_cells);
+      const rows=profile.bins.flatMap(bin=>names.map(g=>{
+        const s=bin.groups[g],open=button(String(s.cases),'secondary');
+        open.disabled=!s.cases;open.setAttribute('aria-label','Review '+g+' bin '+bin.relative_bin+' cases');open.onclick=()=>reviewBin(bin,g);
+        return [bin.relative_bin+(bin.reference_bin?' (reference)':''),bin.from_utc,bin.before_utc,g,open,
+          metricValue(s.mean),metricValue(s.median),metricValue(s.change_from_reference_mean),
+          bin.inside_visible_event_span?'Inside visible span':'Boundary / outside span',
+          bin.recent_follow_up_exclusion_overlaps_bin?'Recent exclusion overlaps':'—',
+          s.baseline_spanning_intervention_cases_before_exclusion,s.minimum_support_met?'Supported':'Below minimum'];
+      }));
+      profileOut.replaceChildren(el('h4','Time-resolved intervention profile'),
+        el('p',profile.population.all_projected_cases+' projected cases · '+profile.population.selected_group_cases+' in selected groups · '+profile.population.outside_selected_groups+' outside selected groups · '+profile.population.included_profile_cases+' included in profile.','muted'),
+        el('p','Reference bin '+profile.reference_bin+' · minimum '+profile.minimum_cases_per_cell+' cases per cell · '+unit,'muted'),
+        table(['Relative bin','From UTC','Before UTC','Group','Cases','Mean','Median','Change vs reference','Visible span','Recent exclusion','Spanning before exclusion','Support'],rows),
+        ...(names.includes('control')?[table(['Relative bin','Treated minus control','Gap change vs reference'],profile.bins.map(b=>[b.relative_bin,metricValue(b.treated_minus_control_mean),metricValue(b.control_adjusted_change_from_reference)]))]:[]),
+        table(['Group','Selected','Included','Outside profile','Outside main window','Recent','Spanning excluded'],
+          Object.entries(profile.accounting).map(([g,a])=>[g,a.selected_group_cases,a.included_cases,a.excluded.outside_profile,a.excluded.outside_window,a.excluded.recent_possibly_running,a.excluded.spanning_intervention])),
+        ...profile.interpretation.map(x=>el('p',x,'muted')));
+    }
     run.onclick=async()=>{
       const t=++turn;
+      lastReport=null;exports.enable(false);evidence.replaceChildren();profileOut.replaceChildren();
       let spec;try{spec=impactSpec({date:date.value,metric:metric.value,slaHours:sla.value,activity:activity.value,window:windowDays.value,recent:recent.value,treatedActivity:treatedActivity.value,treatedResource:treatedResource.value.trim()});}
       catch(error){out.replaceChildren(el('div',error.message,'muted'));return;}
+      if(state.caseType)spec.case_type=state.caseType;
+      if(profileOn.checked)spec.time_profile={bin_days:Number(binDays.value),baseline_bins:Number(beforeBins.value),follow_up_bins:Number(afterBins.value),reference_bin:Number(refBin.value),minimum_cases:Number(minCases.value)};
       run.disabled=true;out.replaceChildren(el('div','Measuring…','muted'));
       try{
         const r=await (await api('/v1/event-logs/'+encodeURIComponent(logId)+'/impact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
         if(generation!==state.generation||!box.isConnected||t!==turn)return;
+        lastReport={format:'openworkgraph.intervention-impact-report.v1',settings:spec,report:r};
+        exports.enable(true);
         const v=impactRows(r);
-        out.replaceChildren(el('div',r.reading,'note'),table(['Cases','Before','Mean before','After','Mean after'],v.rows),el('div',v.change,'muted'),
+        if(r.time_profile)showTimeProfile(r.time_profile,spec,t,r.unit);
+        const rows=Object.entries(r.groups).map(([group,values],index)=>{
+          const open=(period,count)=>{
+            if(!count)return '0';
+            const b=button(Number(count).toLocaleString(),'secondary');
+            b.setAttribute('aria-label','Review '+group+' '+period+' cases');
+            b.onclick=()=>{
+              const panel=el('div'),heading=el('h4',group+' · '+period),message=el('div'),list=el('div');
+              const next=button('Next case page','secondary');let cursor=null;
+              panel.append(heading,message,list,next);evidence.replaceChildren(panel);
+              async function load(after){
+                next.disabled=true;message.textContent='Loading cases…';
+                try{
+                  const data=await (await api('/v1/event-logs/'+encodeURIComponent(logId)+'/impact/cases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({analysis:spec,group,period,after})})).json();
+                  if(t!==turn||!panel.isConnected)return;
+                  cursor=data.next_after;message.textContent=Number(data.selected_cases).toLocaleString()+' matching cases.';
+                  list.replaceChildren(table(['Case','Started','Ended','Value'],data.cases.map(c=>{
+                    const link=button(c.case_id,'secondary');link.setAttribute('aria-label','Open case '+c.case_id);link.onclick=()=>inspection.open(c.case_id);
+                    return [link,c.started_at,c.ended_at,c.value];
+                  })));
+                  next.disabled=cursor===null;
+                }catch(error){if(t===turn&&panel.isConnected)message.textContent=error.message;}
+              }
+              next.onclick=()=>load(cursor);load(null);
+            };
+            return b;
+          };
+          return [v.rows[index][0],open('baseline',values.baseline.cases),v.rows[index][2],open('follow_up',values.follow_up.cases),v.rows[index][4]];
+        });
+        out.replaceChildren(el('div',r.reading,'note'),table(['Cases','Before','Mean before','After','Mean after'],rows),el('div',v.change,'muted'),
           ...(v.control?[el('div',v.control,'muted')]:[]),el('div',v.placebo,'muted'),el('div',r.interpretation,'muted'));
       }catch(error){if(t===turn)out.replaceChildren(el('div',error.message,'muted'));}
       finally{if(t===turn)run.disabled=false;}
@@ -3213,6 +5567,568 @@
       notApplicable:r.not_applicable.map(n=>n.section.replace(/_/g,' ')+' '+(n.index+1)+' (needs '+n.unmapped_role.replace(/_/g,' ')+')')};
   }
 
+  function domainPackBenchmarkPanel(valid,logId){
+    const panel=document.createElement('details');panel.id='owgDomainBenchmark';
+    const other=select('owgDomainBenchmarkOther',[['','Choose comparison log'],...state.logs.filter(l=>l.log_id!==logId).map(l=>[l.log_id,l.name])]);
+    const pack=select('owgDomainBenchmarkPack',[['','Load installed packs first']]);
+    const load=button('Load installed packs','secondary'),preview=button('Review comparison basis','secondary'),run=button('Compare reviewed installations');
+    load.id='owgDomainBenchmarkLoad';preview.id='owgDomainBenchmarkPreview';run.id='owgDomainBenchmarkRun';
+    const status=el('p',null,'muted');status.setAttribute('role','status');
+    const basis=el('div'),out=el('div');let revision=0,pin=null,report=null;
+    const active=t=>valid()&&panel.isConnected&&t===revision;
+    const pctOr=x=>x==null?'—':pct(x);
+    const num=x=>x==null?'—':Number(x).toLocaleString(undefined,{maximumFractionDigits:2});
+    const delta=x=>x==null?'—':(x>0?'+':'')+num(x);
+    const pp=x=>x==null?'—':(x>0?'+':'')+num(100*x)+' pp';
+    const endpoint=suffix=>'/v1/event-logs/'+encodeURIComponent(logId)+'/domain-packs/'+encodeURIComponent(pack.value)+'/benchmark'+suffix;
+    const post=async(suffix,body)=>(await api(endpoint(suffix),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+    const label=r=>{
+      const d=r.canonical_definition;const x=d.rule||d;
+      return d.metric?d.metric.name:[x.template,x.a||x.activity||x.object_type,x.b||x.related_type].filter(Boolean).join(' · ');
+    };
+    const downloads=exportButtons('owg-domain-benchmark',()=>report,r=>[
+      ['Section','Definition','Comparable','Baseline cases/units','Comparison cases/units','Baseline median/rate','Comparison median/rate','Difference','Baseline unknown','Comparison unknown','Reason','Report digest'],
+      ...[['metric',r.metrics],['case rule',r.case_rules],['object rule',r.object_rules]].flatMap(([kind,rows])=>rows.map(row=>{
+        const a=row.baseline,b=row.comparison,c=row.changes;
+        return [kind,label(row),row.comparable,a?.cases??a?.units,b?.cases??b?.units,
+          kind==='metric'?a?.median:a?.violation_rate,kind==='metric'?b?.median:b?.violation_rate,
+          kind==='metric'?c?.median:c?.violation_rate_change,a?.unknown_cases,b?.unknown_cases,row.not_comparable_reason,r.report_sha256];
+      }))]);
+    function clear(){++revision;pin=null;report=null;basis.replaceChildren();out.replaceChildren();run.disabled=true;downloads.enable(false);preview.disabled=!other.value||!pack.value;}
+    other.onchange=pack.onchange=()=>{clear();status.textContent='Selection changed; review both installations.';};
+    load.onclick=async()=>{
+      clear();const t=revision;load.disabled=true;status.textContent='Loading baseline installations…';
+      try{
+        const result=await getJSON('/v1/event-logs/'+encodeURIComponent(logId)+'/domain-packs');
+        if(!active(t))return;
+        setOptions(pack,[['','Choose installed pack'],...result.installs.map(i=>[i.pack_id,i.pack_id+' · '+i.version])]);
+        status.textContent=result.installs.length?'Select a pack and another retained log.':'Install a domain pack on this log first.';
+        preview.disabled=!other.value||!pack.value;
+      }catch(error){if(active(t))status.textContent=error.message;}
+      finally{if(valid()&&panel.isConnected)load.disabled=false;}
+    };
+    preview.onclick=async()=>{
+      clear();const t=revision;preview.disabled=true;status.textContent='Checking exact versions, settings and sources…';
+      try{
+        const r=await post('/preview',{other_log_id:other.value});if(!active(t))return;
+        pin=r;
+        const names=[r.baseline,r.comparison];
+        basis.replaceChildren(table(['Log','Pack version','Events','First event','Last event'],names.map(x=>[x.name,x.version,x.events,x.first_event_at||'—',x.last_event_at||'—'])),
+          table(['Parameter','Baseline','Comparison'],Array.from(new Set([...Object.keys(r.baseline.parameters),...Object.keys(r.comparison.parameters)]))
+            .map(k=>[k,r.baseline.parameters[k]??'—',r.comparison.parameters[k]??'—'])),
+          table(['Role','Baseline source label','Comparison source label'],r.role_alignment.map(x=>[x.role,x.baseline_label??'Unmapped',x.comparison_label??'Unmapped'])),
+          el('p',r.ready_to_compare?'Versions and parameters match. Confirm that role meanings and case populations are appropriate for comparison.':
+            'Cannot compare: '+r.blockers.join(', ')+'. Reconfigure the installations explicitly before trying again.','note'));
+        run.disabled=!r.ready_to_compare;status.textContent='Reviewed source and installation fingerprints captured.';
+      }catch(error){if(active(t))status.textContent=error.message;}
+      finally{if(active(t))preview.disabled=false;}
+    };
+    run.onclick=async()=>{
+      const t=revision,p=pin;if(!p||!p.ready_to_compare)return;
+      run.disabled=true;report=null;downloads.enable(false);out.replaceChildren();status.textContent='Running both installed reports…';
+      try{
+        const r=await post('',{other_log_id:other.value,expected_preflight_sha256:p.preflight_sha256});if(!active(t))return;
+        report=r;
+        const coverage=m=>m?num(m.coverage.cases_with_value)+' / '+num(m.cases):'—';
+        const counts=m=>m?num(m.violating_cases)+' / '+num(m.decided_cases)+'; unknown '+num(m.unknown_cases):'—';
+        const objectCounts=m=>m?.complete?num(m.violating)+' / '+num(m.activated):'Unknown or unavailable';
+        const reason=x=>x.not_comparable_reason||'—';
+        const notes=el('ul');r.assumptions.forEach(a=>notes.append(el('li',a)));
+        out.replaceChildren(el('h4','Role-aligned metrics'),
+          table(['Definition','Unit','Baseline median','Comparison median','Median change','Baseline coverage','Comparison coverage','Status'],
+            r.metrics.map(x=>[label(x),x.baseline?.unit||x.comparison?.unit||'—',num(x.baseline?.median),num(x.comparison?.median),
+              delta(x.changes?.median),coverage(x.baseline),coverage(x.comparison),reason(x)])),
+          el('h4','Case rule results'),
+          table(['Rule','Baseline violations / decided','Comparison violations / decided','Baseline rate','Comparison rate','Rate change','Change bounds over activated cases','Status'],
+            r.case_rules.map(x=>[label(x),counts(x.baseline),counts(x.comparison),pctOr(x.baseline?.violation_rate),pctOr(x.comparison?.violation_rate),
+              pp(x.changes?.violation_rate_change),x.changes?.activated_violation_share_change_bounds?
+                pp(x.changes.activated_violation_share_change_bounds.lower)+' – '+pp(x.changes.activated_violation_share_change_bounds.upper):'—',reason(x)])),
+          el('h4','Object rule results'),
+          table(['Rule','Baseline violations / activated','Comparison violations / activated','Rate change','Status'],
+            r.object_rules.map(x=>[label(x),objectCounts(x.baseline),objectCounts(x.comparison),pp(x.changes?.violation_rate_change),reason(x)])),
+          el('h4','Reference object-model coverage'),
+          table(['Log','Role','Objects','Replayed','Fitting','Unknown'],
+            [['Baseline',r.object_models.baseline],['Comparison',r.object_models.comparison]].flatMap(([name,model])=>
+              (model?.types||[]).map(x=>[name,x.role,x.objects,x.replayed_objects,x.fitting_objects,x.unknown_objects]))),notes);
+        downloads.enable(true);status.textContent='Comparison complete. Changes are descriptive, not causal.';
+      }catch(error){if(active(t)){pin=null;status.textContent=error.message+' Review the comparison again.';}}
+      finally{if(active(t))run.disabled=!pin;}
+    };
+    preview.disabled=run.disabled=true;
+    panel.append(el('summary','Benchmark an installed pack across retained logs'),
+      el('p','Compare the same version and parameters across two explicit source mappings. Reports may have different case populations and coverage; no company ranking or causal claim is made.','muted'),
+      load,field('Installed baseline pack',pack),field('Comparison log',other),preview,status,basis,run,downloads.node,out);
+    return panel;
+  }
+
+  function domainPackPopulationLine(p){
+    return el('p',p.case_type+': '+p.projected_cases+' of '+p.retained_objects+
+      ' retained objects have linked events and are evaluated; '+p.objects_without_linked_events+
+      ' without linked events are excluded, not counted as passes. Source completeness is not verified.','muted');
+  }
+
+  function domainPackDeadlinePanel(current,logId){
+    const panel=el('details');panel.id='owgDomainPackDeadlineSensitivity';
+    const load=button('Load installed packs','secondary');
+    const pack=select('owgDeadlinePack',[]),parameter=select('owgDeadlineParameter',[]);
+    const alternatives=input('owgDeadlineAlternatives','text','7, 14, 30');alternatives.maxLength=160;
+    const run=button('Review alternative deadlines','secondary'),status=el('div',null,'muted');
+    const out=el('div'),evidenceOut=el('div');status.setAttribute('role','status');
+    run.disabled=true;
+    let catalog=[],installs=[],turn=0,snapshot=null;
+    const live=t=>current()&&panel.isConnected&&t===turn;
+    const invalidate=()=>{turn++;snapshot=null;out.replaceChildren();evidenceOut.replaceChildren();};
+    const endpoint=()=>'/v1/event-logs/'+encodeURIComponent(logId)+'/domain-packs/'+encodeURIComponent(pack.value)+'/deadline-sensitivity';
+    const post=async body=>(await api(endpoint(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+    const updateParams=()=>{
+      invalidate();
+      const p=catalog.find(x=>x.pack_id===pack.value),saved=installs.find(x=>x.pack_id===pack.value);
+      const params=p?.parameters||[];
+      setOptions(parameter,params.map(x=>[x.name,x.label+' (installed '+saved.parameters[x.name]+')']));
+      alternatives.value='';run.disabled=!params.length;
+      status.textContent=params.length?'Enter one to eight distinct alternatives in the parameter’s declared unit.':'No installed deadline parameters available.';
+    };
+    load.onclick=async()=>{
+      invalidate();const t=turn;load.disabled=true;run.disabled=true;
+      try{
+        const base='/v1/event-logs/'+encodeURIComponent(logId)+'/domain-packs';
+        const [c,i]=await Promise.all([getJSON('/v1/event-log-domain-packs'),getJSON(base)]);
+        if(!live(t))return;
+        installs=i.installs;catalog=c.packs.filter(p=>installs.some(x=>x.pack_id===p.pack_id&&x.version===p.latest_version));
+        setOptions(pack,catalog.map(x=>[x.pack_id,x.title]));updateParams();
+        if(!catalog.length)status.textContent='Install a current-version pack before reviewing deadlines.';
+      }catch(error){if(live(t))status.textContent=error.message;}
+      finally{if(panel.isConnected)load.disabled=false;}
+    };
+    pack.onchange=updateParams;
+    parameter.onchange=()=>{invalidate();status.textContent='Parameter changed. Review new alternatives.';};
+    alternatives.oninput=()=>{invalidate();status.textContent='Alternatives changed. Run a fresh review.';};
+    run.onclick=async()=>{
+      invalidate();const t=turn;run.disabled=true;
+      try{
+        const parts=alternatives.value.split(',').map(x=>x.trim());
+        if(parts.length>8||parts.some(x=>!x||!Number.isFinite(Number(x))))throw new Error('Enter one to eight comma-separated numeric values.');
+        const request={parameter:parameter.value,values:parts.map(Number)};
+        status.textContent='Reviewing complete retained case populations…';
+        const result=await post(request);
+        if(!live(t))return;
+        if(!/^[a-f0-9]{64}$/.test(result.basis_sha256||'')||result.basis.pack_id!==pack.value||result.basis.parameter!==parameter.value)throw new Error('Unexpected deadline review.');
+        snapshot={request,result};
+        const basis=result.basis;
+        const rows=result.rules.flatMap(r=>[
+          [r.rule_index+1,r.case_type,'Installed '+basis.baseline_value,r.baseline.activated_cases,r.baseline.missing_response_cases,r.baseline.late_complete_response_cases,r.baseline.violating_cases,0,0],
+          ...r.alternatives.map(a=>[r.rule_index+1,r.case_type,a.value,a.activated_cases,a.missing_response_cases,a.late_complete_response_cases,a.violating_cases,a.newly_satisfied_cases,a.newly_violating_cases])]);
+        const evidenceRule=select('owgDeadlineEvidenceRule',result.rules.map(r=>[String(r.rule_index),(r.rule_index+1)+': '+r.rule.a+' → '+r.rule.b+' ('+r.case_type+')']));
+        const evidenceValue=select('owgDeadlineEvidenceValue',basis.alternatives.map(a=>[String(a.value),String(a.value)]));
+        const evidenceState=select('owgDeadlineEvidenceState',[
+          ['newly_satisfied','Newly satisfied'],['newly_violating','Newly violating'],
+          ['missing_response','Missing later response'],['late_complete','Late with all responses recorded']]);
+        const evidence=button('Inspect cases','secondary'),more=button('Next cases','secondary');more.hidden=true;
+        const save=button('Download sensitivity JSON','secondary');
+        save.onclick=()=>{if(live(t)&&snapshot)download('owg-domain-pack-deadline-sensitivity.json',JSON.stringify(result,null,2),'application/json');};
+        let evidenceTurn=0,cursor=null;
+        const clearEvidence=()=>{evidenceTurn++;cursor=null;more.hidden=true;evidence.disabled=false;evidenceOut.replaceChildren();};
+        evidenceRule.onchange=evidenceValue.onchange=evidenceState.onchange=clearEvidence;
+        const page=async after=>{
+          const et=++evidenceTurn;evidence.disabled=true;more.hidden=true;
+          evidenceOut.replaceChildren(el('p','Loading exact case evidence…','muted'));
+          try{
+            const r=await post({...request,expected_basis_sha256:result.basis_sha256,evidence:{
+              rule_index:Number(evidenceRule.value),value:Number(evidenceValue.value),state:evidenceState.value,after,limit:50}});
+            if(!live(t)||et!==evidenceTurn)return;
+            if(r.basis_sha256!==result.basis_sha256)throw new Error('Review basis changed.');
+            cursor=r.next_after;more.hidden=!cursor;
+            evidenceOut.replaceChildren(el('p',r.total+' matching cases; '+r.cases.length+' on this page.'),
+              table(['Case','Trigger occurrences','Missing responses','Worst observed gap (seconds)'],r.cases.map(c=>[c.case_id,c.trigger_occurrences,c.unanswered_occurrences,c.worst_observed_response_seconds??'—'])));
+          }catch(error){if(live(t)&&et===evidenceTurn)evidenceOut.textContent=error.message;}
+          finally{if(live(t)&&et===evidenceTurn)evidence.disabled=false;}
+        };
+        evidence.onclick=()=>page(null);more.onclick=()=>page(cursor);
+        out.replaceChildren(el('h4','Deadline sensitivity ('+basis.parameter_unit+')'),
+          ...Object.values(basis.case_populations).map(domainPackPopulationLine),
+          el('p','Fixed source digest: '+basis.source_sha256,'muted'),
+          table(['Rule','Object type','Deadline','Activated','Missing response','Late complete','Violating','Newly satisfied','Newly violating'],rows),
+          ...result.rules.map(r=>el('p','Rule '+(r.rule_index+1)+': every '+r.rule.a+' followed by '+r.rule.b+' within the selected deadline.','muted')),
+          ...(basis.omitted_rules.length?[el('p','Unmapped affected rules: '+basis.omitted_rules.map(r=>(r.rule_index+1)+' needs '+r.unmapped_role).join(', '),'muted')]:[]),
+          el('h4','Observed deadline feasibility'),
+          el('p','Minimum whole-second thresholds per rule, within the declared parameter range. Missing responses cannot be fixed by extending a deadline. These are descriptive thresholds, not proposed policies.','muted'),
+          table(['Rule','Object type','Target satisfied','Required cases','Maximum satisfiable in range','Minimum threshold (seconds)','Status'],
+            result.rules.flatMap(r=>r.frontier.targets.map(x=>[
+              r.rule_index+1,r.case_type,x.target_percent+'%',x.required_satisfied_cases+' / '+r.frontier.activated_cases,
+              r.frontier.maximum_satisfied_cases_in_range,x.minimum_seconds??'—',
+              ({attainable:'Attainable in retained data',unattainable_missing_responses:'Missing responses',outside_declared_range:'Outside declared range',no_activated_cases:'No activated cases'})[x.status]||x.status]))),
+          el('p',result.interpretation,'muted'),save,el('h4','Inspect exact case evidence'),
+          field('Rule',evidenceRule),field('Alternative',evidenceValue),field('Classification',evidenceState),evidence,more);
+        status.textContent='Review complete. No configuration changed.';
+      }catch(error){if(live(t))status.textContent=error.message;}
+      finally{if(panel.isConnected)run.disabled=!parameter.value;}
+    };
+    panel.append(el('summary','Compare alternative pack deadlines'),el('p','Review how declared elapsed-time thresholds affect the same retained cases without reinstalling a pack. Missing responses are separate from slow completed responses.','muted'),
+      load,field('Installed pack',pack),field('Deadline parameter',parameter),field('Alternative values (comma-separated)',alternatives),run,status,out,evidenceOut);
+    return panel;
+  }
+
+  function domainPackPortfolioPanel(valid,logId){
+    const panel=el('details');panel.id='owgDomainPackPortfolio';
+    const pack=select('owgPortfolioPack',[['','Load installed packs first']]);
+    const choices=el('fieldset');choices.append(el('legend','Comparison logs (choose two to seven)'));
+    const selected=new Map();
+    for(const log of state.logs.filter(x=>x.log_id!==logId)){
+      const label=el('label'),check=el('input');check.type='checkbox';check.value=log.log_id;
+      label.append(check,document.createTextNode(' '+log.name+' ('+log.log_id+')'));choices.append(el('div'));choices.lastChild.append(label);
+      selected.set(log.log_id,check);
+    }
+    const load=button('Load baseline packs','secondary'),preview=button('Review portfolio sources','secondary'),run=button('Compare reviewed portfolio');
+    const status=el('p',null,'muted'),basis=el('div'),out=el('div');status.setAttribute('role','status');
+    let revision=0,pin=null,report=null;
+    const active=t=>valid()&&panel.isConnected&&t===revision;
+    const ids=()=>Array.from(selected).filter(([,c])=>c.checked).map(([id])=>id);
+    const ready=()=>!!pack.value&&ids().length>=2&&ids().length<=7;
+    const endpoint=suffix=>'/v1/event-logs/'+encodeURIComponent(logId)+'/domain-packs/'+encodeURIComponent(pack.value)+'/portfolio'+suffix;
+    const post=async(suffix,body)=>(await api(endpoint(suffix),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+    const num=x=>x==null?'—':Number(x).toLocaleString(undefined,{maximumFractionDigits:2});
+    const rate=x=>x==null?'—':pct(x);
+    const signed=x=>x==null?'—':(x>0?'+':'')+num(x);
+    const pp=x=>x==null?'—':signed(x*100)+' pp';
+    const label=row=>{
+      const d=row.canonical_definition,r=d.rule||d;
+      return d.metric?d.metric.name:[r.template,r.a||r.activity||r.object_type,r.b||r.related_type].filter(Boolean).join(' · ');
+    };
+    const exportReport=exportButtons('owg-domain-portfolio',()=>report,r=>[
+      ['Section','Definition index','Definition','Log ID','Log name','Baseline','Unit','Cases or units','Observed or decided','Unknown','Median or rate','Delta vs baseline','Lower rate change bound','Upper rate change bound','Comparison status','Report digest'],
+      ...[['metrics',r.metrics],['case rules',r.compliance],['object rules',r.object_rules]].flatMap(([kind,rows])=>rows.flatMap(row=>r.sources.map((source,i)=>{
+        const v=row.values[i],d=i?row.baseline_comparisons[i-1]:null;
+        return [kind,row.definition_index,label(row),source.log_id,source.name,i===0,v?.unit||'',
+          v?.cases??v?.units,v?.coverage?.cases_with_value??v?.decided_cases??v?.activated,v?.unknown_cases,
+          kind==='metrics'?v?.median:v?.violation_rate,kind==='metrics'?d?.changes?.median:d?.changes?.violation_rate_change,
+          d?.changes?.activated_violation_share_change_bounds?.lower,d?.changes?.activated_violation_share_change_bounds?.upper,
+          i?(d.comparable?'comparable':d.not_comparable_reason):'baseline',r.report_sha256];
+      })))]);
+    function clear(){
+      revision++;pin=null;report=null;basis.replaceChildren();out.replaceChildren();
+      run.disabled=true;preview.disabled=!ready();exportReport.enable(false);
+    }
+    function changed(){clear();status.textContent='Selection changed; review all source installations again.';}
+    for(const c of selected.values())c.onchange=changed;
+    pack.onchange=changed;
+    load.onclick=async()=>{
+      clear();const t=revision;load.disabled=true;preview.disabled=true;
+      try{
+        const r=await getJSON('/v1/event-logs/'+encodeURIComponent(logId)+'/domain-packs');
+        if(!active(t))return;
+        setOptions(pack,[['','Choose baseline pack'],...r.installs.map(i=>[i.pack_id,i.pack_id+' · '+i.version])]);
+        status.textContent=r.installs.length?'Choose a pack and two to seven comparison logs.':'Install a pack on the baseline log first.';
+        preview.disabled=!ready();
+      }catch(error){if(active(t))status.textContent=error.message;}
+      finally{if(panel.isConnected)load.disabled=false;}
+    };
+    preview.onclick=async()=>{
+      clear();const t=revision;preview.disabled=true;status.textContent='Reviewing exact installation and source fingerprints…';
+      try{
+        const r=await post('/preview',{other_log_ids:ids()});
+        if(!active(t))return;
+        if(r.baseline_log_id!==logId||r.pack_id!==pack.value||!Array.isArray(r.sources)||r.sources.length!==ids().length+1||
+          !/^[a-f0-9]{64}$/.test(r.preflight_sha256||''))throw new Error('Unexpected portfolio review.');
+        pin=r;
+        const names=r.sources.map((s,i)=>(i===0?'Baseline: ':'')+s.name);
+        basis.replaceChildren(table(['Source','Log ID','Version','Events','Objects','First event','Last event'],
+          r.sources.map((s,i)=>[names[i],s.log_id,s.version,s.events,s.objects,s.first_event_at??'—',s.last_event_at??'—'])),
+          table(['Parameter',...names],Array.from(new Set(r.sources.flatMap(s=>Object.keys(s.parameters)))).map(k=>[k,...r.sources.map(s=>s.parameters[k]??'—')])),
+          table(['Role kind','Role',...names],r.role_alignment.map(x=>[x.kind,x.role,...x.labels.map(v=>v??'Unmapped')])),
+          ...(r.identical_content_pairs.length?[el('p','Identical retained content detected in '+r.identical_content_pairs.length+' source pair(s). Never pool these populations.','note'),
+            table(['Identical content: left','Right'],r.identical_content_pairs.map(x=>[x.left_log_id,x.right_log_id]))]:[]),
+          ...(r.blockers.length?[table(['Blocked source','Reason'],r.blockers.map(b=>[b.log_id,b.reasons.join(', ')]))]:[]),
+          el('p','Source periods and populations may differ or overlap. Confirm the role meanings before comparison.','muted'));
+        run.disabled=!r.ready_to_compare;
+        status.textContent=r.ready_to_compare?'All selected versions and parameters match.':'Portfolio blocked; review incompatible installations.';
+      }catch(error){if(active(t))status.textContent=error.message;}
+      finally{if(active(t))preview.disabled=!ready();}
+    };
+    run.onclick=async()=>{
+      const t=revision,p=pin;
+      if(!p?.ready_to_compare)return;
+      run.disabled=true;report=null;exportReport.enable(false);out.replaceChildren();
+      status.textContent='Computing each installed pack report once…';
+      try{
+        const r=await post('',{other_log_ids:ids(),expected_preflight_sha256:p.preflight_sha256});
+        if(!active(t))return;
+        if(r.preflight_sha256!==p.preflight_sha256||!/^[a-f0-9]{64}$/.test(r.report_sha256||''))throw new Error('Unexpected portfolio report.');
+        report=r;
+        const rows=(section,items)=>items.flatMap(row=>r.sources.map((s,i)=>{
+          const v=row.values[i],d=i?row.baseline_comparisons[i-1]:null;
+          const metric=section==='metrics',cases=section==='case';
+          const observed=metric?v?.coverage?.cases_with_value:cases?v?.decided_cases:v?.activated;
+          const support=v?(num(observed)+' / '+num(v.cases??v.units)):'—';
+          const status=i?(d.comparable?'Comparable':d.not_comparable_reason):'Baseline';
+          const bounds=d?.changes?.activated_violation_share_change_bounds;
+          return [label(row),s.name+' ('+s.log_id+')',metric?(v?.unit||'—'):'Rate',
+            metric?num(v?.median):rate(v?.violation_rate),support,cases?num(v?.unknown_cases):'—',
+            metric?signed(d?.changes?.median):pp(d?.changes?.violation_rate_change),bounds?pp(bounds.lower)+' to '+pp(bounds.upper):'—',status];
+        }));
+        const head=['Definition','Source','Unit','Median or rate','Observed / population','Unknown','Delta vs baseline','Rate change bounds','Status'];
+        const notes=el('ul');r.interpretation.forEach(x=>notes.append(el('li',x)));
+        out.replaceChildren(el('h4','Role-aligned metrics'),table(head,rows('metrics',r.metrics)),
+          el('h4','Case rule results'),table(head,rows('case',r.compliance)),
+          el('h4','Object rule results'),table(head,rows('object',r.object_rules)),
+          el('h4','Reference lifecycle coverage by source'),
+          table(['Source','Role','Objects','Replayed','Fitting','Unknown'],r.object_models.flatMap(m=>
+            (m.model?.types||[]).map(x=>[r.sources.find(s=>s.log_id===m.log_id).name,x.role,x.objects,x.replayed_objects,x.fitting_objects,x.unknown_objects]))),
+          notes,el('p','Report digest: '+r.report_sha256,'muted'));
+        exportReport.enable(true);status.textContent='Portfolio comparison complete. No pooled population or ranking inferred.';
+      }catch(error){if(active(t)){pin=null;status.textContent=error.message+' Review the sources again.';}}
+      finally{if(active(t))run.disabled=!pin?.ready_to_compare;}
+    };
+    preview.disabled=run.disabled=true;
+    panel.append(el('summary','Compare a portfolio of installed packs'),
+      el('p','Compare a baseline with up to seven other logs. Every source retains its own denominator and coverage. Identical source content is flagged; no ranking or pooled case total is produced.','muted'),
+      load,field('Baseline installed pack',pack),choices,preview,status,basis,run,exportReport.node,out);
+    return panel;
+  }
+
+  function domainPackOverlapPanel(valid,logId){
+    const panel=el('details');panel.id='owgDomainPackOverlap';
+    const pack=select('owgOverlapPack',[['','Load installed packs']]);
+    const kind=select('owgOverlapType',[['','Choose object type']]);
+    const load=button('Load installed packs','secondary'),run=button('Review rule overlap');
+    const choices=el('fieldset');choices.append(el('legend','Select two to twelve rules'));
+    const status=el('p',null,'muted'),out=el('div'),evidenceOut=el('div');status.setAttribute('role','status');
+    let revision=0,groups=[],checks=[],report=null;
+    const active=t=>valid()&&panel.isConnected&&revision===t;
+    const selected=()=>checks.filter(c=>c.checked).map(c=>Number(c.value));
+    const endpoint=()=>'/v1/event-logs/'+encodeURIComponent(logId)+'/domain-packs/'+encodeURIComponent(pack.value)+'/overlap';
+    const post=async body=>(await api(endpoint(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+    const ruleLabel=r=>r.index+1+': '+[r.rule.template,r.rule.a,r.rule.b].filter(Boolean).join(' · ');
+    const downloads=exportButtons('owg-domain-pack-overlap',()=>report,r=>[
+      ['Section','Rule index (zero based)','Second rule index','Confirmed violations','Possible violations incl unknown','Activated or confirmed union','Unknown or possible union','Basis digest'],
+      ...r.rules.map(x=>['rule',x.rule_index,'',x.violated,x.violated+x.unknown,x.activated,x.unknown,r.basis_sha256]),
+      ...r.pairs.map(x=>['pair',x.left_rule_index,x.right_rule_index,x.both_violated,x.possible_both_violated,x.either_violated,x.possible_either_violated,r.basis_sha256])]);
+    function clear(){revision++;report=null;out.replaceChildren();evidenceOut.replaceChildren();downloads.enable(false);run.disabled=selected().length<2||selected().length>12;}
+    function showRules(){
+      checks=[];choices.replaceChildren(el('legend','Select two to twelve rules'));
+      for(const rule of groups.find(g=>g.case_type===kind.value)?.rules||[]){
+        const c=el('input');c.type='checkbox';c.value=String(rule.index);c.checked=checks.length<12;
+        const label=el('label');label.append(c,document.createTextNode(' '+ruleLabel(rule)));
+        const line=el('div');line.append(label);choices.append(line);checks.push(c);
+        c.onchange=()=>{clear();status.textContent='Selection changed. Review again.';};
+      }
+      clear();
+    }
+    kind.onchange=showRules;
+    pack.onchange=async()=>{
+      groups=[];setOptions(kind,[['','Choose object type']]);showRules();
+      const t=revision;if(!pack.value)return;
+      status.textContent='Loading exact installed rules…';
+      try{
+        const r=await getJSON(endpoint());if(!active(t))return;
+        if(r.pack_id!==pack.value)throw new Error('Unexpected rule catalog.');
+        groups=r.groups;
+        setOptions(kind,groups.map(g=>[g.case_type,g.case_type+' ('+g.rules.length+' rules)']));
+        showRules();status.textContent=groups.length?'Choose rules for one object type.':'No object type has two mapped rules.';
+      }catch(error){if(active(t))status.textContent=error.message;}
+    };
+    load.onclick=async()=>{
+      groups=[];setOptions(kind,[]);showRules();setOptions(pack,[['','Choose installed pack']]);const t=revision;load.disabled=true;
+      try{
+        const r=await getJSON('/v1/event-logs/'+encodeURIComponent(logId)+'/domain-packs');
+        if(!active(t))return;
+        setOptions(pack,[['','Choose installed pack'],...r.installs.map(i=>[i.pack_id,i.pack_id+' · '+i.version])]);
+        status.textContent=r.installs.length?'Choose an installed pack.':'Install a pack first.';
+      }catch(error){if(active(t))status.textContent=error.message;}
+      finally{if(panel.isConnected)load.disabled=false;}
+    };
+    run.onclick=async()=>{
+      clear();const t=revision;run.disabled=true;
+      const request={case_type:kind.value,rule_indices:selected()};
+      status.textContent='Reviewing the complete case population…';
+      try{
+        const r=await post(request);if(!active(t))return;
+        if(r.basis.case_type!==kind.value||r.basis.pack_id!==pack.value||!/^[a-f0-9]{64}$/.test(r.basis_sha256||''))throw new Error('Unexpected overlap report.');
+        report=r;
+        const label=i=>ruleLabel(r.basis.rules.find(x=>x.index===i));
+        const first=select('owgOverlapFirst',r.basis.rules.map(x=>[String(x.index),ruleLabel(x)]));
+        const second=select('owgOverlapSecond',[['','Only first rule'],...r.basis.rules.map(x=>[String(x.index),ruleLabel(x)])]);
+        const mode=select('owgOverlapMode',[['all_violated','All selected confirmed'],['any_violated','Any selected confirmed'],['possible_all','All selected confirmed or unknown']]);
+        const inspect=button('Inspect matching cases','secondary'),more=button('Next cases','secondary');more.hidden=true;
+        let eturn=0,cursor=null;
+        const reset=()=>{eturn++;cursor=null;more.hidden=true;inspect.disabled=false;evidenceOut.replaceChildren();};
+        first.onchange=second.onchange=mode.onchange=reset;
+        const page=async after=>{
+          const e=++eturn;inspect.disabled=true;more.hidden=true;
+          evidenceOut.textContent='Loading exact case evidence…';
+          try{
+            const ids=[Number(first.value),...(second.value&&second.value!==first.value?[Number(second.value)]:[])];
+            const p=await post({...request,expected_basis_sha256:r.basis_sha256,evidence:{rule_indices:ids,mode:mode.value,after,limit:50}});
+            if(!active(t)||e!==eturn)return;
+            if(p.basis_sha256!==r.basis_sha256)throw new Error('Reviewed basis changed.');
+            cursor=p.next_after;more.hidden=!cursor;
+            evidenceOut.replaceChildren(el('p',p.total+' matching cases; '+p.cases.length+' on this page.'),
+              table(['Case','Confirmed rule numbers','Unknown rule numbers','Activated rule numbers'],p.cases.map(c=>[
+                c.case_id,...[c.violated_rule_indices,c.unknown_rule_indices,c.activated_rule_indices].map(xs=>xs.map(i=>i+1).join(', ')||'—')])));
+          }catch(error){if(active(t)&&e===eturn)evidenceOut.textContent=error.message;}
+          finally{if(active(t)&&e===eturn)inspect.disabled=false;}
+        };
+        inspect.onclick=()=>page(null);more.onclick=()=>page(cursor);
+        out.replaceChildren(el('h4','Unique affected cases'),
+          domainPackPopulationLine(r.basis.population),
+          el('p',r.unique_cases_with_confirmed_violation+' confirmed affected cases; up to '+r.unique_cases_with_confirmed_or_unknown_violation+' including unknowns, out of '+r.cases+' projected cases. '+r.rule_violation_instances+' rule-violation instances (not unique cases).'),
+          table(['Confirmed violated rules per case','Cases'],r.confirmed_violation_count_histogram.map(h=>[h.violated_rule_count,h.cases])),
+          el('h4','Rule outcomes'),table(['Rule','Activated','Confirmed violations','Unknown','Satisfied','Nonactivated'],r.rules.map(x=>[label(x.rule_index),x.activated,x.violated,x.unknown,x.satisfied,x.nonactivated])),
+          el('h4','Pairwise overlap'),table(['First rule','Second rule','Both confirmed','Both possible','Either confirmed','Either possible','Confirmed Jaccard'],r.pairs.map(x=>[
+            label(x.left_rule_index),label(x.right_rule_index),x.both_violated,x.possible_both_violated,x.either_violated,x.possible_either_violated,x.confirmed_jaccard==null?'—':pct(x.confirmed_jaccard)])),
+          el('p',r.interpretation,'muted'),el('h4','Inspect case evidence'),
+          field('First rule',first),field('Second rule',second),field('Match',mode),inspect,more);
+        downloads.enable(true);status.textContent='Overlap review complete. No configuration changed.';
+      }catch(error){if(active(t))status.textContent=error.message;}
+      finally{if(active(t))run.disabled=selected().length<2||selected().length>12;}
+    };
+    run.disabled=true;
+    panel.append(el('summary','Find overlapping compliance violations'),el('p','Count distinct cases and investigate overlapping rule violations within one object type. Unknown outcomes are not passes.','muted'),
+      load,field('Installed pack',pack),field('Object type',kind),choices,run,status,downloads.node,out,evidenceOut);
+    return panel;
+  }
+
+  function domainPackPriorityPanel(valid,logId){
+    const panel=el('details');panel.id='owgDomainPackPriority';
+    const pack=select('owgPriorityPack',[['','Load installed packs first']]),kind=select('owgPriorityType',[]);
+    const threshold=input('owgPriorityThreshold','number');threshold.min='1';threshold.max='1200';threshold.step='1';threshold.value='1';
+    const include=el('input');include.id='owgPriorityUncertain';include.type='checkbox';include.checked=true;
+    const load=button('Load installed packs','secondary'),run=button('Build priority worklist'),next=button('Next cases','secondary');
+    const status=el('p',null,'muted'),out=el('div'),choices=el('fieldset');status.setAttribute('role','status');
+    let revision=0,groups=[],weights=[],report=null,request=null,busy=false,exporting=false,inspecting=false;
+    const detailOut=el('div');detailOut.setAttribute('aria-live','polite');
+    const exportAll=button('Download complete worklist JSON','secondary'),exportAllCsv=button('Download complete worklist CSV','secondary');
+    const enableComplete=on=>{exportAll.disabled=exportAllCsv.disabled=!on;};enableComplete(false);
+    const active=t=>valid()&&panel.isConnected&&t===revision;
+    const endpoint=()=>'/v1/event-logs/'+encodeURIComponent(logId)+'/domain-packs/'+encodeURIComponent(pack.value)+'/priority';
+    // Include a summary row even for an empty export, so the exact scope
+    // and coverage remain visible when a spreadsheet contains no case rows.
+    const csvRows=r=>{
+      const b=r.basis,p=b.population;
+      const metadata=[b.log_id,b.pack_id,b.version,b.case_type,r.basis_sha256,b.minimum_confirmed,b.include_uncertain,
+        p.retained_objects,p.projected_cases,p.objects_without_linked_events,r.matching_cases,r.cases.length,r.complete_export,
+        JSON.stringify(b.rules.map(x=>({rule_index:x.rule_index,weight:x.weight})))];
+      return [
+        ['Row kind','Case','Confirmed points','Possible points','Threshold status','Violated rule indices (zero based)','Unknown rule indices (zero based)',
+          'Log ID','Pack','Version','Case type','Basis digest','Minimum points','Include uncertain','Retained objects','Evaluated cases',
+          'Objects without linked events','Matching cases','Rows in export','Complete export','Rule weights JSON'],
+        ['summary','','','','','','',...metadata],
+        ...r.cases.map(c=>['case',c.case_id,c.lower,c.upper,c.threshold_status,c.violated_rule_indices.join(';'),
+          c.unknown_rule_indices.join(';'),...metadata])
+      ];
+    };
+    const downloads=exportButtons('owg-priority-worklist-page',()=>report,csvRows);
+    function clear(){
+      revision++;report=null;request=null;out.replaceChildren();detailOut.replaceChildren();next.hidden=true;downloads.enable(false);enableComplete(false);
+      run.disabled=busy||!weights.some(w=>w.check.checked);
+    }
+    function edited(){clear();status.textContent='Selection changed; build a fresh worklist.';}
+    function showRules(){
+      weights=[];choices.replaceChildren(el('legend','Select rules and declare priority weights (1–100)'));
+      for(const rule of groups.find(g=>g.case_type===kind.value)?.rules||[]){
+        const check=el('input');check.type='checkbox';check.checked=weights.length<12;
+        const id='owgPriorityWeight'+rule.rule_index,w=input(id,'number');w.min='1';w.max='100';w.step='1';w.value='1';
+        const label=el('label');label.append(check,document.createTextNode(' '+(rule.rule_index+1)+': '+[rule.rule.template,rule.rule.a,rule.rule.b].filter(Boolean).join(' · ')));
+        const line=el('div');line.append(label,field('Priority points for rule '+(rule.rule_index+1),w));choices.append(line);
+        weights.push({rule,check,w});check.onchange=w.oninput=edited;
+      }
+      clear();
+    }
+    kind.onchange=showRules;threshold.oninput=include.onchange=edited;
+    pack.onchange=async()=>{
+      groups=[];setOptions(kind,[]);showRules();const t=revision;
+      if(!pack.value)return;
+      try{
+        const r=await getJSON(endpoint());if(!active(t))return;
+        if(r.pack_id!==pack.value)throw new Error('Unexpected installed rule catalog.');
+        groups=r.groups;setOptions(kind,groups.map(g=>[g.case_type,g.case_type]));showRules();
+        status.textContent=groups.length?'Choose weights and a minimum score.':'No mapped compliance rules.';
+      }catch(error){if(active(t))status.textContent=error.message;}
+    };
+    load.onclick=async()=>{
+      groups=[];setOptions(kind,[]);showRules();setOptions(pack,[['','Choose installed pack']]);const t=revision;load.disabled=true;
+      try{
+        const r=await getJSON('/v1/event-logs/'+encodeURIComponent(logId)+'/domain-packs');if(!active(t))return;
+        setOptions(pack,[['','Choose installed pack'],...r.installs.map(i=>[i.pack_id,i.pack_id+' · '+i.version])]);
+        status.textContent=r.installs.length?'Choose a pack.':'Install a domain pack first.';
+      }catch(error){if(active(t))status.textContent=error.message;}
+      finally{if(panel.isConnected)load.disabled=false;}
+    };
+    async function page(body,t){
+      busy=true;detailOut.replaceChildren();run.disabled=true;next.disabled=true;downloads.enable(false);enableComplete(false);status.textContent='Evaluating retained cases…';
+      try{
+        const r=await (await api(endpoint(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+        if(!active(t))return;
+        if(r.basis.pack_id!==pack.value||r.basis.case_type!==kind.value||! /^[a-f0-9]{64}$/.test(r.basis_sha256||'')||
+          (body.expected_basis_sha256&&r.basis_sha256!==body.expected_basis_sha256))throw new Error('Reviewed basis changed.');
+        report=r;
+        out.replaceChildren(el('h4','Priority worklist'),
+          domainPackPopulationLine(r.basis.population),
+          el('p',r.cases_evaluated+' evaluated · '+r.confirmed_threshold_cases+' confirmed at or above threshold · '+r.uncertain_threshold_cases+' uncertain · '+r.below_threshold_cases+' below threshold.'),
+          el('p',r.matching_cases+' matching cases; '+r.cases.length+' on this page. Page downloads contain only these cases. Complete export is separately bounded to '+r.export_case_limit+' matching cases.','muted'),
+          table(['Case','Confirmed points','Possible points','Status','Violated rules','Unknown rules'],r.cases.map(c=>[
+            c.case_id,c.lower,c.upper,c.threshold_status,c.violated_rule_indices.map(i=>i+1).join(', ')||'—',c.unknown_rule_indices.map(i=>i+1).join(', ')||'—'])),
+          ...r.cases.map(c=>{
+            const b=button('Inspect '+c.case_id,'secondary');b.onclick=()=>inspect(c,b,r,t);return b;
+          }),
+          el('p',r.interpretation,'muted'));
+        next.hidden=!r.next_after;downloads.enable(true);enableComplete(!exporting&&r.matching_cases<=r.export_case_limit);status.textContent='Priority review complete. No configuration changed.';
+      }catch(error){if(active(t)){clear();status.textContent=error.message+' Build a fresh worklist.';}}
+      finally{busy=false;if(panel.isConnected){run.disabled=!weights.some(w=>w.check.checked);next.disabled=false;}}
+    }
+    async function inspect(c,b,r,t){
+      if(inspecting||busy||exporting||!active(t)||report!==r||!request)return;
+      inspecting=true;b.disabled=true;detailOut.replaceChildren(el('p','Verifying case evidence…','muted'));
+      try{
+        const {limit,...selection}=request;
+        const result=await (await api(endpoint()+'/case',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({...selection,expected_basis_sha256:r.basis_sha256,case_id:c.case_id})})).json();
+        if(!active(t)||report!==r)return;
+        if(result.basis_sha256!==r.basis_sha256||result.case_id!==c.case_id||result.lower!==c.lower||result.upper!==c.upper)
+          throw new Error('Case evidence no longer matches the reviewed worklist.');
+        detailOut.replaceChildren(el('h4','Case evidence: '+result.case_id),
+          el('p',result.projected_events+' projected events · '+result.lower+' confirmed / '+result.upper+' possible points'),
+          table(['Rule','Recorded outcome','Confirmed points','Possible points','Evidence detail'],result.outcomes.map(x=>[
+            x.rule_index+1,x.status,x.confirmed_points,x.possible_points,x.detail??'—'])),
+          el('p',result.interpretation,'muted'));
+      }catch(error){if(active(t)&&report===r){clear();status.textContent=error.message+' Build a fresh worklist.';}}
+      finally{inspecting=false;if(b.isConnected)b.disabled=false;}
+    }
+    run.onclick=()=>{
+      if(busy||inspecting||exporting)return;
+      clear();const t=revision,chosen=weights.filter(x=>x.check.checked);
+      const points=chosen.map(x=>({rule_index:x.rule.rule_index,weight:Number(x.w.value)}));
+      if(!chosen.length||chosen.length>12||chosen.some(x=>!x.w.value||!x.w.checkValidity())||
+         !threshold.value||!threshold.checkValidity()||Number(threshold.value)>points.reduce((s,x)=>s+x.weight,0)){
+        status.textContent='Select one to twelve rules, integer weights 1–100, and a threshold within the total points.';return;
+      }
+      request={case_type:kind.value,weights:points,minimum_confirmed:Number(threshold.value),include_uncertain:include.checked,limit:50};
+      page(request,t);
+    };
+    next.onclick=()=>{if(!busy&&!inspecting&&!exporting&&report?.next_after&&request)page({...request,expected_basis_sha256:report.basis_sha256,after:report.next_after},revision);};
+    async function exportComplete(format){
+      if(exporting||busy||inspecting||!report||!request)return;
+      const t=revision,reviewed=report,{limit,...selection}=request;
+      exporting=true;enableComplete(false);status.textContent='Verifying and exporting every matching case…';
+      try{
+        const result=await (await api(endpoint()+'/export',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({...selection,expected_basis_sha256:reviewed.basis_sha256})})).json();
+        if(!active(t))return;
+        if(result.basis_sha256!==reviewed.basis_sha256||result.complete_export!==true||result.next_after!==null||
+          result.cases.length!==result.matching_cases)throw new Error('Complete worklist verification failed.');
+        if(format==='csv')download('owg-complete-priority-worklist.csv',toCSV(csvRows(result)),'text/csv');
+        else download('owg-complete-priority-worklist.json',JSON.stringify(result,null,2),'application/json');
+        status.textContent='Complete reviewed worklist exported.';
+      }catch(error){if(active(t)){clear();status.textContent=error.message+' Build a fresh worklist.';}}
+      finally{exporting=false;if(panel.isConnected)enableComplete(!busy&&!!report&&report.matching_cases<=report.export_case_limit);}
+    }
+    exportAll.onclick=()=>exportComplete('json');exportAllCsv.onclick=()=>exportComplete('csv');
+    run.disabled=true;next.hidden=true;
+    panel.append(el('summary','Build a weighted compliance priority worklist'),el('p','Declare review points per rule. Unknown outcomes contribute only to possible points. Scores are not probabilities, financial losses or staff ratings.','muted'),
+      load,field('Installed pack',pack),field('Object type',kind),choices,field('Minimum priority points',threshold),
+      field('Include cases that may reach the threshold',include),run,status,downloads.node,exportAll,exportAllCsv,out,next,detailOut);
+    return panel;
+  }
+
   function domainPackSection(){
     const box=section('Domain packs');box.id='owgDomainPacks';
     box.appendChild(el('div','Apply ready-made definitions for a well-known process to this log: case metrics, compliance and object rules and a reference object model. Map each role to the names your log uses; the pack states its assumptions and is not validated against your source system.','muted'));
@@ -3225,6 +6141,23 @@
     box.append(setup,form,status,out,historyOut);
     const generation=state.generation,logId=state.logId,base='/v1/event-logs/'+encodeURIComponent(logId)+'/domain-packs';
     let turn=0;const current=t=>generation===state.generation&&box.isConnected&&t===turn;
+    // Pack installation changes invalidate every view pinned to the old setup.
+    const analysisPanels=el('div');box.append(analysisPanels);
+    const refreshAnalysisPanels=()=>{
+      if(generation!==state.generation||!box.isConnected)return;
+      const valid=()=>generation===state.generation&&box.isConnected;
+      analysisPanels.replaceChildren(
+        domainPackBenchmarkPanel(valid,logId),domainPackDeadlinePanel(valid,logId),
+        domainPackPortfolioPanel(valid,logId),domainPackOverlapPanel(valid,logId),
+        domainPackPriorityPanel(valid,logId));
+    };
+    // Initial construction precedes insertion of box into the document.
+    analysisPanels.append(
+      domainPackBenchmarkPanel(()=>generation===state.generation&&box.isConnected,logId),
+      domainPackDeadlinePanel(()=>generation===state.generation&&box.isConnected,logId),
+      domainPackPortfolioPanel(()=>generation===state.generation&&box.isConnected,logId),
+      domainPackOverlapPanel(()=>generation===state.generation&&box.isConnected,logId),
+      domainPackPriorityPanel(()=>generation===state.generation&&box.isConnected,logId));
     const post=(url,body)=>api(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     setup.onclick=async()=>{
       const t=++turn;setup.disabled=true;historyTurn++;historyOut.replaceChildren();form.replaceChildren();out.replaceChildren();status.textContent='Loading…';
@@ -3235,7 +6168,7 @@
         const preferred=catalog.packs.find(p=>installs.installs.some(i=>i.pack_id===p.pack_id));if(preferred)chooser.value=preferred.pack_id;
         const show=()=>{
           const pack=catalog.packs.find(p=>p.pack_id===chooser.value),installed=installs.installs.find(i=>i.pack_id===pack.pack_id);
-          const choices={object_types:{},activities:{}},inputs={};
+          const choices={object_types:{},activities:{}},inputs={},templateSetters={object_types:{},activities:{}};
           const rows=[];
           for(const [kind,names] of [['object_types',installs.log_object_types],['activities',installs.log_activities]])for(const r of pack[kind]){
             // Allow an exact source label beyond the bounded suggestions. Pick
@@ -3252,6 +6185,11 @@
             s.onchange=()=>{exact.hidden=s.value!==custom;choices[kind][r.role]=selected();edited();};
             exact.oninput=()=>{choices[kind][r.role]=selected();edited();};
             choices[kind][r.role]=selected();
+            templateSetters[kind][r.role]=label=>{
+              s.value=label?(names.includes(label)?label:custom):'';
+              exact.value=s.value===custom?label:'';exact.hidden=s.value!==custom;
+              choices[kind][r.role]=selected();
+            };
             const lookup=input('owgDomainPackLookup-'+r.role,'search');lookup.maxLength=400;
             lookup.setAttribute('aria-label','Search labels for '+r.label);
             const find=button('Find labels','secondary');find.setAttribute('aria-label','Find labels for '+r.label);
@@ -3286,15 +6224,16 @@
             const control=el('div');control.append(s,exact,finder);
             rows.push([kind==='object_types'?'Object type':'Activity',r.label+(r.required?'':' (optional)'),control]);
           }
-          const params=pack.parameters.map(p=>{const i=input('owgDomainPackParam-'+p.name,'number');i.min=String(p.min);i.max=String(p.max);i.value=String(installed?installed.parameters[p.name]:p.default);inputs[p.name]=i;i.oninput=()=>edited();return field(p.label,i);});
+          const params=pack.parameters.map(p=>{const i=input('owgDomainPackParam-'+p.name,'number');i.min=String(p.min);i.max=String(p.max);i.step='any';i.value=String(installed?installed.parameters[p.name]:p.default);inputs[p.name]=i;i.oninput=()=>edited();return field(p.label,i);});
           const install=button(installed?'Install '+pack.latest_version+(installed.version===pack.latest_version?' again':' (upgrade from '+installed.version+')'):'Install '+pack.title+' '+pack.latest_version);install.id='owgDomainPackInstall';
           const run=button('Run pack report','secondary');run.id='owgDomainPackRun';run.disabled=!installed;
           const remove=button('Uninstall','secondary');remove.id='owgDomainPackUninstall';remove.disabled=!installed;
           const paramRow=el('div',null,'row');paramRow.style.alignItems='end';paramRow.append(...params);
           let reportSnapshot=null,reportTurn=null;
+          let previewSnapshot=null,previewRequired=false,installing=false,previewing=false;const previewButton=button('Preview and test mapping','secondary');previewButton.id='owgDomainPackPreflight';
           const exportReport=button('Download report JSON','secondary');exportReport.id='owgDomainPackDownload';exportReport.disabled=true;
-          const invalidate=()=>{turn++;reportSnapshot=null;reportTurn=null;exportReport.disabled=true;out.replaceChildren();};
-          const edited=()=>{invalidate();run.disabled=true;status.textContent='Inputs changed. Install the pack to apply them before running a new report.';};
+          const invalidate=()=>{turn++;reportSnapshot=null;reportTurn=null;previewSnapshot=null;exportReport.disabled=true;out.replaceChildren();};
+          const edited=()=>{invalidate();install.disabled=installing||previewing||previewRequired;run.disabled=true;status.textContent='Inputs changed. Preview or install the new mapping.';};
           exportReport.onclick=()=>{
             if(!reportSnapshot||!current(reportTurn))return;
             download('owg-domain-pack-'+pack.pack_id+'-'+reportSnapshot.report.pack.version+'.json',
@@ -3323,24 +6262,126 @@
             }catch(error){if(current(t2)&&h===historyTurn)historyOut.replaceChildren(el('div',error.message,'muted'));}
             finally{if(reviewHistory.isConnected)reviewHistory.disabled=!installs.installs.some(i=>i.pack_id===pack.pack_id);}
           };
-          const actions=el('div',null,'row');actions.append(install,run,remove,exportReport,reviewHistory);
-          const assumptions=el('ul');assumptions.className='muted';pack.assumptions.forEach(a=>assumptions.appendChild(el('li',a)));
-          form.replaceChildren(field('Domain pack',chooser),el('h4',pack.title+' '+pack.latest_version),el('div',pack.description,'muted'),table(['Kind','Role','Name in this log'],rows),paramRow,actions,el('div','Report downloads include supplied case/object examples and mapped labels. Save and share them only where authorized.','muted'),el('h4','Assumptions'),assumptions);
-          status.textContent=(installed?'Installed: '+installed.version+' on '+String(installed.installed_at).slice(0,10)+'.':'Not installed on this log.')+(installs.names_truncated?' Suggestions show the 1,000 most frequent labels; enter an exact label for others.':'');
-          install.onclick=async()=>{
-            invalidate();const t2=++turn;install.disabled=true;run.disabled=true;historyTurn++;historyOut.replaceChildren();
+          const actions=el('div',null,'row');actions.append(previewButton,install,run,remove,exportReport,reviewHistory);
+          const portable=el('details');portable.id='owgDomainPackTemplate';
+          const templateFile=input('owgDomainPackTemplateFile','file');templateFile.accept='.json,application/json';
+          templateFile.setAttribute('aria-label','Portable domain pack setup file');
+          const exportTemplate=button('Download installed setup only','secondary');exportTemplate.id='owgDomainPackTemplateExport';
+          const importTemplate=button('Review setup file','secondary');importTemplate.id='owgDomainPackTemplateReview';
+          const templateResult=el('div');templateResult.setAttribute('role','status');
+          exportTemplate.disabled=!installed;importTemplate.disabled=true;
+          let fileTurn=0;
+          templateFile.onchange=()=>{fileTurn++;importTemplate.disabled=!templateFile.files?.length;templateResult.replaceChildren();};
+          exportTemplate.onclick=async()=>{
+            exportTemplate.disabled=true;
             try{
-              const parameters={};for(const [k,i] of Object.entries(inputs))parameters[k]=Number(i.value);
-              const basis=installs.installs.find(i=>i.pack_id===pack.pack_id);
-              if(basis&&!/^[a-f0-9]{64}$/.test(basis.installation_token||''))throw new Error('Installation review is unavailable. Reload setup before saving.');
-              const r=await (await post(base+'/'+pack.pack_id,{version:pack.latest_version,mapping:packMapping(pack,choices),parameters,expected_installation:basis?basis.installation_token:null})).json();
+              const response=await getJSON(base+'/'+pack.pack_id+'/template');
+              if(!exportTemplate.isConnected||generation!==state.generation)return;
+              download('owg-domain-pack-setup-'+pack.pack_id+'.json',JSON.stringify(response,null,2),'application/json');
+            }catch(error){if(exportTemplate.isConnected)templateResult.textContent=error.message;}
+            finally{if(exportTemplate.isConnected)exportTemplate.disabled=!installs.installs.some(i=>i.pack_id===pack.pack_id);}
+          };
+          importTemplate.onclick=async()=>{
+            if(installing||previewing||!templateFile.files?.length)return;
+            const file=templateFile.files[0];
+            if(file.size>131072){templateResult.textContent='Setup files must be at most 128 KiB.';return;}
+            previewRequired=true;invalidate();const t2=turn,ft=++fileTurn;
+            install.disabled=true;run.disabled=true;importTemplate.disabled=true;
+            templateResult.textContent='Checking setup against exact labels in this log…';
+            try{
+              const raw=await file.text();
+              if(!current(t2)||ft!==fileTurn)return;
+              // Send the original JSON to the strict server parser. Parsing and
+              // reserializing here could hide duplicate keys in the uploaded file.
+              const response=await (await api(base+'/'+pack.pack_id+'/template/review',
+                {method:'POST',headers:{'Content-Type':'application/json'},body:raw})).json();
+              if(!current(t2)||ft!==fileTurn)return;
+              if(response.pack_id!==pack.pack_id||response.version!==pack.latest_version||
+                 response.installation_performed!==false)throw new Error('Unexpected setup review.');
+              for(const [kind,setters] of Object.entries(templateSetters))
+                for(const [role,set] of Object.entries(setters))set(response.suggested_mapping[kind][role]||'');
+              for(const [name,i] of Object.entries(inputs))i.value=String(response.parameters[name]);
+              edited();
+              templateResult.replaceChildren(el('p','Candidate labels loaded, replacing the unsaved form only. Review every role; a matching name is not proof of meaning.'),
+                table(['Role','Label in template','Rows in destination','Status'],response.roles.map(r=>[
+                  r.kind+' / '+r.role+(r.required?' (required)':''),r.template_label??'Not mapped',r.destination_count,r.status.replaceAll('_',' ')])),
+                el('p',response.missing_required_roles.length?'Map missing required roles: '+response.missing_required_roles.join(', ')+'.':'All required labels have exact candidates.'),
+                ...(response.missing_optional_mapped_roles.length?[el('p','Previously mapped optional roles not found: '+response.missing_optional_mapped_roles.join(', ')+'. Review or explicitly leave unmapped.')]:[]),
+                el('p','Run Preview and test mapping before installing. The file grants no authority.','muted'));
+            }catch(error){if(current(t2)&&ft===fileTurn)templateResult.textContent=error.message;}
+            finally{if(importTemplate.isConnected&&ft===fileTurn)importTemplate.disabled=!templateFile.files?.length;}
+          };
+          portable.append(el('summary','Transfer a saved setup between logs'),
+            el('p','Setup files contain mapped label names and parameters, not case evidence, source IDs or approval tokens. Labels can still be sensitive. Import replaces unsaved form values only.','muted'),
+            exportTemplate,field('Setup JSON file',templateFile),importTemplate,templateResult);
+          const assumptions=el('ul');assumptions.className='muted';pack.assumptions.forEach(a=>assumptions.appendChild(el('li',a)));
+          form.replaceChildren(field('Domain pack',chooser),el('h4',pack.title+' '+pack.latest_version),el('div',pack.description,'muted'),table(['Kind','Role','Name in this log'],rows),paramRow,actions,portable,el('div','Report downloads include supplied case/object examples and mapped labels. Save and share them only where authorized.','muted'),el('h4','Assumptions'),assumptions);
+          status.textContent=(installed?'Installed: '+installed.version+' on '+String(installed.installed_at).slice(0,10)+'.':'Not installed on this log.')+(installs.names_truncated?' Suggestions show the 1,000 most frequent labels; enter an exact label for others.':'');
+          const proposedSetup=()=>{
+            const parameters={};for(const [k,i] of Object.entries(inputs)){
+              if(i.value===''||!i.checkValidity())throw new Error('Enter valid parameters before previewing or installing.');
+              parameters[k]=Number(i.value);
+            }
+            const basis=installs.installs.find(i=>i.pack_id===pack.pack_id);
+            if(basis&&!/^[a-f0-9]{64}$/.test(basis.installation_token||''))throw new Error('Installation review is unavailable. Reload setup.');
+            return {version:pack.latest_version,mapping:packMapping(pack,choices),parameters,expected_installation:basis?basis.installation_token:null};
+          };
+          previewButton.onclick=async()=>{
+            if(installing||previewing)return;previewRequired=true;previewing=true;invalidate();const t2=++turn;previewButton.disabled=true;install.disabled=true;run.disabled=true;
+            out.replaceChildren(el('p','Testing unsaved mapping on the retained log…','muted'));
+            try{
+              const proposed=proposedSetup();
+              const response=await (await post(base+'/'+pack.pack_id+'/preflight',proposed)).json();
+              if(!current(t2))return;
+              if(response.log_id!==logId||response.pack.pack_id!==pack.pack_id||response.pack.version!==pack.latest_version||
+                 !/^[a-f0-9]{64}$/.test(response.preview_token||''))throw new Error('Unexpected preview reference.');
+              previewSnapshot={response,proposed};
+              const parts=[el('h4','Read-only mapping trial'),el('p','Retained revision '+response.log_revision+' · '+response.retained_events+' events · '+response.retained_objects+' objects. Nothing installed.'),
+                table(['Role kind','Role','Exact mapped name','Recorded rows'],Object.entries(response.role_counts).flatMap(([kind,roles])=>roles.map(x=>[kind,x.role,x.name,x.recorded_count]))),
+                el('p','Projected metric library: '+response.projected_metric_library_size+' / '+response.metric_library_limit+
+                  ' · '+(response.installable?'No detected installation blockers.':'Installation blocked: '+response.installation_blockers.join(', ')+'.')),
+                ...(response.metric_name_collisions.length?[el('p','Existing unowned metric names: '+response.metric_name_collisions.join(', '),'note')]:[])];
+              if(response.definition_changes){
+                const changes=response.definition_changes;
+                parts.push(el('h4','Exact definition changes'),table(['Section','Unchanged','Added','Removed'],
+                  Object.entries(changes).filter(([k])=>k!=='reference_model').map(([k,v])=>[k,v.unchanged,v.added,v.removed])),
+                  el('p','Reference model: '+(changes.reference_model.changed?'changed':'unchanged')));
+              }else parts.push(el('p','Previous definitions are unavailable for exact comparison.','note'));
+              if(response.trial){
+                const v=packReportRows(response.trial);
+                parts.push(el('h4','Trial case metrics'),table(['Metric','Object type','Cases','Median','90th percentile','With a value'],v.metrics),
+                  el('h4','Trial compliance rules'),table(['Object type','Rule','Applies to','Violating','Unknown'],v.compliance),
+                  ...(v.objectRules.length?[el('h4','Trial object rules'),table(['Rule','Applies to','Violating'],v.objectRules)]:[]),
+                  el('h4','Trial reference model'),el('div',v.model,'note'));
+              }else parts.push(el('p','Trial analytics unavailable within the population bound. Setup checks only.','note'));
+              if(response.trial?.not_applicable?.length)parts.push(el('p','Not applicable: '+response.trial.not_applicable.map(x=>x.section+' '+(x.index+1)+' (needs '+x.unmapped_role+')').join(', '),'muted'));
+              parts.push(el('p',response.interpretation,'muted'));
+              const savePreview=button('Download preview JSON','secondary');
+              savePreview.onclick=()=>{if(current(t2)&&previewSnapshot)download('owg-domain-pack-preflight-'+pack.pack_id+'.json',JSON.stringify(response,null,2),'application/json');};
+              parts.push(savePreview);out.replaceChildren(...parts);
+              status.textContent=response.installable?'Preview ready. Install will recheck this exact setup and retained revision.':'Preview found installation blockers; correct the setup.';
+            }catch(error){if(current(t2)){out.replaceChildren(el('p',error.message,'note'));status.textContent='Preview unavailable.';}}
+            finally{previewing=false;if(previewButton.isConnected){previewButton.disabled=false;install.disabled=previewRequired&&(!previewSnapshot||!previewSnapshot.response.installable);}}
+          };
+          install.onclick=async()=>{
+            if(installing||previewing||(previewRequired&&!previewSnapshot))return;
+            const preview=previewSnapshot;installing=true;previewButton.disabled=true;invalidate();const t2=++turn;install.disabled=true;run.disabled=true;historyTurn++;historyOut.replaceChildren();
+            try{
+              const proposed=proposedSetup();
+              if(preview){
+                if(JSON.stringify(proposed)!==JSON.stringify(preview.proposed))throw new Error('Setup changed; rerun preview.');
+                proposed.expected_preview=preview.response.preview_token;
+              }
+              const r=await (await post(base+'/'+pack.pack_id,proposed)).json();
               // Keep the completed save's basis even if later inputs invalidated its display.
               installs.installs=[...installs.installs.filter(i=>i.pack_id!==pack.pack_id),r];
+              refreshAnalysisPanels();
+              previewRequired=false;
               if(!current(t2))return;
-              run.disabled=remove.disabled=reviewHistory.disabled=false;
+              run.disabled=remove.disabled=reviewHistory.disabled=exportTemplate.disabled=false;
               status.textContent=({installed:'Installed',upgraded:'Upgraded from '+r.previous_version+' to',reconfigured:'Reinstalled'}[r.change])+' '+r.version+'. '+r.metric_ids.length+' case metrics were added to this log’s metric library.'+(r.not_applicable.length?' '+r.not_applicable.length+' definitions do not apply without their optional roles.':'');
             }catch(error){if(current(t2))status.textContent=error.message;}
-            finally{if(install.isConnected)install.disabled=false;}
+            finally{installing=false;if(install.isConnected){previewButton.disabled=false;install.disabled=previewRequired;}}
           };
           run.onclick=async()=>{
             invalidate();const t2=++turn;run.disabled=true;out.replaceChildren(el('div','Running…','muted'));
@@ -3370,9 +6411,10 @@
               const basis=installs.installs.find(i=>i.pack_id===pack.pack_id);
               if(!basis||!/^[a-f0-9]{64}$/.test(basis.installation_token||''))throw new Error('Installation review is unavailable. Reload setup before removing.');
               const r=await (await api(base+'/'+pack.pack_id+'?expected_installation='+encodeURIComponent(basis.installation_token),{method:'DELETE'})).json();
+              refreshAnalysisPanels();
               if(!current(t2))return;
               installs.installs=installs.installs.filter(i=>i.pack_id!==pack.pack_id);
-            run.disabled=reviewHistory.disabled=true;out.replaceChildren();status.textContent='Uninstalled '+r.version+'; '+r.metrics_removed+' pack case metrics were removed.';
+            run.disabled=reviewHistory.disabled=exportTemplate.disabled=true;out.replaceChildren();status.textContent='Uninstalled '+r.version+'; '+r.metrics_removed+' pack case metrics were removed.';
             }catch(error){if(current(t2)){status.textContent=error.message;remove.disabled=false;}}
           };
         };
@@ -3397,11 +6439,197 @@
     const shared=el('div');
     const flatOut=el('div');flatOut.id='owgEventLogFlatteningBox';
     const attrOut=el('div');attrOut.id='owgEventLogObjectAttributesBox';
-    box.append(row,out,flatOut,attrOut,shared);
-    let graph=null,flat=null,attrs=null;
+    const history=el('div');history.id='owgObjectAttributeHistory';
+    const historyId=input('owgObjectAttributeHistoryId','text','Exact object ID');historyId.maxLength=400;
+    const historyAttribute=input('owgObjectAttributeHistoryName','text','All attributes');historyAttribute.maxLength=400;
+    const historyOpen=button('Review attribute history','secondary');
+    const eventOpen=button('Review recorded events','secondary');
+    historyOpen.disabled=eventOpen.disabled=true;
+    const historyStatus=el('div',null,'muted');historyStatus.setAttribute('role','status');
+    const historyRows=el('div'),historyPrevious=button('Previous attribute values','secondary'),historyNext=button('Next attribute values','secondary');
+    historyRows.id='owgObjectAttributeHistoryRows';
+    const historyControls=el('div',null,'row');historyControls.append(historyPrevious,historyNext);
+    const browser=document.createElement('details');browser.id='owgObjectBrowser';
+    const browserSearch=input('owgObjectBrowserSearch','search');browserSearch.maxLength=400;
+    const browserRun=button('Find objects','secondary'),browserPrevious=button('Previous objects','secondary'),browserNext=button('Next objects','secondary');
+    browserRun.disabled=true;
+    const browserStatus=el('div',null,'muted');browserStatus.setAttribute('role','status');
+    const browserRows=el('div'),browserNav=el('div',null,'row');browserNav.append(browserPrevious,browserNext);
+    browser.append(el('summary','Find an object'),el('p','Search literal object IDs in the selected type. Matching is case-sensitive; leave the search empty to browse all objects, including those with no events.','muted'),field('Object ID contains',browserSearch),browserRun,browserStatus,browserRows,browserNav);
+    history.append(el('h4','Object history'),el('p','Enter an exact object ID from the selected type. Values are recorded observations; 1970-01-01 denotes an initial value without a known time.','muted'),browser,field('Exact object ID',historyId),field('Exact attribute name (optional)',historyAttribute),historyOpen,eventOpen,historyStatus,historyRows,historyControls);
+    const eventPanel=el('div');eventPanel.id='owgObjectEventHistory';
+    const eventStatus=el('div',null,'muted');eventStatus.setAttribute('role','status');
+    const eventRows=el('div'),eventPrevious=button('Previous recorded events','secondary'),eventNext=button('Next recorded events','secondary');
+    const eventNav=el('div',null,'row');eventNav.append(eventPrevious,eventNext);
+    const eventDetail=el('div');eventDetail.id='owgObjectEventDetail';
+    const eventDetailTitle=el('h4'),eventDetailStatus=el('div',null,'muted'),eventDetailRows=el('div');eventDetailStatus.setAttribute('role','status');
+    const evidenceJson=button('Download event evidence (JSON)','secondary'),evidenceCsv=button('Download event evidence (CSV)','secondary');
+    evidenceJson.disabled=evidenceCsv.disabled=true;
+    const evidenceStatus=el('div',null,'muted');evidenceStatus.setAttribute('role','status');
+    eventDetail.append(eventDetailTitle,el('p','Object values use the latest retained timestamp at or before the event. Equal-time conflicting values are ambiguous; 1970-01-01 denotes an initial value without a known time. These observations do not verify business state.','muted'),eventDetailStatus,eventDetailRows,evidenceJson,evidenceCsv,el('p','Evidence downloads include event and object IDs, resource, retained attributes and linked objects. JSON keeps exact values; CSV escapes formula-like cells for spreadsheet review.','muted'),evidenceStatus);
+    const participants=el('div');participants.id='owgObjectEventParticipants';
+    const participantTitle=el('h4'),participantStatus=el('div',null,'muted'),participantRows=el('div');participantStatus.setAttribute('role','status');
+    const participantPrevious=button('Previous linked objects','secondary'),participantNext=button('Next linked objects','secondary'),participantNav=el('div',null,'row');participantNav.append(participantPrevious,participantNext);
+    participants.append(participantTitle,el('p','These objects share this recorded event; this does not establish a verified business relationship.','muted'),participantStatus,participantRows,participantNav);
+    eventPanel.append(el('h4','Recorded events for this object'),el('p','These are stored event labels before activity mappings or hidden-activity filters. Equal timestamps do not establish business order; the event ID breaks ties. Qualifiers are supplied link labels.','muted'),eventStatus,eventRows,eventNav,eventDetail,participants);
+    box.append(row,out,flatOut,attrOut,history,eventPanel,shared);
+    let graph=null,flat=null,attrs=null,mapTurn=0;
+    const flatCache=new Map(),attrCache=new Map();
+    let historyTurn=0,historyRevision=null,historyOffset=0,historyFollowing=null;
+    let eventTurn=0,eventRevision=null,eventOffset=0,eventFollowing=null;
+    let eventDetailTurn=0;
+    const clearEventDetail=()=>{++eventDetailTurn;eventDetailStatus.textContent='';eventDetailRows.replaceChildren();evidenceStatus.textContent='';evidenceJson.disabled=evidenceCsv.disabled=true;show(eventDetail,false);};
+    let participantTurn=0,participantEvent='',participantRevision=null,participantIndex=0,participantFollowing=null,participantCursors=[null];
+    const clearParticipants=()=>{++participantTurn;participantEvent='';participantRevision=null;participantIndex=0;participantFollowing=null;participantCursors=[null];participantRows.replaceChildren();participantStatus.textContent='';participantPrevious.disabled=participantNext.disabled=true;show(participants,false);};
+    const clearObjectEvents=()=>{++eventTurn;eventRevision=null;eventOffset=0;eventFollowing=null;eventStatus.textContent='';eventRows.replaceChildren();eventPrevious.disabled=eventNext.disabled=true;clearParticipants();clearEventDetail();show(eventPanel,false);};
+    const clearAttributeHistory=()=>{++historyTurn;historyRevision=null;historyOffset=0;historyFollowing=null;historyStatus.textContent='';historyRows.replaceChildren();historyPrevious.disabled=historyNext.disabled=true;};
+    const clearObjectHistory=()=>{clearAttributeHistory();historyAttribute.value='';clearObjectEvents();};
+    clearObjectHistory();historyId.oninput=clearObjectHistory;
+    historyAttribute.oninput=clearAttributeHistory;
+    async function loadObjectHistory(offset){
+      const ticket=++historyTurn,selected=pick.value,object=historyId.value,attribute=historyAttribute.value;
+      const active=()=>current()&&ticket===historyTurn&&pick.value===selected&&historyId.value===object&&historyAttribute.value===attribute;
+      historyPrevious.disabled=historyNext.disabled=true;historyStatus.textContent='Loading attribute values…';historyRows.replaceChildren();
+      if(!object){historyStatus.textContent='Enter an exact object ID.';return;}
+      if(Array.from(attribute).length>200){historyStatus.textContent='Use at most 200 characters for the attribute name.';return;}
+      const query=new URLSearchParams({object_type:selected,object_id:object,offset:String(offset),limit:'50'});
+      if(attribute)query.set('attribute',attribute);
+      if(historyRevision!==null)query.set('revision',String(historyRevision));
+      try{
+        const result=await getJSON(logPath('object-attribute-history').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        historyRevision=result.log_revision;historyOffset=offset;historyFollowing=result.next_offset;
+        historyStatus.textContent=result.total_values?'Showing '+(offset+1).toLocaleString()+'–'+(offset+result.values.length).toLocaleString()+' of '+Number(result.total_values).toLocaleString()+' retained attribute values.':attribute?'No retained timed values for this attribute.':'No retained timed values for this object.';
+        if(result.values.length)historyRows.replaceChildren(table(['Attribute','Recorded from (UTC)','Value'],result.values.map(v=>[v.name,v.valid_from,v.value])));
+        historyPrevious.disabled=offset===0;historyNext.disabled=historyFollowing===null;
+      }catch(error){if(active()){historyRevision=null;historyStatus.textContent=error.message;}}
+    }
+    historyOpen.onclick=()=>{historyRevision=null;loadObjectHistory(0);};
+    historyPrevious.onclick=()=>loadObjectHistory(Math.max(0,historyOffset-50));
+    historyNext.onclick=()=>loadObjectHistory(historyFollowing);
+    async function loadObjectEvents(offset){
+      const ticket=++eventTurn,selected=pick.value,object=historyId.value;
+      const active=()=>current()&&ticket===eventTurn&&pick.value===selected&&historyId.value===object;
+      clearParticipants();clearEventDetail();
+      show(eventPanel,true);
+      eventPrevious.disabled=eventNext.disabled=true;eventStatus.textContent='Loading recorded events…';eventRows.replaceChildren();
+      if(!object){eventStatus.textContent='Enter an exact object ID.';return;}
+      const query=new URLSearchParams({object_type:selected,object_id:object,offset:String(offset),limit:'50'});
+      if(eventRevision!==null)query.set('revision',String(eventRevision));
+      try{
+        const result=await getJSON(logPath('object-event-history').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        eventRevision=result.log_revision;eventOffset=offset;eventFollowing=result.next_offset;
+        eventStatus.textContent=result.total_events?'Showing '+(offset+1).toLocaleString()+'–'+(offset+result.events.length).toLocaleString()+' of '+Number(result.total_events).toLocaleString()+' recorded events.':'No retained events are linked to this object.';
+        if(result.events.length)eventRows.replaceChildren(table(['Event ID','Activity','Timestamp (UTC)','Link qualifiers','Review'],result.events.map(e=>{
+          const inspect=button('Inspect linked objects','secondary');inspect.setAttribute('aria-label','Inspect objects linked to event '+JSON.stringify(e.event_id));
+          inspect.onclick=()=>{clearEventDetail();clearParticipants();participantEvent=e.event_id;participantRevision=result.log_revision;participantTitle.textContent='Objects linked to event '+e.event_id;show(participants,true);loadParticipants(0);};
+          const detail=button('Review event details','secondary');detail.setAttribute('aria-label','Review details for event '+JSON.stringify(e.event_id));
+          detail.onclick=()=>{clearParticipants();loadEventDetail(e.event_id,result.log_revision);};
+          const actions=el('div',null,'row');actions.append(detail,inspect);
+          return [e.event_id,e.activity,e.timestamp,JSON.stringify(e.qualifiers),actions];
+        })));
+        eventPrevious.disabled=offset===0;eventNext.disabled=eventFollowing===null;
+      }catch(error){if(active()){eventRevision=null;eventStatus.textContent=error.message;}}
+    }
+    eventOpen.onclick=()=>{eventRevision=null;loadObjectEvents(0);};
+    eventPrevious.onclick=()=>loadObjectEvents(Math.max(0,eventOffset-50));
+    eventNext.onclick=()=>loadObjectEvents(eventFollowing);
+    async function loadEventDetail(event,basis){
+      const ticket=++eventDetailTurn,selected=pick.value,object=historyId.value;
+      const active=()=>current()&&ticket===eventDetailTurn&&pick.value===selected&&historyId.value===object;
+      evidenceJson.disabled=evidenceCsv.disabled=true;evidenceStatus.textContent='';
+      eventDetailTitle.textContent='Event details · '+event;eventDetailRows.replaceChildren();eventDetailStatus.textContent='Loading event details…';show(eventDetail,true);
+      const query=new URLSearchParams({object_type:selected,object_id:object,event_id:event,revision:String(basis)});
+      try{
+        const result=await getJSON(logPath('object-event-detail').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        eventDetailStatus.textContent='Recorded event details for '+object+'.';
+        const labels={known:'Recorded',ambiguous:'Conflicting values',before_first_value:'Before first recorded value',missing_history:'No timed history'};
+        eventDetailRows.replaceChildren(el('p','Resource: '+(result.resource||'Not recorded'),'muted'),el('h4','Event attributes'),
+          result.event_attributes.length?table(['Attribute','Value'],result.event_attributes.map(a=>[a.name,a.value])):el('p','No retained event attributes.','muted'),
+          el('h4','Object attribute values at this event'),
+          result.object_attribute_states.length?table(['Attribute','Status','Recorded from (UTC)','Value or conflicting evidence','Next recorded (UTC)','History'],result.object_attribute_states.map(a=>{
+            const evidence=a.status==='ambiguous'?JSON.stringify(a.evidence_values)+(a.evidence_values_truncated?' (showing '+a.evidence_values.length+' of '+a.evidence_value_count+' values)':''):(a.value===null?'—':a.value);
+            const review=button('Review attribute history','secondary');review.setAttribute('aria-label','Review history for attribute '+JSON.stringify(a.name));
+            review.onclick=()=>{historyAttribute.value=a.name;clearAttributeHistory();historyRevision=basis;loadObjectHistory(0);historyStatus.tabIndex=-1;historyStatus.focus();};
+            return [a.name,labels[a.status]||a.status,a.valid_from||'—',evidence,a.next_recorded_at||'—',review];
+          })):el('p','No retained object attributes.','muted'));
+        const downloadEvidence=async format=>{
+          if(!active())return;
+          evidenceJson.disabled=evidenceCsv.disabled=true;evidenceStatus.textContent='Preparing event evidence…';
+          const params=new URLSearchParams({object_type:selected,object_id:object,event_id:event,revision:String(basis),format});
+          try{
+            const response=await api(logPath('object-event-evidence').replace(/\?.*$/,'')+'?'+params);
+            const blob=await response.blob();if(!active())return;
+            downloadBlob(blob,format==='json'?'object-event-evidence.json':'object-event-evidence.review.csv');
+            evidenceStatus.textContent='Downloaded event evidence.';
+          }catch(error){if(active())evidenceStatus.textContent=error.message;}
+          finally{if(active())evidenceJson.disabled=evidenceCsv.disabled=false;}
+        };
+        evidenceJson.onclick=()=>downloadEvidence('json');evidenceCsv.onclick=()=>downloadEvidence('csv-review');
+        evidenceJson.disabled=evidenceCsv.disabled=false;
+      }catch(error){if(active())eventDetailStatus.textContent=error.message;}
+    }
+    async function loadParticipants(index){
+      const ticket=++participantTurn,selected=pick.value,object=historyId.value,event=participantEvent,basis=participantRevision;
+      const active=()=>current()&&ticket===participantTurn&&pick.value===selected&&historyId.value===object&&participantEvent===event;
+      participantPrevious.disabled=participantNext.disabled=true;participantRows.replaceChildren();participantStatus.textContent='Loading linked objects…';
+      const query=new URLSearchParams({object_type:selected,object_id:object,event_id:event,revision:String(basis),limit:'50'});
+      if(participantCursors[index]!==null)query.set('after',participantCursors[index]);
+      try{
+        const result=await getJSON(logPath('object-event-participants').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        participantIndex=index;participantFollowing=result.next_after;
+        const start=index*50;participantStatus.textContent='Showing '+(start+1).toLocaleString()+'–'+(start+result.objects.length).toLocaleString()+' of '+Number(result.total_objects).toLocaleString()+' linked objects.';
+        participantRows.replaceChildren(table(['Object ID','Object type','Link qualifiers','History'],result.objects.map(item=>{
+          const open=button('Review object events','secondary');open.setAttribute('aria-label','Review recorded events for '+JSON.stringify(item.object_id));
+          open.onclick=()=>{
+            if(![...pick.options].some(option=>option.value===item.object_type)){participantStatus.textContent='The linked object type is no longer available; reload the log.';return;}
+            if(pick.value!==item.object_type){pick.value=item.object_type;pick.dispatchEvent(new Event('change'));}else clearObjectHistory();
+            historyId.value=item.object_id;eventRevision=basis;loadObjectEvents(0);
+          };
+          return [item.object_id,item.object_type,JSON.stringify(item.qualifiers),open];
+        })));
+        participantPrevious.disabled=index===0;participantNext.disabled=participantFollowing===null;
+      }catch(error){if(active())participantStatus.textContent=error.message;}
+    }
+    participantPrevious.onclick=()=>loadParticipants(participantIndex-1);
+    participantNext.onclick=()=>{participantCursors[participantIndex+1]=participantFollowing;loadParticipants(participantIndex+1);};
+    let browserTurn=0,browserRevision=null,browserIndex=0,browserFollowing=null,browserCursors=[null];
+    const clearObjectBrowser=()=>{++browserTurn;browserRevision=null;browserIndex=0;browserFollowing=null;browserCursors=[null];browserStatus.textContent='';browserRows.replaceChildren();browserPrevious.disabled=browserNext.disabled=true;};
+    clearObjectBrowser();browserSearch.oninput=clearObjectBrowser;
+    async function loadObjects(index){
+      const ticket=++browserTurn,selected=pick.value,search=browserSearch.value;
+      const active=()=>current()&&ticket===browserTurn&&pick.value===selected&&browserSearch.value===search;
+      browserPrevious.disabled=browserNext.disabled=true;browserRows.replaceChildren();
+      if(Array.from(search).length>200){browserStatus.textContent='Use at most 200 characters for the object ID search.';return;}
+      browserStatus.textContent='Loading objects…';
+      const query=new URLSearchParams({object_type:selected,search,limit:'25'});
+      if(browserCursors[index]!==null)query.set('after',browserCursors[index]);
+      if(browserRevision!==null)query.set('revision',String(browserRevision));
+      try{
+        const result=await getJSON(logPath('object-browser').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        browserRevision=result.log_revision;browserIndex=index;browserFollowing=result.next_after;
+        const start=index*25;browserStatus.textContent=result.total_objects?'Showing '+(start+1).toLocaleString()+'–'+(start+result.objects.length).toLocaleString()+' of '+Number(result.total_objects).toLocaleString()+' matching objects.':'No matching objects.';
+        if(result.objects.length)browserRows.replaceChildren(table(['Object ID','Linked events','Timed values','History'],result.objects.map(item=>{
+          const open=button('Review history','secondary');open.setAttribute('aria-label','Review attribute history for '+JSON.stringify(item.object_id));
+          open.onclick=()=>{historyId.value=item.object_id;clearObjectHistory();historyRevision=browserRevision;loadObjectHistory(0);};
+          const events=button('Review events','secondary');events.setAttribute('aria-label','Review recorded events for '+JSON.stringify(item.object_id));
+          events.onclick=()=>{historyId.value=item.object_id;clearObjectHistory();eventRevision=browserRevision;loadObjectEvents(0);};
+          const actions=el('div',null,'row');actions.append(open,events);
+          return [item.object_id,Number(item.linked_events).toLocaleString(),Number(item.timed_values).toLocaleString(),actions];
+        })));
+        browserPrevious.disabled=index===0;browserNext.disabled=browserFollowing===null;
+      }catch(error){if(active()){browserRevision=null;browserStatus.textContent=error.message;}}
+    }
+    browserRun.onclick=()=>{clearObjectBrowser();loadObjects(0);};
+    browserPrevious.onclick=()=>loadObjects(browserIndex-1);
+    browserNext.onclick=()=>{browserCursors[browserIndex+1]=browserFollowing;loadObjects(browserIndex+1);};
     const renderAttrs=()=>{
       const type=attrs&&(attrs.object_types||[]).find(t=>t.object_type===pick.value);
-      if(!type){attrOut.replaceChildren();return;}
+      if(!type){attrOut.replaceChildren(...(attrs?[el('p','No timed object attributes are recorded for this type.','muted')]:[]));return;}
       const list=el('ul');list.id='owgEventLogObjectAttributes';attributeChangeSummary(type).forEach(x=>list.appendChild(el('li',x)));
       attrOut.replaceChildren(el('h4','Attributes of '+type.object_type+' over time'),list,
         ...(attrs.stored_value_comparison_complete===false?[el('p','How many events see another value than the stored one is unknown within the analysis limits for this log.','muted')]:[]),
@@ -3444,16 +6672,72 @@
           drawing.id='owgEventLogObjectGraph';parts.push(drawing);
         }catch(_){parts.push(el('div','Map unavailable for this object type; transitions are listed below.','muted'));}
       }
-      parts.push(selection,table(['From','To','Transitions','Objects','Median gap','Evidence'],type.transitions.slice(0,25).map(t=>{
-        const inspect=button('Inspect transition','secondary');inspect.onclick=()=>chooseEdge(t);
-        return [t.from,t.to,Number(t.transition_count).toLocaleString(),Number(t.case_count).toLocaleString(),duration(t.median_elapsed_gap_seconds),inspect];
-      })));
+      const transitionSearch=input('owgObjectMapTransitionSearch','search');
+      const transitionPage=el('div');transitionPage.id='owgObjectMapTransitions';
+      const transitionStatus=el('div',null,'muted');transitionStatus.id='owgObjectMapTransitionStatus';transitionStatus.setAttribute('role','status');
+      const previous=button('Previous transitions','secondary'),next=button('Next transitions','secondary');
+      const transitionNav=el('div',null,'row');transitionNav.append(previous,next);
+      let transitionOffset=0;
+      function renderTransitions(){
+        const query=transitionSearch.value.toLocaleLowerCase();
+        const matches=type.transitions.filter(t=>t.from.toLocaleLowerCase().includes(query)||t.to.toLocaleLowerCase().includes(query));
+        const page=matches.slice(transitionOffset,transitionOffset+25);
+        transitionStatus.textContent=(matches.length?'Showing '+(transitionOffset+1).toLocaleString()+'–'+(transitionOffset+page.length).toLocaleString()+' of ':'Showing 0 of ')+matches.length.toLocaleString()+' matching retained transitions. '+type.transitions.length.toLocaleString()+' of '+type.transition_types.toLocaleString()+' total transition types are retained in this bounded map.';
+        transitionPage.replaceChildren(page.length?table(['From','To','Transitions','Objects','Median gap','Evidence'],page.map(t=>{
+          const inspect=button('Inspect transition','secondary');inspect.setAttribute('aria-label','Inspect transition from '+JSON.stringify(t.from)+' to '+JSON.stringify(t.to));inspect.onclick=()=>chooseEdge(t);
+          return [t.from,t.to,Number(t.transition_count).toLocaleString(),Number(t.case_count).toLocaleString(),duration(t.median_elapsed_gap_seconds),inspect];
+        })):el('p','No matching retained transitions.','muted'));
+        previous.disabled=transitionOffset===0;next.disabled=transitionOffset+25>=matches.length;
+      }
+      transitionSearch.oninput=()=>{transitionOffset=0;renderTransitions();};
+      previous.onclick=()=>{transitionOffset=Math.max(0,transitionOffset-25);renderTransitions();};
+      next.onclick=()=>{transitionOffset+=25;renderTransitions();};
+      renderTransitions();
+      parts.push(selection,field('Search retained transitions by activity',transitionSearch),transitionStatus,transitionPage,transitionNav);
       const links=(graph.relations||[]).filter(r=>r.from_type===type.object_type);
       if(graph.relations_calculation_complete===false)parts.push(el('p','Inter-object link counts are unknown within the analysis limits for this log. Lifecycle maps and case evidence remain available.','muted'));
       if(links.length)parts.push(table(['Linked to','Share of observed '+type.object_type+' objects','Mean links per linked object','Most linked'],links.map(r=>[r.to_type,pct(r.share_of_from_objects),r.mean_linked_per_object,r.max_linked_per_object])));
-      renderFlat();renderAttrs();parts.push(inspection.node);out.replaceChildren(...parts);
+      parts.push(inspection.node);out.replaceChildren(...parts);
     };
-    showMap.onclick=render;pick.onchange=render;
+    const loadDetails=(selected,ticket,type)=>{
+      const active=()=>current()&&ticket===mapTurn&&pick.value===selected;
+      const query='?'+new URLSearchParams({object_type:selected});
+      flat=flatCache.get(selected)||null;attrs=attrCache.get(selected)||null;
+      if(type&&Number(type.event_links)===0){flatOut.replaceChildren();}
+      else if(flat){renderFlat();}
+      else{
+        flatOut.replaceChildren(el('p','Loading flattening context…','muted'));
+        getJSON(logPath('object-flattening').replace(/\?.*$/,'')+query).then(result=>{
+          if(!active())return;flatCache.set(selected,result);flat=result;renderFlat();
+        }).catch(error=>{if(active())flatOut.replaceChildren(el('p',error.message,'muted'));});
+      }
+      if(attrs){renderAttrs();}
+      else{
+        attrOut.replaceChildren(el('p','Loading object attribute context…','muted'));
+        getJSON(logPath('object-attributes').replace(/\?.*$/,'')+query).then(result=>{
+          if(!active())return;attrCache.set(selected,result);attrs=result;renderAttrs();
+        }).catch(error=>{if(active())attrOut.replaceChildren(el('p',error.message,'muted'));});
+      }
+    };
+    const selectMap=async()=>{
+      const ticket=++mapTurn,selected=pick.value;
+      if(!graph||!current())return;
+      const type=(state.objectTypes||[]).find(t=>t.object_type===selected);
+      loadDetails(selected,ticket,type);
+      if(type&&Number(type.event_links)===0){
+        out.replaceChildren(el('p','This object type has no retained events, so there is no lifecycle map.','muted'));
+        return;
+      }
+      if((graph.object_types||[]).some(t=>t.object_type===selected)){render();return;}
+      out.replaceChildren(el('p','Loading the selected object type map…','muted'));
+      try{
+        const query=new URLSearchParams({object_type:selected});
+        const selectedGraph=await getJSON(logPath('object-map').replace(/\?.*$/,'')+'?'+query);
+        if(!current()||ticket!==mapTurn||pick.value!==selected)return;
+        graph=selectedGraph;render();
+      }catch(error){if(current()&&ticket===mapTurn&&pick.value===selected)out.replaceChildren(el('div',error.message,'muted'));}
+    };
+    showMap.onclick=selectMap;pick.onchange=()=>{clearObjectHistory();clearObjectBrowser();selectMap();};
     getJSON(logPath('object-map').replace(/\?.*$/,'')).then(async g=>{
       if(!current())return;
       if(!state.objectTypes.length){
@@ -3461,15 +6745,29 @@
         if(!current())return;
         state.objectTypes=types.object_types||[];
       }
-      graph=g;setOptions(pick,(g.object_types||[]).map(t=>[t.object_type,t.object_type+' ('+Number(t.objects).toLocaleString()+')']));
+      graph=g;setOptions(pick,(state.objectTypes||[]).map(t=>[t.object_type,(t.object_type.trim()===t.object_type?t.object_type:JSON.stringify(t.object_type))+' ('+Number(t.objects).toLocaleString()+')']));
       if(state.caseType)pick.value=state.caseType;
+      browserRun.disabled=historyOpen.disabled=eventOpen.disabled=!pick.value;
       const touching=g.activities_touching_several_types||[];
-      shared.replaceChildren(el('p','Showing '+g.object_types.length+' of '+g.object_type_count+' object types.','muted'),...(touching.length?[el('h4','Activities shared by several object types'),table(['Activity','Object types','Events'],touching.slice(0,15).map(a=>[a.activity,a.object_types.join(', '),Number(a.events).toLocaleString()]))]:[]),
-        ...((g.object_types||[]).length>1||state.objectTypes.length>1||g.log&&(g.log.object_relationships||['ocel','ocelxml'].includes(g.log.source_format))?[objectRuleSection(g),objectModelSection()]:[]));
-      render();
+      const sharedRows=el('div');sharedRows.id='owgObjectMapSharedActivities';
+      const sharedStatus=el('div',null,'muted');sharedStatus.setAttribute('role','status');
+      const sharedPrevious=button('Previous shared activities','secondary'),sharedNext=button('Next shared activities','secondary');
+      const sharedNav=el('div',null,'row');sharedNav.append(sharedPrevious,sharedNext);
+      let sharedOffset=0;
+      const renderShared=()=>{
+        const page=touching.slice(sharedOffset,sharedOffset+15),total=g.shared_activity_count??touching.length;
+        sharedStatus.textContent='Showing '+(sharedOffset+1).toLocaleString()+'–'+(sharedOffset+page.length).toLocaleString()+' of '+touching.length.toLocaleString()+' retained shared activities. '+touching.length.toLocaleString()+' of '+total.toLocaleString()+' total shared activities are included.';
+        sharedRows.replaceChildren(table(['Activity','Object types','Events'],page.map(a=>[a.activity,a.object_types.join(', '),Number(a.events).toLocaleString()])));
+        sharedPrevious.disabled=sharedOffset===0;sharedNext.disabled=sharedOffset+15>=touching.length;
+      };
+      sharedPrevious.onclick=()=>{sharedOffset=Math.max(0,sharedOffset-15);renderShared();};
+      sharedNext.onclick=()=>{sharedOffset+=15;renderShared();};
+      if(touching.length)renderShared();
+      shared.replaceChildren(el('p','Showing '+g.object_types.length+' of '+g.object_type_count+' object types.','muted'),...(touching.length?[el('h4','Activities shared by several object types'),sharedStatus,sharedRows,sharedNav]:[]),
+        ...((g.object_types||[]).length>1||state.objectTypes.length>1||g.log&&(g.log.object_relationships||['ocel','ocelxml'].includes(g.log.source_format))?[objectRuleSection(g),objectModelSection()]:[]),
+        ...(g.log&&['ocel','ocelxml'].includes(g.log.source_format)?[objectStateCheckSection()]:[]));
+      selectMap();
     }).catch(error=>{if(current())out.replaceChildren(el('div',error.message,'muted'));});
-    getJSON(logPath('object-flattening').replace(/\?.*$/,'')).then(f=>{if(current()){flat=f;renderFlat();}}).catch(()=>{});
-    getJSON(logPath('object-attributes').replace(/\?.*$/,'')).then(a=>{if(current()){attrs=a;renderAttrs();}}).catch(()=>{});
     return box;
   }
 
@@ -3494,10 +6792,11 @@
     const traceHeading=el('h4','Follow related objects (up to three hops)');
     const traceNote=el('p','Trace links in the retained OCEL relationship graph. This is a bounded navigation view, not a reconstructed case or validated handoff. Select one literal object ID above first. The direction and optional exact qualifier filter above also apply here.','muted');
     const traceHops=select('owgObjectRelationTraceHops',[['1','1 hop'],['2','2 hops'],['3','3 hops']]);traceHops.value='2';
+    const traceTarget=input('owgObjectRelationTraceTarget','text','Optional exact destination object');traceTarget.maxLength=200;traceTarget.style.maxWidth='100%';
     const traceRun=button('Trace related objects','secondary');traceRun.id='owgObjectRelationTraceRun';traceRun.disabled=true;
     const traceStatus=el('p');traceStatus.id='owgObjectRelationTraceStatus';traceStatus.setAttribute('role','status');traceStatus.setAttribute('aria-live','polite');
     const traceView=el('div');traceView.id='owgObjectRelationTraceResult';traceView.style.cssText='overflow-x:auto;max-width:100%';
-    const traceControls=el('div',null,'row');traceControls.style.alignItems='end';traceControls.append(field('Traversal depth',traceHops),traceRun);
+    const traceControls=el('div',null,'row');traceControls.style.alignItems='end';traceControls.append(field('Traversal depth',traceHops),field('Target object ID (optional)',traceTarget),traceRun);
     box.append(controls,statusLine,groups,drawing,rowsOut,evidence,
       traceHeading,traceNote,traceControls,traceStatus,traceView);
     let requestVersion=0,nextCursor=null,bookmarks=[null];
@@ -3508,6 +6807,7 @@
     for(const control of [object,sourceType,targetType,direction,exact,qualifier,limit]){
       control.addEventListener(control.tagName==='INPUT'&&control.type==='text'?'input':'change',scopeChanged);
     }
+    traceTarget.addEventListener('input',()=>{traceVersion++;traceRun.disabled=object.value==='';traceView.replaceChildren();traceStatus.textContent='Target changed. Trace again.';});
     traceHops.addEventListener('change',()=>{
       traceVersion++;traceRun.disabled=object.value==='';traceView.replaceChildren();
       traceStatus.textContent='Traversal depth changed. Trace again for the selected object.';
@@ -3571,6 +6871,7 @@
       traceStatus.textContent='Tracing bounded retained relationships locally…';
       const spec={object_id:object.value,direction:direction.value,
         max_hops:Number(traceHops.value),max_nodes:60,max_edges:100};
+      if(traceTarget.value!=='')spec.target_object_id=traceTarget.value;
       if(exact.checked)spec.qualifier=qualifier.value;
       try{
         const response=await(await api(base+'/object-relationships/trace',{method:'POST',
@@ -3581,7 +6882,20 @@
           Number(response.hops_visited)+' hop(s)'+
           (response.truncated?' — limited: '+String(response.truncation_reason).replaceAll('_',' '):' — selected depth fully traversed within the retained graph')+
           '. This does not verify case membership or causality.';
-        traceView.replaceChildren(
+        const route=response.target_route,routeSection=el('section');routeSection.id='owgObjectRelationTargetRoute';
+        if(route){
+          routeSection.append(el('h5','Route to selected target'));
+          if(route.status==='reached'){
+            routeSection.append(el('p',route.shortest_hops+' hops · '+(route.route_count_complete?'':'at least ')+
+              route.shortest_assertion_routes+' shortest assertion route(s). One deterministic example is shown.'));
+            if(route.example_route.length)routeSection.append(table(['From','Traversal','Original source','Qualifier','Original target','To'],
+              route.example_route.map(e=>[objectButton(e.from_id),e.traversal,objectButton(e.source_id),literal(e.qualifier),objectButton(e.target_id),objectButton(e.to_id)])));
+            else routeSection.append(el('p','The target is the selected starting object.'));
+          }else routeSection.append(el('p',route.status==='unknown_due_to_limit'?
+            'Target not reached in the bounded trace; limits prevent a conclusion.':'Target not reached within the selected depth and direction in the retained graph.'));
+          routeSection.append(el('p','Assertion paths are not evidence of a causal handoff, temporal validity or a shared business case.','muted'));
+        }
+        traceView.replaceChildren(...(route?[routeSection]:[]),
           el('p','Objects: source IDs and types as imported, with the shortest displayed hop distance.','muted'),
           table(['Distance','Object ID','Object type'],(response.nodes||[]).map(n=>[
             n.hop,objectButton(n.object_id),n.object_type
@@ -3637,12 +6951,23 @@
     const run=button('Show work in progress','secondary');run.id='owgWipRun';
     const out=el('div');out.id='owgWipResults';out.setAttribute('role','status');
     const review=el('div');review.id='owgWipCaseReview';
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Activities that end a case',ends),field('Buckets',bucket),run);
-    box.append(row,out,review);
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Activities that end a case (comma-separated or JSON array)',ends),field('Buckets',bucket),run);
+    let last=null,reportTurn=0;
+    const exports=exportButtons('owgWipReport',()=>last,r=>[
+      ['bucket_start_utc','arrivals','completions','open_at_end'],
+      ...r.report.buckets.map(item=>[item.start,item.arrivals,item.completions,item.open_at_end])
+    ]);
+    box.append(row,out,review,exports.node);
     const generation=state.generation,endpoint='/v1/event-logs/'+encodeURIComponent(state.logId)+'/work-in-progress';
     const groups={arrivals:'Arrivals',completions:'Completions',open_at_end:'Open at end'};
     const number=n=>Number(n).toLocaleString();
     let reviewTurn=0;
+    const invalidate=()=>{
+      reportTurn++;reviewTurn++;last=null;exports.enable(false);
+      run.disabled=false;out.replaceChildren();review.replaceChildren();
+    };
+    ends.addEventListener('input',invalidate);
+    bucket.addEventListener('change',invalidate);
     function inspect(settings,bucketStart,group){
       const turn=++reviewTurn,current=()=>generation===state.generation&&turn===reviewTurn;
       const title=el('h4',groups[group]+' for '+(settings.bucket==='week'?'week of ':'')+bucketStart);title.tabIndex=-1;
@@ -3682,14 +7007,23 @@
       return details;
     }
     run.onclick=async()=>{
-      ++reviewTurn;review.replaceChildren();run.disabled=true;
+      const ticket=++reportTurn,notion=state.caseType;
+      const current=()=>box.isConnected&&generation===state.generation&&ticket===reportTurn&&notion===state.caseType;
+      ++reviewTurn;review.replaceChildren();run.disabled=true;last=null;exports.enable(false);
       out.replaceChildren(el('div','Calculating work in progress…','muted'));
       try{
-        const spec={bucket:bucket.value,end_activities:ends.value.split(',').map(x=>x.trim()).filter(Boolean)};
-        if(state.caseType)spec.case_type=state.caseType;
+        const raw=ends.value.trim();
+        let activities=raw.split(',').map(x=>x.trim()).filter(Boolean);
+        if(raw.startsWith('[')){
+          activities=JSON.parse(raw);
+          if(!Array.isArray(activities)||!activities.every(value=>typeof value==='string'))
+            throw new Error('End activities JSON must be an array of strings.');
+        }
+        const spec={bucket:bucket.value,end_activities:activities};
+        if(notion)spec.case_type=notion;
         if(filterOn())spec.cohort=globalCohort();
         const r=await (await api(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
-        if(generation!==state.generation)return;
+        if(!current())return;
         const b=r.buckets;
         if(!b.length){out.replaceChildren(el('div','No cases match this selection.','muted'));return;}
         const ns='http://www.w3.org/2000/svg',W=600,H=160,max=Math.max(1,...b.map(x=>Math.max(x.open_at_end,x.arrivals,x.completions)));
@@ -3700,6 +7034,8 @@
         [['open_at_end','#2563eb'],['arrivals','#16a34a'],['completions','#9333ea']].forEach(([k,c])=>{const p=document.createElementNS(ns,'polyline');
           p.setAttribute('points',b.map((v,i)=>x(i).toFixed(1)+','+y(v[k]).toFixed(1)).join(' '));p.setAttribute('fill','none');p.setAttribute('stroke',c);p.setAttribute('stroke-width',k==='open_at_end'?'2.5':'1.5');svg.appendChild(p);});
         const legend=el('div','Blue: open at the end of each '+spec.bucket+' · green: arrivals · purple: completions.','muted');
+        last={format:'openworkgraph.work-in-progress-report.v1',settings:spec,report:r};
+        exports.enable(true);
         const law=r.littles_law;
         out.replaceChildren(svg,legend,
           el('div',Number(r.cases).toLocaleString()+' cases; '+Number(r.never_completed_cases).toLocaleString()+' never reached an end activity. Average open: '+law.average_open_cases+'; arrival rate × mean cycle time: '+(law.arrival_rate_times_cycle_time===null?'—':law.arrival_rate_times_cycle_time)+(law.ratio===null?'':' (ratio '+law.ratio+')')+'. '+law.note,'muted'),
@@ -3708,8 +7044,8 @@
             return [start,...Object.keys(groups).map(group=>countCell(spec,start,group,v[group]))];
           })),
           el('div',r.interpretation,'muted'));
-      }catch(error){if(generation===state.generation)out.replaceChildren(el('div',error.message,'muted'));}
-      finally{run.disabled=false;}
+      }catch(error){if(current())out.replaceChildren(el('div',error.message,'muted'));}
+      finally{if(current())run.disabled=false;}
     };
     return box;
   }
@@ -3728,7 +7064,12 @@
       ['automation_rate',k.automation?k.automation.automation_rate:''],[],['week_starting','cases','median_throughput_seconds'],
       ...(k.completed_per_week||[]).map(w=>[w.week_starting,w.cases,w.median_throughput_seconds])]);
     const out=el('div');box.append(row,filter.node,out,exports.node);
+    let revision=0;
+    const invalidate=()=>{revision++;last=null;exports.enable(false);out.replaceChildren();};
+    for(const node of [row,filter.node]){node.addEventListener('input',invalidate);node.addEventListener('change',invalidate);}
     run.onclick=async()=>{
+      const ticket=++revision,generation=state.generation;
+      const current=()=>ticket===revision&&generation===state.generation&&box.isConnected;
       try{
         const params={...filter.read()};delete params.label;const hours=Number(sla.value);
         if(sla.value&&hours>0)params.sla_seconds=String(Math.round(hours*3600));
@@ -3739,10 +7080,11 @@
             params.automation_resource=resources;
           }else params.automation_resources=bots.value;
         }
-        const k=await getJSON(logPath('kpis',params));const t=k.throughput_seconds||{};last=k;exports.enable(true);
+        const k=await getJSON(logPath('kpis',params));if(!current())return;
+        const t=k.throughput_seconds||{};last=k;exports.enable(true);
         out.replaceChildren(table(['Cases','Throughput p50','p90','p95','Rework rate','SLA breach rate','Automation rate'],[[Number(k.cases).toLocaleString(),duration(t.p50),duration(t.p90),duration(t.p95),pct(k.rework_rate),k.sla?pct(k.sla.breach_rate):'—',k.automation?pct(k.automation.automation_rate):'—']]),
           el('div','Rework means a case repeats an activity. Automation rate counts events by the resources you listed.','muted'));
-      }catch(error){last=null;exports.enable(false);out.replaceChildren(el('div',error.message,'muted'));}
+      }catch(error){if(current()){last=null;exports.enable(false);out.replaceChildren(el('div',error.message,'muted'));}}
     };
     return box;
   }
@@ -3770,27 +7112,53 @@
     return box;
   }
 
-  function reworkSection(){
+  function reworkSection(inspection){
     const box=section('Rework and loops');box.id='owgEventLogRework';
     box.appendChild(el('div','Activities that happen again in the same case, the loops they form, and how cases with rework compare with cases without.','muted'));
+    const limit=select('owgReworkLimit',[['20','20'],['50','50'],['100','100']]);
     const run=button('Find rework','secondary');run.id='owgReworkRun';
     const out=el('div');out.id='owgReworkResults';out.setAttribute('role','status');
-    box.append(run,out);
+    let last=null,revision=0;
+    const exports=exportButtons('owgReworkReport',()=>last,r=>[
+      ['activity','cases_with_activity','cases_repeating','repeat_share','extra_occurrences'],
+      ...r.activities.map(item=>[item.activity,item.cases_with_activity,item.cases_repeating,item.repeat_share_of_cases_with_activity,item.extra_occurrences]),
+      [],['loop_pattern_json','cases'],
+      ...r.loop_patterns.map(item=>[JSON.stringify(item.pattern),item.cases])
+    ]);
+    box.append(field('Maximum activities and loop patterns',limit),run,out,exports.node);
     const generation=state.generation;
+    limit.onchange=()=>{revision++;last=null;exports.enable(false);out.replaceChildren();run.disabled=false;};
     run.onclick=async()=>{
-      run.disabled=true;
+      const ticket=++revision;
+      const current=()=>box.isConnected&&generation===state.generation&&ticket===revision;
+      last=null;exports.enable(false);run.disabled=true;
       try{
-        const spec={};if(state.caseType)spec.case_type=state.caseType;
+        const cohort=globalCohort(),spec={cohort,limit:Number(limit.value)};if(state.caseType)spec.case_type=state.caseType;
         const r=await (await api('/v1/event-logs/'+encodeURIComponent(state.logId)+'/rework',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
-        if(generation!==state.generation)return;
+        if(!current())return;
+        last=r;exports.enable(true);
         const k=r.loop_kinds,c=r.comparison;
         const parts=[el('div',pct(r.rework_rate)+' of '+Number(r.cases).toLocaleString()+' cases repeat at least one activity: '+k.self_loop+' with an immediate repeat, '+k.short_loop+' with a short loop (one step in between), '+k.longer_loop+' with a longer return.')];
-        if(r.activities.length)parts.push(table(['Activity','Cases repeating it','Share of its cases','Extra occurrences'],r.activities.map(a=>[a.activity,Number(a.cases_repeating).toLocaleString(),pct(a.repeat_share_of_cases_with_activity),Number(a.extra_occurrences).toLocaleString()])));
-        if(r.loop_patterns.length)parts.push(el('h4','Most common loops'),table(['Loop','Cases'],r.loop_patterns.map(p=>[p.pattern.join(' → '),Number(p.cases).toLocaleString()])));
+        const inspect=(label,selector)=>{
+          const buttonNode=button('Inspect cases','secondary');
+          buttonNode.setAttribute('aria-label','Inspect '+label);
+          buttonNode.onclick=()=>inspection.openSelection(selector,label,cohort);
+          return buttonNode;
+        };
+        if(r.activities.length)parts.push(table(['Activity','Cases repeating it','Share of its cases','Extra occurrences','Evidence'],r.activities.map(a=>[
+          a.activity,Number(a.cases_repeating).toLocaleString(),pct(a.repeat_share_of_cases_with_activity),Number(a.extra_occurrences).toLocaleString(),
+          inspect('cases repeating '+a.activity,{repeat_activity:a.activity})
+        ])));
+        parts.push(el('div','Showing '+r.activities.length+' of '+r.distinct_repeated_activities+
+          ' repeated activities and '+r.loop_patterns.length+' of '+r.distinct_loop_patterns+' recorded loop patterns (up to 6 activities).','muted'));
+        if(r.loop_patterns.length)parts.push(el('h4','Most common loops'),table(['Loop','Cases','Evidence'],r.loop_patterns.map(p=>[
+          p.pattern.join(' → '),Number(p.cases).toLocaleString(),
+          inspect('cases with loop '+p.pattern.join(' → '),{loop_pattern:p.pattern})
+        ])));
         if(c)parts.push(el('div','Median throughput '+duration(c.median_throughput_with_rework_seconds)+' with rework vs '+duration(c.median_throughput_without_rework_seconds)+' without'+(c.median_difference_ci95_seconds?' (difference 95% interval '+duration(c.median_difference_ci95_seconds[0])+' to '+duration(c.median_difference_ci95_seconds[1])+')':'')+'; '+c.mean_events_with_rework+' vs '+c.mean_events_without_rework+' events per case.'));
         parts.push(el('div',r.interpretation,'muted'));out.replaceChildren(...parts);
-      }catch(error){out.replaceChildren(el('div',error.message,'muted'));}
-      finally{run.disabled=false;}
+      }catch(error){if(current())out.replaceChildren(el('div',error.message,'muted'));}
+      finally{if(current())run.disabled=false;}
     };
     return box;
   }
@@ -3873,6 +7241,9 @@
     const zone=input('owgPatternZone','text');zone.maxLength=64;
     try{zone.value=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';}catch(_){zone.value='UTC';}
     const act=select('owgPatternActivity',[['','All activities'],...activityNames.slice(0,500).map(a=>[a,a])]);
+    const exact=input('owgPatternActivityExact','text','Exact activity label (optional)');exact.maxLength=400;
+    const lookup=activityLabelLookup(exact,{id:part=>'owgPatternActivity'+part,subject:'time pattern activity'});
+    exact.addEventListener('input',lookup.reset);act.addEventListener('change',()=>{exact.value='';lookup.reset();});
     const startH=input('owgPatternStart','number');startH.min='0';startH.max='23';startH.value='8';
     const endH=input('owgPatternEnd','number');endH.min='1';endH.max='24';endH.value='18';
     const workingDays=document.createElement('fieldset');
@@ -3890,15 +7261,19 @@
     const grid=el('div');grid.id='owgPatternDisplay';
     const review=el('div');review.id='owgPatternCaseReview';
     const row=el('div',null,'row');row.style.alignItems='end';
-    row.append(field('Time zone',zone),field('Activity',act),field('Working hours from',startH),field('to',endH),run);
+    row.append(field('Time zone',zone),field('Activity',act),field('Exact activity',exact),lookup.wrap,field('Working hours from',startH),field('to',endH),run);
     const gridControl=field('Show in the grid',mode);gridControl.hidden=true;
     box.append(row,workingDays,out,gridControl,grid,review);
     const generation=state.generation,endpoint='/v1/event-logs/'+encodeURIComponent(state.logId)+'/time-patterns';
     const number=n=>Number(n).toLocaleString();
     const hourText=h=>String(h).padStart(2,'0')+':00';
     const dateTime=value=>value.replace('T',' ').replace('Z',' UTC');
-    let reviewTurn=0,report=null;
+    let reviewTurn=0,reportTurn=0,report=null;
     const clearReview=()=>{++reviewTurn;review.replaceChildren();};
+    for(const control of [zone,act,exact,startH,endH,...dayChecks])control.addEventListener('input',()=>{
+      ++reportTurn;run.disabled=false;report=null;grid.replaceChildren();gridControl.hidden=true;clearReview();
+      out.replaceChildren(el('div','Settings changed. Show the time pattern again.','muted'));
+    });
     const request=async(suffix,spec)=>(await api(endpoint+suffix,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
     function inspect(spec,group,label,cell={}){
       const turn=++reviewTurn,current=()=>generation===state.generation&&turn===reviewTurn;
@@ -3964,26 +7339,29 @@
     }
     mode.onchange=drawGrid;
     run.onclick=async()=>{
+      const ticket=++reportTurn,current=()=>generation===state.generation&&box.isConnected&&ticket===reportTurn;
       run.disabled=true;report=null;grid.replaceChildren();gridControl.hidden=true;clearReview();
       out.replaceChildren(el('div','Calculating time patterns…','muted'));
       try{
         const spec={time_zone:zone.value.trim()||'UTC',work_start_hour:Number(startH.value),work_end_hour:Number(endH.value),
           work_days:dayChecks.flatMap((check,i)=>check.checked?[i+1]:[])};
-        if(act.value)spec.activity=act.value;if(state.caseType)spec.case_type=state.caseType;
+        const chosen=exact.value||act.value;
+        if(Array.from(chosen).length>200)throw new Error('Choose an activity label of at most 200 characters.');
+        if(chosen)spec.activity=chosen;if(state.caseType)spec.case_type=state.caseType;
         if(filterOn())spec.cohort=globalCohort();
         const r=await request('',spec);
-        if(generation!==state.generation)return;
+        if(!current())return;
         report={r,spec};gridControl.hidden=false;drawGrid();
         const outside=button('Inspect outside-hours events','secondary');outside.onclick=()=>inspect(spec,'outside_working_hours','Outside-hours events');
         out.replaceChildren(el('div',number(r.total_events)+' events and '+number(r.total_case_arrivals)+' new cases in '+r.settings.time_zone+'. '+(r.outside_working_hours_share===null?'':pct(r.outside_working_hours_share)+' of events fell outside '+hourText(r.settings.work_start_hour)+'–'+hourText(r.settings.work_end_hour)+' on working days.')),
           ...(r.outside_working_hours_events?[outside]:[]),el('div',r.interpretation,'muted'));
-      }catch(error){if(generation===state.generation)out.replaceChildren(el('div',error.message,'muted'));}
-      finally{run.disabled=false;}
+      }catch(error){if(current())out.replaceChildren(el('div',error.message,'muted'));}
+      finally{if(current())run.disabled=false;}
     };
     return box;
   }
 
-  function benchmarkSection(activityNames){
+  function benchmarkSection(activityNames,inspection){
     const box=section('Compare cohorts');
     box.appendChild(el('div','Compare two groups of cases, for example two periods, teams or case types. Differences describe the cohorts; they do not say why they differ.','muted'));
     const first=cohortFields('owgEventLogCohortA','First cohort',activityNames),second=cohortFields('owgEventLogCohortB','Second cohort',activityNames);
@@ -3991,20 +7369,38 @@
     const run=button('Compare','secondary');run.id='owgEventLogBenchRun';
     const row=el('div',null,'row');row.style.cssText='align-items:end;margin-top:8px';const mapRun=button('Compare maps','secondary');mapRun.id='owgMapCompareRun';
     row.append(field('SLA (hours)',sla),run,mapRun);
-    let last=null;
+    let last=null,benchmarkTurn=0,mapTurn=0;
+    const generation=state.generation;
     const ci=d=>(d.difference>0?'+':'')+(d.difference*100).toFixed(1)+' pts ['+(d.ci95[0]*100).toFixed(1)+', '+(d.ci95[1]*100).toFixed(1)+']';
     const exports=exportButtons('owgEventLogBenchmark',()=>last,r=>[
       ['activity','share_in_first','share_in_second','difference','ci95_low','ci95_high'],
       ...r.activity_presence.map(a=>[a.activity,a.share_in_first,a.share_in_second,a.difference,a.ci95[0],a.ci95[1]])]);
     const out=el('div');box.append(first.node,second.node,row,out,exports.node);
     const mapOut=el('div');mapOut.id='owgMapCompareResults';mapOut.setAttribute('role','status');box.appendChild(mapOut);
+    const invalidate=()=>{
+      benchmarkTurn++;mapTurn++;last=null;exports.enable(false);
+      run.disabled=mapRun.disabled=false;out.replaceChildren();mapOut.replaceChildren();
+    };
+    for(const node of [first.node,second.node,sla]){
+      node.addEventListener('input',invalidate);node.addEventListener('change',invalidate);
+    }
+    const caseCount=(count,share,cohort,name,kind,selector)=>{
+      const label=count.toLocaleString()+(count===1?' case':' cases')+(share===undefined?'':' · '+pct(share));
+      if(!count)return label;
+      const title=name+' cohort · '+kind;
+      const open=button(label,'secondary');
+      open.setAttribute('aria-label','Review '+count+' '+(count===1?'case':'cases')+' in '+title);
+      open.onclick=()=>inspection.selection(cohort,selector,title+'.');
+      return open;
+    };
     mapRun.onclick=async()=>{
-      const generation=state.generation;
+      const ticket=++mapTurn;
+      const current=()=>ticket===mapTurn&&generation===state.generation&&box.isConnected;
       try{
         mapRun.disabled=true;mapOut.replaceChildren(el('div','Comparing maps…','muted'));
         const cohortsSpec=[first.read(),second.read()];
         const r=await (await api(logPath('map-comparison'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cohorts:cohortsSpec})})).json();
-        if(generation!==state.generation)return;
+        if(!current())return;
         const names=[cohortsSpec[0].label||'First',cohortsSpec[1].label||'Second'];
         const maps=el('div');maps.style.cssText='display:flex;flex-wrap:wrap;gap:12px';
         r.maps.forEach((m,i)=>{
@@ -4015,33 +7411,57 @@
             catch(_){pane.appendChild(el('div','Map unavailable for this cohort; the paths are listed below.','muted'));}}
           maps.appendChild(pane);
         });
-        const share=p=>pct(p.case_share_in_first)+' → '+pct(p.case_share_in_second);
+        const side=(p,index)=>caseCount(index?p.cases_in_second:p.cases_in_first,
+          index?p.case_share_in_second:p.case_share_in_first,cohortsSpec[index],names[index],
+          'path '+p.from+' → '+p.to,{transition:[p.from,p.to]});
         const ci=p=>(p.case_share_difference>0?'+':'')+(p.case_share_difference*100).toFixed(1)+' pts ['+(p.ci95[0]*100).toFixed(1)+', '+(p.ci95[1]*100).toFixed(1)+']'+(p.only_in?' · only in '+names[p.only_in==='first'?0:1]:'');
         const gap=p=>p.median_gap_difference?((p.median_gap_difference.seconds>=0?'+':'−')+duration(Math.abs(p.median_gap_difference.seconds))+' ['+duration(p.median_gap_difference.ci95[0])+', '+duration(p.median_gap_difference.ci95[1])+']'):'';
         mapOut.replaceChildren(maps,
           el('div',Number(r.paths_only_in_second).toLocaleString()+' paths appear only in '+names[1]+' and '+Number(r.paths_only_in_first).toLocaleString()+' only in '+names[0]+', of '+Number(r.paths_total).toLocaleString()+'.','muted'),
-          table(['Path','Cases with path','Difference (95% CI)','Median gap','Gap difference (95% CI)'],r.paths.slice(0,25).map(p=>[p.from+' → '+p.to,share(p),ci(p),duration(p.median_gap_seconds_first)+' → '+duration(p.median_gap_seconds_second),gap(p)])),
+          table(['Path',names[0]+' cases',names[1]+' cases','Difference (95% CI)','Median gap','Gap difference (95% CI)'],
+            r.paths.slice(0,25).map(p=>[p.from+' → '+p.to,side(p,0),side(p,1),ci(p),
+              duration(p.median_gap_seconds_first)+' → '+duration(p.median_gap_seconds_second),gap(p)])),
           el('div',(r.overlapping_cases?Number(r.overlapping_cases).toLocaleString()+' cases are in both cohorts; ':'')+r.note+'.','muted'));
-      }catch(error){if(generation===state.generation)mapOut.replaceChildren(el('div',error.message,'muted'));}
-      finally{mapRun.disabled=false;}
+      }catch(error){if(current())mapOut.replaceChildren(el('div',error.message,'muted'));}
+      finally{if(current())mapRun.disabled=false;}
     };
     run.onclick=async()=>{
+      const ticket=++benchmarkTurn;
+      const current=()=>ticket===benchmarkTurn&&generation===state.generation&&box.isConnected;
+      last=null;exports.enable(false);run.disabled=true;
+      out.replaceChildren(el('div','Comparing cohorts…','muted'));
       try{
         const spec={cohorts:[first.read(),second.read()]};const hours=Number(sla.value);
         if(sla.value&&hours>0)spec.sla_seconds=Math.round(hours*3600);
         const r=await (await api(logPath('benchmark'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
+        if(!current())return;
         last=r;exports.enable(true);
-        const name=(c,i)=>c.definition.label||(i?'Second':'First');
+        const names=r.cohorts.map((c,i)=>c.definition.label||(i?'Second':'First'));
+        const count=(i,n,share,kind,selector,cohort=spec.cohorts[i])=>caseCount(n,share,cohort,names[i],kind,selector);
+        const shareRow=(item,label,kind,selector)=>[label,
+          count(0,item.cases_in_first,item.share_in_first,kind,selector),
+          count(1,item.cases_in_second,item.share_in_second,kind,selector)];
         const diff=r.differences_second_minus_first,m=diff.median_throughput_seconds;
         out.replaceChildren(
-          table(['Cohort','Cases','Median time','90th percentile','Rework rate','SLA breach rate'],r.cohorts.map((c,i)=>[name(c,i),Number(c.cases).toLocaleString(),duration((c.throughput_seconds||{}).p50),duration((c.throughput_seconds||{}).p90),pct(c.rework_rate),c.sla_breach_rate===undefined?'—':pct(c.sla_breach_rate)])),
+          table(['Cohort','Cases','Median time','90th percentile','Rework rate','SLA breach rate'],r.cohorts.map((c,i)=>[
+            names[i],count(i,c.cases,undefined,'all selected cases',{}),duration(c.throughput_seconds.p50),duration(c.throughput_seconds.p90),
+            count(i,c.rework_cases,c.rework_rate,'rework',{}, {...spec.cohorts[i],rework:true}),
+            c.sla_breach_rate===undefined?'—':count(i,c.sla_breached_cases,c.sla_breach_rate,'SLA breach',{duration_seconds_gt:spec.sla_seconds})
+          ])),
           table(['Difference (second − first)','Value (95% CI)'],[
             ['Median time',(m.difference>=0?'+':'−')+duration(Math.abs(m.difference))+' ['+duration(m.ci95[0])+', '+duration(m.ci95[1])+']'],
             ['Rework rate',ci(diff.rework_rate)],...(diff.sla_breach_rate?[['SLA breach rate',ci(diff.sla_breach_rate)]]:[])]),
-          table(['Activity','Share of first','Share of second','Difference (95% CI)'],r.activity_presence.slice(0,10).map(a=>[a.activity,pct(a.share_in_first),pct(a.share_in_second),ci(a)])),
-          table(['Variant','Share of first','Share of second'],r.variants.slice(0,10).map(v=>[v.path.join(' → '),pct(v.share_in_first),pct(v.share_in_second)])),
+          table(['Activity',names[0]+' cases',names[1]+' cases','Difference (95% CI)'],
+            r.activity_presence.slice(0,10).map(item=>[
+              ...shareRow(item,item.activity,'activity '+item.activity,{required_activities:[item.activity]}),ci(item)
+            ])),
+          table(['Variant',names[0]+' cases',names[1]+' cases'],r.variants.slice(0,10).map(item=>{
+            const label=item.path.slice(0,20).join(' → ')+(item.path.length>20?' … ('+item.path.length+' steps)':'');
+            return shareRow(item,label,'variant '+label,{variant_id:item.variant_id});
+          })),
           el('div',(r.overlapping_cases?Number(r.overlapping_cases).toLocaleString()+' cases are in both cohorts. ':'')+r.note+'.','muted'));
-      }catch(error){last=null;exports.enable(false);out.replaceChildren(el('div',error.message,'muted'));}
+      }catch(error){if(current())out.replaceChildren(el('div',error.message,'muted'));}
+      finally{if(current())run.disabled=false;}
     };
     return box;
   }
@@ -4313,10 +7733,24 @@
   }
   const measuredMinutes=(p,basis)=>basis==='mean'&&p.mean_minutes!==undefined?p.mean_minutes:p.minutes;
 
+  function serviceModelRows(models){
+    const reasons={insufficient_gaps:'Fewer than 10 recorded gaps',constant_gaps:'Constant recorded gaps',
+      all_gaps_zero:'All recorded gaps zero',dispersion_outside_supported_range:'Dispersion outside supported range',
+      moment_matched:'Moment-matched observed dispersion'};
+    return Object.entries(models||{}).sort(([a],[b])=>a.localeCompare(b)).map(([activity,m])=>[
+      activity,m.model,m.observed_gaps??'—',m.coefficient_of_variation==null?'—':Number(m.coefficient_of_variation).toFixed(3),
+      reasons[m.reason]||'Chosen distribution']);
+  }
+  function serviceModelReview(models){
+    return [el('h4','Activity-time distribution and calibration coverage'),
+      el('p','These are recorded gaps, including waiting, not observed processing times. Use the mean gap basis to match the measured moments.','muted'),
+      table(['Activity','Distribution','Recorded gaps','Coefficient of variation','Basis / fallback'],serviceModelRows(models))];
+  }
+
   function validationBlock(){
     const wrap=el('div');
     const share=select('owgEventLogSimHoldout',[['0.3','Latest 30% of cases'],['0.2','Latest 20% of cases'],['0.4','Latest 40% of cases']]);
-    const dist=select('owgEventLogSimHoldoutDistribution',[['exponential','Variable (exponential)'],['fixed','Fixed']]);
+    const dist=select('owgEventLogSimHoldoutDistribution',[['exponential','Variable (exponential)'],['fixed','Fixed'],['measured_gamma','Measured gap variability (Gamma)']]);
     const basis=select('owgEventLogSimHoldoutBasis',TIME_BASES);
     const holdoutRouting=select('owgEventLogSimHoldoutRouting',ROUTINGS);
     const run=button('Check against later cases','secondary');run.id='owgEventLogSimValidate';
@@ -4329,11 +7763,282 @@
         const r=await (await api(logPath('simulation/validation'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({holdout_share:Number(share.value),distribution:dist.value,activity_time_basis:basis.value,routing:holdoutRouting.value})})).json();
         const t=validationText(r);
         out.replaceChildren(el('div',t.cases,'muted'),...[t.routing,t.stopped].filter(Boolean).map(x=>el('div',x,'note')),table(['','Simulated','Later cases','Difference'],t.rows),el('div',t.verdict,'note'),
+          ...(r.service_time_models?serviceModelReview(r.service_time_models):[]),
           (()=>{const list=el('ul');list.className='muted';r.assumptions.slice(0,4).forEach(x=>list.appendChild(el('li',x)));return list;})());
       }catch(error){out.replaceChildren(el('div',error.message,'muted'));}
       finally{run.disabled=false;}
     };
+    const multi=el('details');multi.append(el('summary','Temporal sensitivity across cutoffs and seeds'));
+    const shares=input('owgSimTemporalShares','text'),seeds=input('owgSimTemporalSeeds','text'),tolerance=input('owgSimTemporalTolerance','number');
+    const trialCases=input('owgSimTemporalCases','number');trialCases.value='500';trialCases.min='50';trialCases.max='2000';trialCases.step='1';
+    shares.value='0.2, 0.3, 0.4';seeds.value='1, 2';tolerance.value='20';tolerance.min='0';tolerance.max='1000';tolerance.step='any';
+    const compare=button('Review all specified splits and seeds','secondary'),multiOut=el('div');multiOut.setAttribute('role','status');
+    let multiTurn=0;
+    const reset=()=>{multiTurn++;multiOut.replaceChildren();compare.disabled=false;};
+    for(const c of [shares,seeds,tolerance,trialCases,dist,basis,holdoutRouting])c.addEventListener('input',reset);
+    compare.onclick=async()=>{
+      const turn=++multiTurn,generation=state.generation;
+      const active=()=>turn===multiTurn&&generation===state.generation&&multi.isConnected;
+      const parse=x=>x.split(',').map(v=>v.trim()).map(v=>v===''?NaN:Number(v));
+      const cuts=parse(shares.value),randomSeeds=parse(seeds.value),max=Number(tolerance.value),count=Number(trialCases.value);
+      if(cuts.length<2||cuts.length>4||cuts.some(x=>!Number.isFinite(x)||x<.05||x>.5)||
+          randomSeeds.length<1||randomSeeds.length>2||randomSeeds.some(x=>!Number.isInteger(x)||x<0||x>2147483647)||
+          !tolerance.value||!Number.isFinite(max)||max<0||max>1000||!Number.isInteger(count)||count<50||count>2000||
+          new Set(cuts).size!==cuts.length||new Set(randomSeeds).size!==randomSeeds.length){
+        multiOut.replaceChildren(el('p','Choose 2–4 distinct shares, 1–2 distinct integer seeds, 50–2000 simulated cases and an error tolerance between 0 and 1000%.','note'));return;}
+      compare.disabled=true;multiOut.replaceChildren(el('p','Checking every specified split and seed…','muted'));
+      try{
+        const r=await (await api(logPath('simulation/temporal-sensitivity'),{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({holdout_shares:cuts,seeds:randomSeeds,cases:count,distribution:dist.value,activity_time_basis:basis.value,routing:holdoutRouting.value,max_absolute_relative_error:max/100})})).json();
+        if(!active())return;
+        const percent=v=>v==null?'—':(v*100).toFixed(2)+'%';
+        const download=button('Download complete temporal review JSON','secondary');download.onclick=()=>{
+          if(!active())return;const url=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));
+          const a=el('a');a.href=url;a.download='owg-simulation-temporal-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+        multiOut.replaceChildren(el('p',r.run_count+' simulations · '+r.distinct_cutoffs+' distinct cutoffs'),
+          table(['Metric','Within','Outside','Unresolved','Error range','Status'],Object.entries(r.metric_summary).map(([k,v])=>[k,v.within,v.outside,v.unresolved,percent(v.minimum_relative_error)+' – '+percent(v.maximum_relative_error),v.status.replaceAll('_',' ')])),
+          table(['Holdout','Seed','Cutoff','Calibration cases','Held-out cases','Spanning excluded','Median error','P90 error','Mean error','Stopped routes'],
+            r.runs.map(x=>[percent(x.holdout_share),x.seed,x.cutoff,x.cases.calibration,x.cases.held_out,x.cases.spanning_cutoff_left_out,
+              ...['p50','p90','mean'].map(k=>percent(x.cycle_time_seconds.relative_error[k])),x.routes_stopped_at_path_limit])),
+          ...(r.split_sensitivity?[el('h5','Within-split seed sensitivity'),
+            table(['Holdout','Metric','Observed elapsed','Simulated minimum','Simulated maximum','Simulated spread','Resolved seeds'],
+              r.split_sensitivity.flatMap(s=>Object.entries(s.metrics).map(([metric,m])=>[percent(s.holdout_share),metric,
+                duration(m.observed_seconds),duration(m.simulated_seconds_minimum),duration(m.simulated_seconds_maximum),
+                m.simulated_seconds_spread==null?'—':duration(m.simulated_seconds_spread),m.resolved_seeds+' / '+s.seed_count])))]:[]),
+          ...r.interpretation.map(x=>el('p',x,'muted')),download);
+      }catch(error){if(active())multiOut.replaceChildren(el('p',error.message,'note'));}
+      finally{if(active())compare.disabled=false;}
+    };
+    multi.append(el('p','Use the same distribution, measured time basis and routing selected above. No best split or seed is selected.','muted'),
+      field('Holdout shares, comma separated',shares),field('Seeds, comma separated',seeds),field('Simulated cases per run',trialCases),field('Maximum absolute relative error (%)',tolerance),compare,multiOut);
+    wrap.append(multi);
     return wrap;
+  }
+
+  const SIM_SCENARIO_FORMAT='openworkgraph.simulation-scenario.v1';
+  const SIM_REPORT_FORMAT='openworkgraph.simulation-report.v1';
+  const SIM_PORTFOLIO_FORMAT='openworkgraph.simulation-portfolio.v1';
+  const SIM_PORTFOLIO_REPORT_FORMAT='openworkgraph.simulation-portfolio-report.v1';
+  const SIM_PORTFOLIO_INPUT_LIMIT=65536;
+
+  function simulationScenarioFile(raw){
+    if(raw.length>2*1024*1024)throw Error('Choose JSON of at most 2 MiB.');
+    let doc;
+    try{doc=JSON.parse(raw);}catch(_){throw Error('Scenario inputs must be valid JSON.');}
+    if(doc?.format===SIM_SCENARIO_FORMAT)return {scenario:doc};
+    if(doc?.format!==SIM_REPORT_FORMAT)throw Error('Choose an OWG scenario or simulation report.');
+    if(doc.submitted_scenario?.format!==SIM_SCENARIO_FORMAT)throw Error('This report has no reusable submitted scenario.');
+    const source=[doc.analysis?.log?.name,doc.analysis?.case_notion]
+      .filter(v=>typeof v==='string'&&v.trim()).map(v=>v.slice(0,200)).join(' · ');
+    return {scenario:doc.submitted_scenario,source:source||'Unknown source'};
+  }
+
+  const CAPACITY_FORMAT='openworkgraph.simulation-capacity-grid.v1';
+  const CAPACITY_REPORT='openworkgraph.simulation-capacity-report.v1';
+  const capacityStatus={met_in_all_runs:'Met in every tested run',not_met_in_all_runs:'Known miss in at least one run',
+    overloaded:'Overloaded in at least one run',indeterminate:'Not demonstrated — unresolved arrivals'};
+  function capacityCSV(report){
+    const rows=[['design','arrivals_per_hour','status','seed','post_warmup_arrivals','completed_on_time',
+      'completed_late','abandoned','unresolved','target_share_lower','target_share_upper','overloaded',
+      'completed_case_p90_seconds_or_paired_change','calibration_and_inputs_sha256']];
+    for(const cell of report.cells)for(const r of cell.runs)rows.push([
+      cell.design,cell.arrival_rate_per_hour,cell.status,r.seed,r.post_warmup_arrivals,r.completed_on_time,
+      r.completed_late,r.abandoned,r.unresolved,r.target_share_lower,r.target_share_upper,r.overloaded,
+      r.cycle_time_seconds_completed_only.p90,report.calibration_and_inputs_sha256]);
+    for(const comparison of report.paired_comparisons||[])for(const pair of comparison.pairs)rows.push([
+      comparison.design,comparison.arrival_rate_per_hour,'paired_change_vs_baseline',pair.seed,'','','','','',
+      pair.target_share_change_bounds.lower,pair.target_share_change_bounds.upper,'',
+      pair.completed_case_p90_change_seconds,report.calibration_and_inputs_sha256]);
+    return rows;
+  }
+  function capacityPanel(cal, getContext, isCurrent){
+    const panel=document.createElement('details');panel.id='owgCapacityPanel';
+    const demand=input('owgCapacityDemand','text','0.5, 1, 2');
+    const rate=Number(cal.arrivals_per_hour);
+    demand.value=rate>0?[rate*.5,rate,rate*1.5,rate*2].map(n=>Number(n.toPrecision(5))).join(', '):'0.5, 1, 2';
+    const activity=select('owgCapacityActivity',Object.keys(cal.activities||{}).map(a=>[a,a]));
+    const staffing=input('owgCapacityStaffing','text','2, 3');
+    const fillStaff=()=>{const n=cal.activities[activity.value]?.resources||1;
+      staffing.value=[Math.min(1000,n+1),Math.min(1000,n+2)].filter((v,i,a)=>a.indexOf(v)===i).join(', ');};
+    activity.onchange=fillStaff;fillStaff();
+    const target=input('owgCapacityTarget','number');target.min='.001';target.max='525600';target.step='any';target.value='240';
+    const share=input('owgCapacityShare','number');share.min='1';share.max='100';share.step='any';share.value='90';
+    const reps=input('owgCapacityReps','number');reps.min='2';reps.max='8';reps.step='1';reps.value='3';
+    const cases=input('owgCapacityCases','number');cases.min='50';cases.max='3000';cases.step='1';cases.value='300';
+    const seed=input('owgCapacitySeed','number');seed.min='0';seed.max='2147483640';seed.step='1';seed.value='1';
+    const basis=select('owgCapacityBasis',TIME_BASES);
+    const dist=select('owgCapacityDist',[['exponential','Variable (exponential)'],['fixed','Fixed']]);
+    const decisionEnabled=input('owgCapacityDecisionEnabled','checkbox');
+    const currency=input('owgCapacityCurrency','text','SEK');currency.maxLength=3;
+    const hourCost=input('owgCapacityHourCost','number');hourCost.min='0';hourCost.max='1000000000';hourCost.step='any';
+    const budget=input('owgCapacityBudget','number');budget.min='0';budget.max='1000000000000000';budget.step='any';
+    const weights=input('owgCapacityWeights','text','One positive weight per entered demand rate, e.g. 1, 2, 1');
+    const thresholds=input('owgCapacityThresholds','text','e.g. 80, 90, 95');
+    const decisionControls=el('div',null,'row');decisionControls.style.alignItems='end';decisionControls.hidden=true;
+    decisionControls.append(field('Currency code',currency),field('Default cost per resource-hour',hourCost),field('Maximum cost per staffed hour',budget),
+      field('Demand weights (same order as demand rates)',weights),field('Service share sensitivity (%)',thresholds));
+    decisionEnabled.onchange=()=>{decisionControls.hidden=!decisionEnabled.checked;};
+    const prepare=button('Prepare capacity grid','secondary');prepare.id='owgCapacityPrepare';
+    const file=input('owgCapacityFile','file');file.accept='.json,application/json';
+    const draft=document.createElement('textarea');draft.id='owgCapacityInputs';draft.rows=10;draft.style.width='100%';
+    const run=button('Run reviewed capacity grid','secondary');run.id='owgCapacityRun';run.disabled=true;
+    const status=el('p',null,'muted');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+    const out=el('div');out.id='owgCapacityResults';
+    let latest=null,busy=false,readTurn=0;
+    const current=()=>panel.isConnected&&isCurrent();
+    const exports=exportButtons('owg-capacity-stress-test',()=>latest,capacityCSV);
+    const inputs=button('Download reviewed inputs','secondary');inputs.disabled=true;
+    inputs.onclick=()=>{if(latest)download('owg-capacity-inputs.json',JSON.stringify(latest.inputs,null,2),'application/json');};
+    const clearResult=()=>{latest=null;out.replaceChildren();exports.enable(false);inputs.disabled=true;};
+    const sync=()=>{run.disabled=busy||!draft.value.trim();prepare.disabled=busy;file.disabled=busy;draft.disabled=busy;};
+    function numbers(value,what){
+      const parts=value.split(',').map(x=>x.trim());
+      if(!parts.length||parts.some(x=>!x||!Number.isFinite(Number(x))))throw Error('Enter comma-separated '+what+'.');
+      return parts.map(Number);
+    }
+    prepare.onclick=()=>{
+      try{
+        const rates=numbers(demand.value,'demand rates'),counts=numbers(staffing.value,'staffing counts');
+        if(rates.length<2||rates.length>8||rates.some(x=>x<.001||x>10000)||new Set(rates).size!==rates.length)
+          throw Error('Enter 2–8 distinct demand rates between 0.001 and 10000 per hour.');
+        if(!activity.value||counts.length<1||counts.length>3||counts.some(x=>!Number.isInteger(x)||x<1||x>1000)||new Set(counts).size!==counts.length)
+          throw Error('Enter 1–3 distinct whole staffing counts between 1 and 1000.');
+        const caseCount=Number(cases.value),repCount=Number(reps.value),firstSeed=Number(seed.value),
+          minutes=Number(target.value),percent=Number(share.value);
+        if(!Number.isInteger(caseCount)||caseCount<50||caseCount>3000||!Number.isInteger(repCount)||repCount<2||repCount>8||
+          !Number.isInteger(firstSeed)||firstSeed<0||firstSeed>2147483648-repCount+1||
+          !(minutes>=.001&&minutes<=525600)||!(percent>=1&&percent<=100))
+          throw Error('Review cases, seeds, replications and target bounds.');
+        if((counts.length+1)*rates.length>24||(counts.length+1)*rates.length*repCount*caseCount>100000)
+          throw Error('Reduce the experiment to at most 24 cells and 100,000 simulated cases.');
+        const baseline={cases:caseCount,seed:firstSeed,activity_time_basis:basis.value,distribution:dist.value,...getContext()};
+        const designs=counts.map(n=>{
+          const overrides=Object.create(null);overrides[activity.value]={resources:n};
+          return {label:String(n)+' resources',activities:overrides};
+        });
+        const packet={format:CAPACITY_FORMAT,baseline,designs,arrival_rates_per_hour:rates,
+          replications:repCount,target:{cycle_time_minutes:minutes,minimum_completion_share:percent/100}};
+        if(decisionEnabled.checked){
+          const w=numbers(weights.value,'demand weights'),t=numbers(thresholds.value,'service-share percentages');
+          if(!/^[A-Z]{3}$/.test(currency.value)||[hourCost,budget].some(n=>!n.value||!n.checkValidity())||
+            w.length!==rates.length||w.some(x=>x<.000001||x>1e9)||t.length<1||t.length>8||
+            t.some(x=>x<1||x>100)||new Set(t).size!==t.length||!t.includes(percent))
+            throw Error('Enter currency, explicit costs and budget, one positive weight per rate, and distinct service thresholds including the grid target.');
+          packet.decision_review={currency:currency.value,default_resource_hour_cost:Number(hourCost.value),
+            maximum_staffed_hour_cost:Number(budget.value),demand_weights:rates.map((r,i)=>({arrival_rate_per_hour:r,weight:w[i]})),
+            service_share_thresholds:t.map(v=>v/100),dedicated_hour_costs:{},pool_hour_costs:{}};
+        }
+        draft.value=JSON.stringify(packet,null,2);
+        readTurn++;clearResult();status.textContent='Review the exact inputs below. Nothing has run yet.';sync();
+      }catch(error){status.textContent=error.message;}
+    };
+    draft.oninput=()=>{readTurn++;clearResult();status.textContent='Inputs changed; run again to review results.';sync();};
+    file.onchange=async()=>{
+      const turn=++readTurn,selected=file.files[0];draft.value='';clearResult();sync();
+      if(!selected)return;
+      try{
+        if(selected.size>2*1024*1024)throw Error('Choose JSON of at most 2 MiB.');
+        const doc=JSON.parse(await selected.text());
+        if(!current()||turn!==readTurn)return;
+        const packet=doc?.format===CAPACITY_REPORT?doc.inputs:doc;
+        if(packet?.format!==CAPACITY_FORMAT)throw Error('Choose OWG capacity inputs or a capacity report.');
+        draft.value=JSON.stringify(packet,null,2);status.textContent='Loaded for review. Rerunning recalibrates from the selected log.';sync();
+      }catch(error){if(current()&&turn===readTurn)status.textContent=error.message;}
+    };
+    function showDecisionReview(review){
+      const section=el('div');
+      if(!review)return section;
+      const range=b=>pct(b.lower)+' – '+pct(b.upper);
+      const money=x=>x===null?'None':x+' '+review.currency;
+      const status=s=>s.replaceAll('_',' ');
+      section.append(el('h4','Cost-constrained staffing decision review'),
+        el('p','Budget: '+money(review.maximum_staffed_hour_cost_decimal)+' per staffed hour. Service gates require every tested rate and seed; weights do not override an individual failed rate.','muted'),
+        table(['Design','Staffed resources','Cost / staffed hour','Budget','Every-rate service gate','Worst rate / seed bounds','Worst seed demand mix bounds'],
+          review.designs.map(d=>[d.design,d.staffed_resources,money(d.staffed_hour_cost_decimal),d.within_budget?'Within':'Over',status(d.service_status_all_tested_rates),range(d.worst_rate_and_seed_target_bounds),range(d.worst_seed_demand_mix_target_bounds)])),
+        el('h4','Declared demand mixture'),table(['Demand / hour','Normalized weight'],review.normalized_demand_weights.map(r=>[r.arrival_rate_per_hour,pct(r.weight)])),
+        el('h4','Service threshold sensitivity'),table(['Service threshold','Demonstrated within budget','Minimum qualifying tested cost','Equal minimum cost designs'],review.service_threshold_sensitivity.map(r=>[pct(r.service_share_threshold),r.demonstrated_designs.join(', ')||'None',money(r.minimum_tested_qualifying_staffed_hour_cost_decimal),r.equal_minimum_cost_designs.join(', ')||'None'])),
+        el('h4','Robust dominance among tested stable designs'),
+        el('p','Not robustly dominated: '+review.not_robustly_dominated_tested_designs.join(', ')+'. Not a staffing recommendation.'),
+        ...(review.robust_dominance_witnesses.length?[table(['Dominant','Dominated','Matched rate/seed cells','Minimum service advantage','Cost advantage / hour'],review.robust_dominance_witnesses.map(w=>[w.dominant_design,w.dominated_design,w.matched_rate_seed_cells,pct(w.minimum_service_advantage_lower_bound),money(w.staffed_hour_cost_advantage_decimal)]))]:[el('p','No strict robust dominance established.')]),
+        el('h4','Inspect effective cost and demand evidence'));
+      const picker=select('owgCapacityDecisionDesign',review.designs.map((d,i)=>[String(i),d.design]));const details=el('div');
+      const draw=()=>{const d=review.designs[Number(picker.value)];if(!d)return;
+        details.replaceChildren(table(['Resource basis','Exact resource name','Resources','Unit hourly cost','Staffed hourly cost','Rate source'],d.cost_basis.map(r=>[status(r.kind),r.name,r.resources,money(r.unit_hour_cost_decimal),money(r.staffed_hour_cost_decimal),r.explicit_override?'Explicit override':'Declared default'])),
+          table(['Demand / hour','Weight','Service gate','Overloaded runs','Worst seed bounds'],d.demand_evidence.map(r=>[r.arrival_rate_per_hour,pct(r.normalized_weight),status(r.service_status),r.overloaded_replications,range(r.worst_seed_target_bounds)])),
+          table(['Shared seed','Demand-mix target bounds'],d.demand_mix_by_seed.map(r=>[r.seed,range(r.target_bounds)])));
+      };picker.onchange=draw;draw();section.append(field('Exact staffing design',picker),details);
+      const notes=el('ul');review.interpretation.forEach(t=>notes.append(el('li',t)));section.append(notes);return section;
+    }
+    function showReport(report){
+      const grid=table(['Design','Demand / hour','Target status','Worst run target share (bounds)','Completed-case p90 range','Overloaded runs'],
+        report.cells.map(c=>[
+          c.design,c.arrival_rate_per_hour,capacityStatus[c.status]||c.status,
+          pct(c.worst_replication_target_share_bounds.lower)+' – '+pct(c.worst_replication_target_share_bounds.upper),
+          c.completed_case_p90_seconds_across_replications?
+            duration(c.completed_case_p90_seconds_across_replications.min)+' – '+duration(c.completed_case_p90_seconds_across_replications.max):'—',
+          c.overloaded_replications+' / '+c.replications]));
+      const envelope=table(['Design','Tested rates meeting target','Other tested rates','Highest tested rate meeting target'],
+        report.tested_envelope.map(e=>[e.design,e.tested_rates_meeting_target.join(', ')||'None',
+          e.tested_rates_not_demonstrated.join(', ')||'None',e.highest_tested_rate_meeting_target??'—']));
+      const pp=x=>(x>0?'+':'')+(x*100).toFixed(2)+' pp';
+      const signedTime=x=>(x<0?'−':x>0?'+':'')+duration(Math.abs(x));
+      const comparisons=table(['Design','Demand / hour','On-time share change bounds vs baseline','Completed-case p90 change range','Comparable cycle runs'],
+        (report.paired_comparisons||[]).map(c=>[
+          c.design,c.arrival_rate_per_hour,pp(c.target_share_change_bounds_across_tested_seeds.lower)+' – '+
+            pp(c.target_share_change_bounds_across_tested_seeds.upper),
+          c.completed_case_p90_change_seconds_across_replications?
+            signedTime(c.completed_case_p90_change_seconds_across_replications.min)+' – '+
+            signedTime(c.completed_case_p90_change_seconds_across_replications.max):'Withheld',
+          c.comparable_cycle_replications+' / '+c.replications]));
+      const cellSelect=select('owgCapacityCell',report.cells.map((c,i)=>[String(i),c.design+' · '+c.arrival_rate_per_hour+'/h']));
+      const details=el('div');
+      const draw=()=>{
+        const c=report.cells[Number(cellSelect.value)];if(!c)return;
+        details.replaceChildren(table(['Seed','Arrivals','On time','Late','Abandoned','Unresolved','Target share bounds','Highest offered loads'],
+          c.runs.map(r=>[r.seed,r.post_warmup_arrivals,r.completed_on_time,r.completed_late,r.abandoned,r.unresolved,
+            pct(r.target_share_lower)+' – '+pct(r.target_share_upper),r.highest_offered_load_activities.map(a=>
+              a.activity+(a.pool?' ('+a.pool+')':'')+': '+pct(a.offered_load)).join(', ')])));
+      };
+      cellSelect.onchange=draw;draw();
+      const assumptions=el('ul');for(const text of report.assumptions||[])assumptions.append(el('li',text));
+      out.replaceChildren(el('p','Calibrated once from '+report.log.name+' · '+report.case_notion+
+        '. '+Number(report.simulated_cases).toLocaleString()+' simulated cases across '+report.cells.length+' cells.','muted'),
+        grid,el('h4','Tested operating envelope'),envelope,
+        el('p','No extrapolation to untested demand, staffing recommendation or production capacity guarantee.','note'),
+        ...(report.tested_envelope.some(e=>e.nonmonotonic_tested_pattern)?
+          [el('p','At least one design passed a higher tested rate but did not pass a lower rate. Inspect individual runs; do not assume monotonic behavior.','note')]:[]),
+        el('h4','Paired changes against baseline'),comparisons,
+        el('p','Target-share differences are percentage-point bounds across the tested seeds. Cycle-time differences are withheld unless every pair has complete, stable completion populations.','muted'),
+        el('h4','Inspect every replication'),field('Design and demand',cellSelect),details,showDecisionReview(report.decision_review),el('h4','Assumptions'),assumptions);
+    }
+    run.onclick=async()=>{
+      if(busy)return;
+      let packet;
+      try{if(new TextEncoder().encode(draft.value).length>65536)throw Error('Inputs must fit within 64 KiB.');
+        packet=JSON.parse(draft.value);if(packet?.format!==CAPACITY_FORMAT)throw Error('Invalid capacity grid format.');
+      }catch(error){status.textContent=error.message;return;}
+      busy=true;clearResult();sync();status.textContent='Running bounded capacity grid locally…';
+      try{
+        const report=await(await api(logPath('simulation/capacity-grid'),{method:'POST',
+          headers:{'Content-Type':'application/json'},body:JSON.stringify(packet)})).json();
+        if(!current())return;
+        showReport(report);latest=report;exports.enable(true);inputs.disabled=false;
+        status.textContent='Capacity grid complete. Inspect the seed-level evidence before using the model.';
+      }catch(error){if(current())status.textContent=error.message;}
+      finally{busy=false;if(current())sync();}
+    };
+    const controls=el('div',null,'row');controls.style.alignItems='end';
+    controls.append(field('Demand rates (cases/hour)',demand),field('Activity to vary',activity),
+      field('Alternative staffing counts',staffing),field('Cycle target (minutes)',target),
+      field('Minimum on-time arrivals (%)',share),field('Replications',reps),field('Cases per run',cases),
+      field('First seed',seed),field('Measured time basis',basis),field('Activity-time distribution',dist),prepare);
+    panel.append(el('summary','Demand and capacity stress testing'),
+      el('p','Test a grid of staffing designs and explicit arrival rates using one calibration. Targets count every post-warm-up arrival. This uses complete-path routing and fixed or exponential activity times.','muted'),
+      controls,field('Include cost-constrained decision review',decisionEnabled),decisionControls,
+      el('p','Optional cost review uses one currency, a default resource-hour rate and explicit demand weights. Exact dedicated/pool rate overrides can be edited in the reviewed JSON. Prepare the grid again after changing controls.','muted'),
+      field('Import capacity inputs or report JSON',file),field('Review or edit exact capacity inputs',draft),
+      run,status,exports.node,inputs,out);
+    return panel;
   }
 
   function simulationSection(){
@@ -4341,16 +8046,223 @@
     box.appendChild(el('div','Simulate cases flowing through the process with the times and staffing you set. Start from values measured in this log, change them, and compare. Results are model outputs under the listed assumptions, not forecasts.','muted'));
     const load=button('Load measured values','secondary');load.id='owgEventLogSimLoad';
     const form=el('div');form.id='owgEventLogSimForm';
-    const out=el('div');box.append(load,form,out,validationBlock());
+    const out=el('div');out.id='owgEventLogSimulationResults';
+    const runStatus=el('div',null,'muted');runStatus.setAttribute('role','status');
+    const replay=document.createElement('details');replay.id='owgEventLogSimReplay';
+    const source=input('owgEventLogSimReplayFile','file');source.accept='.json,application/json';
+    const draft=document.createElement('textarea');draft.id='owgEventLogSimReplayInputs';draft.rows=8;draft.style.width='100%';
+    const rerun=button('Run reviewed scenario','secondary');rerun.id='owgEventLogSimReplayRun';rerun.disabled=true;
+    const ready=el('p',null,'muted');ready.setAttribute('role','status');
+    const targetLog=state.logs.find(l=>l.log_id===state.logId);
+    const notion=state.caseType;
+    replay.append(el('summary','Rerun saved simulation inputs'),
+      el('p','Run against '+(targetLog?.name||state.logId)+' · '+(notion||'default case notion')+'. Calibration uses the whole case notion.'),
+      field('Scenario or simulation report JSON',source),field('Review or edit scenario JSON',draft),rerun,ready);
+    const portfolioReplay=document.createElement('details');
+    const portfolioFile=input('owgEventLogSimPortfolioFile','file');portfolioFile.accept='.json,application/json';
+    const portfolioDraft=document.createElement('textarea');
+    portfolioDraft.id='owgEventLogSimPortfolioDraft';portfolioDraft.rows=8;portfolioDraft.style.width='100%';
+    const portfolioRun=button('Run reviewed comparison','secondary');
+    portfolioRun.id='owgEventLogSimPortfolioReplayRun';portfolioRun.disabled=true;
+    const portfolioReplayStatus=el('p',null,'muted');portfolioReplayStatus.setAttribute('role','status');
+    const portfolioReplayResults=el('div');portfolioReplayResults.id='owgEventLogSimPortfolioReplayResults';
+    portfolioReplay.append(el('summary','Rerun a saved staffing comparison'),
+      el('p','Uses the selected log and case notion to recalibrate the baseline.'),
+      field('Staffing comparison JSON',portfolioFile),field('Review or edit comparison JSON',portfolioDraft),
+      portfolioRun,portfolioReplayStatus,portfolioReplayResults);
+    box.append(load,form,replay,portfolioReplay,runStatus,out,validationBlock());
+
+    const generation=state.generation,simulationPath=logPath('simulate');
+    const active=()=>generation===state.generation&&box.isConnected;
+    let portfolioRead=0,portfolioRunning=false;
+    const durationOrMissing=value=>value==null?'—':duration(value);
+    async function runPortfolio(packet,result,button,isCurrent){
+      if(new TextEncoder().encode(JSON.stringify(packet)).length>SIM_PORTFOLIO_INPUT_LIMIT){
+        result.replaceChildren(el('p','Comparison inputs must be at most 64 KiB.','muted'));
+        return;
+      }
+      button.disabled=true;
+      result.replaceChildren(el('p','Comparing the alternatives locally…','muted'));
+      try{
+        const report=await(await api(logPath('simulation/portfolio'),{
+          method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(packet)
+        })).json();
+        if(!active()||!isCurrent())return;
+        const metrics=run=>[
+          durationOrMissing(run.cycle_time_seconds?.p50),durationOrMissing(run.cycle_time_seconds?.p90),
+          run.cases_measured,run.completed_per_day??'—',
+          run.longest_wait_activities?.map(item=>item.activity+' ('+durationOrMissing(item.mean_wait_seconds)+')').join(', ')||'—'
+        ];
+        const entries=[['Calibrated baseline',...metrics(report.baseline),
+          report.baseline.unstable?'Overloaded':'Reference']];
+        for(const item of report.alternatives){
+          const delta=item.cycle_time_change_seconds.p50;
+          const status=item.descriptive_cycle_time_comparable&&delta!=null?
+            'Median change '+(delta>=0?'+':'−')+duration(Math.abs(delta)):
+            'No comparable delta'+(item.reasons_deltas_withheld.length?
+              ': '+item.reasons_deltas_withheld.join(', ').replaceAll('_',' '):'');
+          entries.push([item.label,...metrics(item.result),status]);
+        }
+        const saveInputs=buttonForDownload('Download comparison inputs','owg-simulation-portfolio.json',packet);
+        const saveReport=buttonForDownload('Download comparison report','owg-simulation-portfolio-report.json',
+          {format:SIM_PORTFOLIO_REPORT_FORMAT,submitted_portfolio:packet,comparison:report});
+        result.replaceChildren(
+          table(['Run','Median cycle time','90th percentile cycle time','Post-warm-up cases completed','Completions per day','Longest mean waits','Comparison status'],entries),
+          el('p','Runs with unstable queues or incomplete or abandoned cases have their deltas withheld. No winning option is selected or executed.','muted'),
+          ...(report.service_time_models?[
+            el('h4','Baseline variability'),...serviceModelReview(report.service_time_models.baseline),
+            ...Object.entries(report.service_time_models.alternatives).flatMap(([name,models])=>[
+              el('h4',name),...serviceModelReview(models)])
+          ]:[]),
+          saveInputs,saveReport
+        );
+      }catch(error){if(active()&&isCurrent())result.replaceChildren(el('p',error.message,'muted'));}
+      finally{if(isCurrent())button.disabled=false;}
+    }
+    function buttonForDownload(label,filename,packet){
+      const control=button(label,'secondary');
+      control.onclick=()=>download(filename,JSON.stringify(packet,null,2),'application/json');
+      return control;
+    }
+    function syncPortfolioReplay(){
+      portfolioFile.disabled=portfolioDraft.disabled=portfolioRunning;
+      portfolioRun.disabled=portfolioRunning||!portfolioDraft.value.trim();
+    }
+    portfolioDraft.oninput=()=>{
+      portfolioRead++;portfolioReplayStatus.textContent='';portfolioReplayResults.replaceChildren();syncPortfolioReplay();
+    };
+    portfolioFile.onchange=async()=>{
+      const turn=++portfolioRead,file=portfolioFile.files[0];
+      portfolioDraft.value='';portfolioReplayStatus.textContent='';portfolioReplayResults.replaceChildren();syncPortfolioReplay();
+      if(!file)return;
+      try{
+        if(file.size>2*1024*1024)throw Error('Choose a JSON file of at most 2 MiB.');
+        const doc=JSON.parse(await file.text());
+        if(!active()||turn!==portfolioRead)return;
+        const packet=doc?.format===SIM_PORTFOLIO_REPORT_FORMAT?doc.submitted_portfolio:doc;
+        if(packet?.format!==SIM_PORTFOLIO_FORMAT)throw Error('Choose an OWG staffing comparison or comparison report.');
+        portfolioDraft.value=JSON.stringify(packet,null,2);
+        const sourceName=doc.format===SIM_PORTFOLIO_REPORT_FORMAT?doc.comparison?.log?.name:null;
+        portfolioReplayStatus.textContent=typeof sourceName==='string'?
+          'Loaded comparison inputs from '+sourceName.slice(0,200)+'. Review them before running.':
+          'Review the loaded comparison inputs before running.';
+        syncPortfolioReplay();
+      }catch(error){if(active()&&turn===portfolioRead)portfolioReplayStatus.textContent=error instanceof SyntaxError?
+        'Comparison inputs must be valid JSON.':error.message;}
+    };
+    portfolioRun.onclick=async()=>{
+      let packet;
+      try{packet=JSON.parse(portfolioDraft.value);}
+      catch(_){portfolioReplayStatus.textContent='Comparison inputs must be valid JSON.';return;}
+      portfolioReplayStatus.textContent='';
+      portfolioRunning=true;syncPortfolioReplay();
+      try{await runPortfolio(packet,portfolioReplayResults,portfolioRun,()=>portfolioReplayResults.isConnected);}
+      finally{portfolioRunning=false;syncPortfolioReplay();}
+    };
+    let reading=0,working=false,formRun=null;
+    function syncRun(){
+      if(formRun)formRun.disabled=working;
+      source.disabled=draft.disabled=working;
+      rerun.disabled=working||!draft.value.trim();
+    }
+    source.onchange=async()=>{
+      const turn=++reading,file=source.files[0];
+      draft.value='';ready.textContent='';syncRun();
+      if(!file)return;
+      try{
+        if(file.size>2*1024*1024)throw Error('Choose a JSON file of at most 2 MiB.');
+        const decoded=simulationScenarioFile(await file.text());
+        if(!active()||turn!==reading)return;
+        draft.value=JSON.stringify(decoded.scenario,null,2);
+        ready.textContent=decoded.source?'Saved report · '+decoded.source+'. Review its submitted inputs before running.':
+          'Scenario loaded. Review its inputs before running.';
+      }catch(error){if(active()&&turn===reading)ready.textContent=error.message;}
+      finally{if(active()&&turn===reading)syncRun();}
+    };
+    draft.oninput=()=>{reading++;ready.textContent='';source.value='';syncRun();};
+    rerun.onclick=async()=>{
+      try{await runScenario(simulationScenarioFile(draft.value).scenario);}
+      catch(error){if(active()){out.replaceChildren();runStatus.textContent=error.message;}}
+    };
+    async function runScenario(scenario){
+      if(!active()||working)return;
+      const body=JSON.stringify(scenario);
+      if(new TextEncoder().encode(body).length>65536)throw Error('Scenario JSON must fit within 64 KiB.');
+      working=true;syncRun();out.replaceChildren();runStatus.textContent='Simulating…';
+      try{
+        const r=await (await api(simulationPath,{method:'POST',headers:{'Content-Type':'application/json'},body})).json();
+        if(active()){renderSimulation(scenario,r);runStatus.textContent='Simulation results ready.';}
+      }finally{if(active()){working=false;syncRun();}}
+    }
+    function renderSimulation(scenario,r){
+      const line=(name,x)=>{const c=x.cycle_time_seconds||{};return [name,duration(c.p50),duration(c.p90),duration(c.mean),x.completed_per_day===null?'—':Number(x.completed_per_day).toFixed(1)];};
+      const change=r.median_cycle_time_change_seconds;
+      const report={format:SIM_REPORT_FORMAT,generated_at:new Date().toISOString(),
+        interpretation:'Modelled outcomes under stated assumptions; not measured savings or execution approval.',
+        submitted_scenario:scenario,analysis:r};
+      const exports=exportButtons('owgEventLogSimulation',()=>report,()=>{
+        const data=[['section','run','metric','value','unit']];
+        for(const [name,result] of [['baseline',r.baseline],['scenario',r.result]]){
+          for(const metric of ['p50','p90','mean'])data.push(['cycle_time',name,metric,result.cycle_time_seconds?.[metric],'seconds']);
+          data.push(['throughput',name,'completed_per_day',result.completed_per_day,'cases/day']);
+          data.push(['stability',name,'unstable',Boolean(result.unstable),'boolean']);
+          for(const activity of result.activities||[])for(const metric of ['resources','minutes','utilization','mean_wait_seconds','p90_wait_seconds'])
+            data.push(['activity',name,activity.activity+' / '+metric,activity[metric],metric==='minutes'?'minutes':metric.endsWith('_seconds')?'seconds':metric==='utilization'?'fraction':'resources']);
+        }
+        if(r.baseline_service_time_models){
+          const models=[['baseline',r.baseline_service_time_models],
+            ['scenario',Object.fromEntries(Object.entries(r.scenario.activities).map(([a,p])=>[a,p.service_time_model]))]];
+          for(const [name,items] of models)for(const [activity,m] of Object.entries(items)){
+            for(const key of ['model','observed_gaps','coefficient_of_variation','reason'])
+              data.push(['service_time_model',name,activity+' / '+key,m[key]??'',key==='observed_gaps'?'gaps':'']);
+          }
+        }
+        for(const assumption of r.assumptions||[])data.push(['assumption','both',assumption,'','']);
+        data.push(['interpretation','both',report.interpretation,'','']);
+        return data;
+      });
+      exports.enable(true);
+      const saveInputs=button('Download scenario inputs','secondary');saveInputs.id='owgEventLogSimDownloadInputs';
+      saveInputs.onclick=()=>download('owg-simulation-scenario.json',JSON.stringify(scenario,null,2),'application/json');
+      exports.node.append(saveInputs);
+      out.replaceChildren(
+        exports.node,
+        el('p','Calibrated against '+r.log.name+' · '+r.case_notion+' using '+r.calibration.calibrated_cases+' complete cases.','muted'),
+        el('div','Downloads include activity labels, log metadata, declared schedules and model assumptions. Review them before sharing. JSON contains the complete run; CSV summarizes metrics in their stated units.','muted'),
+        ...(r.result.unstable?[el('div','Warning: at least one activity has more work arriving than its resources can handle, so its queue keeps growing. Times below depend on how many cases you simulate.','note')]:[]),
+        table(['Run','Median cycle time','90th percentile','Mean','Completed per day'],[line('Simulated baseline',r.baseline),line(r.scenario.label||'Scenario',r.result)]),
+        el('div',change===null?'':'Median cycle time change: '+(change>=0?'+':'−')+duration(Math.abs(change))+'.','muted'),
+        ...(r.baseline_service_time_models?[
+          el('h4','Baseline variability'),...serviceModelReview(r.baseline_service_time_models),
+          el('h4','Scenario variability'),...serviceModelReview(Object.fromEntries(Object.entries(r.scenario.activities).map(([a,p])=>[a,p.service_time_model])))
+        ]:[]),
+        ...(r.result.visits_per_case?[el('h4','Visits per case (step-by-step routing)'),
+          table(['Activity','Baseline','Scenario','Change'],visitRows(r.baseline,r.result)),
+          ...(r.result.routes_cut_at_path_limit||r.baseline.routes_cut_at_path_limit?[el('div',(r.result.routes_cut_at_path_limit+r.baseline.routes_cut_at_path_limit)+' simulated cases reached the path-length limit and were stopped there.','note')]:[])]:[]),
+        ...(r.uncertainty?[(()=>{const box=el('div');box.id='owgEventLogSimUncertainty';
+          box.append(el('h4','Uncertainty from routing and arrivals ('+r.uncertainty.replications+' replications, 95% range)'),
+            table(['Run','Median cycle time','90th percentile'],uncertaintyRows(r.uncertainty)),
+            table(['Measured path','Cases','Share drawn (95% range)'],r.uncertainty.measured_routing.map(p=>[p.activities.join(' → '),Number(p.observed_cases).toLocaleString(),pct(p.drawn.median)+' ('+pct(p.drawn.low)+' – '+pct(p.drawn.high)+')'])),
+            ...((r.uncertainty.measured_activity_minutes||[]).length?[table(['Measured activity','Gaps measured','Minutes drawn (95% range)'],r.uncertainty.measured_activity_minutes.map(a=>[a.activity,Number(a.observed_gaps).toLocaleString(),a.drawn.median.toFixed(1)+' ('+a.drawn.low.toFixed(1)+' – '+a.drawn.high.toFixed(1)+')']))]:[]),
+            el('div','The scenario median is faster in '+r.uncertainty.replications_where_scenario_median_is_faster+' of '+r.uncertainty.replications+' replications. Values you entered stay fixed.','muted'));return box;})()]:[]),
+        ...(r.scenario.arrival_pattern?[el('div','Arrivals: '+arrivalText(r.scenario.arrival_pattern)+'. The arrival rate you set stays the long-run average.','muted')]:[]),
+        ...(r.baseline_calendar||r.scenario.calendar?[el('div','Working time: baseline '+calendarText(r.baseline_calendar)+'; scenario '+calendarText(r.scenario.calendar)+'. Utilization is measured against working time.','muted')]:[]),
+        table(['Activity','Resources','Minutes','Utilization','Mean wait','90th percentile wait'],r.result.activities.map(a=>[a.activity+(a.pool?' ('+a.pool+')':''),a.resources,a.minutes,pct(a.utilization),duration(a.mean_wait_seconds),duration(a.p90_wait_seconds)])),
+        ...(r.result.activities.some(a=>a.batch)?[table(['Batched activity','Cases per batch','Longest wait','Batches run','Average batch','Mean wait','Still waiting'],r.result.activities.filter(a=>a.batch).map(a=>[a.activity,a.batch.size,a.batch.max_wait_minutes?duration(a.batch.max_wait_minutes*60):'no limit',Number(a.batch.batches).toLocaleString(),a.batch.mean_batch_size===null?'—':Number(a.batch.mean_batch_size).toFixed(1),duration(a.mean_wait_seconds),a.batch.waiting_in_unfilled_batch]))]:[]),
+        ...(r.result.priority_classes?[table(['Priority class','Share','Rank','Median cycle time','90th percentile','Mean wait per step'],r.result.priority_classes.map(c=>[c.name,pct(c.share),c.rank,duration(c.cycle_time_seconds.p50),duration(c.cycle_time_seconds.p90),duration(c.mean_wait_seconds_per_step)]))]:[]),
+        ...(r.result.pools?[table(['Shared pool','People','Activities','Utilization','Mean wait','90th percentile wait'],r.result.pools.map(p=>[p.pool,p.resources,p.activities.join(', '),pct(p.utilization),duration(p.mean_wait_seconds),duration(p.p90_wait_seconds)]))]:[]),
+        (()=>{const list=el('ul');list.className='muted';r.assumptions.forEach(x=>list.appendChild(el('li',x)));return list;})());
+    }
     load.onclick=async()=>{
       try{
         const cal=await getJSON(logPath('simulation/calibration'));
+        if(!active())return;
         const coverage='Calibrated '+cal.calibrated_cases+' of '+cal.observed_cases+' complete cases ('+pct(cal.paths_cover_cases_share)+'). Omitted cases: '+
           Object.entries(cal.excluded_case_reasons||{}).map(([reason,n])=>reason.replace(/_/g,' ')+': '+n).join(', ')+'. Arrivals and activity parameters use the selected complete cases only.';
         if(!cal.paths?.length){form.replaceChildren(el('div',coverage+' No complete paths fit the simulation limits.','muted'));return;}
         const arrivals=input('owgEventLogSimArrivals','number');arrivals.min='0';arrivals.step='any';arrivals.value=cal.arrivals_per_hour===null?'':String(cal.arrivals_per_hour);
         const cases=input('owgEventLogSimCases','number');cases.min='10';cases.max='20000';cases.value='2000';
-        const dist=select('owgEventLogSimDistribution',[['exponential','Variable (exponential)'],['fixed','Fixed']]);
+        const dist=select('owgEventLogSimDistribution',[['exponential','Variable (exponential)'],['fixed','Fixed'],['measured_gamma','Measured gap variability (Gamma)']]);
         const label=input('owgEventLogSimLabel','text','e.g. Two reviewers');label.maxLength=80;
         const top=el('div',null,'row');top.style.alignItems='end';
         const timeBasis=select('owgEventLogSimTimeBasis',TIME_BASES);
@@ -4462,6 +8374,7 @@
           el('p','Select two to four candidate staffing levels. The same observed paths, input calibration, random seed and sample count are used across every run. This is hypothetical process modeling, not a staffing recommendation, forecast or employee performance score.','muted'),
           portfolioChoices,compareToolbar,portfolioResult);
         form.append(portfolioPanel);
+        form.append(capacityPanel(cal,()=>days.value?{calendar:simCalendar({days:days.value,from:from.value,to:to.value,timezone:zone.value,holidays:holidays.value})}:{},active));
         comparePortfolio.onclick=async()=>{
           try{
             const caseCount=Number(portfolioCases.value);
@@ -4480,39 +8393,21 @@
             if(new Set(choices.map(x=>x.label)).size!==choices.length)
               throw new Error('Give every alternative a distinct name.');
             const baseline={cases:caseCount,seed:1,activity_time_basis:timeBasis.value};
+            if(dist.value==='measured_gamma')baseline.distribution=dist.value;
             if(arrivals.value!=='')baseline.arrivals_per_hour=Number(arrivals.value);
             if(days.value)baseline.calendar=simCalendar({
               days:days.value,from:from.value,to:to.value,
               timezone:zone.value,holidays:holidays.value});
-            const body={format:'openworkgraph.simulation-portfolio.v1',baseline,alternatives:choices};
-            comparePortfolio.disabled=true;portfolioResult.replaceChildren(el('p','Comparing the selected alternatives locally…','muted'));
-            const report=await(await api(logPath('simulation/portfolio'),{
-              method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
-            })).json();
-            const cycle=result=>result.cycle_time_seconds?.p50===null?'—':duration(result.cycle_time_seconds?.p50);
-            const entries=[['Measured baseline',cycle(report.baseline),report.baseline.cases_measured,
-              report.baseline.unstable?'Overloaded':'Reference only']];
-            for(const item of report.alternatives){
-              entries.push([item.label,cycle(item.result),item.result.cases_measured,
-                item.descriptive_cycle_time_comparable?
-                  'Descriptive change '+(item.cycle_time_change_seconds.p50>=0?'+':'−')+
-                    duration(Math.abs(item.cycle_time_change_seconds.p50)):
-                  'No comparable delta: '+item.reasons_deltas_withheld.join(', ').replaceAll('_',' ')]);
-            }
-            portfolioResult.replaceChildren(
-              el('p','Shared source and calibration digest '+report.calibration_and_shared_inputs_sha256+
-                '. All numbers are simulations; a smaller median is not proof of savings.','muted'),
-              table(['Run','Median cycle time','Post-warm-up cases completed','Comparison status'],entries),
-              el('p','Runs with unstable queues or incomplete/abandoned cases have their deltas withheld. No winning option is selected or executed.','muted')
-            );
+            const packet={format:SIM_PORTFOLIO_FORMAT,baseline,alternatives:choices};
+            await runPortfolio(packet,portfolioResult,comparePortfolio,()=>portfolioResult.isConnected);
           }catch(error){portfolioResult.replaceChildren(el('p',error.message,'muted'));}
-          finally{comparePortfolio.disabled=false;}
         };
+        formRun=run;syncRun();
         run.onclick=async()=>{
           try{
             const activities=Object.create(null);
             for(const r of rows){const m=Number(r.minutes.value),n=Number(r.people.value);if(!(m>=0)||!(n>=1)||!Number.isInteger(n))throw new Error('Check the minutes and resources for '+r.name+'.');activities[r.name]={minutes:m,resources:n};}
-            const scenario={format:'openworkgraph.simulation-scenario.v1',label:label.value.trim(),paths:parseWeightedPaths(paths.value),activities,distribution:dist.value,cases:Math.round(Number(cases.value)||2000),activity_time_basis:timeBasis.value};
+            const scenario={format:SIM_SCENARIO_FORMAT,label:label.value.trim(),paths:parseWeightedPaths(paths.value),activities,distribution:dist.value,cases:Math.round(Number(cases.value)||2000),activity_time_basis:timeBasis.value};
             if(arrivals.value!=='')scenario.arrivals_per_hour=Number(arrivals.value);
             if(routeKind.value==='transitions'){scenario.routing='transitions';delete scenario.paths;
               if(routeContext.value==='history')scenario.routing_context='history';
@@ -4530,6 +8425,7 @@
             if(calendar){scenario.calendar=calendar;if(scenarioDays.value&&scenarioDays.value!==days.value)scenario.scenario_calendar=simCalendar({...calValues,days:scenarioDays.value});}
             const uncertainty=simUncertainty(spread.value);
             if(uncertainty){
+              if(dist.value==='measured_gamma')throw Error('Turn off uncertainty replications for measured gap variability.');
               scenario.uncertainty=uncertainty;
               // Values still as measured are left to the server, which draws them from what the log supports.
               if(paths.value===measuredRouting)delete scenario.paths;
@@ -4539,53 +8435,10 @@
                 if(Number(r.people.value)===r.measured.resources)delete activities[r.name];else delete activities[r.name].minutes;
               }
             }
-            run.disabled=true;out.replaceChildren(el('div','Simulating…','muted'));
-            const r=await (await api(logPath('simulate'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(scenario)})).json();
-            const line=(name,x)=>{const c=x.cycle_time_seconds||{};return [name,duration(c.p50),duration(c.p90),duration(c.mean),x.completed_per_day===null?'—':Number(x.completed_per_day).toFixed(1)];};
-            const change=r.median_cycle_time_change_seconds;
-            const report={format:'openworkgraph.simulation-report.v1',generated_at:new Date().toISOString(),
-              interpretation:'Modelled outcomes under stated assumptions; not measured savings or execution approval.',
-              submitted_scenario:scenario,analysis:r};
-            const exports=exportButtons('owgEventLogSimulation',()=>report,()=>{
-              const data=[['section','run','metric','value','unit']];
-              for(const [name,result] of [['baseline',r.baseline],['scenario',r.result]]){
-                for(const metric of ['p50','p90','mean'])data.push(['cycle_time',name,metric,result.cycle_time_seconds?.[metric],'seconds']);
-                data.push(['throughput',name,'completed_per_day',result.completed_per_day,'cases/day']);
-                data.push(['stability',name,'unstable',Boolean(result.unstable),'boolean']);
-                for(const activity of result.activities||[])for(const metric of ['resources','minutes','utilization','mean_wait_seconds','p90_wait_seconds'])
-                  data.push(['activity',name,activity.activity+' / '+metric,activity[metric],metric==='minutes'?'minutes':metric.endsWith('_seconds')?'seconds':metric==='utilization'?'fraction':'resources']);
-              }
-              for(const assumption of r.assumptions||[])data.push(['assumption','both',assumption,'','']);
-              data.push(['interpretation','both',report.interpretation,'','']);
-              return data;
-            });
-            exports.enable(true);
-            out.replaceChildren(
-              exports.node,
-              el('div','Downloads include activity labels, log metadata, declared schedules and model assumptions. Review them before sharing. JSON contains the complete run; CSV summarizes metrics in their stated units.','muted'),
-              ...(r.result.unstable?[el('div','Warning: at least one activity has more work arriving than its resources can handle, so its queue keeps growing. Times below depend on how many cases you simulate.','note')]:[]),
-              table(['Run','Median cycle time','90th percentile','Mean','Completed per day'],[line('Simulated baseline',r.baseline),line(r.scenario.label||'Scenario',r.result)]),
-              el('div',change===null?'':'Median cycle time change: '+(change>=0?'+':'−')+duration(Math.abs(change))+'.','muted'),
-              ...(r.result.visits_per_case?[el('h4','Visits per case (step-by-step routing)'),
-                table(['Activity','Baseline','Scenario','Change'],visitRows(r.baseline,r.result)),
-                ...(r.result.routes_cut_at_path_limit||r.baseline.routes_cut_at_path_limit?[el('div',(r.result.routes_cut_at_path_limit+r.baseline.routes_cut_at_path_limit)+' simulated cases reached the path-length limit and were stopped there.','note')]:[])]:[]),
-              ...(r.uncertainty?[(()=>{const box=el('div');box.id='owgEventLogSimUncertainty';
-                box.append(el('h4','Uncertainty from routing and arrivals ('+r.uncertainty.replications+' replications, 95% range)'),
-                  table(['Run','Median cycle time','90th percentile'],uncertaintyRows(r.uncertainty)),
-                  table(['Measured path','Cases','Share drawn (95% range)'],r.uncertainty.measured_routing.map(p=>[p.activities.join(' → '),Number(p.observed_cases).toLocaleString(),pct(p.drawn.median)+' ('+pct(p.drawn.low)+' – '+pct(p.drawn.high)+')'])),
-                  ...((r.uncertainty.measured_activity_minutes||[]).length?[table(['Measured activity','Gaps measured','Minutes drawn (95% range)'],r.uncertainty.measured_activity_minutes.map(a=>[a.activity,Number(a.observed_gaps).toLocaleString(),a.drawn.median.toFixed(1)+' ('+a.drawn.low.toFixed(1)+' – '+a.drawn.high.toFixed(1)+')']))]:[]),
-                  el('div','The scenario median is faster in '+r.uncertainty.replications_where_scenario_median_is_faster+' of '+r.uncertainty.replications+' replications. Values you entered stay fixed.','muted'));return box;})()]:[]),
-              ...(r.scenario.arrival_pattern?[el('div','Arrivals: '+arrivalText(r.scenario.arrival_pattern)+'. The arrival rate you set stays the long-run average.','muted')]:[]),
-              ...(r.baseline_calendar||r.scenario.calendar?[el('div','Working time: baseline '+calendarText(r.baseline_calendar)+'; scenario '+calendarText(r.scenario.calendar)+'. Utilization is measured against working time.','muted')]:[]),
-              table(['Activity','Resources','Minutes','Utilization','Mean wait','90th percentile wait'],r.result.activities.map(a=>[a.activity+(a.pool?' ('+a.pool+')':''),a.resources,a.minutes,pct(a.utilization),duration(a.mean_wait_seconds),duration(a.p90_wait_seconds)])),
-              ...(r.result.activities.some(a=>a.batch)?[table(['Batched activity','Cases per batch','Longest wait','Batches run','Average batch','Mean wait','Still waiting'],r.result.activities.filter(a=>a.batch).map(a=>[a.activity,a.batch.size,a.batch.max_wait_minutes?duration(a.batch.max_wait_minutes*60):'no limit',Number(a.batch.batches).toLocaleString(),a.batch.mean_batch_size===null?'—':Number(a.batch.mean_batch_size).toFixed(1),duration(a.mean_wait_seconds),a.batch.waiting_in_unfilled_batch]))]:[]),
-              ...(r.result.priority_classes?[table(['Priority class','Share','Rank','Median cycle time','90th percentile','Mean wait per step'],r.result.priority_classes.map(c=>[c.name,pct(c.share),c.rank,duration(c.cycle_time_seconds.p50),duration(c.cycle_time_seconds.p90),duration(c.mean_wait_seconds_per_step)]))]:[]),
-              ...(r.result.pools?[table(['Shared pool','People','Activities','Utilization','Mean wait','90th percentile wait'],r.result.pools.map(p=>[p.pool,p.resources,p.activities.join(', '),pct(p.utilization),duration(p.mean_wait_seconds),duration(p.p90_wait_seconds)]))]:[]),
-              (()=>{const list=el('ul');list.className='muted';r.assumptions.forEach(x=>list.appendChild(el('li',x)));return list;})());
-          }catch(error){out.replaceChildren(el('div',error.message,'muted'));}
-          finally{run.disabled=false;}
+            await runScenario(scenario);
+          }catch(error){if(active()){out.replaceChildren();runStatus.textContent=error.message;}}
         };
-      }catch(error){form.replaceChildren(el('div',error.message,'muted'));}
+      }catch(error){if(active())form.replaceChildren(el('div',error.message,'muted'));}
     };
     return box;
   }
@@ -4633,50 +8486,60 @@
     const caseGeneration=state.generation,casesBase='/v1/event-logs/'+encodeURIComponent(state.logId);
     const postJSON=(path,body)=>api(casesBase+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(x=>x.json());
     const withType=body=>{if(state.caseType)body.case_type=state.caseType;return body;};
-    function caseActions(a){
+    let resultTurn=0,caseTurn=0;
+    const invalidate=()=>{++resultTurn;++caseTurn;run.disabled=false;casePanel.replaceChildren();out.replaceChildren();};
+    for(const control of [outcome,outcomeTag,hours,activity,exact])control.addEventListener('input',invalidate);
+    function caseActions(a,current){
       const label=a.feature.kind+': '+a.feature.value;
       const wrap=el('div',null,'row');
       const inspect=button('Inspect cases','secondary');inspect.setAttribute('aria-label','Inspect cases with '+label);
-      inspect.onclick=()=>inspection.cohort(a.cohort);
+      inspect.onclick=()=>{if(current()){++caseTurn;inspection.cohort(a.cohort);}};
       const slowest=button('Slowest cases','secondary');slowest.setAttribute('aria-label','Slowest cases with '+label);
       const tag=button('Tag cases','secondary');tag.setAttribute('aria-label','Tag the cases with '+label);
       const save=button('Save as log','secondary');save.setAttribute('aria-label','Save the cases with '+label+' as a new log');
       slowest.onclick=async()=>{
+        if(!current())return;
+        const ticket=++caseTurn,active=()=>current()&&ticket===caseTurn;
         try{
           const r=await postJSON('/cases/slowest',withType({cohort:a.cohort,limit:10}));
-          if(caseGeneration!==state.generation)return;
+          if(!active())return;
           const list=el('div',null,'row');
           r.cases.forEach(c=>{const b=button(c.case_id+' ('+duration(c.duration_seconds)+')','secondary');b.setAttribute('aria-label','Explain case '+c.case_id);
-            b.onclick=()=>{const id=document.getElementById('owgCaseExplainId'),run=document.getElementById('owgCaseExplainRun');
+            b.onclick=()=>{if(!active())return;const id=document.getElementById('owgCaseExplainId'),run=document.getElementById('owgCaseExplainRun');
               if(!id||!run)return;id.value=c.case_id;run.click();document.getElementById('owgCaseExplain').scrollIntoView({block:'start'});};
             list.appendChild(b);});
           casePanel.replaceChildren(el('h4','Slowest of the '+Number(a.cases_with_feature).toLocaleString()+' cases with '+label),
             r.cases.length?list:el('div','No cases.','muted'),el('div','Choose a case to explain where its time went.','muted'));
-        }catch(error){casePanel.replaceChildren(el('div',error.message,'muted'));}
+        }catch(error){if(active())casePanel.replaceChildren(el('div',error.message,'muted'));}
       };
       tag.onclick=async()=>{
+        if(!current())return;
         const name=(window.prompt('Tag for the '+a.cases_with_feature+' cases with '+label,'')||'').trim();
-        if(!name)return;
+        if(!name||!current())return;
+        const ticket=++caseTurn,active=()=>current()&&ticket===caseTurn;
         try{const r=await postJSON('/case-tags',withType({tag:name.slice(0,60),cohort:a.cohort,note:('root cause: '+label).slice(0,500)}));
-          casePanel.replaceChildren(el('div','Tagged '+Number(r.tagged).toLocaleString()+' cases “'+name.slice(0,60)+'”. Choose the tag under Tagged in any filter.'));}
-        catch(error){casePanel.replaceChildren(el('div',error.message,'muted'));}
+          if(active())casePanel.replaceChildren(el('div','Tagged '+Number(r.tagged).toLocaleString()+' cases “'+name.slice(0,60)+'”. Choose the tag under Tagged in any filter.'));}
+        catch(error){if(active())casePanel.replaceChildren(el('div',error.message,'muted'));}
       };
       save.onclick=async()=>{
+        if(!current())return;
         const name=(window.prompt('Name for a new log with the '+a.cases_with_feature+' cases with '+label,label.slice(0,120))||'').trim();
-        if(!name)return;
+        if(!name||!current())return;
+        const ticket=++caseTurn,active=()=>current()&&ticket===caseTurn;
         try{const r=await postJSON('/derive',withType({name:name.slice(0,120),cohort:a.cohort}));
-          casePanel.replaceChildren(el('div','Saved '+Number(r.copied.events).toLocaleString()+' events of '+Number(r.derived_from.cases_matched).toLocaleString()+' cases as “'+r.log.name+'”. This log is unchanged.'));}
-        catch(error){casePanel.replaceChildren(el('div',error.message,'muted'));}
+          if(active())casePanel.replaceChildren(el('div','Saved '+Number(r.copied.events).toLocaleString()+' events of '+Number(r.derived_from.cases_matched).toLocaleString()+' cases as “'+r.log.name+'”. This log is unchanged.'));}
+        catch(error){if(active())casePanel.replaceChildren(el('div',error.message,'muted'));}
       };
       if(a.cohort.attribute&&!filterOn()){
         const go=button('Filter','secondary');go.setAttribute('aria-label','Filter every view to the cases with '+label);
-        go.onclick=()=>{state.attr={attribute:a.cohort.attribute};analyse().catch(error=>status(error.message));};
+        go.onclick=()=>{if(!current())return;state.attr={attribute:a.cohort.attribute};analyse().catch(error=>status(error.message));};
         wrap.appendChild(go);
       }
       if(a.cohort.attribute_range||a.cohort.activity){
         const go=button('Filter views','secondary');
         go.setAttribute('aria-label','Filter views to '+a.feature.value+'; replace the case filter');
         go.onclick=async()=>{
+          if(!current())return;
           // Association counts are for the full case notion: explicitly replace,
           // rather than silently intersect with, the old workspace filter.
           state.follows=[];state.attr=a.cohort.attribute_range?{attribute_range:{...a.cohort.attribute_range}}:{};state.caseActivity=a.cohort.activity||'';
@@ -4694,6 +8557,8 @@
       wrap.append(inspect,slowest,tag,save);return wrap;
     }
     run.onclick=async()=>{
+      ++caseTurn;const ticket=++resultTurn,current=()=>caseGeneration===state.generation&&box.isConnected&&ticket===resultTurn;
+      run.disabled=true;casePanel.replaceChildren();out.replaceChildren(el('div','Finding associations…','muted'));
       try{
         const params={outcome:outcome.value};
         if(outcome.value==='duration_over'){const h=Number(hours.value);if(!(h>0))throw new Error('Enter the number of hours.');params.threshold_seconds=String(Math.round(h*3600));}
@@ -4701,14 +8566,16 @@
         if(!activityField.hidden){const label=exact.value||activity.value;
           if(!label||Array.from(label).length>200)throw new Error('Choose an activity label of at most 200 characters.');params.activity=label;}
         const r=await getJSON(logPath('root-cause',params));
-        const rows=(r.associations||[]).map(a=>[a.feature.kind+': '+a.feature.value,Number(a.cases_with_feature).toLocaleString(),pct(a.outcome_rate_with),pct(a.outcome_rate_without),(a.risk_difference>0?'+':'')+(a.risk_difference*100).toFixed(1)+' pts ['+(a.ci95[0]*100).toFixed(1)+', '+(a.ci95[1]*100).toFixed(1)+']',a.holds_after_bonferroni?'yes':'no',a.cohort?caseActions(a):'—']);
+        if(!current())return;
+        const rows=(r.associations||[]).map(a=>[a.feature.kind+': '+a.feature.value,Number(a.cases_with_feature).toLocaleString(),pct(a.outcome_rate_with),pct(a.outcome_rate_without),(a.risk_difference>0?'+':'')+(a.risk_difference*100).toFixed(1)+' pts ['+(a.ci95[0]*100).toFixed(1)+', '+(a.ci95[1]*100).toFixed(1)+']',a.holds_after_bonferroni?'yes':'no',a.cohort?caseActions(a,current):'—']);
         casePanel.replaceChildren();
         out.replaceChildren(
           el('div','Outcome in '+pct(r.outcome_rate)+' of '+Number(r.cases).toLocaleString()+' cases; '+Number(r.features_tested)+' features tested.','muted'),
           table(['Feature','Cases with it','Outcome with','Outcome without','Difference (95% CI)','Holds after correction','Its cases'],rows),
           ...((r.associations||[]).some(a=>a.cohort?.attribute_range||a.cohort?.activity)?[el('div','Filter views replaces the current case filter with the selected exact activity or numeric range. Save the current filter first to restore it afterward.','muted')]:[]),
           el('div',r.note||'These are associations in this log, not causes. A step can be a consequence of the outcome rather than its reason.','muted'),casePanel);
-      }catch(error){out.replaceChildren(el('div',error.message,'muted'));}
+      }catch(error){if(current())out.replaceChildren(el('div',error.message,'muted'));}
+      finally{if(current())run.disabled=false;}
     };
     return box;
   }
@@ -4746,7 +8613,7 @@
       const generation=state.generation;
       try{
         run.disabled=true;out.replaceChildren();statusLine.textContent='Discovering…';
-        const r=await getJSON(logPath('model-discovery',{noise:String(Number(noise.value)/100),activities:String(Number(acts.value)/100)}));
+        const r=await getJSON(logPath('model-discovery',{noise:String(Number(noise.value)/100),activities:String(Number(acts.value)/100),pin_projection:'true'}));
         if(generation!==state.generation)return;
         const q=r.quality,kinds=r.process_model.activities.map(a=>a.kind);
         const count=kind=>kinds.filter(k=>k===kind).length;
@@ -4757,23 +8624,47 @@
         if(r.simplifications.length){const list=el('ul');r.simplifications.forEach(n=>list.appendChild(el('li',n)));out.appendChild(list);}
         const excluded=q.cases_excluded_trace_length+q.cases_excluded_variant_limit;
         out.appendChild(el('div',r.interpretation+(excluded?' '+Number(excluded).toLocaleString()+' cases with very long or rare paths were left out of discovery.':''),'muted'));
+        const pin=r.effective_input;
+        const pinned=pin?.format==='openworkgraph.discovery-projection.v1'&&/^[a-f0-9]{64}$/.test(pin.sha256||'')&&
+          Number.isSafeInteger(pin.events)&&pin.events>=0&&pin.cases===q.cases_total;
+        out.appendChild(el('div',pinned?'Pinned effective discovery input: '+pin.cases+' cases, '+pin.events+' case-event rows. SHA-256 '+pin.sha256+'. Recording will refuse changes to this exact projection.':'Exact effective input fingerprint unavailable; rediscover before recording.','muted'));
         out.appendChild(el('div','Recording a source snapshot keeps its digests, selected filters, settings and coverage counts with this imported log; no graph or case copies. The snapshot is deleted with the log. Review and save the graph separately.','muted'));
-        const draft=button('Record source snapshot and review draft');draft.id='owgDiscoveryDraft';
+        const draft=button('Record source snapshot and review draft');draft.id='owgDiscoveryDraft';draft.disabled=!pinned;
         draft.onclick=async()=>{
           try{
+            if(!pinned)throw new Error('Discover again before recording an exact source.');
             if(!window.owgProcessCatalog?.draftDiscovered)throw new Error('Process catalog unavailable. Reopen the local dashboard.');
             draft.disabled=true;statusLine.textContent='Recording current discovery source metadata…';
             const saved=await (await api('/v1/event-logs/'+encodeURIComponent(r.log.log_id)+'/model-discovery-draft',{
               method:'POST',headers:{'Content-Type':'application/json','X-OWG-Local-Storage-Confirmed':'true'},
-              body:JSON.stringify({expected_model_sha256:r.process_model_sha256,case_type:r.case_notion,
+              body:JSON.stringify({expected_model_sha256:r.process_model_sha256,expected_projection_sha256:pin.sha256,case_type:r.case_notion,
                 noise:r.settings.noise,activities:r.settings.activities,cohort:r.cohort})})).json();
             if(generation!==state.generation)return;
             if(window.owgProcessCatalog.draftDiscovered({model:saved.process_model,logName:(saved.log&&saved.log.name)||'',sourceReference:saved.source_snapshot.reference}))statusLine.textContent='Source snapshot recorded. Opened in the process catalog as an unsaved draft.';
             else statusLine.textContent='Source snapshot recorded; existing catalog draft kept.';
           }catch(error){if(generation===state.generation)statusLine.textContent=error.message;}
-          finally{draft.disabled=false;}
+          finally{draft.disabled=!pinned;}
         };
         out.appendChild(draft);
+        const tree=button('Download process tree (PTML)','secondary');tree.id='owgDiscoveryPtml';
+        tree.onclick=async()=>{
+          try{
+            tree.disabled=true;
+            const response=await api(logPath('model-discovery.ptml',{noise:String(r.settings.noise),activities:String(r.settings.activities)}));
+            download(state.logId+'-discovered.ptml',await response.text(),'application/xml');
+            statusLine.textContent='Process tree downloaded ('+(response.headers.get('X-OWG-Process-Tree')||'').replace(/; /g,', ')+'). It opens with pm4py.read_ptml and in ProM.';
+          }catch(error){if(generation===state.generation)statusLine.textContent=error.message;}
+          finally{tree.disabled=false;}
+        };
+        out.appendChild(tree);
+        // The same tree as PM4Py prints it: paste it into pm4py's parse() or into "Check against a Petri net".
+        const notation=node=>node.op==='activity'?"'"+node.activity+"'":node.op==='tau'?'tau':
+          ({seq:'->',xor:'X',and:'+',loop:'*'})[node.op]+'( '+node.children.map(notation).join(', ')+' )';
+        const notationBox=document.createElement('details');notationBox.id='owgDiscoveryNotationBox';
+        const notationText=el('pre',notation(r.tree));notationText.id='owgDiscoveryNotation';
+        notationText.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%';
+        notationBox.append(el('summary','Process tree in PM4Py notation'),notationText);
+        out.appendChild(notationBox);
         const petri=button('Download Petri net (PNML)','secondary');petri.id='owgDiscoveryPnml';
         petri.onclick=async()=>{
           try{
@@ -4785,6 +8676,17 @@
           finally{petri.disabled=false;}
         };
         out.appendChild(petri);
+        const bpmnFile=button('Download BPMN','secondary');bpmnFile.id='owgDiscoveryBpmn';
+        bpmnFile.onclick=async()=>{
+          try{
+            bpmnFile.disabled=true;
+            const response=await api(logPath('model-discovery.bpmn',{noise:String(r.settings.noise),activities:String(r.settings.activities)}));
+            download(state.logId+'-discovered.bpmn',await response.text(),'application/xml');
+            statusLine.textContent='BPMN downloaded ('+(response.headers.get('X-OWG-BPMN')||'').replace(/; /g,', ')+'). It opens in Camunda Modeler, bpmn.io and other BPMN 2.0 designers as an unreviewed draft.';
+          }catch(error){if(generation===state.generation)statusLine.textContent=error.message;}
+          finally{bpmnFile.disabled=false;}
+        };
+        out.appendChild(bpmnFile);
       }catch(error){if(generation===state.generation)statusLine.textContent=error.message;}
       finally{run.disabled=false;}
     };
@@ -4816,33 +8718,41 @@
     enabled.addEventListener('change',()=>{show(calendarFields,enabled.checked);show(exportReport,enabled.checked);invalidate();});
     exportReport.onclick=()=>{if(artifact&&enabled.checked)download('working-calendar-aggregates.json',JSON.stringify(artifact,null,2),'application/json');};
     box.append(field('Add a declared working-calendar lens',enabled),calendarFields,row,statusLine,out,review,exportReport);
-    function showHotspot(url,hotspot){
+    function showHotspot(url,hotspot,calendarSpec){
       const generation=state.generation,version=requestVersion,selection=++reviewVersion;
       const current=()=>generation===state.generation&&version===requestVersion&&selection===reviewVersion;
-      const title=el('h4','Waiting from '+hotspot.from+' to '+hotspot.to);title.tabIndex=-1;
+      const title=el('h4',(calendarSpec?'Scheduled waiting':'Waiting')+' from '+hotspot.from+' to '+hotspot.to);title.tabIndex=-1;
       const status=el('div');status.setAttribute('role','status');
       const rows=el('div'),controls=el('div',null,'row');
       const previous=button('Previous page','secondary'),next=button('Next page','secondary');
       controls.append(previous,next);review.replaceChildren(title,status,rows,controls);title.focus();
       const cursors=[null];let page=0,following=null;
       async function load(index){
-        previous.disabled=next.disabled=true;status.textContent='Loading cases…';
+        previous.disabled=next.disabled=true;status.textContent='Loading cases…';rows.replaceChildren();
         try{
           const path=new URL(url,window.location.origin);path.pathname+='/cases';
-          path.searchParams.set('source',hotspot.from);path.searchParams.set('destination',hotspot.to);
-          if(cursors[index]!==null)path.searchParams.set('after',cursors[index]);
-          const result=await getJSON(path.pathname+path.search);
+          const pageSpec={source:hotspot.from,destination:hotspot.to,after:cursors[index]};
+          let result;
+          if(calendarSpec){
+            result=await (await api(path.pathname+path.search,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...calendarSpec,...pageSpec})})).json();
+          }else{
+            for(const [key,value] of Object.entries(pageSpec))if(value!==null)path.searchParams.set(key,value);
+            result=await getJSON(path.pathname+path.search);
+          }
           if(!current())return;
           if(!result.available)throw new Error(result.reason);
           page=index;following=result.next_after;
-          status.textContent=Number(result.total_cases).toLocaleString()+' matching cases. Showing '+result.cases.length+' on this page.';
-          rows.replaceChildren(result.cases.length?table(['Case','Times','Total elapsed waiting','Longest elapsed wait','Evidence'],result.cases.map(item=>{
+          status.textContent=Number(result.total_cases).toLocaleString()+' matching cases. Showing '+result.cases.length+' on this page.'+
+            (calendarSpec?' Total scheduled waiting '+duration(result.total_scheduled_waiting_seconds)+'.':'');
+          const headers=['Case','Times','Total elapsed waiting','Longest elapsed wait',...(calendarSpec?['Total scheduled waiting','Longest scheduled wait']:[]),'Evidence'];
+          rows.replaceChildren(result.cases.length?table(headers,result.cases.map(item=>{
             const open=button('Open case','secondary');open.setAttribute('aria-label','Open case '+item.case_id);
             open.onclick=()=>inspection.open(item.case_id);
-            return [item.case_id,Number(item.instances).toLocaleString(),duration(item.waiting_seconds),duration(item.longest_wait_seconds),open];
+            return [item.case_id,Number(item.instances).toLocaleString(),duration(item.waiting_seconds),duration(item.longest_wait_seconds),
+              ...(calendarSpec?[duration(item.scheduled_waiting_seconds),duration(item.longest_scheduled_wait_seconds)]:[]),open];
           })):el('div','No matching cases on this page.','muted'));
+          previous.disabled=page===0;next.disabled=following===null;
         }catch(error){if(current())status.textContent=error.message;}
-        finally{if(current()){previous.disabled=page===0;next.disabled=following===null;}}
       }
       previous.onclick=()=>load(page-1);
       next.onclick=()=>{cursors[page+1]=following;load(page+1);};
@@ -4857,8 +8767,8 @@
         if(end.value.trim())params.end_attribute=end.value.trim();
         const cal=enabled.checked?simCalendar({days:'every_day',from:from.value,to:until.value,timezone:zone.value,holidays:holidays.value}):null;
         if(cal){const selected=[...days.selectedOptions].map(o=>o.value);if(!selected.length)throw new Error('Choose at least one calendar working day.');cal.hours=Object.fromEntries(selected.map(day=>[day,cal.hours[day]]));}
-        const url=logPath('waiting-time',params);
-        const r=cal?await (await api(logPath('waiting-time'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...params,working_calendar:cal})})).json():await getJSON(url);
+        const url=logPath('waiting-time',params),calendarUrl=logPath('waiting-time');
+        const r=cal?await (await api(calendarUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...params,working_calendar:cal})})).json():await getJSON(url);
         if(!current())return;
         if(!r.available){
           statusLine.textContent=r.reason;
@@ -4887,13 +8797,25 @@
           el('p','Spread is population standard deviation of observed durations, not a confidence interval. Percentiles and spread exclude missing durations; processing coverage includes unfinished lifecycle starts in its denominator. Tied timestamps and incomplete lifecycle data can affect these descriptive results.','muted'),
           el('h4','Where cases wait'),
           el('p','Showing '+Math.min(10,r.waiting_hotspots.length).toLocaleString()+' of '+(Number.isSafeInteger(r.waiting_hotspot_total)?r.waiting_hotspot_total:r.waiting_hotspots.length).toLocaleString()+' observed handoff types. The API returns at most '+(r.waiting_hotspot_result_limit||25)+' ranked types; omitted types are not zero-wait transitions.','muted'),
-          table(['After','Before','Times','Median waiting','Share of all waiting','Evidence'],r.waiting_hotspots.slice(0,10).map(h=>{const inspect=button('Inspect cases','secondary');inspect.setAttribute('aria-label','Inspect cases waiting from '+h.from+' to '+h.to);inspect.onclick=()=>showHotspot(url,h);return [h.from,h.to,Number(h.count).toLocaleString(),duration(h.median_waiting_seconds),pct(h.share_of_all_waiting),inspect];})),
+          table(['After','Before','Times','Median waiting','Share of all waiting','Evidence'],r.waiting_hotspots.slice(0,10).map(h=>{
+            const inspect=button('Inspect cases','secondary');inspect.setAttribute('aria-label','Inspect cases waiting from '+h.from+' to '+h.to);
+            inspect.onclick=()=>showHotspot(url,h);
+            return [h.from,h.to,Number(h.count).toLocaleString(),duration(h.median_waiting_seconds),pct(h.share_of_all_waiting),inspect];
+          })),
           el('div',r.interpretation,'muted'));
         if(r.working_calendar?.available){
           const c=r.working_calendar,flow=c.flow_efficiency;
+          const calendarSpec={...params,working_calendar:cal,expected_evidence_sha256:c.evidence_sha256};
           out.append(el('h4','Declared working-calendar lens'),
             el('p','Calendar: '+c.calendar.timezone+'. '+c.instances_crossing_closed_time+' recorded intervals cross closed time. These are schedule-adjusted intervals; actual labor, staffing and policy remain unverified. Elapsed metrics above retain all recorded time.'),
             table(['Activity','Median scheduled processing','Median scheduled gap','Total scheduled gap'],c.activities.slice(0,25).map(a=>[a.activity,duration(a.processing.median_seconds),duration(a.waiting_before.median_seconds),duration(a.waiting_before.total_seconds)])),
+            el('h4','Where cases wait during scheduled hours'),
+            table(['After','Before','Times','Median scheduled waiting','Total scheduled waiting','Evidence'],c.waiting_hotspots.slice(0,10).map(h=>{
+              const inspect=button('Inspect scheduled waits','secondary');
+              inspect.setAttribute('aria-label','Inspect scheduled waits from '+h.from+' to '+h.to);
+              inspect.onclick=()=>showHotspot(calendarUrl,h,calendarSpec);
+              return [h.from,h.to,Number(h.count).toLocaleString(),duration(h.median_waiting_seconds),duration(h.total_waiting_seconds),inspect];
+            })),
             el('p','Calendar flow efficiency: '+(flow.median===null?'undefined':pct(flow.median))+'. '+flow.cases_with_zero_calendar_span+' cases have no scheduled span. '+c.interpretation));
           artifact={format:'openworkgraph.working-calendar-aggregate-export.v1',
             log_reference:{log_id:r.log.log_id,case_notion:r.case_notion,imported_at:r.log.imported_at,events:r.log.events,objects:r.log.objects},
@@ -4932,7 +8854,18 @@
     const statusLine=el('div',null,'muted');statusLine.id='owgSpectrumStatus';statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
     const out=el('div');out.id='owgSpectrumResults';
     const review=el('div');review.id='owgSpectrumCaseReview';
-    box.append(run,statusLine,out,review);
+    // A segment row with its duration percentiles and order shares, then its busy periods by speed class.
+    let lastSpectrum=null;
+    const exports=exportButtons('owgSpectrumReport',()=>lastSpectrum,r=>[
+      ['kind','from','to','period_start_utc','occurrences','fast','normal','slow','very_slow','median_seconds',
+        'p25_seconds','p75_seconds','p95_seconds','fifo_share','batched_share'],
+      ...r.segments.flatMap(seg=>[
+        ['segment',seg.from,seg.to,'',seg.occurrences,'','','','',seg.duration_seconds.median,seg.duration_seconds.p25,
+          seg.duration_seconds.p75,seg.duration_seconds.p95,seg.fifo_share,seg.batched_share],
+        ...seg.bins.filter(b=>Object.values(b.counts).some(n=>n)).map(b=>{const c=b.counts;
+          return ['period',seg.from,seg.to,new Date(Date.parse(r.time_origin)+b.bin*r.bin_width_seconds*1000).toISOString(),
+            (c.fast||0)+(c.normal||0)+(c.slow||0)+(c.very_slow||0),c.fast||0,c.normal||0,c.slow||0,c.very_slow||0,b.median_seconds,'','','','',''];})])]);
+    box.append(run,statusLine,out,review,exports.node);
     const pct=x=>x===null?'—':Math.round(x*100)+'%';
     const number=n=>Number(n).toLocaleString();
     const classes=['fast','normal','slow','very_slow'];
@@ -4973,7 +8906,7 @@
     }
     run.onclick=async()=>{
       const generation=state.generation;run.disabled=true;statusLine.textContent='Drawing…';out.replaceChildren();
-      ++reviewTurn;review.replaceChildren();
+      ++reviewTurn;review.replaceChildren();lastSpectrum=null;exports.enable(false);
       try{
         const url=logPath('performance-spectrum',{top:'6',bins:'30'}),r=await getJSON(url);
         if(generation!==state.generation)return;
@@ -5023,28 +8956,85 @@
         }
         out.appendChild(el('div',r.caveat,'muted'));
         statusLine.textContent+=' Time runs from '+stamp(0)+' to '+stamp(span)+'.';
+        lastSpectrum=r;exports.enable(true);
       }catch(error){statusLine.textContent=error.message;}
       finally{run.disabled=false;}};
     return box;
   }
 
-  function heuristicsSection(){
+  function heuristicsSection(inspection){
     const box=section('Heuristics net');box.id='owgHeuristics';
-    box.appendChild(el('div','A model that ignores weak and two-way evidence: an arrow is kept only when one activity follows another clearly more often than the other way round. Splits and joins are marked AND when their branches happen in either order, and XOR when one or the other happens.','muted'));
+    box.appendChild(el('div','Build a model from directly following activities. The miner uses the dependency and loop thresholds to keep arrows, with optional fallback connections. Split and join labels use the observed frequency of both branch orders.','muted'));
     const dep=select('owgHeuristicsDependency',[['0.5','0.5 (default)'],['0.7','0.7'],['0.9','0.9 (strict)'],['0.3','0.3 (loose)']]);
-    const support=input('owgHeuristicsSupport','number');support.min='1';support.value='1';
+    const and=select('owgHeuristicsAnd',[['0.65','0.65 (default)'],['0.5','0.5'],['0.8','0.8'],['1','1.0']]);
+    const loop=select('owgHeuristicsLoop',[['0.5','0.5 (default)'],['0.75','0.75'],['0.9','0.9'],['1','1.0']]);
+    const connected=input('owgHeuristicsConnected','checkbox');connected.checked=true;
+    const support=input('owgHeuristicsSupport','number');support.min='1';support.max='1000000';support.step='1';support.value='1';
     const run=button('Discover heuristics net','secondary');run.id='owgHeuristicsRun';
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Dependency threshold',dep),field('Seen at least (times)',support),run);
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Dependency threshold',dep),field('AND threshold',and),
+      field('Back-and-forth loop threshold',loop),field('Seen at least (times)',support),field('Keep best fallback connections',connected),run);
     const statusLine=el('div',null,'muted');statusLine.id='owgHeuristicsStatus';statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
     const graphHost=el('div');graphHost.id='owgHeuristicsGraph';
     const out=el('div');out.id='owgHeuristicsResults';
-    box.append(row,statusLine,graphHost,out);
+    const review=el('div');review.id='owgHeuristicsCaseReview';
+    // Every arrow the miner kept, with its count, dependency measure and why it was kept.
+    let lastNet=null;
+    const exports=exportButtons('owgHeuristicsReport',()=>lastNet,r=>[
+      ['from','to','occurrences','dependency','kept_by'],
+      ...r.edges.map(e=>[e.from,e.to,e.transition_count,e.dependency===null?'':e.dependency,e.kept_by])]);
+    box.append(row,statusLine,graphHost,out,review,exports.node);
+    // New thresholds give a different net; the old one is no longer downloadable.
+    const staleNet=()=>{lastNet=null;exports.enable(false);};
+    row.addEventListener('change',staleNet);row.addEventListener('input',staleNet);
     const kind=k=>({and:'AND (parallel)',xor:'XOR (choice)',mixed:'Mixed'})[k]||k;
+    const number=n=>Number(n).toLocaleString();
+    let reviewTurn=0;
+    function evidenceButton(url,group,activities,label){
+      const pick=button('Inspect cases','secondary');pick.setAttribute('aria-label','Inspect cases for '+label);
+      pick.onclick=()=>{
+        const generation=state.generation,turn=++reviewTurn,current=()=>generation===state.generation&&turn===reviewTurn;
+        const title=el('h4',label);title.tabIndex=-1;
+        const status=el('div');status.setAttribute('role','status');
+        const rows=el('div'),nav=el('div',null,'row');
+        const previous=button('Previous case page','secondary'),next=button('Next case page','secondary');
+        nav.append(previous,next);review.replaceChildren(title,status,rows,nav);title.focus();
+        const cursors=[null];let index=0,following=null;
+        const time=value=>value.replace('T',' ').replace('Z',' UTC');
+        async function load(page){
+          previous.disabled=next.disabled=true;status.textContent='Loading cases…';rows.inert=true;
+          try{
+            const spec={group,activities,...(cursors[page]!==null?{after:cursors[page]}:{})};
+            const r=await (await api(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
+            if(!current())return;
+            index=page;following=r.next_after;
+            status.textContent=number(r.occurrences)+(r.occurrences===1?' occurrence in ':' occurrences in ')+
+              number(r.total)+(r.total===1?' case.':' cases.')+' Showing '+number(r.cases.length)+' on this page.';
+            rows.replaceChildren(r.cases.length?table(['Case','Occurrences','First occurrence start','Last occurrence start','Evidence'],r.cases.map(c=>{
+              const open=button('Open case','secondary');open.setAttribute('aria-label','Open case '+c.case_id);
+              open.onclick=()=>inspection.open(c.case_id);
+              return [c.case_id,number(c.occurrences),time(c.first_at),time(c.last_at),open];
+            })):el('div','No matching cases.','muted'));
+          }catch(error){if(current())status.textContent=error.message;}
+          finally{if(current()){rows.inert=false;previous.disabled=index===0;next.disabled=following===null;}}
+        }
+        previous.onclick=()=>load(index-1);
+        next.onclick=()=>{cursors[index+1]=following;load(index+1);};
+        load(0);
+      };
+      return pick;
+    }
     run.onclick=async()=>{
       const generation=state.generation;run.disabled=true;statusLine.textContent='Discovering…';graphHost.replaceChildren();out.replaceChildren();
+      ++reviewTurn;review.replaceChildren();staleNet();
       try{
-        const r=await getJSON(logPath('heuristics-net',{dependency_threshold:dep.value,min_occurrences:String(Math.max(1,Number(support.value)||1))}));
+        if(!support.value||!support.validity.valid)throw new Error('Enter a whole number from 1 to 1,000,000 for minimum occurrences.');
+        const settings={dependency_threshold:dep.value,and_threshold:and.value,loop_two_threshold:loop.value,
+          min_occurrences:String(Number(support.value)),all_connected:connected.checked};
+        const url=logPath('heuristics-net',settings),r=await getJSON(url);
         if(generation!==state.generation)return;
+        const endpoint=new URL(url,window.location.origin);endpoint.pathname+='/cases';
+        for(const key of Object.keys(settings))endpoint.searchParams.delete(key);
+        const evidenceURL=endpoint.pathname+endpoint.search;
         const arrows=r.edges.filter(e=>e.dependency!==null);
         statusLine.textContent=arrows.length+' arrows kept between '+r.activities.length+' activities, covering '+Math.round((r.coverage.transitions_on_kept_arrows_share||0)*100)+'% of recorded transitions; '+r.splits.length+' splits, '+r.joins.length+' joins, '+r.loops.length+' loops.'+(r.cases_before_filter?' Filtered from '+Number(r.cases_before_filter).toLocaleString()+' cases.':'');
         const draw=window.owgProcessGraph&&window.owgProcessGraph.drawObserved;
@@ -5054,11 +9044,23 @@
         if(gates.length){out.appendChild(el('h4','Splits and joins'));
           out.appendChild(table(['Where','Activity','Branches','Type'],gates.map(([w,g])=>[w,g.activity,g.branches.join(', '),kind(g.type)])));}
         if(r.loops.length){out.appendChild(el('h4','Loops'));
-          out.appendChild(table(['Kind','Activities','Measure'],r.loops.map(l=>[l.kind==='self'?'Repeats itself':'Back and forth',l.activities.join(' ⇄ '),String(l.measure)])));}
+          out.appendChild(table(['Kind','Activities','Occurrences','Measure','Evidence'],r.loops.map(l=>{
+            const label=l.kind==='self'?l.activities[0]+' repeated':l.activities.join(' ⇄ ');
+            return [l.kind==='self'?'Repeats itself':'Back and forth',l.activities.join(' ⇄ '),number(l.occurrences),String(l.measure),
+              evidenceButton(evidenceURL,l.kind==='self'?'transition':'length_two',l.kind==='self'?[l.activities[0],l.activities[0]]:l.activities,label)];
+          })));}
         const more=document.createElement('details');more.appendChild(el('summary','All arrows'));
-        more.appendChild(table(['From','To','Transitions','Dependency','Kept because'],arrows.map(e=>[e.from,e.to,Number(e.transition_count).toLocaleString(),String(e.dependency),({threshold:'above threshold',best_connection:'best connection',short_loop:'short loop'})[e.kept_by]||e.kept_by])));
+        more.appendChild(table(['From','To','Occurrences','Dependency','Kept because','Evidence'],r.edges.map(e=>{
+          const group=e.dependency!==null?'transition':e.kept_by;
+          const activities=group==='transition'?[e.from,e.to]:[group==='start'?e.to:e.from];
+          const label=group==='transition'?e.from+' → '+e.to:(group==='start'?'Start at ':'End at ')+activities[0];
+          return [e.from,e.to,number(e.transition_count),e.dependency===null?'—':String(e.dependency),
+            ({threshold:'above threshold',best_connection:'best connection',short_loop:'short loop',start:'case starts here',end:'case ends here'})[e.kept_by],
+            evidenceButton(evidenceURL,group,activities,label)];
+        })));
         out.append(more,el('div',r.note,'muted'));
-      }catch(error){statusLine.textContent=error.message;}
+        lastNet=r;exports.enable(true);
+      }catch(error){if(generation===state.generation)statusLine.textContent=error.message;}
       finally{run.disabled=false;}};
     return box;
   }
@@ -5071,7 +9073,11 @@
     const measures=[['cases','Cases'],['share','Share of cases'],['median_hours','Median duration'],['p90_hours','90th percentile duration'],['rework_rate','Share of cases with rework'],['events_per_case','Events per case'],['with_activity_share','Share doing an activity']];
     const measurePick=select('owgBreakdownMeasure',measures);
     const activityPick=select('owgBreakdownActivity',activityNames.slice(0,500).map(a=>[a,a]));
-    const activityField=field('Activity',activityPick);activityField.hidden=true;
+    const exact=input('owgBreakdownActivityExact','text','Exact activity label (optional)');exact.maxLength=400;
+    const lookup=activityLabelLookup(exact,{id:part=>'owgBreakdownActivity'+part,subject:'breakdown activity'});
+    exact.addEventListener('input',lookup.reset);activityPick.addEventListener('change',()=>{exact.value='';lookup.reset();});
+    const selectedActivity=()=>exact.value||activityPick.value;
+    const activityField=field('Activity',activityPick);activityField.append(field('Exact activity',exact),lookup.wrap);activityField.hidden=true;
     measurePick.onchange=()=>{activityField.hidden=measurePick.value!=='with_activity_share';};
     const run=button('Show breakdown','secondary');run.id='owgBreakdownRun';
     const csv=button('Download as CSV','secondary');csv.id='owgBreakdownCsv';
@@ -5094,7 +9100,11 @@
     const pct=x=>x===null||x===undefined?'—':Math.round(x*1000)/10+'%';
     const hrs=x=>x===null||x===undefined?'—':(x<48?(Math.round(x*10)/10)+' h':(Math.round(x/24*10)/10)+' d');
     const show={cases:x=>Number(x).toLocaleString(),share:pct,median_hours:hrs,p90_hours:hrs,rework_rate:pct,events_per_case:x=>String(Math.round(x*10)/10),with_activity_share:pct};
-    let reviewTurn=0;
+    let reviewTurn=0,reportTurn=0;
+    for(const control of [rowsPick,colsPick,measurePick,activityPick,exact])control.addEventListener('input',()=>{
+      ++reviewTurn;++reportTurn;run.disabled=false;out.replaceChildren();review.replaceChildren();
+      statusLine.textContent='Settings changed. Show the breakdown again.';
+    });
     function inspect(url,cell,label,withActivity){
       const turn=++reviewTurn,current=()=>generation===state.generation&&turn===reviewTurn;
       const title=el('h4',label);title.tabIndex=-1;
@@ -5129,7 +9139,7 @@
     csv.onclick=async()=>{
       if(colsPick.value&&colsPick.value===rowsPick.value){statusLine.textContent='Choose two different dimensions.';return;}
       const params={rows:rowsPick.value};if(colsPick.value)params.columns=colsPick.value;
-      if(measurePick.value==='with_activity_share'&&activityPick.value)params.with_activity=activityPick.value;
+      if(measurePick.value==='with_activity_share'){const chosen=selectedActivity();if(!chosen||Array.from(chosen).length>200){statusLine.textContent='Choose an activity label of 1 to 200 characters.';return;}params.with_activity=chosen;}
       csv.disabled=true;
       try{const response=await api(logPath('breakdown.csv',params));const blob=await response.blob();
         const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=(state.logId||'log')+'-breakdown.csv';
@@ -5139,14 +9149,15 @@
       finally{csv.disabled=false;}};
     run.onclick=async()=>{
       ++reviewTurn;review.replaceChildren();
+      const ticket=++reportTurn,current=()=>generation===state.generation&&box.isConnected&&ticket===reportTurn;
       if(colsPick.value&&colsPick.value===rowsPick.value){statusLine.textContent='Choose two different dimensions.';out.replaceChildren();return;}
       const measure=measurePick.value;
       const params={rows:rowsPick.value};if(colsPick.value)params.columns=colsPick.value;
-      if(measure==='with_activity_share'){if(!activityPick.value){statusLine.textContent='Choose an activity.';return;}params.with_activity=activityPick.value;}
+      if(measure==='with_activity_share'){const chosen=selectedActivity();if(!chosen||Array.from(chosen).length>200){statusLine.textContent='Choose an activity label of 1 to 200 characters.';return;}params.with_activity=chosen;}
       run.disabled=true;statusLine.textContent='Grouping cases…';out.replaceChildren();
       try{
         const url=logPath('breakdown',params),r=await getJSON(url);
-        if(generation!==state.generation)return;
+        if(!current())return;
         const endpoint=new URL(url,window.location.origin);endpoint.pathname+='/cases';
         const evidenceURL=endpoint.pathname+endpoint.search;
         const fmt=show[measure],cols=r.columns?r.column_values:['All cases'];
@@ -5169,38 +9180,84 @@
         body.push([r.total_label,...(r.columns?cols.map(c=>shown(colTotals.get(c))):[]),shown(r.overall)]);
         statusLine.textContent=measures.find(m=>m[0]===measure)[1]+' by '+r.rows.label+(r.columns?' and '+r.columns.label:'')+', over '+Number(r.cases).toLocaleString()+' cases. Overall: '+fmt(r.overall[measure])+'.';
         out.append(table(header,body),el('div',r.caveat,'muted'));
-      }catch(error){if(generation===state.generation)statusLine.textContent=error.message;}
-      finally{run.disabled=false;}};
+      }catch(error){if(current())statusLine.textContent=error.message;}
+      finally{if(current())run.disabled=false;}};
     return box;
   }
 
-  function activityProfileSection(activityNames){
+  function activityProfileSection(activityNames,inspection){
     const box=section('Activity profile');box.id='owgActivityProfile';
     box.appendChild(el('div','One activity from every side: how often it happens and repeats, what comes before and after it, when in the week and day, and how long cases with it take.','muted'));
     const pick=select('owgActivityProfilePick',activityNames.slice(0,500).map(a=>[a,a]));
+    const exact=input('owgActivityProfileExact','text','Exact activity label (optional)');exact.maxLength=400;
+    const lookup=activityLabelLookup(exact,{id:part=>'owgActivityProfile'+part,subject:'profile activity'});
     const run=button('Show profile','secondary');run.id='owgActivityProfileRun';
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Activity',pick),run);
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Activity',pick),field('Exact activity',exact),lookup.wrap,run);
     const statusLine=el('div',null,'muted');statusLine.id='owgActivityProfileStatus';statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
     const out=el('div');out.id='owgActivityProfileResults';
-    box.append(row,statusLine,out);
+    // Neighbours before and after, then the weekday and hour profile, one row each.
+    let lastProfile=null;
+    const exports=exportButtons('owgActivityProfileReport',()=>lastProfile,r=>[
+      ['section','value','times','share','median_hours'],
+      ...r.comes_after.map(n=>['comes_after',n.boundary?'(start of case)':n.activity,n.times,n.share,n.median_hours]),
+      ...r.comes_before.map(n=>['comes_before',n.boundary?'(end of case)':n.activity,n.times,n.share,n.median_hours]),
+      ...r.by_weekday.map(d=>['weekday',d.day,d.times,'','']),
+      ...r.by_hour.map(h=>['hour_utc',String(h.hour).padStart(2,'0')+':00',h.times,'',''])]);
+    box.append(row,statusLine,out,exports.node);
     const pct=x=>x===null||x===undefined?'—':Math.round(x*1000)/10+'%';
     const hrs=x=>x===null||x===undefined?'—':(x<48?(Math.round(x*10)/10)+' h':(Math.round(x/24*10)/10)+' d');
+    const generation=state.generation;
+    let revision=0;
+    const reset=()=>{
+      ++revision;run.disabled=false;lookup.reset();out.replaceChildren();statusLine.textContent='Show the profile for this activity.';
+      lastProfile=null;exports.enable(false);
+    };
+    exact.oninput=reset;pick.onchange=()=>{exact.value='';reset();};
     run.onclick=async()=>{
-      const generation=state.generation;run.disabled=true;statusLine.textContent='Profiling…';out.replaceChildren();
+      const ticket=++revision,cohort=globalCohort();
+      const current=()=>generation===state.generation&&ticket===revision;
+      run.disabled=true;statusLine.textContent='Profiling…';out.replaceChildren();lastProfile=null;exports.enable(false);
       try{
-        const r=await getJSON(logPath('activity-profile',{profile_activity:pick.value}));
-        if(generation!==state.generation)return;
+        const activity=exact.value||pick.value;
+        if(!activity||Array.from(activity).length>200)throw new Error('Choose an activity label of 1 to 200 characters.');
+        const r=await getJSON(logPath('activity-profile',{profile_activity:activity}));
+        if(!current())return;
         const c=r.case_hours;
         statusLine.textContent=r.activity+' happens in '+Number(r.cases_with_activity).toLocaleString()+' of '+Number(r.cases).toLocaleString()+' cases ('+pct(r.share_of_cases)+'), '+r.occurrences_per_case+' times per case on average; '+pct(r.repeat_share)+' of those cases repeat it. Cases with it take a median '+hrs(c.with_activity.median)+', without it '+hrs(c.without_activity.median)+'.';
-        const side=(title,list)=>{out.appendChild(el('h4',title));out.appendChild(table(['Activity','Times','Share','Median gap'],list.map(n=>[n.activity,Number(n.times).toLocaleString(),pct(n.share),hrs(n.median_hours)])));};
-        side('Comes after',r.comes_after);side('Comes before',r.comes_before);
+        const inspect=(label,selector,count,scope=cohort)=>{
+          const buttonNode=button(label,'secondary');buttonNode.disabled=count===0;
+          buttonNode.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%';
+          buttonNode.onclick=()=>{if(current())inspection.openSelection(selector,label,scope);};
+          return buttonNode;
+        };
+        const cases=el('div',null,'row');
+        cases.append(inspect('Cases with '+r.activity,{required_activities:[r.activity]},r.cases_with_activity),
+          inspect('Cases without '+r.activity,{excluded_activities:[r.activity]},r.cases-r.cases_with_activity),
+          inspect('Cases repeating '+r.activity,{repeat_activity:r.activity},r.cases_repeating_it));
+        out.appendChild(cases);
+        const side=(title,list,before)=>{
+          out.appendChild(el('h4',title));
+          out.appendChild(table(['Activity','Times','Share','Median gap','Evidence'],list.map(n=>{
+            if(n.boundary){
+              const label=before?'Start of case':'End of case';
+              const scope=mergeActiveCohort(before?{starts_with:r.activity}:{ends_with:r.activity},cohort);
+              return [label,Number(n.times).toLocaleString(),pct(n.share),hrs(n.median_hours),
+                inspect('Cases '+(before?'starting':'ending')+' with '+r.activity,{},n.times,scope)];
+            }
+            const transition=before?[n.activity,r.activity]:[r.activity,n.activity];
+            return [n.activity,Number(n.times).toLocaleString(),pct(n.share),hrs(n.median_hours),
+              inspect('Cases with '+transition.join(' → '),{transition},n.times)];
+          })));
+        };
+        side('Comes after',r.comes_after,true);side('Comes before',r.comes_before,false);
         out.appendChild(el('h4','When it happens'));
         out.appendChild(table(['Weekday','Times'],r.by_weekday.map(d=>[d.day,Number(d.times).toLocaleString()])));
         const busy=r.by_hour.filter(h=>h.times).sort((a,b)=>b.times-a.times).slice(0,3).map(h=>String(h.hour).padStart(2,'0')+':00 ('+h.times+')');
         if(busy.length)out.appendChild(el('div','Busiest hours (UTC): '+busy.join(', ')+'.'));
         out.appendChild(el('div',r.caveat,'muted'));
-      }catch(error){statusLine.textContent=error.message;}
-      finally{run.disabled=false;}};
+        lastProfile=r;exports.enable(true);
+      }catch(error){if(current())statusLine.textContent=error.message;}
+      finally{if(current())run.disabled=false;}};
     return box;
   }
 
@@ -5212,15 +9269,29 @@
     const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Activities',sizePick),run);
     const statusLine=el('div',null,'muted');statusLine.id='owgCooccurrenceStatus';statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
     const out=el('div');out.id='owgCooccurrenceResults';
-    box.append(row,statusLine,out);
+    let last=null,revision=0;
+    const exports=exportButtons('owgCooccurrenceReport',()=>last,r=>[
+      ['activity','activity_cases','other_activity','cases_with_both','share_of_activity','lift'],
+      ...r.matrix.flatMap(item=>item.with.map(pair=>[
+        item.activity,item.cases,pair.activity,pair.both,pair.share_of_a,pair.lift
+      ]))
+    ]);
+    box.append(row,statusLine,out,exports.node);
     const pct=x=>x===null||x===undefined?'—':Math.round(x*100)+'%';
+    sizePick.onchange=()=>{revision++;last=null;exports.enable(false);run.disabled=false;out.replaceChildren();statusLine.textContent='';};
     run.onclick=async()=>{
-      const generation=state.generation,cohort=globalCohort();
+      const generation=state.generation,cohort=globalCohort(),ticket=++revision;
+      const current=()=>box.isConnected&&generation===state.generation&&ticket===revision;
+      last=null;exports.enable(false);
       run.disabled=true;statusLine.textContent='Comparing activities…';out.replaceChildren();
       try{
         const r=await getJSON(logPath('co-occurrence',{limit:sizePick.value}));
-        if(generation!==state.generation)return;
+        if(!current())return;
+        last=r;exports.enable(true);
         statusLine.textContent=r.activities.length+' activities over '+Number(r.cases).toLocaleString()+' cases. '+(r.never_together.length?r.never_together.length+' pairs never occur in the same case.':'Every pair occurs together in some case.');
+        out.appendChild(el('div','Showing '+r.activities.length+' of '+r.activities_in_scope+
+          ' activities. Pair lists show up to '+r.pair_list_limit+' of '+r.qualifying_go_together_pairs+
+          ' qualifying positive-lift pairs and '+r.qualifying_never_together_pairs+' qualifying never-together pairs.','muted'));
         const names=r.activities.map(a=>a.activity);
         const cell=w=>{const s=el('span',pct(w.share_of_a));s.title=w.both+' cases'+(w.lift===null?'':', lift '+w.lift);return s;};
         const t=table(['When a case has … it also has',...names],r.matrix.map(m=>[m.activity+' ('+Number(m.cases).toLocaleString()+')',...m.with.map(cell)]));t.id='owgCooccurrenceMatrix';
@@ -5258,8 +9329,8 @@
         if(r.never_together.length){out.appendChild(el('h4','Never in the same case'));
           const nt=table(['Activities','Cases with each'],r.never_together.map(p=>[p.a+' / '+p.b,Number(p.cases_a).toLocaleString()+' / '+Number(p.cases_b).toLocaleString()]));nt.id='owgCooccurrenceNever';out.appendChild(nt);}
         out.appendChild(el('div',r.caveat,'muted'));
-      }catch(error){statusLine.textContent=error.message;}
-      finally{run.disabled=false;}};
+      }catch(error){if(current())statusLine.textContent=error.message;}
+      finally{if(current())run.disabled=false;}};
     return box;
   }
 
@@ -5272,7 +9343,10 @@
     const row=el('div',null,'row');row.style.alignItems='end';row.append(load,csv,field('Import glossary (CSV)',upload));
     const statusLine=el('div',null,'muted');statusLine.id='owgGlossaryStatus';statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
     const out=el('div');out.id='owgGlossaryResults';
-    box.append(row,statusLine,out);
+    const review=el('div');review.id='owgGlossaryImportReview';
+    const apply=button('Apply glossary import','secondary');apply.id='owgGlossaryApplyImport';apply.disabled=true;
+    let importTurn=0,candidate=null;
+    box.append(row,statusLine,review,apply,out);
     const base=()=>'/v1/event-logs/'+encodeURIComponent(state.logId)+'/activity-glossary';
     const levels=[['','Not set'],['manual','Manual'],['partly','Partly automated'],['automated','Automated'],['candidate','Automation candidate']];
     const summary=r=>r.coverage.described+' of '+r.coverage.activities_in_log+' activities described, covering '+Math.round(r.coverage.events_described_share*100)+'% of events.'+(r.automation.candidate?' '+r.automation.candidate+' marked as automation candidates.':'');
@@ -5299,13 +9373,41 @@
       try{const r=await getJSON(base());if(generation!==state.generation)return;statusLine.textContent=summary(r);render(r);}
       catch(error){statusLine.textContent=error.message;}
       finally{load.disabled=false;}};
-    upload.onchange=async()=>{const file=upload.files&&upload.files[0];if(!file)return;
-      const generation=state.generation;upload.disabled=true;statusLine.textContent='Importing the glossary…';
-      try{const r=await (await api(base()+'/import',{method:'POST',headers:{'Content-Type':'text/csv'},body:await file.text()})).json();
-        if(generation!==state.generation)return;
-        statusLine.textContent='Imported '+r.imported+' entries.'+(r.skipped_not_in_log_total?' Skipped '+r.skipped_not_in_log_total+' activities not in this log.':'')+' '+summary(r);render(r);}
-      catch(error){statusLine.textContent=error.message;}
-      finally{upload.disabled=false;upload.value='';}};
+    upload.onchange=async()=>{
+      const file=upload.files&&upload.files[0],ticket=++importTurn,generation=state.generation;
+      candidate=null;apply.disabled=true;review.replaceChildren();
+      if(!file)return;
+      const current=()=>generation===state.generation&&box.isConnected&&ticket===importTurn;
+      if(file.size>1000000){statusLine.textContent='Choose a CSV file of at most 1 MB.';return;}
+      upload.disabled=true;statusLine.textContent='Previewing the glossary…';
+      try{
+        const result=await(await api(base()+'/import/preview',{method:'POST',headers:{'Content-Type':'text/csv'},body:file})).json();
+        if(!current())return;
+        candidate={file,fingerprint:result.fingerprint};apply.disabled=false;
+        const changed=result.changes.filter(item=>item.action!=='unchanged');
+        review.append(el('p',changed.length+' entries would change. '+result.skipped_not_in_log_total+' activity labels are absent from this log.','muted'));
+        if(changed.length)review.append(table(['Activity','Change','Existing','Proposed'],changed.map(item=>[
+          item.activity,item.action,JSON.stringify(item.before),JSON.stringify(item.after)
+        ])));
+        if(result.skipped_not_in_log.length)review.append(el('p','Not in this log: '+result.skipped_not_in_log.join(', '),'muted'));
+        statusLine.textContent='Review the proposed changes before applying.';
+      }catch(error){if(current())statusLine.textContent=error.message;}
+      finally{if(current())upload.disabled=false;}
+    };
+    apply.onclick=async()=>{
+      const chosen=candidate,ticket=++importTurn,generation=state.generation;
+      if(!chosen)return;
+      candidate=null;apply.disabled=true;upload.disabled=true;
+      const current=()=>generation===state.generation&&box.isConnected&&ticket===importTurn;
+      try{
+        const url=base()+'/import?'+new URLSearchParams({expected_fingerprint:chosen.fingerprint});
+        const r=await(await api(url,{method:'POST',headers:{'Content-Type':'text/csv'},body:chosen.file})).json();
+        if(!current())return;
+        upload.value='';review.replaceChildren();statusLine.textContent='Imported '+r.imported+' entries.'+
+          (r.skipped_not_in_log_total?' Skipped '+r.skipped_not_in_log_total+' activities not in this log.':'')+' '+summary(r);render(r);
+      }catch(error){if(current())statusLine.textContent=error.message;}
+      finally{if(current())upload.disabled=false;}
+    };
     csv.onclick=async()=>{csv.disabled=true;
       try{const response=await api(base()+'.csv');downloadBlob(await response.blob(),(state.logId||'log')+'-activity-glossary.csv');statusLine.textContent='Glossary downloaded.';}
       catch(error){statusLine.textContent=error.message;}
@@ -5313,7 +9415,7 @@
     return box;
   }
 
-  function pathExplorerSection(){
+  function pathExplorerSection(inspection){
     const box=section('Path explorer');box.id='owgPaths';
     box.appendChild(el('div','Walk the process one step at a time: see which activities come next, in how many cases and how fast, then choose one to go deeper.','muted'));
     const anywhere=document.createElement('input');anywhere.type='checkbox';anywhere.id='owgPathsAnywhere';
@@ -5321,33 +9423,89 @@
     const start=button('Explore from the start','secondary');start.id='owgPathsStart';
     const back=button('Back one step','secondary');back.id='owgPathsBack';back.disabled=true;
     const row=el('div',null,'row');row.style.alignItems='center';row.append(start,back,anywhereLabel);
+    const exact=input('owgPathsExact','text','Exact next activity');exact.maxLength=400;
+    const lookup=activityLabelLookup(exact,{id:part=>'owgPathsExact'+part,subject:'path activity'});
+    exact.addEventListener('input',lookup.reset);
+    const goExact=button('Go to exact activity','secondary');goExact.id='owgPathsExactGo';
+    row.append(field('Exact next activity',exact),lookup.wrap,goExact);
     const trail=el('div');trail.id='owgPathsTrail';
     const statusLine=el('div',null,'muted');statusLine.id='owgPathsStatus';statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
     const out=el('div');out.id='owgPathsResults';
-    box.append(row,trail,statusLine,out);
-    let path=[],anchored=0,request=0;
+    const review=el('div');review.id='owgPathsCaseReview';
+    // The branches at the current point, with the path that led there on every row.
+    let lastStep=null;
+    const exports=exportButtons('owgPathsReport',()=>lastStep,r=>[
+      ['path','anchor','next','cases','share','median_hours_from_previous','median_hours_to_case_end'],
+      ...r.next.map(x=>[r._path.join(' → '),r._anchor,x.is_end?'(case ends)':x.activity,x.cases,x.share,
+        x.hours_from_previous?x.hours_from_previous.median:'',x.hours_to_case_end?x.hours_to_case_end.median:''])]);
+    box.append(row,trail,statusLine,out,review,exports.node);
+    let path=[],anchored=0,request=0,reviewTurn=0;
     const pct=x=>x===null||x===undefined?'—':Math.round(x*1000)/10+'%';
     const hrs=x=>x===null||x===undefined?'—':(x<48?(Math.round(x*10)/10)+' h':(Math.round(x/24*10)/10)+' d');
+    function showCases(url,branch,reportCurrent){
+      const turn=++reviewTurn;
+      const current=()=>reportCurrent()&&turn===reviewTurn;
+      const endpoint=new URL(url,window.location.origin);endpoint.pathname+='/cases';
+      const title=el('h4',branch.is_end?'Cases ending here':'Cases continuing to '+branch.activity);title.tabIndex=-1;
+      const message=el('div');message.setAttribute('role','status');
+      const rows=el('div'),nav=el('div',null,'row');
+      const previous=button('Previous page','secondary'),next=button('Next page','secondary');
+      nav.append(previous,next);review.replaceChildren(title,message,rows,nav);title.focus();
+      const cursors=[null];let index=0,following=null;
+      async function load(page){
+        previous.disabled=next.disabled=true;message.textContent='Loading cases…';
+        const selection=branch.is_end?{ends_here:true}:{activity:branch.activity};
+        if(cursors[page]!==null)selection.after=cursors[page];
+        try{
+          const response=await api(endpoint.pathname+endpoint.search,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(selection)});
+          const result=await response.json();
+          if(!current())return;
+          index=page;following=result.next_after;
+          message.textContent=Number(result.total).toLocaleString()+(result.total===1?' case':' cases')+' in this branch. Showing '+result.cases.length+' on this page.';
+          rows.replaceChildren(result.cases.length?table(['Case','Events','Evidence'],result.cases.map(c=>{
+            const open=button('Open case','secondary');open.setAttribute('aria-label','Open case '+c.case_id);
+            open.onclick=()=>inspection.open(c.case_id);
+            return [c.case_id,Number(c.events).toLocaleString(),open];
+          })):el('div','No cases on this page.','muted'));
+        }catch(error){if(current())message.textContent=error.message;}
+        finally{if(current()){previous.disabled=index===0;next.disabled=following===null;}}
+      }
+      previous.onclick=()=>load(index-1);
+      next.onclick=()=>{cursors[index+1]=following;load(index+1);};
+      load(0);
+    }
     const show=async()=>{
       if(anywhere.checked&&!path.length){statusLine.textContent='Choose a first step from the start, then look for it anywhere.';anywhere.checked=false;}
       const generation=state.generation,turn=++request;
       const current=()=>generation===state.generation&&turn===request;
-      start.disabled=back.disabled=true;statusLine.textContent='Following cases…';out.replaceChildren();
+      start.disabled=back.disabled=true;statusLine.textContent='Following cases…';out.replaceChildren();review.replaceChildren();
+      lastStep=null;exports.enable(false);
       trail.textContent=path.length?'Path: '+(anywhere.checked?'… → ':'(start) → ')+path.join(' → '):'';
       try{
         const params={step:path,anchor:anywhere.checked?'anywhere':'start'};
         if(anywhere.checked)params.anchor_steps=anchored;
-        const r=await getJSON(logPath('next-steps',params));
+        const url=logPath('next-steps',params),r=await getJSON(url);
         if(!current())return;
         statusLine.textContent=(path.length?Number(r.cases_at_point).toLocaleString()+' cases ('+pct(r.share_of_cases)+') reach this point'+(r.hours_to_reach_point?', in a median '+hrs(r.hours_to_reach_point.median):'')+'.':Number(r.cases).toLocaleString()+' cases start with these activities.')+(r.next_total>r.next.length?' Showing the '+r.next.length+' most common of '+r.next_total+' next steps.':'');
         if(!r.next.length)return;
-        const t=table(['Next','Cases','Share','From previous (median)','To case end (median)',''],r.next.map(x=>[x.is_end?'Case ends here':x.activity,Number(x.cases).toLocaleString(),pct(x.share),x.hours_from_previous?hrs(x.hours_from_previous.median):'—',x.hours_to_case_end?hrs(x.hours_to_case_end.median):'—','']));
-        t.querySelector('tbody').querySelectorAll('tr').forEach((tr,i)=>{const x=r.next[i];
+        const t=table(['Next','Cases','Share','From previous (median)','To case end (median)','Actions'],r.next.map(x=>[x.is_end?'Case ends here':x.activity,Number(x.cases).toLocaleString(),pct(x.share),x.hours_from_previous?hrs(x.hours_from_previous.median):'—',x.hours_to_case_end?hrs(x.hours_to_case_end.median):'—','']));
+        t.querySelectorAll('tbody tr').forEach((tr,i)=>{const x=r.next[i];
           const bar=el('div');bar.setAttribute('aria-hidden','true');bar.style.cssText='height:4px;background:currentColor;opacity:.35;margin-top:4px;width:'+Math.round((x.share||0)*100)+'%';tr.cells[2].appendChild(bar);
-          if(!x.is_end){const go=button('Go to '+x.activity,'secondary');go.onclick=()=>{path=[...path,x.activity];show();};tr.cells[5].appendChild(go);}});
+          if(!x.is_end){const go=button('Go to '+x.activity,'secondary');go.disabled=path.length>=30;go.onclick=()=>{path=[...path,x.activity];show();};tr.cells[5].appendChild(go);}
+          const inspect=button('Inspect cases','secondary');
+          inspect.setAttribute('aria-label',x.is_end?'Inspect cases ending here':'Inspect cases continuing to '+x.activity);
+          inspect.onclick=()=>showCases(url,x,current);tr.cells[5].appendChild(inspect);
+        });
         out.appendChild(t);
+        lastStep={...r,_path:[...path],_anchor:anywhere.checked?'anywhere':'start'};exports.enable(true);
       }catch(error){if(current())statusLine.textContent=error.message;}
       finally{if(current()){start.disabled=false;back.disabled=!path.length;}}};
+    goExact.onclick=()=>{
+      const value=exact.value;
+      if(!value||Array.from(value).length>200){statusLine.textContent='Enter an exact activity label of 1 to 200 characters.';return;}
+      if(path.length>=30){statusLine.textContent='A path can contain at most 30 activities. Go back before adding another.';return;}
+      path=[...path,value];show();
+    };
     start.onclick=()=>{path=[];anchored=0;anywhere.checked=false;show();};
     back.onclick=()=>{path=path.slice(0,-1);anchored=Math.min(anchored,path.length);if(!path.length)anywhere.checked=false;show();};
     anywhere.onchange=()=>{anchored=anywhere.checked?path.length:0;if(path.length)show();else if(anywhere.checked){anywhere.checked=false;statusLine.textContent='Choose a first step from the start, then look for it anywhere.';}};
@@ -5358,15 +9516,20 @@
     const box=section('Due dates');box.id='owgDue';
     box.appendChild(el('div','Did the step that matters (a payment, a shipment) happen by the date it was due? The due date comes from an attribute such as a payment due date column, or is a fixed number of days after the case started.','muted'));
     const activity=select('owgDueActivity',activityNames.slice(0,500).map(a=>[a,a]));
-    if(activityNames.length)activity.value=activityNames[activityNames.length-1];
+    if(activity.options.length)activity.selectedIndex=activity.options.length-1;
+    const exact=input('owgDueActivityExact','text','Exact activity label (optional)');exact.maxLength=400;
+    const lookup=activityLabelLookup(exact,{id:part=>'owgDueActivity'+part,subject:'due activity'});
+    const selectedActivity=()=>exact.value||activity.value;
+    exact.addEventListener('input',lookup.reset);activity.addEventListener('change',()=>{exact.value='';lookup.reset();});
     const mode=select('owgDueMode',[['attribute','From an attribute'],['days','Days after the case starts']]);
     const attribute=input('owgDueAttribute','text','e.g. due_date');attribute.maxLength=200;attribute.autocomplete='off';
     const days=input('owgDueDays','number');days.min='0.01';days.step='any';days.value='30';
     const early=select('owgDueEarly',[['','No early window'],['3','Early if more than 3 days before'],['7','Early if more than 7 days before'],['14','Early if more than 14 days before']]);
+    const asOf=input('owgDueAsOf','datetime-local');asOf.step='1';
     const attributeField=field('Due-date attribute',attribute),daysField=field('Days after start',days);
     const sync=()=>{attributeField.hidden=mode.value!=='attribute';daysField.hidden=mode.value!=='days';};mode.onchange=sync;sync();
     const run=button('Check due dates','secondary');run.id='owgDueRun';
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Activity that is due',activity),field('Due date',mode),attributeField,daysField,field('Early window',early),run);
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Activity that is due',activity),field('Exact due activity',exact),lookup.wrap,field('Due date',mode),attributeField,daysField,field('Early window',early),field('As of (UTC, optional)',asOf),run);
     const statusLine=el('div',null,'muted');statusLine.id='owgDueStatus';statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
     const out=el('div');out.id='owgDueResults';
     const review=el('div');review.id='owgDueCaseReview';
@@ -5376,10 +9539,12 @@
     const alertRow=el('div',null,'row');alertRow.style.alignItems='end';alertRow.append(field('Signal when open overdue cases are more than',alertCount),alertSave);
     box.append(row,statusLine,out,review,alertRow,alertMessage);
     alertSave.onclick=async()=>{
-      const when={kind:'due_date',activity:activity.value,metric:'open_overdue_cases',operator:'above',threshold:Math.max(0,Math.floor(Number(alertCount.value)||0))};
+      const chosen=selectedActivity();
+      if(!chosen||Array.from(chosen).length>200){alertMessage.textContent='Choose an activity label of 1 to 200 characters.';return;}
+      const when={kind:'due_date',activity:chosen,metric:'open_overdue_cases',operator:'above',threshold:Math.max(0,Math.floor(Number(alertCount.value)||0))};
       if(mode.value==='attribute'){if(!attribute.value.trim()){alertMessage.textContent='Enter the name of the due-date attribute.';return;}when.due_attribute=attribute.value.trim();}
       else{if(!(Number(days.value)>0)){alertMessage.textContent='Enter a number of days above 0.';return;}when.due_days=Number(days.value);}
-      const sig={name:('Overdue '+activity.value).slice(0,120),when};if(state.caseType)sig.case_type=state.caseType;
+      const sig={name:('Overdue '+chosen).slice(0,120),when};if(state.caseType)sig.case_type=state.caseType;
       alertSave.disabled=true;
       try{await api('/v1/event-logs/'+encodeURIComponent(state.logId)+'/signals',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sig)});
         document.querySelectorAll('#owgEventLogSignals').forEach(node=>node.dispatchEvent(new CustomEvent('owg-signals-changed')));
@@ -5388,7 +9553,11 @@
       finally{alertSave.disabled=false;}};
     const pct=x=>x===null||x===undefined?'—':Math.round(x*1000)/10+'%';
     const names={on_time:'On time',early:'Early',late:'Late',open_overdue:'Open, overdue',open_not_due:'Open, not yet due',no_due_date:'No due date',unreadable_due_date:'Unreadable due date'};
-    let reviewTurn=0;
+    const generation=state.generation;let reviewTurn=0,reportTurn=0;
+    for(const control of [activity,exact,mode,attribute,days,early,asOf])control.addEventListener('input',()=>{
+      ++reviewTurn;++reportTurn;run.disabled=false;out.replaceChildren();review.replaceChildren();
+      statusLine.textContent='Settings changed. Check due dates again.';
+    });
     function showGroup(url,group){
       const generation=state.generation,turn=++reviewTurn;
       const current=()=>generation===state.generation&&turn===reviewTurn;
@@ -5412,7 +9581,8 @@
           const result=await getJSON(path.pathname+path.search);
           if(!current())return;
           index=page;following=result.next_after;
-          message.textContent=Number(result.total).toLocaleString()+' cases in this group. Showing '+result.cases.length+' on this page.';
+          message.textContent=Number(result.total).toLocaleString()+' cases in this group. Showing '+result.cases.length+' on this page.'+
+            (result.as_of?' Status as of '+result.as_of.replace('T',' ').replace('Z',' UTC')+'. Case history shows all retained events.':'');
           rows.replaceChildren(result.cases.length?table(['Case','Due','Done','Days from due','Evidence'],result.cases.map(c=>{
             const open=button('Open case','secondary');open.setAttribute('aria-label','Open case '+c.case_id);
             open.onclick=()=>inspection.open(c.case_id);
@@ -5427,17 +9597,24 @@
     }
     run.onclick=async()=>{
       ++reviewTurn;review.replaceChildren();
-      const params={due_activity:activity.value};
+      const turn=++reportTurn,current=()=>generation===state.generation&&box.isConnected&&turn===reportTurn;
+      const chosen=selectedActivity();
+      if(!chosen||Array.from(chosen).length>200){statusLine.textContent='Choose an activity label of 1 to 200 characters.';out.replaceChildren();return;}
+      const params={due_activity:chosen};
       if(mode.value==='attribute'){if(!attribute.value.trim()){statusLine.textContent='Enter the name of the due-date attribute.';out.replaceChildren();return;}params.due_attribute=attribute.value.trim();}
       else{if(!(Number(days.value)>0)){statusLine.textContent='Enter a number of days above 0.';out.replaceChildren();return;}params.due_days=days.value;}
       if(early.value)params.early_days=early.value;
-      const generation=state.generation;run.disabled=true;statusLine.textContent='Checking due dates…';out.replaceChildren();
+      if(asOf.value)params.as_of=asOf.value+'Z';
+      const cohort=globalCohort();
+      run.disabled=true;statusLine.textContent='Checking due dates…';out.replaceChildren();
       try{
         const url=logPath('due-dates',params);
         const r=await getJSON(url);
-        if(generation!==state.generation)return;
+        if(!current())return;
         const g=r.groups;
-        statusLine.textContent=r.activity+' happened on time in '+pct(r.on_time_share_of_done)+' of the cases where it happened ('+Number(g.on_time).toLocaleString()+' on time, '+Number(g.late).toLocaleString()+' late'+(r.early_days?', '+Number(g.early).toLocaleString()+' early':'')+'). '+Number(g.open_overdue).toLocaleString()+' open cases are overdue.'+(r.days_late.median!==null?' Late cases were a median '+r.days_late.median+' days late.':'')+((g.no_due_date+g.unreadable_due_date)?' '+Number(g.no_due_date+g.unreadable_due_date).toLocaleString()+' cases have no readable due date.':'');
+        const completed=r.on_time_share_of_done===null?'No cases with readable due dates have a recorded '+r.activity+' completion.':
+          r.activity+' happened on time in '+pct(r.on_time_share_of_done)+' of the cases where it happened ('+Number(g.on_time).toLocaleString()+' on time, '+Number(g.late).toLocaleString()+' late'+(r.early_days?', '+Number(g.early).toLocaleString()+' early':'')+').';
+        statusLine.textContent=completed+' '+Number(g.open_overdue).toLocaleString()+' open cases are overdue.'+(r.days_late.median!==null?' Late cases were a median '+r.days_late.median+' days late.':'')+((g.no_due_date+g.unreadable_due_date)?' '+Number(g.no_due_date+g.unreadable_due_date).toLocaleString()+' cases have no readable due date.':'');
         out.appendChild(table(['Group','Cases','Evidence'],Object.keys(names).filter(k=>g[k]||k==='on_time'||k==='late').map(k=>{
           const inspect=button('Inspect cases','secondary');inspect.setAttribute('aria-label','Inspect '+names[k]+' cases');
           inspect.disabled=!g[k];inspect.onclick=()=>showGroup(url,k);
@@ -5447,9 +9624,17 @@
           out.appendChild(table(['Due month','Due','On time','Late','Open, overdue','On time of done'],r.by_due_month.map(m=>[m.due_month,String(m.due),String(m.on_time),String(m.late),String(m.open_overdue),pct(m.on_time_share_of_done)])));}
         if(r.most_late_cases&&r.most_late_cases.length){const more=document.createElement('details');more.appendChild(el('summary','Most late cases ('+r.most_late_cases.length+')'));
           more.appendChild(table(['Case','Days late','Done','Due'],r.most_late_cases.map(c=>[String(c.case_id),String(c.days_late),c.done_at.replace('T',' ').slice(0,16),c.due_at.replace('T',' ').slice(0,16)])));out.appendChild(more);}
-        out.appendChild(el('div',r.caveat,'muted'));
-      }catch(error){statusLine.textContent=error.message;}
-      finally{run.disabled=false;}};
+        if(r.as_of)out.append(el('p','Status as of '+r.as_of.replace('T',' ').replace('Z',' UTC')+'. '+
+          (r.deadline_attribute_basis?'Deadlines use event attributes recorded by the cutoff. ':'')+
+          'Latest retained event in this case notion '+(r.log_end?.replace('T',' ').replace('Z',' UTC')||'unavailable')+'.','muted'));
+        const report={...r,cohort};delete report.most_late_cases;
+        const exports=exportButtons('owgDueExport',()=>report,value=>[
+          ['Log ID','Case notion','Activity','Due attribute','Days after start','Early window (days)','As of (UTC)','Latest retained event (UTC)','Group','Cases'],
+          ...Object.entries(value.groups).map(([group,count])=>[value.log_id,value.case_notion,value.activity,value.due.attribute,
+            value.due.days_after_start,value.early_days,value.as_of||value.log_end,value.log_end,group,count])]);
+        exports.enable(true);out.append(el('div',r.caveat,'muted'),exports.node);
+      }catch(error){if(current())statusLine.textContent=error.message;}
+      finally{if(current())run.disabled=false;}};
     return box;
   }
 
@@ -5460,10 +9645,21 @@
     const signal=select('owgUnusualSignal',[['','Any reason'],...Object.entries(label)]);
     const limit=select('owgUnusualLimit',[['25','25'],['50','50'],['100','100']]);
     const run=button('Find unusual cases','secondary');run.id='owgUnusualRun';
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Reason',signal),field('Cases per page',limit),run);
+    const csvRun=button('Download all unusual cases (CSV)','secondary');csvRun.id='owgUnusualCsv';
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Reason',signal),field('Cases per page',limit),run,csvRun);
     const statusLine=el('div',null,'muted');statusLine.id='owgUnusualStatus';statusLine.setAttribute('role','status');
     const out=el('div');out.id='owgUnusualResults';
     box.append(row,statusLine,out);
+    // Every matching case, not only this page, with its reasons, for a review queue or spreadsheet.
+    csvRun.onclick=async()=>{
+      try{
+        csvRun.disabled=true;
+        const response=await api(logPath('unusual-cases.csv',signal.value?{signal:signal.value}:{}));
+        download(state.logId+'-unusual-cases.csv',await response.text(),'text/csv');
+        statusLine.textContent='Downloaded every matching unusual case ('+(response.headers.get('X-OWG-Unusual-Cases')||'').replace(/; /g,', ')+'), highest score first.';
+      }catch(error){statusLine.textContent=error.message;}
+      finally{csvRun.disabled=false;}
+    };
     const generation=state.generation,logId=state.logId,caseType=state.caseType;
     const number=n=>Number(n).toLocaleString();
     let turn=0;
@@ -5541,44 +9737,106 @@
     return box;
   }
 
-  function funnelSection(activityNames){
+  function funnelSection(activityNames,inspection){
     const box=section('Milestone funnel');box.id='owgFunnel';
     box.appendChild(el('div','Choose activities in order to see how many cases reach each one after the previous ones, how long that takes, and what the cases that stopped did last. Other activities may happen in between.','muted'));
+    box.appendChild(el('div','Suggestions show up to 500 frequent activities. An exact label overrides its suggestion and is matched literally.','muted'));
     const options=[['','(choose an activity)'],...activityNames.slice(0,500).map(a=>[a,a])];
     const steps=el('div',null,'row');steps.style.alignItems='end';steps.id='owgFunnelSteps';
     const pickers=[];
-    const addStep=()=>{if(pickers.length>=8)return;const n=pickers.length+1;const pick=select('owgFunnelStep'+n,options);
-      if(activityNames[n-1])pick.value=activityNames[n-1];pickers.push(pick);steps.appendChild(field('Step '+n,pick));more.disabled=pickers.length>=8;};
-    const more=button('Add step','secondary');more.id='owgFunnelAdd';more.onclick=addStep;
+    const addStep=()=>{
+      if(pickers.length>=8)return;
+      const n=pickers.length+1,pick=select('owgFunnelStep'+n,options);
+      const exact=input('owgFunnelExact'+n,'text','Exact activity label (optional)');exact.maxLength=400;
+      const lookup=activityLabelLookup(exact,{id:part=>'owgFunnelStep'+n+part,subject:'funnel step '+n+' activity'});
+      exact.addEventListener('input',()=>{lookup.reset();exact.dispatchEvent(new Event('change',{bubbles:true}));});
+      pick.addEventListener('change',()=>{exact.value='';lookup.reset();});
+      if(activityNames[n-1])pick.value=activityNames[n-1];
+      pickers.push({pick,exact});
+      const group=el('div');group.append(field('Step '+n,pick),field('Exact step '+n+' activity',exact),lookup.wrap);
+      steps.appendChild(group);more.disabled=pickers.length>=8;
+    };
+    const more=button('Add step','secondary');more.id='owgFunnelAdd';more.onclick=()=>{addStep();invalidate();};
     const windowPick=select('owgFunnelWindow',[['','No time limit'],['24','Within 24 hours of the previous step'],['168','Within 7 days'],['720','Within 30 days']]);
+    const evidenceStep=select('owgFunnelEvidenceStep',[['','No case evidence'],...Array.from({length:8},(_,i)=>[String(i+1),'Step '+(i+1)])]);
+    const evidenceStatus=select('owgFunnelEvidenceStatus',[['reached','Reached step'],['dropped','Stopped before step']]);
     const run=button('Show funnel','secondary');run.id='owgFunnelRun';
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Conversion window',windowPick),more,run);
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Conversion window',windowPick),field('Case evidence',evidenceStep),field('Evidence group',evidenceStatus),more,run);
     const statusLine=el('div',null,'muted');statusLine.id='owgFunnelStatus';statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
     const out=el('div');out.id='owgFunnelResults';
-    box.append(steps,row,statusLine,out);
+    // One row per step with conversion, drop-off and time from the previous step.
+    let lastFunnel=null;
+    const exports=exportButtons('owgFunnelReport',()=>lastFunnel,r=>[
+      ['step','activity','cases','share_of_first_step','conversion_from_previous','dropped_after_previous',
+        'stopped_cases_possibly_open','median_hours_from_previous','stopped_cases_last_activities'],
+      ...r.steps.map(x=>[x.step,x.activity,x.cases,x.share_of_first_step,x.step===1?'':x.conversion_from_previous,
+        x.step===1?'':x.dropped_after_previous,x.step===1?'':(x.stopped_cases_possibly_open||0),
+        x.step===1||!x.hours_from_previous?'':x.hours_from_previous.median,
+        x.step===1?'':(x.stopped_cases_last_activity||[]).map(a=>a.activity+' ('+a.cases+')').join('; ')])]);
+    box.append(steps,row,statusLine,out,exports.node);
+    // A changed step, window or evidence choice no longer matches the downloaded funnel.
+    const stale=()=>{lastFunnel=null;exports.enable(false);};
+    steps.addEventListener('change',stale);steps.addEventListener('input',stale);row.addEventListener('change',stale);
     for(let i=0;i<3;i++)addStep();
+    let revision=0;
+    const invalidate=()=>{revision++;out.replaceChildren();run.disabled=false;statusLine.textContent='Settings changed; show the funnel again.';};
+    steps.addEventListener('change',invalidate);steps.addEventListener('input',invalidate);row.addEventListener('change',invalidate);
     const pct=x=>x===null||x===undefined?'—':Math.round(x*1000)/10+'%';
     const hrs=x=>x===null||x===undefined?'—':(x<48?(Math.round(x*10)/10)+' h':(Math.round(x/24*10)/10)+' d');
     run.onclick=async()=>{
-      const chosen=pickers.map(p=>p.value).filter(Boolean);
+      const chosen=pickers.map(({pick,exact})=>exact.value||pick.value).filter(Boolean);
+      if(chosen.some(value=>Array.from(value).length>200)){statusLine.textContent='Activity labels must have at most 200 characters.';out.replaceChildren();return;}
       if(chosen.length<2){statusLine.textContent='Choose at least two steps.';out.replaceChildren();return;}
-      const generation=state.generation;run.disabled=true;statusLine.textContent='Following cases…';out.replaceChildren();
+      if(evidenceStep.value&&(Number(evidenceStep.value)>chosen.length||(evidenceStep.value==='1'&&evidenceStatus.value==='dropped'))){statusLine.textContent='Choose a valid evidence step; drop-off requires step 2 or later.';out.replaceChildren();return;}
+      const generation=state.generation;run.disabled=true;statusLine.textContent='Following cases…';out.replaceChildren();stale();
       try{
         const params={step:chosen};if(windowPick.value)params.within_hours=windowPick.value;
-        const r=await getJSON(logPath('funnel',params));
-        if(generation!==state.generation)return;
+        if(evidenceStep.value){params.evidence_step=evidenceStep.value;params.evidence_status=evidenceStatus.value;params.evidence_page=true;}
+        const version=++revision,current=()=>generation===state.generation&&version===revision;
+        const basePath=logPath('funnel',params),r=await getJSON(basePath).catch(error=>{if(!current())return null;throw error;});
+        if(!current())return;
         const first=r.steps[0],last=r.steps[r.steps.length-1];
         statusLine.textContent=Number(last.cases).toLocaleString()+' of '+Number(first.cases).toLocaleString()+' cases that reached '+first.activity+' went on to reach '+last.activity+' ('+pct(r.completed.share_of_first_step)+'), in a median '+hrs(r.completed.hours_first_to_last.median)+'.'+(r.largest_drop?' The largest drop is before step '+r.largest_drop.to_step+' ('+Number(r.largest_drop.cases).toLocaleString()+' cases).':'');
         const t=table(['Step','Reached','Of step 1','From previous','Dropped','Median time from previous','Stopped cases did last'],r.steps.map(x=>[x.step+'. '+x.activity,Number(x.cases).toLocaleString(),pct(x.share_of_first_step),x.step===1?'—':pct(x.conversion_from_previous),x.step===1?'—':Number(x.dropped_after_previous).toLocaleString()+(x.stopped_cases_possibly_open?' ('+x.stopped_cases_possibly_open+' possibly open)':''),x.step===1?'—':hrs(x.hours_from_previous.median),x.step===1?'—':(x.stopped_cases_last_activity.map(a=>a.activity+' ('+a.cases+')').join(', ')||'—')]));
         t.querySelector('tbody').querySelectorAll('tr').forEach((tr,i)=>{const bar=el('div');bar.setAttribute('aria-hidden','true');bar.style.cssText='height:4px;background:currentColor;opacity:.35;margin-top:4px;width:'+Math.round((r.steps[i].share_of_first_step||0)*100)+'%';tr.cells[1].appendChild(bar);});
         out.appendChild(t);
+        if(r.evidence){
+          out.appendChild(el('h4','Case evidence'));
+          const host=el('div');host.id='owgFunnelEvidence';out.appendChild(host);
+          const cursors=[null],expected=r.evidence.revision;let page=0;
+          const showEvidence=e=>{
+            const message=el('div','Showing '+e.cases.length+' of '+e.total+' cases '+(e.status==='reached'?'reaching step ':'stopping before step ')+e.step+'.','muted');
+            const previous=button('Previous cases','secondary'),next=button('Next cases','secondary');
+            previous.id='owgFunnelEvidencePrevious';next.id='owgFunnelEvidenceNext';previous.disabled=page===0;next.disabled=!e.next_after;
+            const load=async(index,cursor)=>{
+              previous.disabled=next.disabled=true;message.textContent='Loading case evidence…';
+              try{
+                const url=new URL(basePath,location.href);
+                if(cursor!==null)url.searchParams.set('evidence_after',cursor);
+                url.searchParams.set('evidence_revision',expected);
+                const result=await getJSON(url.pathname+url.search);
+                if(!current()||!host.isConnected)return;
+                page=index;cursors[index]=cursor;showEvidence(result.evidence);
+              }catch(error){if(current()&&host.isConnected){message.textContent=error.message;previous.disabled=page===0;}}
+            };
+            previous.onclick=()=>load(page-1,cursors[page-1]);next.onclick=()=>load(page+1,e.next_after);
+            const rows=e.cases.map(c=>{
+              const open=button('Open case','secondary');open.setAttribute('aria-label','Open case '+c.case_id);
+              open.onclick=()=>{if(current())inspection.open(c.case_id,r.case_notion);};
+              return [c.case_id,c.last_activity,c.steps_reached,open];
+            });
+            host.replaceChildren(message,...(rows.length?[table(['Case ID','Last recorded activity','Steps reached','Evidence'],rows)]:[]),previous,next);
+          };
+          showEvidence(r.evidence);
+        }
         out.appendChild(el('div',r.caveat,'muted'));
+        lastFunnel=r;exports.enable(true);
       }catch(error){statusLine.textContent=error.message;}
       finally{run.disabled=false;}};
     return box;
   }
 
-  function modelChangeSection(){
+  function modelChangeSection(inspection){
     const box=section('Model change');box.id='owgModelChange';
     box.appendChild(el('div','How the discovered model differs before and after a date: which activities now follow each other differently, which activities are new or gone, and how well each period\'s cases fit the other period\'s model.','muted'));
     const mode=select('owgModelChangeMode',[['periods','Before and after a date'],['groups','Two groups of cases']]);
@@ -5586,83 +9844,218 @@
     const groupB=input('owgModelChangeCohortBAttribute','text','e.g. region=US');groupB.maxLength=400;groupB.autocomplete='off';
     const split=input('owgModelChangeSplit','date');
     const noise=select('owgModelChangeNoise',[['0.2','Leave out paths under 20% (default)'],['0','Keep every path'],['0.4','Leave out paths under 40%']]);
+    const shown=select('owgModelChangeCoverage',[['1','All activities'],['0.9','90% of events'],['0.75','75% of events'],['0.5','50% of events']]);
     const run=button('Compare periods','secondary');run.id='owgModelChangeRun';
     const splitField=field('Split at (empty: median case start)',split),aField=field('Group A (attribute=value)',groupA),bField=field('Group B (attribute=value)',groupB);
-    const sync=()=>{splitField.hidden=mode.value!=='periods';aField.hidden=bField.hidden=mode.value!=='groups';};mode.onchange=sync;sync();
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Compare',mode),splitField,aField,bField,field('Models',noise),run);
+    const sync=()=>{splitField.hidden=mode.value!=='periods';aField.hidden=bField.hidden=mode.value!=='groups';};sync();
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Compare',mode),splitField,aField,bField,field('Models',noise),field('Activities shown',shown),run);
     const statusLine=el('div',null,'muted');statusLine.id='owgModelChangeStatus';statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
     const out=el('div');out.id='owgModelChangeResults';
     box.append(row,statusLine,out);
     const pct=x=>x===null||x===undefined?'—':Math.round(x*1000)/10+'%';
+    const generation=state.generation;
+    let revision=0;
+    const reset=()=>{revision++;out.replaceChildren();run.disabled=false;statusLine.textContent='';};
+    mode.onchange=()=>{sync();reset();};
+    split.oninput=groupA.oninput=groupB.oninput=noise.onchange=shown.onchange=reset;
+    function showCrossFit(report,names){
+      const number=value=>value.toLocaleString();
+      const ids=Object.keys(names);
+      const [first,second]=ids;
+      const pairs=[[first,first],[second,first],[second,second],[first,second]];
+      const details=[];
+      const rows=pairs.map(([source,target])=>{
+        const fit=report.cross_fit[source+'_cases_on_'+target+'_model'];
+        const label=names[source]+' cases on the '+names[target]+' model';
+        const open=button(number(fit.cases_total)+' cases','secondary');
+        open.setAttribute('aria-label','Review cases from '+names[source]+' against the '+names[target]+' model');
+        open.onclick=()=>inspection.cohort(report.case_selections[source],names[source]+' model comparison cases.');
+        if(fit.non_fitting_variants.length){
+          const variants=document.createElement('details');
+          variants.append(el('summary','Non-fitting variants · '+label),
+            el('div','Showing '+fit.non_fitting_variants.length+' of '+number(fit.non_fitting_variants_total)+' non-fitting variants in the aligned cases.','muted'),
+            table(['Recorded path','Alignment cost','Fitness','Cases'],fit.non_fitting_variants.map(variant=>{
+              const path=variant.path.slice(0,20).join(' → ')+(variant.path.length>20?' … ('+variant.path.length+' steps)':'');
+              const inspect=button(number(variant.cases)+' cases','secondary');
+              inspect.setAttribute('aria-label','Review '+path+' in '+label);
+              inspect.onclick=()=>inspection.path(variant.path,report.case_selections[source],label);
+              return [path,variant.cost,pct(variant.fitness),inspect];
+            })));
+          details.push(variants);
+        }
+        return [names[source],names[target],pct(fit.fitness),pct(fit.fitting_case_share),open,
+          number(fit.cases),number(fit.cases_excluded),number(fit.cases_unaligned)];
+      });
+      out.append(el('h4','Cross-fit'),table(['Cases','Model','Alignment fitness','Follow it exactly',
+        'Selected cases','Aligned','Excluded by limits','Unable to align'],rows),...details);
+    }
     run.onclick=async()=>{
+      const ticket=++revision;
+      const current=()=>ticket===revision&&generation===state.generation&&box.isConnected;
       if(mode.value==='groups'){
         if(!groupA.value.includes('=')||!groupB.value.includes('=')){statusLine.textContent='Enter both groups as attribute=value.';out.replaceChildren();return;}
-        const generation=state.generation;run.disabled=true;statusLine.textContent='Discovering both groups…';out.replaceChildren();
+        run.disabled=true;statusLine.textContent='Discovering both groups…';out.replaceChildren();
         try{
-          const r=await getJSON(logPath('model-comparison',{group_a:groupA.value.trim(),group_b:groupB.value.trim(),noise:noise.value}));
-          if(generation!==state.generation)return;
+          const r=await getJSON(logPath('model-comparison',{group_a:groupA.value.trim(),group_b:groupB.value.trim(),noise:noise.value,activities:shown.value}));
+          if(!current())return;
           const c=r.cross_fit,A=r.groups.a,B=r.groups.b;
           statusLine.textContent=A.filter+' ('+Number(A.cases).toLocaleString()+' cases) against '+B.filter+' ('+Number(B.cases).toLocaleString()+'): '+r.orderings.changed+' of '+r.orderings.pairs_compared+' activity orderings differ. '+B.filter+' cases fit the '+A.filter+' model '+pct(c.b_cases_on_a_model.fitness)+', against '+pct(c.a_cases_on_a_model.fitness)+' for its own cases.';
           const a=r.activities;
           if(a.only_a.length||a.only_b.length)out.appendChild(el('div',(a.only_a.length?'Only in '+A.filter+': '+a.only_a.join(', ')+'. ':'')+(a.only_b.length?'Only in '+B.filter+': '+a.only_b.join(', ')+'.':'')));
           if(r.differences.length){out.appendChild(el('h4','Orderings that differ'));
             out.appendChild(table(['Activity','Activity',A.filter,B.filter],r.differences.map(x=>[x.from,x.to,x.a,x.b])));}
-          out.appendChild(el('h4','Cross-fit'));
-          out.appendChild(table(['Cases','Model','Alignment fitness','Follow it exactly'],[
-            [A.filter,A.filter,pct(c.a_cases_on_a_model.fitness),pct(c.a_cases_on_a_model.fitting_case_share)],
-            [B.filter,A.filter,pct(c.b_cases_on_a_model.fitness),pct(c.b_cases_on_a_model.fitting_case_share)],
-            [B.filter,B.filter,pct(c.b_cases_on_b_model.fitness),pct(c.b_cases_on_b_model.fitting_case_share)],
-            [A.filter,B.filter,pct(c.a_cases_on_b_model.fitness),pct(c.a_cases_on_b_model.fitting_case_share)]]));
+          showCrossFit(r,{a:A.filter,b:B.filter});
           out.appendChild(el('div',r.caveat,'muted'));
-        }catch(error){statusLine.textContent=error.message;}
-        finally{run.disabled=false;}
+        }catch(error){if(current())statusLine.textContent=error.message;}
+        finally{if(current())run.disabled=false;}
         return;
       }
-      const generation=state.generation;run.disabled=true;statusLine.textContent='Discovering both periods…';out.replaceChildren();
+      run.disabled=true;statusLine.textContent='Discovering both periods…';out.replaceChildren();
       try{
-        const params={noise:noise.value};if(split.value)params.split=split.value+'T00:00:00Z';
+        const params={noise:noise.value,activities:shown.value};if(split.value)params.split=split.value+'T00:00:00Z';
         const r=await getJSON(logPath('model-change',params));
-        if(generation!==state.generation)return;
+        if(!current())return;
         const c=r.cross_fit,drop=r.fitness_drop_on_earlier_model;
         statusLine.textContent='Split at '+r.split.slice(0,10)+(r.split_chosen==='given'?'':' (median case start)')+': '+Number(r.periods.before.cases).toLocaleString()+' cases before, '+Number(r.periods.after.cases).toLocaleString()+' after. '+r.orderings.changed+' of '+r.orderings.pairs_compared+' activity orderings changed. Later cases fit the earlier model '+pct(c.after_cases_on_before_model.fitness)+', against '+pct(c.before_cases_on_before_model.fitness)+' for the earlier cases'+(drop!==null?(drop>0.02?' — the way the work runs changed.':' — little change in how the work runs.'):'.');
         const a=r.activities;
         if(a.only_before.length||a.only_after.length)out.appendChild(el('div',(a.only_after.length?'New after the split: '+a.only_after.join(', ')+'. ':'')+(a.only_before.length?'Gone after the split: '+a.only_before.join(', ')+'.':'')));
         if(r.changes.length){out.appendChild(el('h4','Orderings that changed'));
           out.appendChild(table(['Activity','Activity','Before','After'],r.changes.map(x=>[x.from,x.to,x.before,x.after])));}
-        out.appendChild(el('h4','Cross-fit'));
-        out.appendChild(table(['Cases','Model','Alignment fitness','Follow it exactly'],[
-          ['Before','Before',pct(c.before_cases_on_before_model.fitness),pct(c.before_cases_on_before_model.fitting_case_share)],
-          ['After','Before',pct(c.after_cases_on_before_model.fitness),pct(c.after_cases_on_before_model.fitting_case_share)],
-          ['After','After',pct(c.after_cases_on_after_model.fitness),pct(c.after_cases_on_after_model.fitting_case_share)],
-          ['Before','After',pct(c.before_cases_on_after_model.fitness),pct(c.before_cases_on_after_model.fitting_case_share)]]));
+        showCrossFit(r,{before:'Before',after:'After'});
         out.appendChild(el('div','→: the first is followed by the second; ←: the reverse; ||: both orders or in parallel; #: not directly related. '+r.caveat,'muted'));
-      }catch(error){statusLine.textContent=error.message;}
-      finally{run.disabled=false;}};
+      }catch(error){if(current())statusLine.textContent=error.message;}
+      finally{if(current())run.disabled=false;}};
     return box;
   }
 
-  function modelQualitySection(){
+  function temporalModelQualityPanel(replayScored,valid){
+    const panel=document.createElement('details');panel.id='owgTemporalModelQuality';
+    const dates=input('owgTemporalModelDates','text','2026-01-01, 2026-02-01, 2026-03-01, 2026-04-01');
+    const ends=input('owgTemporalModelEnds','text','["Done"]');
+    const levels=input('owgTemporalModelLevels','text','0, 0.1, 0.2, 0.4');levels.value='0, 0.1, 0.2, 0.4';
+    const minimum=input('owgTemporalModelMinimum','number');minimum.min='1';minimum.max='50000';minimum.value='10';
+    const run=button('Evaluate temporal model quality','secondary');run.id='owgTemporalModelRun';
+    const notice=el('p',null,'muted');notice.setAttribute('role','status');
+    const results=el('div'),evidence=el('div');
+    let report=null,turn=0,pageTurn=0;
+    const active=t=>valid()&&panel.isConnected&&t===turn;
+    const share=x=>x==null?'—':pct(x);
+    const base='/v1/event-logs/'+encodeURIComponent(state.logId)+'/model-quality/temporal';
+    const post=async(path,spec)=>(await api(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
+    const downloads=exportButtons('owg-temporal-model-quality',()=>report,r=>[
+      ['noise','population','eligible_cases','fitness','precision','f_score','label_event_coverage','coverage_adjusted_fitness','coverage_adjusted_f_score','simplicity','fitting_share','pnml_sha256'],
+      ...r.candidates.flatMap(c=>[['train',c.training],['validation',c.validation]].map(([k,s])=>
+        [c.noise,k,r.windows.find(w=>w.name===k).eligible_cases,s.fitness,s.precision,s.f_score,s.activity_event_label_coverage,s.coverage_adjusted_fitness,s.coverage_adjusted_f_score,s.simplicity,s.fitting_case_share,c.pnml_sha256])),
+      [r.selection.noise,'test',r.windows[2].eligible_cases,r.test.fitness,r.test.precision,r.test.f_score,r.test.activity_event_label_coverage,r.test.coverage_adjusted_fitness,r.test.coverage_adjusted_f_score,r.test.simplicity,r.test.fitting_case_share,r.selection.pnml_sha256]]);
+    function clear(){++turn;++pageTurn;report=null;results.replaceChildren();evidence.replaceChildren();downloads.enable(false);run.disabled=false;}
+    for(const c of [dates,ends,levels,minimum])c.addEventListener('input',()=>{clear();notice.textContent='Settings changed; evaluate again.';});
+    function browse(status){
+      const t=turn,p=++pageTurn,r=report;if(!r)return;
+      const heading=el('h5','Test cases: '+status);heading.tabIndex=-1;
+      const progress=el('p',null,'muted');progress.setAttribute('role','status');
+      const rows=el('div'),prev=button('Previous page','secondary'),next=button('Next page','secondary');
+      evidence.replaceChildren(heading,progress,rows,prev,next);heading.focus();
+      let offset=0,following=null,seq=0;
+      async function load(start){
+        const n=++seq,live=()=>active(t)&&p===pageTurn&&n===seq;
+        prev.disabled=next.disabled=true;progress.textContent='Loading exact test population…';
+        try{
+          const page=await post('/evidence',{settings:r.inputs,expected_review_sha256:r.review_sha256,status,offset:start,limit:50});
+          if(!live())return;
+          offset=start;following=page.next_offset;progress.textContent=page.total+' test cases in this selection.';
+          rows.replaceChildren(table(['Case','First event','Last visible event','Events','Fit','Exclusion','Visible path'],
+            page.cases.map(c=>[c.case_id,c.first_at,c.last_at,c.events,c.fits_selected_net==null?'Unknown':c.fits_selected_net?'Fitting':'Deviating',
+              c.exclusion_reason||'—',c.path?c.path.join(' → '):'Not scored'])));
+        }catch(error){if(live()){progress.textContent=error.message;rows.replaceChildren();following=null;}}
+        finally{if(live()){prev.disabled=offset===0;next.disabled=following===null;}}
+      }
+      prev.onclick=()=>load(Math.max(0,offset-50));next.onclick=()=>load(following);load(0);
+    }
+    run.onclick=async()=>{
+      clear();const t=turn;run.disabled=true;notice.textContent='Discovering training models and evaluating held-out windows…';
+      try{
+        const boundaries=dates.value.split(',').map(x=>x.trim()).filter(Boolean).map(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)?x+'T00:00:00Z':x);
+        const endLabels=JSON.parse(ends.value);
+        const noise=levels.value.split(',').map(x=>x.trim()).filter(Boolean).map(Number);
+        const r=await post('',{format:'openworkgraph.temporal-model-quality.v1',boundaries,end_activities:endLabels,
+          noise_levels:noise,minimum_cases:Number(minimum.value),...(state.caseType?{case_type:state.caseType}:{})});
+        if(!active(t))return;
+        report=r;
+        const score=r.test,b=score.whole_assigned_case_fitting_share_bounds;
+        const save=button('Download selected training PNML','secondary');save.onclick=()=>{if(active(t))download('owg-temporal-selected.pnml',r.selection.pnml,'application/xml');};
+        const replay=button('Open selected net in replay','secondary');replay.onclick=async()=>{try{
+          if(active(t))await replayScored(r.selection.pnml,'temporal training net at noise '+r.selection.noise);
+        }catch(error){if(active(t))notice.textContent=error.message;}};
+        const actions=el('div',null,'row');for(const status of ['all','fitting','deviating','unknown']){
+          const inspect=button('Inspect '+status+' test cases','secondary');inspect.onclick=()=>browse(status);actions.append(inspect);}
+        const assumptions=el('ul');r.assumptions.forEach(a=>assumptions.append(el('li',a)));
+        results.replaceChildren(
+          table(['Window','Start UTC','End UTC (exclusive)','Assigned','Eligible','Excluded','Reasons'],
+            r.windows.map(w=>[w.name,w.start,w.end_exclusive,w.assigned_cases,w.eligible_cases,w.excluded_cases,
+              Object.entries(w.exclusion_reasons).map(([k,n])=>k+': '+n).join(', ')||'—'])),
+          el('p',r.cases_outside_windows+' cases started outside the requested windows.','muted'),
+          el('h4','Candidate selection on validation only'),
+          el('p','Unknown labels reduce the selection score: token fitness × event label coverage, harmonically combined with precision. Original token metrics remain visible. This is a selection heuristic, not an alignment score.','muted'),
+          table(['Noise','Training fitness','Validation token fitness','Validation precision','Validation F-score','Validation label coverage','Adjusted selection score','Validation simplicity'],
+            r.candidates.map(c=>[share(c.noise)+(c.noise===r.selection.noise?' (selected)':''),share(c.training.fitness),
+              share(c.validation.fitness),share(c.validation.precision),share(c.validation.f_score),share(c.validation.activity_event_label_coverage),share(c.validation.coverage_adjusted_f_score),share(c.validation.simplicity)])),
+          el('h4','Final test: selected training net only'),
+          table(['Token fitness','Precision','F-score','Label coverage','Adjusted F-score','Fitting cases','All-assigned fitting share bounds'],[
+            [share(score.fitness),share(score.precision),share(score.f_score),share(score.activity_event_label_coverage),share(score.coverage_adjusted_f_score),score.fitting_cases_exact,share(b.lower)+' – '+share(b.upper)]]),
+          el('p','Do not tune settings against this test period after inspecting it. Repeated reviews are not a sealed holdout.','note'),
+          save,replay,actions,assumptions);
+        downloads.enable(true);notice.textContent='Temporal evaluation complete.';
+      }catch(error){if(active(t))notice.textContent=error.message;}
+      finally{if(active(t))run.disabled=false;}
+    };
+    panel.append(el('summary','Temporal train / validation / test model quality'),
+      el('p','Discover on earlier cases, choose noise on validation, and evaluate only the chosen model on later cases. Entire selected case notion; no retrospective cohort filter.','muted'),
+      field('Four UTC boundaries (comma-separated)',dates),field('Exact completion labels (JSON array)',ends),
+      field('Noise levels (comma-separated)',levels),field('Minimum eligible cases in each window',minimum),
+      run,notice,downloads.node,results,evidence);
+    return panel;
+  }
+
+  function modelQualitySection(replayScored){
     const box=section('Model quality');box.id='owgModelQuality';
     box.appendChild(el('div','How good the discovered model is at several noise levels: fitness (can it replay the cases), precision (does it allow little that no case did), their balance (F-score), generalization (is each part backed by many cases) and simplicity (how tangled it is). Use it to choose the noise setting of model discovery.','muted'));
     const levels=select('owgModelQualityLevels',[['0,0.1,0.2,0.3,0.5','0, 10%, 20%, 30% and 50% (default)'],['0,0.05,0.1,0.15,0.2','Fine steps up to 20%'],['0,0.2,0.4,0.6,0.8','Coarse steps up to 80%']]);
     const run=button('Score models','secondary');run.id='owgModelQualityRun';
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Noise levels',levels),run);
+    const coverage=select('owgModelQualityCoverage',[['1','All activities'],['0.9','90% of events'],['0.75','75% of events'],['0.5','50% of events']]);
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Noise levels',levels),field('Activity coverage',coverage),run);
     const statusLine=el('div',null,'muted');statusLine.id='owgModelQualityStatus';statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
     const out=el('div');out.id='owgModelQualityResults';
     box.append(row,statusLine,out);
     const pct=x=>x===null||x===undefined?'—':Math.round(x*1000)/10+'%';
+    const generation=state.generation;let revision=0;
+    box.append(temporalModelQualityPanel(replayScored,()=>generation===state.generation&&box.isConnected));
+    const current=t=>generation===state.generation&&box.isConnected&&t===revision;
+    levels.onchange=coverage.onchange=()=>{revision++;run.disabled=false;out.replaceChildren();statusLine.textContent='Settings changed. Score the models again.';};
     run.onclick=async()=>{
-      const generation=state.generation;run.disabled=true;statusLine.textContent='Discovering and scoring…';out.replaceChildren();
+      const turn=++revision;run.disabled=true;statusLine.textContent='Discovering and scoring…';out.replaceChildren();
       try{
-        const r=await getJSON(logPath('model-quality',{levels:levels.value}));
-        if(generation!==state.generation)return;
+        const r=await getJSON(logPath('model-quality',{levels:levels.value,activities:coverage.value,include_nets:true}));
+        if(!current(turn))return;
         const best=r.levels.find(l=>l.noise===r.best_f_score_noise);
         statusLine.textContent='Scored '+r.levels.length+' models on '+Number(r.cases).toLocaleString()+' cases.'+(best?' The best balance of fitness and precision is at noise '+pct(best.noise)+' (F-score '+pct(best.f_score)+', fitness '+pct(best.fitness)+', precision '+pct(best.precision)+').':'')+(r.cases_excluded?' '+Number(r.cases_excluded).toLocaleString()+' cases beyond the length or variant limit were left out.':'');
-        const t=table(['Noise','Fitness','Precision','F-score','Generalization','Simplicity','Places / transitions'],r.levels.map(l=>[pct(l.noise)+(l.noise===r.best_f_score_noise?' (best F-score)':''),pct(l.fitness),pct(l.precision),pct(l.f_score),pct(l.generalization),pct(l.simplicity),l.places+' / '+l.transitions]));
-        out.appendChild(t);
-        out.appendChild(el('div',r.caveat,'muted'));
-      }catch(error){statusLine.textContent=error.message;}
-      finally{run.disabled=false;}};
+        const report={...r,levels:r.levels.map(({pnml,...score})=>score)};
+        const exports=exportButtons('owgModelQualityExport',()=>report,value=>[
+          ['Log ID','Case notion','Activity coverage','Scored cases','Excluded cases','Noise','Fitness','Precision','F-score','Generalization','Simplicity','Places','Transitions','PNML digest'],
+          ...value.levels.map(l=>[value.log_id,value.case_notion,value.activities_share,value.cases,value.cases_excluded,l.noise,l.fitness,l.precision,
+            l.f_score,l.generalization,l.simplicity,l.places,l.transitions,l.pnml_sha256])]);
+        exports.enable(true);
+        out.append(table(['Noise','Fitness','Precision','F-score','Generalization','Simplicity','Places / transitions','Scored net'],r.levels.map(l=>{
+          const label='scored net at '+pct(l.noise)+' noise';
+          const actions=el('div',null,'row');
+          const save=button('Download PNML','secondary');save.setAttribute('aria-label','Download '+label+' as PNML');
+          save.onclick=()=>{if(current(turn))download('scored-model-noise-'+l.noise+'.pnml',l.pnml,'application/xml');};
+          const replay=button('Replay scored net','secondary');replay.setAttribute('aria-label','Replay '+label);
+          replay.onclick=async()=>{try{if(current(turn))await replayScored(l.pnml,label);}catch(error){if(current(turn))statusLine.textContent=error.message;}};
+          actions.append(save,replay);
+          return [pct(l.noise)+(l.noise===r.best_f_score_noise?' (best F-score)':''),pct(l.fitness),pct(l.precision),pct(l.f_score),pct(l.generalization),pct(l.simplicity),l.places+' / '+l.transitions,actions];
+        })),exports.node,el('div',r.caveat,'muted'));
+      }catch(error){if(current(turn))statusLine.textContent=error.message;}
+      finally{if(current(turn))run.disabled=false;}};
     return box;
   }
 
@@ -5676,7 +10069,15 @@
     const statusLine=el('div',null,'muted');statusLine.id='owgFootprintsStatus';statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
     const out=el('div');out.id='owgFootprintsResults';
     const review=el('div');review.id='owgFootprintsCaseReview';
-    box.append(row,statusLine,out,review);
+    // Every cell of the matrix as one row: the log's and the model's relation and whether they agree.
+    let lastFootprints=null;
+    const exports=exportButtons('owgFootprintsReport',()=>lastFootprints,r=>[
+      ['from','to','log_relation','model_relation','agrees'],
+      ...r.matrix.flatMap(row=>row.cells.map((x,j)=>[row.activity,r.activities[j],x.log,x.model,x.log===x.model]))]);
+    box.append(row,statusLine,out,review,exports.node);
+    // Different settings give a different matrix; the old one is no longer downloadable.
+    const staleFootprints=()=>{lastFootprints=null;exports.enable(false);};
+    noise.addEventListener('change',staleFootprints);coverage.addEventListener('change',staleFootprints);
     const number=n=>Number(n).toLocaleString();
     let reviewTurn=0;
     function evidenceButton(url,retained,group,activities,label){
@@ -5717,7 +10118,7 @@
     }
     run.onclick=async()=>{
       const generation=state.generation;run.disabled=true;statusLine.textContent='Comparing…';out.replaceChildren();
-      ++reviewTurn;review.replaceChildren();
+      ++reviewTurn;review.replaceChildren();staleFootprints();
       try{
         const url=logPath('footprints',{noise:noise.value,activities:coverage.value}),r=await getJSON(url);
         if(generation!==state.generation)return;
@@ -5742,21 +10143,43 @@
         r.matrix.forEach((row,i)=>row.cells.forEach((x,j)=>{if(x.log!==x.model){const cell=t.querySelector('tbody').rows[i].cells[j+1];cell.style.fontWeight='600';cell.setAttribute('aria-label',row.activity+' to '+r.activities[j]+': log '+x.log+', model '+x.model+' (differs)');}}));
         grid.appendChild(t);
         out.append(grid,el('div',r.caveat,'muted'));
+        lastFootprints=r;exports.enable(true);
       }catch(error){if(generation===state.generation)statusLine.textContent=error.message;}
       finally{run.disabled=false;}};
     return box;
   }
 
-  function petriReplaySection(){
+  function petriReplaySection(inspection){
     const box=section('Check against a Petri net');box.id='owgPetri';
     const netsBase=()=>'/v1/event-logs/'+encodeURIComponent(state.logId)+'/reference-nets';
     box.appendChild(el('div','Replay the recorded cases on a Petri net from ProM, PM4Py, Apromore or another tool (a .pnml file), or on the net discovered here. Tokens that are missing or left behind show where the cases and the net disagree. The file is read for this check and not stored.','muted'));
-    const file=input('owgPetriFile','file');file.accept='.pnml,application/xml,text/xml';
+    const file=input('owgPetriFile','file');file.accept='.pnml,.ptml,.bpmn,application/xml,text/xml';
+    const bpmnConversion=el('div');bpmnConversion.id='owgPetriBpmnConversion';
+    let conversionEpoch=0;
+    const clearBpmnConversion=()=>{conversionEpoch++;bpmnConversion.replaceChildren();};
+    const bpmnProcess=select('owgPetriBpmnProcess',[['','Automatic (single process only)']]);
+    const bpmnInspect=button('List BPMN processes','secondary');bpmnInspect.id='owgPetriBpmnInspect';
+    const bpmnPicker=el('div',null,'row');bpmnPicker.append(field('BPMN process ID',bpmnProcess),bpmnInspect);show(bpmnPicker,false);
+    const resetBpmnPicker=()=>{clearBpmnConversion();bpmnProcess.replaceChildren(new Option('Automatic (single process only)',''));show(bpmnPicker,/\.bpmn$/i.test(file.files?.[0]?.name||''));};
+    file.addEventListener('change',resetBpmnPicker);bpmnProcess.onchange=clearBpmnConversion;
+    bpmnInspect.onclick=async()=>{
+      const chosen=file.files?.[0],epoch=++conversionEpoch;
+      if(!chosen||!/\.bpmn$/i.test(chosen.name))return;
+      bpmnConversion.replaceChildren();bpmnInspect.disabled=true;
+      try{
+        if(chosen.size>2*1024*1024)throw new Error('The BPMN file is larger than 2 MB.');
+        const r=await (await api('/v1/event-logs/bpmn-processes',{method:'POST',headers:{'Content-Type':'application/xml'},body:await chosen.arrayBuffer()})).json();
+        if(epoch!==conversionEpoch||sectionGeneration!==state.generation||file.files?.[0]!==chosen)return;
+        bpmnProcess.replaceChildren(new Option('Automatic (single process only)',''),...r.processes.map(p=>new Option(p.name+' ['+p.id+']',p.id)));
+        statusLine.textContent=r.processes.length+' process definitions found. '+(r.processes.length>1?'Select the exact process to replay.':'Select the process or use automatic selection.');
+      }catch(error){if(epoch===conversionEpoch&&sectionGeneration===state.generation)statusLine.textContent=error.message;}
+      finally{bpmnInspect.disabled=false;}
+    };
     const run=button('Replay on this net','secondary');run.id='owgPetriRun';
     const own=button('Replay on the discovered net','secondary');own.id='owgPetriDiscovered';
     const happy=button('Check against the most common path','secondary');happy.id='owgPetriHappy';
     const align=button('Explain each case step by step','secondary');align.id='owgPetriAlign';align.disabled=true;
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Petri net (.pnml)',file),run,own,happy,align);
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Petri net (.pnml), process tree (.ptml) or supported BPMN (.bpmn)',file),run,own,happy,align);
     const statusLine=el('div',null,'muted');statusLine.id='owgPetriStatus';statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
     const out=el('div');out.id='owgPetriResults';
     const aligned=el('div');aligned.id='owgPetriAlignResults';
@@ -5765,7 +10188,20 @@
     const alertSave=button('Alert me','secondary');alertSave.id='owgPetriAlertSave';alertSave.disabled=true;
     const alertMessage=el('div',null,'muted');alertMessage.id='owgPetriAlertMessage';alertMessage.setAttribute('role','status');alertMessage.setAttribute('aria-live','polite');
     const alertRow=el('div',null,'row');alertRow.style.alignItems='end';alertRow.append(field('Signal when cases not fitting this net are',alertShare),field('Among cases',alertWindow),alertSave);
-    box.append(row,statusLine,out,aligned,alertRow,alertMessage);
+    // A tree printed by PM4Py (print(tree)) can be pasted instead of saved as a file.
+    const treeText=document.createElement('textarea');treeText.id='owgPetriTreeText';treeText.rows=2;treeText.maxLength=200000;
+    treeText.placeholder="->( 'Register', X( 'Check', tau ), 'Pay' )";treeText.style.cssText='width:100%;font-family:monospace';
+    const treeRun=button('Replay on pasted process tree','secondary');treeRun.id='owgPetriTreeRun';
+    const treeRow=el('div',null,'row');treeRow.style.alignItems='end';treeRow.append(field('Or paste a PM4Py process tree',treeText),treeRun);
+    treeRun.onclick=async()=>{
+      if(!treeText.value.trim()){statusLine.textContent='Paste a process tree first.';return;}
+      try{
+        statusLine.textContent='Converting the process tree…';
+        const converted=await (await api('/v1/event-logs/process-tree-to-pnml',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({notation:treeText.value})})).json();
+        await replay(converted.pnml,'the pasted process tree');
+      }catch(error){statusLine.textContent=error.message;}
+    };
+    box.append(row,bpmnPicker,treeRow,statusLine,bpmnConversion,out,aligned,alertRow,alertMessage);
     // Reference nets saved with this log: keep the net just checked, or check again against a saved one.
     const savedPick=select('owgPetriSaved',[]);const savedRun=button('Replay on saved net','secondary');savedRun.id='owgPetriSavedRun';
     const savedDelete=button('Delete saved net','secondary');savedDelete.id='owgPetriSavedDelete';
@@ -5793,13 +10229,498 @@
       catch(error){savedMessage.textContent=error.message;}
       finally{saveRun.disabled=!lastNet;}};
     const pct=x=>Math.round((x||0)*1000)/10+'%';
+    const sectionGeneration=state.generation;
+    const inspectVariant=(variant,net,report)=>{
+      const inspect=button('Inspect cases','secondary');
+      const preview=variant.path.slice(0,5).join(' → ')+(variant.path.length>5?' … ('+variant.path.length+' events)':'');
+      inspect.setAttribute('aria-label','Inspect cases on '+preview);
+      inspect.onclick=()=>inspection.variant(variant.variant_id,null,net.cohort,report+' on '+net.label+'. Exact path for '+preview+'.');
+      return inspect;
+    };
     let lastNet=null;
+    const soundRun=button('Validate net soundness','secondary');soundRun.id='owgPetriSoundnessRun';soundRun.disabled=true;
+    const soundStatus=el('div',null,'muted');soundStatus.id='owgPetriSoundnessStatus';soundStatus.setAttribute('role','status');soundStatus.setAttribute('aria-live','polite');
+    const soundOut=el('div');soundOut.id='owgPetriSoundnessResults';
+    const soundBox=document.createElement('details');soundBox.append(el('summary','Structural and behavioral net validation'),
+      el('div','Check whether the model itself can reach completion, deadlock, leave tokens behind, loop indefinitely or contain transitions that can never fire. This check is independent of recorded cases.','muted'),
+      soundRun,soundStatus,soundOut);box.appendChild(soundBox);
+    const compareFile=input('owgPetriCompareFile','file');compareFile.accept='.pnml,application/xml,text/xml';
+    const compareRun=button('Compare completed behavior','secondary');compareRun.id='owgPetriCompareRun';compareRun.disabled=true;
+    const compareStatus=el('div',null,'muted');compareStatus.id='owgPetriCompareStatus';compareStatus.setAttribute('role','status');compareStatus.setAttribute('aria-live','polite');
+    const compareOut=el('div');compareOut.id='owgPetriCompareResults';
+    const compareBox=document.createElement('details');compareBox.append(el('summary','Compare two model revisions'),
+      el('div','Use the net just replayed as the baseline. Select a candidate PNML file to check whether completed visible activity sequences are added or removed. This does not compare timing, costs or business outcomes.','muted'),
+      field('Candidate Petri net (.pnml)',compareFile),compareRun,compareStatus,compareOut);
+    soundBox.appendChild(compareBox);
+    let compareBusy=false,compareRevision=0;
+    const clearCompare=()=>{compareRevision++;compareStatus.textContent='';compareOut.replaceChildren();compareRun.disabled=compareBusy||!lastNet||!compareFile.files?.length;};
+    compareFile.onchange=clearCompare;
+    compareRun.onclick=async()=>{
+      const net=lastNet,chosen=compareFile.files?.[0],revision=compareRevision;
+      if(!net||!chosen||compareBusy||net.generation!==state.generation)return;
+      const stillCurrent=()=>lastNet===net&&state.generation===net.generation&&compareRevision===revision;
+      compareBusy=true;compareRun.disabled=true;compareOut.replaceChildren();compareStatus.textContent='Exploring both model languages…';
+      try{
+        const baseline=new TextEncoder().encode(net.body);
+        if(baseline.byteLength>2*1024*1024||chosen.size>2*1024*1024)throw new Error('Each model must be at most 2 MB.');
+        const head=new Uint8Array(4);new DataView(head.buffer).setUint32(0,baseline.byteLength);
+        const body=new Blob([head,baseline,chosen],{type:'application/octet-stream'});
+        const r=await (await api('/v1/event-logs/petri-language-comparison',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body})).json();
+        if(!stillCurrent())return;
+        const verdict=v=>v===true?'Verified':v===false?'Failed':'Inconclusive';
+        compareStatus.textContent='Completed behavior equivalence: '+verdict(r.equivalent)+'. '+Number(r.product_states).toLocaleString()+' paired states examined.'+(r.complete?' Complete comparison.':' Stopped: '+r.limit.replaceAll('_',' ')+'.');
+        compareOut.appendChild(table(['Property','Result'],[
+          ['Candidate preserves baseline traces',verdict(r.candidate_preserves_baseline_language)],
+          ['Candidate introduces no new traces',verdict(r.candidate_introduces_no_new_language)],
+          ['Baseline marking graph',r.baseline.complete?'Complete':'Incomplete: '+r.baseline.limit],
+          ['Candidate marking graph',r.candidate.complete?'Complete':'Incomplete: '+r.candidate.limit]
+        ]));
+        const examples=[['Removed from candidate',r.removed_trace],['Added by candidate',r.added_trace]].filter(([,w])=>w!==null);
+        if(examples.length){
+          compareOut.appendChild(el('h4','Shortest discovered distinguishing traces'));
+          compareOut.appendChild(table(['Difference','Visible activities','Length'],examples.map(([kind,w])=>[
+            kind,(w.activities.join(' → ')||'(empty trace)')+(w.truncated?' … (prefix only)':''),String(w.length)
+          ])));
+        }
+        compareOut.appendChild(el('div',r.caveat,'muted'));
+        const download=button('Download model comparison (JSON)','secondary');download.onclick=()=>{
+          if(!stillCurrent())return;
+          const url=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));
+          const link=document.createElement('a');link.href=url;link.download='petri-language-'+r.candidate.pnml_sha256.slice(0,12)+'.json';
+          document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        };compareOut.appendChild(download);
+      }catch(error){if(stillCurrent())compareStatus.textContent=error.message;}
+      finally{compareBusy=false;compareRun.disabled=!lastNet||lastNet.generation!==state.generation||!compareFile.files?.length;}
+    };
+    const policyBox=document.createElement('details');policyBox.append(el('summary','Verify declared compliance rules on the model'),
+      el('div','Check all reachable completed traces, not just recorded cases. Use exact visible activity names. Untimed activity rules only; resource and time constraints cannot be proved from this net.','muted'));
+    const policyTemplate=select('owgPetriPolicyTemplate',[
+      ['response','Every A is eventually followed by B'],['chain_response','Every A is immediately followed by B'],
+      ['precedence','Every B has an earlier A'],['not_coexistence','A and B never both occur'],['existence','Occurrence count of A']]);
+    const policyA=input('owgPetriPolicyA','text');policyA.maxLength=200;
+    const policyB=input('owgPetriPolicyB','text');policyB.maxLength=200;
+    const policyMin=input('owgPetriPolicyMin','number');policyMin.min='0';policyMin.max='1000000';policyMin.step='1';policyMin.value='1';
+    const policyMax=input('owgPetriPolicyMax','number');policyMax.min='0';policyMax.max='1000000';policyMax.step='1';
+    const policyBField=field('Activity B',policyB),policyMinField=field('Minimum count',policyMin),policyMaxField=field('Maximum count (optional)',policyMax);
+    const policyAdd=button('Add model rule','secondary');policyAdd.id='owgPetriPolicyAdd';
+    const policyRow=el('div',null,'row');policyRow.style.alignItems='end';
+    policyRow.append(field('Rule template',policyTemplate),field('Exact activity A',policyA),policyBField,policyMinField,policyMaxField,policyAdd);
+    const syncPolicyTemplate=()=>{const exists=policyTemplate.value==='existence';show(policyBField,!exists);show(policyMinField,exists);show(policyMaxField,exists);};
+    policyTemplate.onchange=syncPolicyTemplate;syncPolicyTemplate();
+    const policyText=document.createElement('textarea');policyText.id='owgPetriPolicyRules';policyText.rows=6;policyText.maxLength=65536;
+    policyText.style.cssText='width:100%;font-family:monospace';policyText.value=JSON.stringify({rules:[]},null,2);
+    const policyCandidate=input('owgPetriPolicyCandidate','file');policyCandidate.accept='.pnml,application/xml,text/xml';
+    const policyRun=button('Verify model rules','secondary');policyRun.id='owgPetriPolicyRun';policyRun.disabled=true;
+    const policyStatus=el('div',null,'muted');policyStatus.id='owgPetriPolicyStatus';policyStatus.setAttribute('role','status');policyStatus.setAttribute('aria-live','polite');
+    const policyOut=el('div');policyOut.id='owgPetriPolicyResults';
+    policyBox.append(policyRow,field('Rule suite JSON (editable; same untimed rule format as Compliance rules)',policyText),
+      field('Optional candidate revision (.pnml)',policyCandidate),policyRun,policyStatus,policyOut);
+    soundBox.appendChild(policyBox);
+    let policyBusy=false,policyRevision=0;
+    const clearPolicy=()=>{policyRevision++;policyStatus.textContent='';policyOut.replaceChildren();policyRun.disabled=policyBusy||!lastNet;};
+    policyText.oninput=clearPolicy;policyCandidate.onchange=clearPolicy;
+    policyAdd.onclick=()=>{
+      try{
+        const spec=JSON.parse(policyText.value);if(!spec||!Array.isArray(spec.rules)||Object.keys(spec).length!==1)throw new Error('Enter a JSON object with a rules array.');
+        if(spec.rules.length>=20)throw new Error('At most 20 rules are supported.');
+        const a=policyA.value,b=policyB.value,template=policyTemplate.value;
+        if(!a.trim())throw new Error('Enter exact activity A.');
+        let rule={template,a};
+        if(template==='existence'){
+          if(!policyMin.validity.valid||!policyMax.validity.valid||!policyMin.value)throw new Error('Enter valid whole-number count limits.');
+          rule.min=Number(policyMin.value);if(policyMax.value!=='')rule.max=Number(policyMax.value);
+          if(rule.max!==undefined&&rule.max<rule.min||rule.min===0&&rule.max===undefined)throw new Error('Specify a nontrivial count range.');
+        }else{
+          if(!b.trim()||a===b)throw new Error('Enter two different exact activity names.');
+          rule.b=b;
+        }
+        spec.rules.push(rule);policyText.value=JSON.stringify(spec,null,2);clearPolicy();
+      }catch(error){policyStatus.textContent=error.message;}
+    };
+    policyRun.onclick=async()=>{
+      const net=lastNet,revision=policyRevision,chosen=policyCandidate.files?.[0];
+      if(!net||policyBusy||net.generation!==state.generation)return;
+      const stillCurrent=()=>lastNet===net&&state.generation===net.generation&&policyRevision===revision;
+      policyBusy=true;policyRun.disabled=true;policyOut.replaceChildren();policyStatus.textContent='Exploring model and policy states…';
+      try{
+        const spec=JSON.parse(policyText.value),encoder=new TextEncoder();
+        const rules=encoder.encode(JSON.stringify(spec)),baseline=encoder.encode(net.body);
+        if(rules.byteLength>65536||baseline.byteLength>2*1024*1024||chosen&&chosen.size>2*1024*1024)throw new Error('Rule suite or model exceeds the review limit.');
+        const size=n=>{const bytes=new Uint8Array(4);new DataView(bytes.buffer).setUint32(0,n);return bytes;};
+        const body=new Blob([size(rules.byteLength),rules,size(baseline.byteLength),baseline,...(chosen?[chosen]:[])],{type:'application/octet-stream'});
+        const r=await (await api('/v1/event-logs/petri-policy-review',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body})).json();
+        if(!stillCurrent())return;
+        const pretty=s=>({verified:'Verified',counterexample:'Counterexample found',vacuous_only:'Only vacuous satisfaction',no_completed_trace:'No completed trace',inconclusive:'Inconclusive'}[s]||s);
+        const possible=v=>v===true?'Possible':v===false?'Impossible':'Inconclusive';
+        const trace=w=>w?((w.activities.join(' → ')||'(empty trace)')+(w.truncated?' … (prefix only)':'')):'—';
+        const render=(label,model)=>{
+          policyOut.appendChild(el('h4',label));
+          policyOut.appendChild(table(['Check','Verdict','Satisfying trace','Violating trace','Counterexample'],[
+            ['All rules together',pretty(model.joint.status),possible(model.joint.satisfying_trace_possible),possible(model.joint.violating_trace_possible),trace(model.joint.witnesses.violating)],
+            ...model.rules.map(x=>[JSON.stringify(x.rule),pretty(x.status),possible(x.satisfying_trace_possible),possible(x.violating_trace_possible),trace(x.witnesses.violating)])
+          ]));
+          policyOut.appendChild(el('div','Joint satisfying example: '+trace(model.joint.witnesses.activated_satisfying||model.joint.witnesses.vacuous)+(model.joint.limit?' · Search stopped: '+model.joint.limit.replaceAll('_',' '):''),'muted'));
+        };
+        render('Baseline model',r.baseline);
+        if(r.candidate){
+          render('Candidate model',r.candidate);
+          policyOut.appendChild(el('h4','Change in possibility of violations'));
+          policyOut.appendChild(table(['Check','Violation possibility','Satisfaction possibility'],[
+            ['All rules together',r.changes.joint.violating_trace_possibility.replaceAll('_',' '),r.changes.joint.satisfying_trace_possibility.replaceAll('_',' ')],
+            ...r.changes.rules.map(x=>['Rule '+(x.rule_index+1),x.violating_trace_possibility.replaceAll('_',' '),x.satisfying_trace_possibility.replaceAll('_',' ')])
+          ]));
+          policyOut.appendChild(el('div','Unchanged possibility does not prove the same violating or satisfying trace language.','muted'));
+        }
+        policyStatus.textContent='Model policy review: '+pretty(r.baseline.joint.status)+(r.candidate?' · Candidate: '+pretty(r.candidate.joint.status):'')+'.';
+        policyOut.appendChild(el('div',r.caveat,'muted'));
+        const download=button('Download policy review (JSON)','secondary');download.onclick=()=>{
+          if(!stillCurrent())return;
+          const url=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));
+          const link=document.createElement('a');link.href=url;link.download='petri-policy-'+r.rules_sha256.slice(0,12)+'.json';
+          document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        };policyOut.appendChild(download);
+      }catch(error){if(stillCurrent())policyStatus.textContent=error.message;}
+      finally{policyBusy=false;policyRun.disabled=!lastNet||lastNet.generation!==state.generation;}
+    };
+    const acceptanceBox=document.createElement('details');
+    acceptanceBox.append(el('summary','Run workflow acceptance scenarios'),
+      el('div','Test exact visible activity sequences, whether a prefix can finish, and which next activities can still lead to completion. These are declared test expectations, not automatically learned policy.','muted'));
+    const acceptanceId=input('owgPetriAcceptanceId','text');acceptanceId.maxLength=80;
+    const acceptanceTrace=document.createElement('textarea');acceptanceTrace.id='owgPetriAcceptanceTrace';acceptanceTrace.rows=2;acceptanceTrace.value='[]';acceptanceTrace.maxLength=25000;
+    const acceptanceExpected=select('owgPetriAcceptanceExpected',[
+      ['completed_true','Trace can complete'],['completed_false','Trace cannot complete'],
+      ['fireable_true','Prefix can execute'],['fireable_false','Prefix cannot execute'],
+      ['finishable_true','Prefix can still finish'],['finishable_false','Prefix cannot finish'],
+      ['all_prefix_states_finishable_true','Every matching prefix state can finish'],['all_prefix_states_finishable_false','Not every matching prefix state can finish'],
+      ['required_next','Required next activities'],['forbidden_next','Forbidden next activities'],['exact_next','Exact set of next activities']]);
+    const acceptanceNext=document.createElement('textarea');acceptanceNext.id='owgPetriAcceptanceNext';acceptanceNext.rows=2;acceptanceNext.value='[]';acceptanceNext.maxLength=25000;
+    const acceptanceNextField=field('Next activities (JSON array)',acceptanceNext);
+    const syncAcceptance=()=>show(acceptanceNextField,acceptanceExpected.value.endsWith('_next'));
+    acceptanceExpected.onchange=syncAcceptance;syncAcceptance();
+    const acceptanceAdd=button('Add acceptance scenario','secondary');acceptanceAdd.id='owgPetriAcceptanceAdd';
+    const acceptanceText=document.createElement('textarea');acceptanceText.id='owgPetriAcceptanceSuite';acceptanceText.rows=8;acceptanceText.maxLength=262144;
+    acceptanceText.value=JSON.stringify({format:'openworkgraph.petri_acceptance_suite.v1',cases:[]},null,2);
+    acceptanceText.style.cssText='width:100%;font-family:monospace';
+    const acceptanceCandidate=input('owgPetriAcceptanceCandidate','file');acceptanceCandidate.accept='.pnml,application/xml,text/xml';
+    const acceptanceRun=button('Run acceptance suite','secondary');acceptanceRun.id='owgPetriAcceptanceRun';acceptanceRun.disabled=true;
+    const acceptanceStatus=el('div',null,'muted');acceptanceStatus.id='owgPetriAcceptanceStatus';acceptanceStatus.setAttribute('role','status');acceptanceStatus.setAttribute('aria-live','polite');
+    const acceptanceOut=el('div');acceptanceOut.id='owgPetriAcceptanceResults';
+    const generatedBox=document.createElement('details');generatedBox.append(el('summary','Generate characterization scenarios from the baseline'),
+      el('div','Generated expectations describe the current model, not independently approved business policy. Review them before adding them to your suite.','muted'));
+    const genCases=input('owgPetriGenCases','number');genCases.min='1';genCases.max='40';genCases.step='1';genCases.value='20';
+    const genDepth=input('owgPetriGenDepth','number');genDepth.min='1';genDepth.max='99';genDepth.step='1';genDepth.value='20';
+    const genRun=button('Generate proposed suite','secondary');genRun.id='owgPetriGenRun';genRun.disabled=true;
+    const genApply=button('Replace editor with proposed suite','secondary');genApply.id='owgPetriGenApply';genApply.disabled=true;
+    const genStatus=el('div',null,'muted');genStatus.id='owgPetriGenStatus';genStatus.setAttribute('role','status');genStatus.setAttribute('aria-live','polite');
+    const genOut=el('div');genOut.id='owgPetriGenResults';
+    generatedBox.append(field('Maximum scenarios',genCases),field('Maximum prefix depth',genDepth),genRun,genApply,genStatus,genOut);
+    let genBusy=false,genRevision=0,generated=null;
+    const clearGenerated=()=>{genRevision++;generated=null;genStatus.textContent='';genOut.replaceChildren();genApply.disabled=true;genRun.disabled=genBusy||!lastNet;};
+    genCases.oninput=clearGenerated;genDepth.oninput=clearGenerated;
+    genRun.onclick=async()=>{
+      const net=lastNet;if(!net||genBusy||net.generation!==state.generation)return;
+      clearGenerated();const revision=genRevision;const current=()=>lastNet===net&&state.generation===net.generation&&revision===genRevision;
+      genBusy=true;genRun.disabled=true;genStatus.textContent='Exploring reference model…';
+      try{
+        if(!genCases.value||!genDepth.value||!genCases.validity.valid||!genDepth.validity.valid)throw new Error('Enter valid whole-number limits.');
+        const q=new URLSearchParams({max_cases:genCases.value,max_depth:genDepth.value});
+        const r=await (await api('/v1/event-logs/petri-test-generation?'+q,{method:'POST',headers:{'Content-Type':'application/xml'},body:net.body})).json();
+        if(!current())return;
+        generated=r;genApply.disabled=!r.suite;
+        genStatus.textContent=r.suite?r.suite.cases.length+' proposed scenarios. '+(r.prefix_exploration_complete?'Complete prefix-state exploration.':'Exploration limited: '+r.limit+'.'):'No suite generated: '+(r.limit||'insufficient coverage')+'.';
+        if(r.suite){
+          genOut.appendChild(el('div','Selected categories: '+r.categories_selected.join(', ')+(r.categories_omitted.length?' · Omitted: '+r.categories_omitted.join(', '):''),'muted'));
+          if(r.selection_limited||r.suite_byte_limited)genOut.appendChild(el('div','Suite selection was limited; review omitted coverage.','muted'));
+          genOut.appendChild(table(['Scenario','Trace','Expectation'],r.suite.cases.map(c=>[c.id,JSON.stringify(c.trace),JSON.stringify(c.expect)])));
+          genOut.appendChild(el('div',r.coverage_caveat,'muted'));
+          const download=button('Download generation evidence (JSON)','secondary');download.onclick=()=>{
+            if(!current()||generated!==r)return;
+            const url=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));
+            const link=document.createElement('a');link.href=url;link.download='petri-generation-'+r.suite_sha256.slice(0,12)+'.json';
+            document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+          };genOut.appendChild(download);
+        }
+        genOut.appendChild(el('div',r.caveat,'muted'));
+      }catch(error){if(current())genStatus.textContent=error.message;}
+      finally{genBusy=false;genRun.disabled=!lastNet||lastNet.generation!==state.generation;}
+    };
+    genApply.onclick=()=>{
+      if(!generated?.suite||!lastNet||lastNet.generation!==state.generation)return;
+      acceptanceText.value=JSON.stringify(generated.suite,null,2);clearAcceptance();
+      genStatus.textContent='Proposed suite copied to the editor. Review it before use.';
+    };
+    acceptanceBox.append(generatedBox);
+    acceptanceBox.append(field('Scenario ID',acceptanceId),field('Visible trace or prefix (JSON array)',acceptanceTrace),
+      field('Expectation',acceptanceExpected),acceptanceNextField,acceptanceAdd,field('Editable acceptance suite JSON',acceptanceText),
+      field('Optional candidate model (.pnml)',acceptanceCandidate),acceptanceRun,acceptanceStatus,acceptanceOut);
+    soundBox.appendChild(acceptanceBox);
+    const mutationBox=document.createElement('details');
+    mutationBox.append(el('summary','Challenge acceptance suite with synthetic faults'),
+      el('div','Evaluate the current suite against independently perturbed copies of the baseline model. No saved model is changed. Surviving faults with a completed-trace difference can suggest additional regression scenarios.','muted'));
+    const mutationCount=input('owgPetriMutationCount','number');mutationCount.min='1';mutationCount.max='8';mutationCount.step='1';mutationCount.value='4';
+    const mutationOps=[['hide_activity','Hide an activity'],['rename_activity','Rename an activity'],
+      ['remove_transition','Remove a transition'],['increase_input_weight','Increase an input-arc weight']].map(([value,label])=>{
+        const control=document.createElement('input');control.type='checkbox';control.checked=true;control.value=value;
+        const wrapper=el('label');wrapper.append(control,document.createTextNode(' '+label));return {control,wrapper};
+      });
+    const mutationRun=button('Challenge acceptance suite','secondary');mutationRun.id='owgPetriMutationRun';mutationRun.disabled=true;
+    const mutationStatus=el('div',null,'muted');mutationStatus.id='owgPetriMutationStatus';mutationStatus.setAttribute('role','status');mutationStatus.setAttribute('aria-live','polite');
+    const mutationOut=el('div');mutationOut.id='owgPetriMutationResults';
+    mutationBox.append(field('Maximum synthetic faults',mutationCount),...mutationOps.map(x=>x.wrapper),mutationRun,mutationStatus,mutationOut);
+    acceptanceBox.appendChild(mutationBox);
+    let mutationBusy=false,mutationRevision=0;
+    const clearMutation=()=>{mutationRevision++;mutationStatus.textContent='';mutationOut.replaceChildren();mutationRun.disabled=mutationBusy||!lastNet;};
+    mutationCount.oninput=clearMutation;mutationOps.forEach(x=>x.control.onchange=clearMutation);
+    mutationRun.onclick=async()=>{
+      const net=lastNet,revision=mutationRevision;
+      if(!net||mutationBusy||net.generation!==state.generation)return;
+      const current=()=>lastNet===net&&state.generation===net.generation&&mutationRevision===revision;
+      mutationBusy=true;mutationRun.disabled=true;mutationOut.replaceChildren();mutationStatus.textContent='Challenging the declared suite…';
+      try{
+        if(!mutationCount.validity.valid||!mutationCount.value)throw new Error('Choose 1–8 synthetic faults.');
+        const spec={suite:JSON.parse(acceptanceText.value),settings:{max_mutants:Number(mutationCount.value),operators:mutationOps.filter(x=>x.control.checked).map(x=>x.control.value)}};
+        if(!spec.settings.operators.length)throw new Error('Choose at least one fault operator.');
+        const encoder=new TextEncoder(),settings=encoder.encode(JSON.stringify(spec)),baseline=encoder.encode(net.body);
+        if(settings.byteLength>266240||baseline.byteLength>2*1024*1024)throw new Error('Suite or model exceeds the review limit.');
+        const header=new Uint8Array(4);new DataView(header.buffer).setUint32(0,settings.byteLength);
+        const body=new Blob([header,settings,baseline],{type:'application/octet-stream'});
+        const r=await (await api('/v1/event-logs/petri-mutation-review',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body})).json();
+        if(!current())return;
+        if(r.status==='baseline_not_passed'){
+          mutationStatus.textContent='Baseline suite must pass before mutation testing.';
+          mutationOut.appendChild(table(['Baseline scenario','Status'],r.baseline.cases.map(c=>[c.id,c.status])));
+        }else if(r.status==='no_applicable_mutations'){
+          mutationStatus.textContent='No applicable synthetic faults for these operators.';
+        }else{
+          const c=r.counts,bounds=r.detected_fraction_bounds;
+          mutationStatus.textContent=c.detected+' detected · '+c.survived+' survived · '+c.inconclusive+' inconclusive';
+          mutationOut.appendChild(el('div','Selected '+r.selected_mutants+' of '+r.available_mutants+' possible individual faults. Detection fraction: '+pct(bounds.lower)+'–'+pct(bounds.upper)+'. '+r.survivors_with_proven_language_difference+' surviving faults have a proven completed-trace difference.','muted'));
+          mutationOut.appendChild(table(['Fault','Operator','Status','Failed scenarios','Completed-trace equivalence'],r.mutants.map(m=>[
+            m.id,m.recipe.operator.replaceAll('_',' '),m.status,m.failed_case_ids.join(', ')||'—',
+            m.language_comparison?(m.language_comparison.equivalent===true?'Verified equivalent':m.language_comparison.equivalent===false?'Different':'Inconclusive'):'Not checked'
+          ])));
+          for(const m of r.mutants){
+            const details=document.createElement('details');details.append(el('summary',m.id+' · '+m.status),el('div',JSON.stringify(m.recipe),'muted'));
+            if(m.reason)details.appendChild(el('div',m.reason,'muted'));
+            for(const scenario of m.suggested_cases||[]){
+              details.appendChild(el('div',JSON.stringify(scenario)));
+              const adopt=button('Add suggested regression scenario','secondary');adopt.onclick=()=>{
+                if(!current())return;
+                try{
+                  const suite=JSON.parse(acceptanceText.value);
+                  if(!Array.isArray(suite.cases)||suite.cases.length>=40)throw new Error('Suite must have room for another scenario.');
+                  if(suite.cases.some(c=>c.id===scenario.id))throw new Error('Scenario ID already exists.');
+                  suite.cases.push(scenario);acceptanceText.value=JSON.stringify(suite,null,2);clearAcceptance();
+                  mutationStatus.textContent='Suggested scenario added to editor. Review before running the suite.';
+                }catch(error){mutationStatus.textContent=error.message;}
+              };details.appendChild(adopt);
+            }
+            mutationOut.appendChild(details);
+          }
+        }
+        mutationOut.appendChild(el('div',r.caveat,'muted'));
+        const download=button('Download mutation review (JSON)','secondary');download.onclick=()=>{
+          if(!current())return;
+          const url=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));
+          const link=document.createElement('a');link.href=url;link.download='petri-mutation-'+r.suite_sha256.slice(0,12)+'.json';
+          document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        };mutationOut.appendChild(download);
+      }catch(error){if(current())mutationStatus.textContent=error.message;}
+      finally{mutationBusy=false;mutationRun.disabled=!lastNet||lastNet.generation!==state.generation;}
+    };
+    let acceptanceBusy=false,acceptanceRevision=0;
+    const clearAcceptance=()=>{acceptanceRevision++;acceptanceStatus.textContent='';acceptanceOut.replaceChildren();acceptanceRun.disabled=acceptanceBusy||!lastNet;clearMutation();};
+    acceptanceText.oninput=clearAcceptance;acceptanceCandidate.onchange=clearAcceptance;
+    acceptanceAdd.onclick=()=>{
+      try{
+        const suite=JSON.parse(acceptanceText.value),trace=JSON.parse(acceptanceTrace.value);
+        const id=acceptanceId.value,kind=acceptanceExpected.value;
+        if(suite?.format!=='openworkgraph.petri_acceptance_suite.v1'||!Array.isArray(suite.cases))throw new Error('Enter a valid acceptance suite.');
+        if(!/^[A-Za-z0-9._-]{1,80}$/.test(id)||suite.cases.some(c=>c.id===id))throw new Error('Use a distinct ASCII scenario ID.');
+        if(suite.cases.length>=40||!Array.isArray(trace)||trace.length>100||trace.some(x=>typeof x!=='string'))throw new Error('At most 40 scenarios and 100 activities per trace.');
+        let expect;
+        if(kind.endsWith('_next')){
+          const next=JSON.parse(acceptanceNext.value);
+          if(!Array.isArray(next)||next.length>100||next.some(x=>typeof x!=='string'))throw new Error('Next activities must be a JSON array of activity names.');
+          expect={[kind]:next};
+        }else{const split=kind.lastIndexOf('_');expect={[kind.slice(0,split)]:kind.slice(split+1)==='true'};}
+        suite.cases.push({id,trace,expect});acceptanceText.value=JSON.stringify(suite,null,2);clearAcceptance();
+      }catch(error){acceptanceStatus.textContent=error.message;}
+    };
+    acceptanceRun.onclick=async()=>{
+      const net=lastNet,revision=acceptanceRevision,chosen=acceptanceCandidate.files?.[0];
+      if(!net||acceptanceBusy||net.generation!==state.generation)return;
+      const stillCurrent=()=>lastNet===net&&state.generation===net.generation&&acceptanceRevision===revision;
+      acceptanceBusy=true;acceptanceRun.disabled=true;acceptanceOut.replaceChildren();acceptanceStatus.textContent='Running declared scenarios…';
+      try{
+        const spec=JSON.parse(acceptanceText.value),encoder=new TextEncoder(),suite=encoder.encode(JSON.stringify(spec)),baseline=encoder.encode(net.body);
+        if(suite.byteLength>262144||baseline.byteLength>2*1024*1024||chosen&&chosen.size>2*1024*1024)throw new Error('Suite or model exceeds the review limit.');
+        const size=n=>{const bytes=new Uint8Array(4);new DataView(bytes.buffer).setUint32(0,n);return bytes;};
+        const body=new Blob([size(suite.byteLength),suite,size(baseline.byteLength),baseline,...(chosen?[chosen]:[])],{type:'application/octet-stream'});
+        const r=await (await api('/v1/event-logs/petri-acceptance',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body})).json();
+        if(!stillCurrent())return;
+        const verdict=v=>v===true?'Yes':v===false?'No':'Inconclusive';
+        const render=(label,model)=>{
+          acceptanceOut.appendChild(el('h4',label));
+          acceptanceOut.appendChild(el('div',model.counts.passed+' passed · '+model.counts.failed+' failed · '+model.counts.inconclusive+' inconclusive'+(model.work_limit_reached?' · Work limit reached':'')));
+          acceptanceOut.appendChild(table(['Scenario','Status','Can complete','Can execute prefix','Can still finish','Viable next activities'],model.cases.map(c=>[
+            c.id,c.status,verdict(c.observed.completed),verdict(c.observed.fireable),verdict(c.observed.finishable),
+            JSON.stringify(c.observed.viable_next_activities)+(c.observed.next_activities_complete?'':' (incomplete)')
+          ])));
+          for(const c of model.cases){
+            const details=document.createElement('details');details.append(el('summary',c.id+' · assertion details'),
+              el('div','Supplied trace: '+JSON.stringify(c.trace),'muted'),
+              table(['Property','Expected','Observed','Passed'],c.assertions.map(a=>[a.property,JSON.stringify(a.expected),JSON.stringify(a.observed),verdict(a.passed)])));
+            details.appendChild(el('div','Matching markings: '+(c.observed.matched_markings??'unknown')+' · Known completable: '+(c.observed.known_completable_markings??'unknown')+' · Noncompletable: '+(c.observed.noncompletable_markings??'unknown')+' · Every matching marking can finish: '+verdict(c.observed.all_prefix_states_finishable),'muted'));
+            const suffix=c.observed.completion_suffix;
+            if(suffix)details.appendChild(el('div','Completion suffix: '+JSON.stringify(suffix.activities)+(suffix.truncated?' (prefix only)':'')+(suffix.shortest_proven?' · shortest proven':' · shortest not established')));
+            acceptanceOut.appendChild(details);
+          }
+        };
+        render('Baseline acceptance',r.baseline);
+        if(r.candidate){
+          render('Candidate acceptance',r.candidate);
+          acceptanceOut.appendChild(el('h4','Scenario regression review'));
+          acceptanceOut.appendChild(table(['Scenario','Baseline','Candidate','Change'],r.changes.cases.map(c=>[c.id,c.baseline,c.candidate,c.change.replaceAll('_',' ')])));
+        }
+        acceptanceStatus.textContent='Acceptance suite: '+(r.baseline.suite_passed===true?'Passed':r.baseline.suite_passed===false?'Failed':'Inconclusive')+(r.candidate?' · Candidate: '+(r.candidate.suite_passed===true?'Passed':r.candidate.suite_passed===false?'Failed':'Inconclusive'):'')+'.';
+        acceptanceOut.appendChild(el('div',r.caveat,'muted'));
+        const download=button('Download acceptance report (JSON)','secondary');download.onclick=()=>{
+          if(!stillCurrent())return;
+          const url=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));
+          const link=document.createElement('a');link.href=url;link.download='petri-acceptance-'+r.suite_sha256.slice(0,12)+'.json';
+          document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        };acceptanceOut.appendChild(download);
+      }catch(error){if(stillCurrent())acceptanceStatus.textContent=error.message;}
+      finally{acceptanceBusy=false;acceptanceRun.disabled=!lastNet||lastNet.generation!==state.generation;}
+    };
+    const releaseBox=document.createElement('details');
+    releaseBox.append(el('summary','Review a model release against pinned criteria'),
+      el('div','Freeze the exact baseline, candidate, acceptance suite and declared criteria before recomputing model checks. Meeting these criteria does not authorize deployment or certify real agent behavior.','muted'));
+    const releaseCandidate=input('owgPetriReleaseCandidate','file');releaseCandidate.accept='.pnml,application/xml,text/xml';
+    const releaseSpec=document.createElement('textarea');releaseSpec.id='owgPetriReleaseSpec';releaseSpec.rows=12;releaseSpec.maxLength=393216;releaseSpec.style.cssText='width:100%;font-family:monospace';
+    releaseSpec.value=JSON.stringify({format:'openworkgraph.petri_release_spec.v1',suite:{format:'openworkgraph.petri_acceptance_suite.v1',cases:[]},rules:[],criteria:{language:'equivalent',require_baseline_acceptance:true,require_candidate_termination:false,require_candidate_one_safe:false,require_rule_activation:true}},null,2);
+    const releaseCopy=button('Copy current acceptance suite and rules','secondary');releaseCopy.id='owgPetriReleaseCopy';
+    const releasePin=button('Freeze model release specification','secondary');releasePin.id='owgPetriReleasePin';releasePin.disabled=true;
+    const releaseRun=button('Review frozen release','secondary');releaseRun.id='owgPetriReleaseRun';releaseRun.disabled=true;
+    const releaseStatus=el('div',null,'muted');releaseStatus.id='owgPetriReleaseStatus';releaseStatus.setAttribute('role','status');releaseStatus.setAttribute('aria-live','polite');
+    const releaseOut=el('div');releaseOut.id='owgPetriReleaseResults';
+    releaseBox.append(field('Candidate model (.pnml)',releaseCandidate),releaseCopy,field('Release specification JSON (editable before freezing)',releaseSpec),releasePin,releaseRun,releaseStatus,releaseOut);
+    soundBox.appendChild(releaseBox);
+    let releaseBusy=false,releaseRevision=0,releaseFrozen=null;
+    const releaseSync=()=>{releasePin.disabled=releaseBusy||!lastNet||!releaseCandidate.files?.length;releaseRun.disabled=releaseBusy||!releaseFrozen||!lastNet||!releaseCandidate.files?.length;};
+    const clearRelease=()=>{releaseRevision++;releaseFrozen=null;releaseStatus.textContent='';releaseOut.replaceChildren();releaseSync();};
+    releaseSpec.oninput=clearRelease;releaseCandidate.onchange=clearRelease;
+    releaseCopy.onclick=()=>{
+      try{
+        const current=JSON.parse(releaseSpec.value),rules=JSON.parse(policyText.value);
+        if(!Array.isArray(rules.rules))throw new Error('Expected a rules array.');
+        const spec={format:'openworkgraph.petri_release_spec.v1',suite:JSON.parse(acceptanceText.value),rules:rules.rules,criteria:current.criteria||{}};
+        releaseSpec.value=JSON.stringify(spec,null,2);clearRelease();
+      }catch(error){releaseStatus.textContent=error.message;}
+    };
+    const releaseDownload=(name,data)=>{
+      const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+      const link=document.createElement('a');link.href=url;link.download=name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    };
+    const releaseSubmit=async(action)=>{
+      const net=lastNet,chosen=releaseCandidate.files?.[0],revision=releaseRevision,frozen=releaseFrozen;
+      if(!net||!chosen||releaseBusy||net.generation!==state.generation||action==='review'&&!frozen)return;
+      const current=()=>lastNet===net&&state.generation===net.generation&&releaseRevision===revision;
+      releaseBusy=true;releaseSync();releaseOut.replaceChildren();releaseStatus.textContent=action==='pin'?'Freezing exact inputs…':'Recomputing all enabled model criteria…';
+      try{
+        const spec=action==='pin'?JSON.parse(releaseSpec.value):frozen.spec;
+        const encoder=new TextEncoder(),specBytes=encoder.encode(JSON.stringify(spec)),baseline=encoder.encode(net.body);
+        if(specBytes.byteLength>393216||baseline.byteLength>2*1024*1024||chosen.size>2*1024*1024)throw new Error('Release specification or model exceeds the review limit.');
+        const size=n=>{const bytes=new Uint8Array(4);new DataView(bytes.buffer).setUint32(0,n);return bytes;};
+        const body=new Blob([size(specBytes.byteLength),specBytes,size(baseline.byteLength),baseline,chosen],{type:'application/octet-stream'});
+        const r=await (await api('/v1/event-logs/petri-release/'+action,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body})).json();
+        if(!current())return;
+        if(action==='pin'){
+          releaseFrozen=r;releaseStatus.textContent='Specification frozen. Review the exact model criteria.';
+          releaseOut.appendChild(table(['Pinned input','SHA-256'],[['Baseline',r.spec.baseline_sha256],['Candidate',r.spec.candidate_sha256],['Specification',r.spec_sha256]]));
+          const dl=button('Download frozen release specification (JSON)','secondary');dl.onclick=()=>{if(current())releaseDownload('petri-release-spec-'+r.spec_sha256.slice(0,12)+'.json',r.spec);};releaseOut.appendChild(dl);
+        }else{
+          if(r.spec_sha256!==frozen.spec_sha256)throw new Error('Returned specification does not match the frozen specification.');
+          const status={model_criteria_met:'Model criteria met',blocked:'Blocked',inconclusive:'Inconclusive'}[r.status]||r.status;
+          releaseStatus.textContent='Release review: '+status+'.';
+          releaseOut.appendChild(el('div',r.counts.passed+' passed · '+r.counts.failed+' failed · '+r.counts.inconclusive+' inconclusive'));
+          releaseOut.appendChild(table(['Gate','Status','Detail'],r.gates.map(g=>[g.id.replaceAll('_',' '),g.status,JSON.stringify(g.detail)])));
+          releaseOut.appendChild(el('div','Report SHA-256: '+r.report_sha256,'muted'));
+          releaseOut.appendChild(el('div',r.caveat,'muted'));
+          const dl=button('Download release review (JSON)','secondary');dl.onclick=()=>{if(current())releaseDownload('petri-release-'+r.report_sha256.slice(0,12)+'.json',r);};releaseOut.appendChild(dl);
+        }
+      }catch(error){if(current()){releaseStatus.textContent=error.message;if(action==='pin')releaseFrozen=null;}}
+      finally{releaseBusy=false;releaseSync();}
+    };
+    releasePin.onclick=()=>releaseSubmit('pin');releaseRun.onclick=()=>releaseSubmit('review');
+    let soundBusy=false;
+    const clearSound=()=>{soundStatus.textContent='';soundOut.replaceChildren();soundRun.disabled=true;clearCompare();clearPolicy();clearAcceptance();clearGenerated();clearRelease();};
+    soundRun.onclick=async()=>{
+      const net=lastNet;if(!net||soundBusy||net.generation!==state.generation)return;
+      soundBusy=true;soundRun.disabled=true;soundOut.replaceChildren();soundStatus.textContent='Exploring reachable markings…';
+      try{
+        const r=await (await api('/v1/event-logs/petri-soundness',{method:'POST',headers:{'Content-Type':'application/xml'},body:net.body})).json();
+        if(lastNet!==net||state.generation!==net.generation)return;
+        const verdict=v=>v===true?'Verified':v===false?'Failed':'Inconclusive';
+        soundStatus.textContent='Soundness: '+verdict(r.sound)+'. '+Number(r.reachable_markings).toLocaleString()+' reachable markings found. '+(r.complete?'Complete exploration.':'Exploration stopped at '+r.limit.replaceAll('_',' ')+'.');
+        soundOut.appendChild(table(['Property','Result'],[
+          ['Workflow-net structure',verdict(r.workflow_net_structure)],
+          ['Final marking reachable',verdict(r.final_reachable)],
+          ['Completion possible from every marking',verdict(r.option_to_complete)],
+          ['Proper completion',verdict(r.proper_completion)],
+          ['No dead transitions',verdict(r.no_dead_transitions)],
+          ['At most one token per place',verdict(r.one_safe)],
+          ['Every maximal execution completes',verdict(r.all_maximal_executions_complete)]
+        ]));
+        const steps=n=>n==null?'Not established':Number(n).toLocaleString();
+        soundOut.appendChild(table(['Execution property','Result'],[
+          ['Repeatable execution cycle possible',r.infinite_execution_possible===true?'Yes':r.infinite_execution_possible===false?'No':'Inconclusive'],
+          ['Shortest completion (transition firings)',steps(r.shortest_completion_steps)],
+          ['Longest execution when completion is guaranteed (transition firings)',steps(r.longest_execution_steps)]
+        ]));
+        const cycle=r.infinite_execution_witness;
+        if(cycle){
+          soundOut.appendChild(el('h4','Repeatable cycle witness'));
+          soundOut.appendChild(table(['Reach the cycle','Repeat these transitions'],[[
+            (cycle.entry.transition_ids.join(' → ')||'(initial marking)')+(cycle.entry.truncated?' … (prefix only)':''),
+            cycle.cycle_transition_ids.join(' → ')+(cycle.cycle_truncated?' … (prefix only)':'')
+          ]]));
+          soundOut.appendChild(el('div','A repeatable cycle proves that an infinite execution is possible, not that it is inevitable. A model can remain sound when the cycle has an exit.','muted'));
+        }
+        if(r.dead_transition_ids?.length)soundOut.appendChild(el('div','Unreachable transition IDs: '+r.dead_transition_ids.join(', ')));
+        const witnesses=Object.entries(r.witnesses).filter(([,w])=>w!==null);
+        if(witnesses.length){soundOut.appendChild(el('h4','Counterexamples'));
+          soundOut.appendChild(table(['Property','Transition ID sequence','Reached marking'],witnesses.map(([kind,w])=>[
+            kind.replaceAll('_',' '),(w.transition_ids.join(' → ')||'(initial marking)')+(w.truncated?' … (prefix of '+w.steps+' steps)':''),
+            w.marking.map(p=>p.place_id+': '+p.tokens).join(', ')||'(empty)'
+          ])));}
+        soundOut.appendChild(el('div',r.caveat,'muted'));
+        const download=button('Download validation report (JSON)','secondary');download.onclick=()=>{
+          if(lastNet!==net||state.generation!==net.generation)return;
+          const url=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));
+          const link=document.createElement('a');link.href=url;link.download='petri-soundness-'+r.pnml_sha256.slice(0,12)+'.json';
+          document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        };soundOut.appendChild(download);
+      }catch(error){if(lastNet===net&&state.generation===net.generation)soundStatus.textContent=error.message;}
+      finally{soundBusy=false;soundRun.disabled=!lastNet||lastNet.generation!==state.generation;}
+    };
+
     const replay=async(body,label)=>{
-      const generation=state.generation;run.disabled=own.disabled=happy.disabled=align.disabled=alertSave.disabled=true;aligned.replaceChildren();alertMessage.textContent='';lastNet=null;statusLine.textContent='Replaying on '+label+'…';out.replaceChildren();
+      if(sectionGeneration!==state.generation||run.disabled)return;
+      const generation=sectionGeneration,cohort=globalCohort();
+      clearBpmnConversion();
+      run.disabled=own.disabled=happy.disabled=align.disabled=alertSave.disabled=true;aligned.replaceChildren();alertMessage.textContent='';lastNet=null;clearSound();statusLine.textContent='Replaying on '+label+'…';out.replaceChildren();
       try{
         const r=await (await api(logPath('petri-net-replay',{}),{method:'POST',headers:{'Content-Type':'application/xml'},body})).json();
         if(generation!==state.generation)return;
-        lastNet={body,label,generation};
+        lastNet={body,label,generation,cohort};
+        compareRun.disabled=compareBusy||!compareFile.files?.length;
+        policyRun.disabled=policyBusy;
+        acceptanceRun.disabled=acceptanceBusy;
+        mutationRun.disabled=mutationBusy;
+        releaseSync();
+        genRun.disabled=genBusy;
         const f=r.fitness;
         statusLine.textContent='Fitness '+pct(f.log)+' on '+label+': '+Number(f.fitting_cases).toLocaleString()+' of '+Number(r.cases).toLocaleString()+' cases ('+pct(f.fitting_case_share)+') replay without missing or remaining tokens.'+(r.precision.precision!==null?' Precision '+pct(r.precision.precision)+'.':'')+' The net has '+r.net.places+' places and '+r.net.transitions+' transitions ('+r.net.silent_transitions+' silent).'+(r.cases_excluded?' '+Number(r.cases_excluded).toLocaleString()+' cases beyond the length or variant limit were left out.':'');
         if(!r.net.final_marking_declared)out.appendChild(el('div','The file declares no final marking, so cases are expected to end with one token on each place nothing consumes from.','muted'));
@@ -5812,10 +10733,12 @@
         if(r.activities_not_in_net.length)out.appendChild(el('div','Activities the net does not have (skipped): '+r.activities_not_in_net.map(a=>a.activity+' ('+a.cases+' cases)').join(', ')+'.','muted'));
         if(r.net_labels_never_seen.length)out.appendChild(el('div','Net transitions no case took: '+r.net_labels_never_seen.join(', ')+'.','muted'));
         if(r.non_fitting_variants.length){const more=document.createElement('details');more.appendChild(el('summary','Variants that do not fit ('+r.non_fitting_variants.length+')'));
-          more.appendChild(table(['Variant','Cases','Fitness','Missing','Remaining'],r.non_fitting_variants.map(v=>[v.path.join(' → '),Number(v.cases).toLocaleString(),pct(v.fitness),String(v.missing_tokens),String(v.remaining_tokens)])));out.appendChild(more);}
+          more.appendChild(table(['Variant','Cases','Fitness','Missing','Remaining','Evidence'],r.non_fitting_variants.map(v=>[
+            v.path.join(' → '),Number(v.cases).toLocaleString(),pct(v.fitness),String(v.missing_tokens),String(v.remaining_tokens),inspectVariant(v,lastNet,'Token replay')
+          ])));out.appendChild(more);}
         out.appendChild(el('div',r.caveat,'muted'));
       }catch(error){statusLine.textContent=error.message;}
-      finally{run.disabled=own.disabled=happy.disabled=false;align.disabled=alertSave.disabled=saveRun.disabled=!lastNet;}};
+      finally{run.disabled=own.disabled=happy.disabled=false;align.disabled=alertSave.disabled=saveRun.disabled=!lastNet;soundRun.disabled=!lastNet||soundBusy;}};
     alertSave.onclick=async()=>{
       if(!lastNet)return;
       if(lastNet.body.length>60000){alertMessage.textContent='This net is too large to keep with a signal (over 60,000 characters).';return;}
@@ -5838,7 +10761,9 @@
         const r=await (await api(logPath('petri-net-alignments',{}),{method:'POST',headers:{'Content-Type':'application/xml'},body:net.body})).json();
         if(generation!==state.generation)return;
         const f=r.fitness;
-        status.textContent='Alignment fitness '+pct(f.log)+': '+Number(f.fitting_cases).toLocaleString()+' of '+Number(r.cases).toLocaleString()+' cases follow the net exactly. On average a case needs '+r.deviation_cost.per_case+' extra or skipped steps to fit.'+(r.unaligned.variants?' '+r.unaligned.variants+' variants ('+Number(r.unaligned.cases).toLocaleString()+' cases) were too long to align within the search limit.':'');
+        status.textContent=(r.cases?'Alignment fitness '+pct(f.log)+': '+Number(f.fitting_cases).toLocaleString()+' of '+Number(r.cases).toLocaleString()+' cases follow the net exactly. On average a case needs '+r.deviation_cost.per_case+' extra or skipped steps to fit.':'No cases could be aligned.')+
+          (r.unaligned.variants?' Alignment did not finish for '+Number(r.unaligned.variants).toLocaleString()+' variants covering '+Number(r.unaligned.cases).toLocaleString()+' cases.':'')+
+          (r.cases_excluded?' '+Number(r.cases_excluded).toLocaleString()+' cases were outside the trace length or variant limits.':'');
         if(r.by_month.length>1){aligned.appendChild(el('h4','Fitness by month the cases started'));
           const t=table(['Month','Cases','Follow the net exactly','Alignment fitness'],r.by_month.map(m=>[m.month,Number(m.cases).toLocaleString(),pct(m.fitting_case_share),pct(m.fitness)]));t.id='owgPetriAlignMonths';aligned.appendChild(t);}
         if(r.log_moves.length){aligned.appendChild(el('h4','Steps the cases took that the net does not allow there'));
@@ -5846,7 +10771,17 @@
         if(r.model_moves.length){aligned.appendChild(el('h4','Steps the net requires that the cases skipped'));
           aligned.appendChild(table(['Activity','Cases','Times'],r.model_moves.map(m=>[m.activity,Number(m.cases).toLocaleString(),Number(m.times).toLocaleString()])));}
         if(r.non_fitting_variants.length){const more=document.createElement('details');more.open=true;more.appendChild(el('summary','How each non-fitting variant is explained ('+r.non_fitting_variants.length+' of '+r.non_fitting_variants_total+')'));
-          more.appendChild(table(['Variant','Cases','Fitness','Explanation'],r.non_fitting_variants.map(v=>[v.path.join(' → '),Number(v.cases).toLocaleString(),pct(v.fitness),v.alignment.map(step).join(' → ')])));aligned.appendChild(more);}
+          more.appendChild(table(['Variant','Cases','Fitness','Explanation','Evidence'],r.non_fitting_variants.map(v=>[
+            v.path.join(' → '),Number(v.cases).toLocaleString(),pct(v.fitness),v.alignment.map(step).join(' → '),inspectVariant(v,net,'Step-by-step alignment')
+          ])));aligned.appendChild(more);}
+        if(r.unaligned_variants?.length){
+          const more=document.createElement('details');
+          more.appendChild(el('summary','Variants without a completed alignment ('+r.unaligned_variants.length+' of '+r.unaligned.variants+')'));
+          more.appendChild(table(['Variant','Cases','Evidence'],r.unaligned_variants.map(v=>[
+            v.path.join(' → '),Number(v.cases).toLocaleString(),inspectVariant(v,net,'Variant without a completed alignment')
+          ])));
+          aligned.appendChild(more);
+        }
         aligned.appendChild(el('div',r.caveat,'muted'));
         if(r.non_fitting_variants.length){
           const download=button('Download non-fitting cases (CSV)','secondary');download.id='owgPetriCasesCsv';
@@ -5890,8 +10825,38 @@
             finally{why.disabled=false;}};}
       }catch(error){status.textContent=error.message;}
       finally{run.disabled=own.disabled=false;align.disabled=!lastNet;}};
-    run.onclick=async()=>{const chosen=file.files&&file.files[0];if(!chosen){statusLine.textContent='Choose a .pnml file first.';return;}
+    run.onclick=async()=>{const chosen=file.files&&file.files[0];if(!chosen){statusLine.textContent='Choose a .pnml, .ptml or .bpmn file first.';return;}
       if(chosen.size>2*1024*1024){statusLine.textContent='The Petri net file is larger than 2 MB.';return;}
+      if(/\.bpmn$/i.test(chosen.name)){
+        const epoch=++conversionEpoch;bpmnConversion.replaceChildren();
+        try{
+          statusLine.textContent='Converting supported BPMN control flow…';
+          const selected=bpmnProcess.value;
+          const converted=await (await api('/v1/event-logs/bpmn-to-pnml'+(selected?'?process_id='+encodeURIComponent(selected):''),{method:'POST',headers:{'Content-Type':'application/xml'},body:await chosen.arrayBuffer()})).json();
+          if(epoch!==conversionEpoch||sectionGeneration!==state.generation||file.files?.[0]!==chosen)return;
+          const label=chosen.name+' (BPMN control flow)';
+          await replay(converted.pnml,label);
+          if(conversionEpoch!==epoch+1||sectionGeneration!==state.generation||lastNet?.body!==converted.pnml||lastNet?.label!==label)return;
+          bpmnConversion.append(el('h4','BPMN conversion evidence'),el('div',converted.nodes+' BPMN nodes · '+converted.sequence_flows+' sequence flows · '+Object.keys(converted.parallel_pairs).length+' paired parallel regions · '+(converted.subprocess_boundary_instances||[]).length+' embedded subprocesses · '+Object.keys(converted.call_boundaries||{}).length+' expanded calls · '+(converted.multi_instance_activities||[]).length+' multi-instance activities. '+converted.caveat,'muted'));
+          const download=(name,data,mime)=>{
+            const url=URL.createObjectURL(new Blob([data],{type:mime}));
+            const link=document.createElement('a');link.href=url;link.download=name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+          };
+          const pnmlDownload=button('Download converted PNML','secondary');pnmlDownload.onclick=()=>{if(conversionEpoch===epoch+1)download('converted-'+converted.pnml_sha256.slice(0,12)+'.pnml',converted.pnml,'application/xml');};
+          const mappingDownload=button('Download BPMN conversion evidence (JSON)','secondary');mappingDownload.onclick=()=>{if(conversionEpoch===epoch+1)download('bpmn-conversion-'+converted.bpmn_sha256.slice(0,12)+'.json',JSON.stringify(converted,null,2),'application/json');};
+          bpmnConversion.append(pnmlDownload,mappingDownload);
+        }catch(error){if(epoch===conversionEpoch&&sectionGeneration===state.generation)statusLine.textContent=error.message;}
+        return;
+      }
+      // A process tree from PM4Py or ProM is converted to its workflow net first, then replayed as usual.
+      if(/\.ptml$/i.test(chosen.name)){
+        try{
+          statusLine.textContent='Converting the process tree…';
+          const converted=await (await api('/v1/event-logs/ptml-to-pnml',{method:'POST',headers:{'Content-Type':'application/xml'},body:await chosen.arrayBuffer()})).json();
+          await replay(converted.pnml,chosen.name+' (process tree)');
+        }catch(error){statusLine.textContent=error.message;}
+        return;
+      }
       await replay(await chosen.text(),chosen.name);};
     happy.onclick=async()=>{
       try{statusLine.textContent='Building the most common path…';const response=await api(logPath('variant.pnml',{rank:'1'}));
@@ -5901,37 +10866,111 @@
     own.onclick=async()=>{
       try{statusLine.textContent='Discovering…';const xml=await (await api(logPath('model-discovery.pnml',{noise:'0'}))).text();await replay(xml,'the discovered net (every path kept)');}
       catch(error){statusLine.textContent=error.message;}};
-    return box;
+    return {node:box,replayScored:async(body,label)=>{
+      if(run.disabled)throw new Error('Wait for the current Petri net check to finish.');
+      statusLine.tabIndex=-1;statusLine.focus();
+      await replay(body,label);
+    }};
   }
 
-  function temporalProfileSection(){
+  function temporalProfileSection(inspection){
     const box=section('Temporal profile');box.id='owgTemporal';
     box.appendChild(el('div','For every pair of activities in a case, even far apart, the usual time from the first to the second. Cases whose time is more than the chosen number of standard deviations from the usual one are listed: unusual timings to review, not errors.','muted'));
     const zeta=select('owgTemporalZeta',[['3','3 standard deviations'],['2','2 standard deviations'],['4','4 standard deviations'],['6','6 standard deviations']]);
+    const cutoff=input('owgTemporalBaselineCutoff','datetime-local');
     const run=button('Check timings','secondary');run.id='owgTemporalRun';
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Flag times beyond',zeta),run);
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Flag times beyond',zeta),field('Baseline cutoff (UTC, optional)',cutoff),run);
     const statusLine=el('div',null,'muted');statusLine.id='owgTemporalStatus';statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
     const out=el('div');out.id='owgTemporalResults';
-    box.append(row,statusLine,out);
+    const review=el('div');review.id='owgTemporalCases';
+    box.append(row,el('p','Set a UTC cutoff to learn from earlier cases and check later cases. Cases spanning the cutoff are excluded.','muted'),
+      statusLine,out,review);
+    const generation=state.generation;
+    let revision=0,selection=0;
+    const reset=()=>{
+      ++revision;run.disabled=false;out.replaceChildren();review.replaceChildren();
+      statusLine.textContent='Settings changed. Check timings again.';
+    };
+    zeta.onchange=cutoff.oninput=reset;
+    function reviewCases(url,pair){
+      const report=revision,chosen=++selection;
+      const heading=el('h4',pair?'Timing deviations from '+pair.from+' to '+pair.to:'All cases with unusual timings');heading.tabIndex=-1;
+      const direction=select('owgTemporalDirection',[['all','Both directions'],['slower','Slower than usual'],['faster','Faster than usual']]);
+      const message=el('div');message.setAttribute('role','status');
+      const rows=el('div'),nav=el('div',null,'row');
+      const previous=button('Previous page','secondary'),next=button('Next page','secondary');
+      nav.append(previous,next);review.replaceChildren(heading,field('Direction',direction),message,rows,nav);heading.focus();
+      const cursors=[null];let page=0,more=null,turn=0;
+      async function load(index){
+        const ticket=++turn;
+        const current=()=>generation===state.generation&&report===revision&&chosen===selection&&ticket===turn;
+        previous.disabled=next.disabled=true;message.textContent='Loading cases…';rows.replaceChildren();
+        try{
+          const endpoint=new URL(url,window.location.origin);endpoint.pathname+='/cases';
+          const spec={direction:direction.value};
+          if(pair){spec.source=pair.from;spec.destination=pair.to;}
+          if(cursors[index]!==null)spec.after=cursors[index];
+          const result=await (await api(endpoint.pathname+endpoint.search,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
+          if(!current())return;
+          page=index;more=result.next_after;
+          const count=(value,label)=>value.toLocaleString()+' '+label+(value===1?'':'s');
+          message.textContent=count(result.deviating_cases,'matching case')+' with '+count(result.deviations,'deviation')+'. Showing '+result.cases.length+'.';
+          rows.replaceChildren(result.cases.length?table(['Case','Deviations','Strongest pair','Direction','Took','Usual','Evidence'],
+            result.cases.map(item=>{
+              const open=button('Open case','secondary');open.setAttribute('aria-label','Open case '+item.case_id);
+              open.onclick=()=>inspection.open(item.case_id);
+              return [item.case_id,item.deviations,item.strongest.from+' → '+item.strongest.to,item.direction,
+                duration(item.strongest.seconds),duration(item.strongest.mean_seconds),open];
+            })):el('div','No cases match these timings.','muted'));
+        }catch(error){if(current())message.textContent=error.message;}
+        finally{if(current()){previous.disabled=page===0;next.disabled=more===null;}}
+      }
+      previous.onclick=()=>load(page-1);next.onclick=()=>{cursors[page+1]=more;load(page+1);};
+      direction.onchange=()=>{cursors.length=1;page=0;more=null;load(0);};load(0);
+    }
     run.onclick=async()=>{
-      const generation=state.generation;run.disabled=true;statusLine.textContent='Checking…';out.replaceChildren();
+      const report=++revision;
+      const current=()=>generation===state.generation&&report===revision;
+      run.disabled=true;statusLine.textContent='Checking…';out.replaceChildren();review.replaceChildren();
       try{
-        const r=await getJSON(logPath('temporal-profile',{zeta:zeta.value}));
-        if(generation!==state.generation)return;
-        if(!r.profile_pairs){statusLine.textContent='No pair of activities occurs often enough, with varying times, to check.';return;}
-        statusLine.textContent=r.deviating_cases.toLocaleString()+' of '+r.cases.toLocaleString()+' cases ('+Math.round((r.deviating_case_share||0)*100)+'%) have at least one unusual timing across '+r.profile_pairs+' checked pairs.'+(r.cases_before_filter?' Filtered from '+Number(r.cases_before_filter).toLocaleString()+' cases.':'');
+        const query={zeta:zeta.value};
+        if(cutoff.value)query.baseline_cutoff=cutoff.value+'Z';
+        const url=logPath('temporal-profile',query),r=await getJSON(url);
+        if(!current())return;
+        const baseline=r.baseline;
+        if(baseline){
+          out.append(el('h4','Baseline and assessment coverage'),table(
+            ['Cutoff (UTC)','Baseline cases','Later cases','Cases spanning cutoff','Later cases with a checked pair','Later pair occurrences without a baseline'],
+            [[baseline.cutoff,baseline.baseline_cases,baseline.assessment_cases,baseline.crossing_cases,
+              baseline.assessment_cases_with_profile,baseline.assessment_pair_occurrences_without_profile]]
+          ));
+          const covered=baseline.assessment_cases_with_profile;
+          statusLine.textContent=covered?
+            r.deviating_cases.toLocaleString()+' of '+covered.toLocaleString()+' later cases with checked pairs have unusual timings.':
+            'No later cases have activity pairs with enough varied baseline timings to check.';
+        }else{
+          if(!r.profile_pairs){statusLine.textContent='No pair of activities occurs often enough, with varying times, to check.';return;}
+          statusLine.textContent=r.deviating_cases.toLocaleString()+' of '+r.cases.toLocaleString()+' cases ('+Math.round((r.deviating_case_share||0)*100)+'%) have at least one unusual timing across '+r.profile_pairs+' checked pairs.'+(r.cases_before_filter?' Filtered from '+Number(r.cases_before_filter).toLocaleString()+' cases.':'');
+        }
         const pairs=r.pairs.filter(p=>p.deviations).slice(0,15);
         if(pairs.length){out.appendChild(el('h4','Pairs most often outside their usual time'));
-          out.appendChild(table(['From','To','Usual time','Allowed range','Outside','Slower','Faster'],pairs.map(p=>[p.from,p.to,duration(p.mean_seconds),duration(p.allowed_seconds[0])+'–'+duration(p.allowed_seconds[1]),p.deviations+' of '+p.occurrences,String(p.slower),String(p.faster)])));}
+          out.appendChild(table(['From','To','Usual time','Allowed range',...(baseline?['Baseline occurrences']:[]),'Outside','Slower','Faster','Evidence'],pairs.map(p=>{
+            const inspect=button('Inspect cases','secondary');inspect.setAttribute('aria-label','Inspect timings from '+p.from+' to '+p.to);
+            inspect.onclick=()=>reviewCases(url,p);
+            return [p.from,p.to,duration(p.mean_seconds),duration(p.allowed_seconds[0])+'–'+duration(p.allowed_seconds[1]),
+              ...(baseline?[p.baseline_occurrences]:[]),p.deviations+' of '+p.occurrences,String(p.slower),String(p.faster),inspect];
+          })));}
         if(r.top_cases.length){out.appendChild(el('h4','Cases with most unusual timings'));
+          const all=button('Browse all deviating cases','secondary');all.onclick=()=>reviewCases(url);
+          out.appendChild(all);
           out.appendChild(table(['Case','Unusual pairs','Strongest','Took','Usual'],r.top_cases.map(c=>[c.case_id,String(c.deviations),c.strongest.from+' → '+c.strongest.to+' ('+c.strongest.standard_deviations+' sd)',duration(c.strongest.seconds),duration(c.strongest.mean_seconds)])));}
         out.appendChild(el('div',r.caveat,'muted'));
-      }catch(error){statusLine.textContent=error.message;}
-      finally{run.disabled=false;}};
+      }catch(error){if(current())statusLine.textContent=error.message;}
+      finally{if(current())run.disabled=false;}};
     return box;
   }
 
-  function dottedSection(){
+  function dottedSection(inspection){
     const box=section('Events over time');box.id='owgDots';
     box.appendChild(el('div','A dotted chart: each row is a case and each dot an event at its recorded time, coloured by activity. Use calendar time to see waves, batches and backlogs, or time since each case started to compare how cases unfold.','muted'));
     const time=select('owgDotsTime',[['absolute','Calendar time'],['relative','Time since case start']]);
@@ -5942,12 +10981,21 @@
     const out=el('div');out.id='owgDotsResults';out.style.position='relative';
     box.append(row,statusLine,out);
     const stamp=(r,seconds)=>r.time_origin?new Date(Date.parse(r.time_origin)+seconds*1000).toISOString().slice(0,16).replace('T',' '):duration(seconds);
+    const generation=state.generation;
+    let revision=0,watcher=null;
+    function reset(){
+      ++revision;watcher?.disconnect();watcher=null;
+      run.disabled=false;out.replaceChildren();
+    }
+    time.onchange=order.onchange=()=>{reset();statusLine.textContent='Chart settings changed.';};
     run.onclick=async()=>{
-      const generation=state.generation;
+      reset();
+      const ticket=revision;
+      const current=()=>ticket===revision&&generation===state.generation&&box.isConnected;
       try{
-        run.disabled=true;statusLine.textContent='Drawing…';out.replaceChildren();
+        run.disabled=true;statusLine.textContent='Drawing…';
         const r=await getJSON(logPath('dotted-chart',{time:time.value,order:order.value,max_cases:'300'}));
-        if(generation!==state.generation)return;
+        if(!current())return;
         const c=r.coverage;
         statusLine.textContent=Number(c.cases_shown).toLocaleString()+' of '+Number(c.cases).toLocaleString()+' cases'+(c.cases_sampled?' (evenly sampled)':'')+' with '+Number(c.points_shown).toLocaleString()+' events'+(c.points_thinned?' (thinned within long cases)':'')+'.';
         const legend=el('ul');legend.id='owgDotsLegend';legend.style.cssText='list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0';
@@ -5969,7 +11017,7 @@
           const ratio=window.devicePixelRatio||1;canvas.width=layout.width*ratio;canvas.height=layout.height*ratio;
           canvas.style.cssText='width:'+layout.width+'px;height:'+layout.height+'px;display:block';
           canvas.setAttribute('role','img');
-          canvas.setAttribute('aria-label','Dotted chart of '+r.cases.length+' cases over '+(r.time_origin?'calendar time':'time since case start')+'. The table below lists the same cases.');
+          canvas.setAttribute('aria-label','Dotted chart of '+r.cases.length+' cases over '+(r.time_origin?'calendar time':'time since case start')+'. Open a dot or use the case table below to review its events.');
           const ctx=canvas.getContext('2d');ctx.scale(ratio,ratio);
           const ink=getComputedStyle(box).color||'#52514e';
           ctx.strokeStyle='rgba(128,128,128,0.35)';ctx.fillStyle=ink;ctx.font='11px system-ui,sans-serif';
@@ -5978,11 +11026,19 @@
           const radius=Math.max(1.5,Math.min(4,rowHeight/2));
           layout.points.forEach(p=>{ctx.beginPath();ctx.arc(p.x,p.y,radius,0,Math.PI*2);ctx.fillStyle=DOT_COLOURS[p.slot];ctx.fill();});
           canvas.__owgPoints=layout.points;
-          canvas.addEventListener('mousemove',event=>{
+          const nearest=event=>{
             const rect=canvas.getBoundingClientRect();
             const mx=event.clientX-rect.left,my=event.clientY-rect.top;
             let best=null,dist=64;
             for(const p of layout.points){const d=(p.x-mx)**2+(p.y-my)**2;if(d<dist){dist=d;best=p;}}
+            return best;
+          };
+          canvas.addEventListener('click',event=>{
+            const point=nearest(event);
+            if(point&&current())inspection.open(r.cases[point.row].case_id);
+          });
+          canvas.addEventListener('mousemove',event=>{
+            const best=nearest(event);canvas.style.cursor=best?'pointer':'default';
             if(!best){tip.style.display='none';return;}
             tip.textContent='Case '+r.cases[best.row].case_id+' · '+names[best.slot]+' · '+stamp(r,best.t);
             tip.style.left=Math.max(0,Math.min(layout.width-200,best.x+12))+'px';tip.style.top=(best.y+8)+'px';tip.style.display='block';
@@ -5991,12 +11047,20 @@
           plotHost.replaceChildren(canvas,tip);
         };
         const details=el('details');details.appendChild(el('summary','Table view of these cases'));
-        details.appendChild(table(['Case','Started','Duration','Events'],r.cases.slice(0,300).map(k=>[k.case_id,k.start.slice(0,16).replace('T',' '),duration(k.duration_seconds),Number(k.events).toLocaleString()])));
+        details.appendChild(table(['Case','Started (UTC)','Duration','Events'],r.cases.map(k=>{
+          const open=button(k.case_id,'secondary');open.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%';
+          open.setAttribute('aria-label','Open case '+k.case_id);
+          open.onclick=()=>{if(current())inspection.open(k.case_id);};
+          return [open,k.start.slice(0,16).replace('T',' '),duration(k.duration_seconds),Number(k.events).toLocaleString()];
+        })));
         out.append(legend,plotHost,details,el('div',r.interpretation,'muted'));
         draw();
-        if(window.ResizeObserver){const watcher=new ResizeObserver(()=>{if(!plotHost.isConnected){watcher.disconnect();return;}draw();});watcher.observe(plotHost);}
-      }catch(error){if(generation===state.generation)statusLine.textContent=error.message;}
-      finally{run.disabled=false;}
+        if(window.ResizeObserver){
+          const observer=new ResizeObserver(()=>{if(!current()){observer.disconnect();return;}draw();});
+          watcher=observer;observer.observe(plotHost);
+        }
+      }catch(error){if(current())statusLine.textContent=error.message;}
+      finally{if(current())run.disabled=false;}
     };
     return box;
   }
@@ -6021,9 +11085,10 @@
     }
     windowKind.onchange=()=>{show(casesField,windowKind.value==='cases');reset();};
     perWindow.oninput=reset;
-    function reviewWindow(url,index,label,path){
+    function reviewWindow(url,index,reportedWindow,path){
       const report=revision,chosen=++selection;
       const current=()=>generation===state.generation&&report===revision&&chosen===selection;
+      const label=reportedWindow.window;
       const title=el('h4',label+(path?' · '+path.path:''));title.tabIndex=-1;
       const message=el('div');message.setAttribute('role','status');
       const rows=el('div'),nav=el('div',null,'row');
@@ -6031,16 +11096,17 @@
       nav.append(prev,next);review.replaceChildren(title,message,rows,nav);title.focus();
       const cursors=[null];let page=0,more=null;
       async function load(at){
-        prev.disabled=next.disabled=true;message.textContent='Loading the current sample…';
+        prev.disabled=next.disabled=true;rows.replaceChildren();message.textContent='Loading sampled cases…';
+        let loaded=false;
         try{
           const endpoint=new URL(url,window.location.origin);endpoint.pathname+='/cases';
-          const spec={window_index:index,expected_window:label};
+          const spec={window_index:index,expected_window:label,expected_sample_sha256:reportedWindow.sample_sha256};
           if(path){spec.source=path.from;spec.destination=path.to;}
           if(cursors[at]!==null)spec.after=cursors[at];
           const result=await (await api(endpoint.pathname+endpoint.search,{method:'POST',
             headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
           if(!current())return;
-          page=at;more=result.next_after;
+          page=at;more=result.next_after;loaded=true;
           const n=value=>Number(value).toLocaleString();
           message.textContent=n(result.matching_cases)+' matches in '+n(result.sampled_cases)+' sampled cases ('+n(result.window_cases)+' cases in the window). Showing '+result.cases.length+'.';
           rows.replaceChildren(result.cases.length?table(['Case','Observed duration','Evidence'],result.cases.map(item=>{
@@ -6049,7 +11115,7 @@
             return [item.case_id,duration(item.duration_seconds),open];
           })):el('div','No sampled cases match.','muted'));
         }catch(error){if(current())message.textContent=error.message;}
-        finally{if(current()){prev.disabled=page===0;next.disabled=more===null;}}
+        finally{if(current()){prev.disabled=!loaded||page===0;next.disabled=!loaded||more===null;}}
       }
       prev.onclick=()=>load(page-1);next.onclick=()=>{cursors[page+1]=more;load(page+1);};
       load(0);
@@ -6063,18 +11129,50 @@
         if(windowKind.value==='cases'){const n=Math.round(Number(perWindow.value));if(!(n>=20))throw new Error('Use at least 20 cases per window.');params.window_cases=String(n);params.min_cases=String(Math.max(10,Math.min(30,n)));}
         const url=logPath('drift',params),r=await getJSON(url);
         if(!current())return;
-        statusLine.textContent=r.change_points.length+' change point'+(r.change_points.length===1?'':'s')+' among '+r.boundaries_tested+' window boundaries tested'+(r.boundaries_skipped_small_windows?' ('+r.boundaries_skipped_small_windows+' skipped because a window had fewer than '+r.settings.min_cases+' cases)':'')+'.';
-        const byAfter=Object.fromEntries(r.boundaries.map(b=>[b.after,b]));
+        const omitted=r.boundaries_not_tested||[];
+        statusLine.textContent=r.change_points.length+' change point'+(r.change_points.length===1?'':'s')+' among '+r.boundaries_tested+' window boundaries tested'+(omitted.length?' ('+omitted.length+' skipped)':'')+'.';
+        const byAfter=new Map(r.boundaries.map(b=>[b.after,b]));
+        const skipped=new Map(omitted.map(b=>[b.after,b]));
+        const reason=b=>({no_directly_follows_paths:'No sampled cases with a directly-follows path',insufficient_path_support:'Too few sampled cases with paths'})[b.reason]||'Too few sampled cases';
+        const insufficient=b=>b.insufficient_side||b.missing_paths_side||b.insufficient_path_support_side||'';
+        const sideLabel={both:'both windows',before:'previous window',after:'this window'};
         const p=v=>v<0.0001?'< 0.0001':v.toFixed(4);
         const windows=new Map(r.windows.map((w,index)=>[w.window,index]));
         const inspect=(label,path)=>{
           const open=button('Inspect sampled cases','secondary');
           open.setAttribute('aria-label','Inspect sampled cases in '+label+(path?' with '+path.path:''));
-          open.onclick=()=>reviewWindow(url,windows.get(label),label,path);
+          const index=windows.get(label);
+          open.onclick=()=>reviewWindow(url,index,r.windows[index],path);
           return open;
         };
-        out.appendChild(table(['Window','Cases','Sampled cases','Median case time','Change from previous window','Evidence'],r.windows.map(w=>{const b=byAfter[w.window];
-          return [w.window,Number(w.cases).toLocaleString(),Number(w.sampled_cases).toLocaleString(),duration(w.median_case_duration_seconds),b?(b.change_point?'Change point · ':'')+'distance '+b.distance.toFixed(3)+', p '+p(b.p_value):'—',inspect(w.window)];})));
+        const exports=exportButtons('owgConceptDriftExport',()=>r,()=>[
+          ['Log ID','Case notion','Previous window','Window','Cases','Sampled cases','Sampled cases with paths','Median case duration (seconds)','Boundary status','Reason skipped','Insufficient side','Distance','p value','Sample digest'],
+          ...r.windows.map((w,i)=>{
+            const b=byAfter.get(w.window),skip=skipped.get(w.window);
+            return [r.log.log_id,r.case_notion,r.windows[i-1]?.window??'',w.window,w.cases,w.sampled_cases,w.sampled_cases_with_paths,
+              w.median_case_duration_seconds,b?(b.change_point?'Change point':'Tested'):skip?'Skipped':'',skip?reason(skip):'',skip?insufficient(skip):'',b?.distance,b?.p_value,w.sample_sha256];
+          })]);
+        exports.enable(true);
+        out.append(exports.node,el('p',r.log.name+' · '+r.case_notion+'. Boundaries require at least '+r.settings.min_cases+' sampled cases with paths on each side.','muted'),
+          table(['Window','Cases','Sampled cases','Sampled cases with paths','Median case time','Change from previous window','Evidence'],r.windows.map(w=>{
+            const b=byAfter.get(w.window),skip=skipped.get(w.window);
+            const side=skip?sideLabel[insufficient(skip)]:'';
+            const boundary=b?(b.change_point?'Change point · ':'')+'distance '+b.distance.toFixed(3)+', p '+p(b.p_value):skip?'Skipped · '+reason(skip)+(side?' ('+side+')':''):'—';
+            return [w.window,Number(w.cases).toLocaleString(),Number(w.sampled_cases).toLocaleString(),Number(w.sampled_cases_with_paths).toLocaleString(),duration(w.median_case_duration_seconds),boundary,inspect(w.window)];
+          })));
+        if(windowKind.value!=='cases'){
+          const note=el('div');note.id='owgConceptDriftMarkers';out.appendChild(note);
+          getJSON('/v1/event-logs/'+encodeURIComponent(state.logId)+'/change-markers').then(m=>{
+            if(!current()||!m.markers.length)return;
+            const starts=r.windows.map(w=>w.window);
+            const windowOf=day=>{let found=null;starts.forEach(s=>{if(s<=day)found=s;});return found;};
+            const points=new Set(r.change_points.map(c=>c.after));
+            note.append(el('h4','Your recorded changes'),table(['Change','Date','Window','At a change point'],m.markers.map(x=>{
+              const day=x.marked_at.slice(0,10),w=x.within_log?windowOf(day):null;
+              return [x.label,day,w||'Outside the analysed windows',w&&(points.has(w)||points.has(starts[starts.indexOf(w)+1]))?'Yes':'No'];
+            })),el('div','A change you recorded near a change point may help explain it; it does not prove the cause.','muted'));
+          }).catch(()=>{});
+        }
         r.change_points.forEach(c=>{
           out.appendChild(el('h4','Paths that moved most: '+c.before+' → '+c.after));
           out.appendChild(table(['Path','Sampled share before','Sampled share after','Before cases','After cases'],c.paths_that_moved.map(m=>[
@@ -6112,7 +11210,9 @@
       try{
         const r=await getJSON(logPath('quality/timestamp-ties'));
         if(generation!==state.generation||!tieOut.isConnected)return;
-        tieOut.replaceChildren(el('p',Number(r.tied_case_event_occurrences).toLocaleString()+' of '+Number(r.case_event_occurrences).toLocaleString()+' case-event occurrences share a timestamp in '+Number(r.cases_with_ties).toLocaleString()+' of '+Number(r.cases).toLocaleString()+' cases. '+Number(r.groups_with_different_activities).toLocaleString()+' timestamp groups contain different activity labels.','muted'),
+        const tieDownload=button('Download timestamp ordering JSON','secondary');tieDownload.id='owgQualityTiesJson';
+        tieDownload.onclick=()=>download('event-log-timestamp-ordering.json',JSON.stringify(r,null,2),'application/json');
+        tieOut.replaceChildren(tieDownload,el('p','The download contains this analysis snapshot, including activity names and any active case filter.','muted'),el('p',Number(r.tied_case_event_occurrences).toLocaleString()+' of '+Number(r.case_event_occurrences).toLocaleString()+' case-event occurrences share a timestamp in '+Number(r.cases_with_ties).toLocaleString()+' of '+Number(r.cases).toLocaleString()+' cases. '+Number(r.groups_with_different_activities).toLocaleString()+' timestamp groups contain different activity labels.','muted'),
           el('p',r.interpretation,'muted'),
           ...(r.activities_truncated?[el('p','Showing the 100 activities with the most tied occurrences; other activities are omitted.','muted')]:[]),
           table(['Activity','Occurrences','Tied occurrences','Cases with ties'],r.activities.map(a=>[a.activity,Number(a.occurrences).toLocaleString(),Number(a.tied_occurrences).toLocaleString(),Number(a.cases_with_ties).toLocaleString()])));
@@ -6158,6 +11258,8 @@
       const integrityLabel=integrity.status==='verified'?'Verified: current saved content matches the recorded import digest.':
         integrity.status==='mismatch'?'Mismatch: saved content differs from the recorded import digest. Investigate before relying on this log.':
         'Not verifiable: the available reports cannot establish current saved-content integrity.';
+      const qualityDownload=button('Download quality overview JSON','secondary');qualityDownload.id='owgQualityOverviewJson';
+      qualityDownload.onclick=()=>download('event-log-quality-overview.json',JSON.stringify(r,null,2),'application/json');
       const integrityStatus=el('p',integrityLabel,'muted');integrityStatus.id='owgQualityIntegrity';
       integrityStatus.setAttribute('role','status');
       integrityStatus.dataset.status=['verified','mismatch'].includes(integrity.status)?integrity.status:'not_verifiable';
@@ -6166,6 +11268,7 @@
       out.replaceChildren(
         ...(r.log.source_identity?[el('p','Source-ID deduplication compares declared namespace and supplied event ID. The content-duplicate diagnostic below compares payloads; distinct source IDs with identical payloads remain separate events. Neither establishes verified provider identity or complete history.')]:[]),
         el('div','Showing '+Number(r.window.batch_count).toLocaleString()+' of '+Number(r.window.total_batches).toLocaleString()+' batches. Use Compare batches below to browse older history.','muted'),
+        qualityDownload,el('p','The download contains this overview snapshot, including its batch window, mapping and attribute names; it does not include rejected rows.','muted'),
         integrityStatus,
         table(['Batch','Format','Accepted','Rejected','Duplicates skipped','Transform','Content v1','Content v2'],reports),
         ...(r.batches_without_report.length?[el('div','No report was stored on this page for '+r.batches_without_report.map(b=>b?'append '+b:'the import').join(', ')+' (imported before reports existed, or the report could not be written).','muted')]:[]),
@@ -6356,7 +11459,7 @@
       wrap.append(el('h4','Rejected rows kept for review'),
         el('div',Number(r.rows_kept).toLocaleString()+' rows kept ('+reasonText(r.reasons)+'). '+r.note,'muted'),
         batchesStatus,batchesHost,batchesFirst,batchesNext,pageHost,firstPage,nextPage,
-        el('div','Batch and row range apply to release and discard. Leave them blank to include all kept rows. For release, leave the assumed offset blank if the format includes %z.','muted'),row,message,
+        el('div','Batch and row range apply to release and discard. Leave them blank to include all kept rows. For release, leave the assumed offset blank if the format includes %z or is unix-seconds or unix-milliseconds.','muted'),row,message,
         decisionStatus,decisionHost,decisionFirst,decisionNext);
       for(const control of [offset,timeFormat,batch,rowStart,rowEnd])control.addEventListener('input',()=>{
         previewGeneration++;reviewed=null;release.disabled=true;
@@ -6480,15 +11583,10 @@
     otherType.onchange=active.onchange=invalidate;
     for(const date of [baseFrom,baseBefore,otherFrom,otherBefore])date.oninput=invalidate;
     save.onclick=()=>{if(result&&enabled())download('event-log-comparison.json',JSON.stringify(result,null,2),'application/json');};
-    const datesIn=(start,end,cohort={})=>{
-      const picked={...cohort};
-      if(start.value)picked.started_from=start.value+'T00:00:00Z';
-      if(end.value)picked.started_before=end.value+'T00:00:00Z';
-      if(picked.started_from&&picked.started_before&&Date.parse(picked.started_from)>=Date.parse(picked.started_before)){
-        throw new Error('A start date must be earlier than its end date.');
-      }
-      return picked;
-    };
+    const datesIn=(start,end,cohort={})=>intersectStartPeriod(cohort,{
+      started_from:start.value?start.value+'T00:00:00Z':undefined,
+      started_before:end.value?end.value+'T00:00:00Z':undefined
+    });
     const shareCell=r=>r.share_difference===null?'—':(r.share_difference>0?'+':'')+(r.share_difference*100).toFixed(1)+' pts'+(r.interval_excludes_zero?' *':'');
     const signed=(v,f)=>v===null||v===undefined?'—':(v>0?'+':v<0?'−':'')+f(Math.abs(v));
     function reviewCases(side,scope,selector,label,reportCurrent){
@@ -6532,13 +11630,17 @@
         const detail=el('div'),title=el('h4','Case '+caseId);title.tabIndex=-1;
         const progress=el('div',null,'muted');progress.setAttribute('role','status');
         const rows=el('div'),more=button('More case events','secondary');
-        detail.append(title,progress,rows,more);events.replaceChildren(detail);title.focus();
+        const exportActions=el('div');
+        detail.append(title,progress,rows,more,exportActions);events.replaceChildren(detail);title.focus();
         let offset=0;
         async function loadEvents(){
           more.disabled=true;progress.textContent='Loading events…';
           try{
             const found=await post('case-events/query',{case_id:caseId,offset,limit:100});
             if(!current()||!detail.isConnected)return;
+            if(!exportActions.childElementCount){
+              exportActions.appendChild(caseEventDownload(side.log_id,found.case_notion,caseId,scope.cohort,()=>current()&&detail.isConnected));
+            }
             progress.textContent='Showing '+(offset+found.events.length)+' of '+found.total_events+' events. '+
               found.timestamp_ties+' equal-timestamp events. '+found.ordering;
             rows.appendChild(table(['Activity','Timestamp (UTC)','Resource label','Event ID'],
@@ -6603,8 +11705,30 @@
           return side.name+' uses '+side.case_notion+(start||end?' cases starting'+
             (start?' on or after '+start.slice(0,10):'')+(start&&end?' and':'')+(end?' before '+end.slice(0,10):'')+' UTC':' cases')+'.';
         };
+        const exports=el('div',null,'row');
+        const exportStatus=el('div',null,'muted');exportStatus.setAttribute('role','status');
+        for(const [role,title] of [['baseline','Baseline'],['comparison','Comparison']]){
+          const control=button('Download '+title.toLowerCase()+' events (CSV)','secondary');
+          const side=r[role];
+          control.onclick=async()=>{
+            if(!current())return;
+            control.disabled=true;exportStatus.textContent='Preparing '+title.toLowerCase()+' events…';
+            try{
+              const scope={case_type:side.case_notion,cohort:spec[role].cohort,include_unfiltered:true};
+              const path='/v1/event-logs/'+encodeURIComponent(side.log_id)+'/export/matching-cases?format=csv';
+              const response=await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(scope)});
+              const blob=await response.blob();
+              if(!current())return;
+              downloadBlob(blob,side.log_id+'-'+role+'-events.csv');
+              exportStatus.textContent=title+' events downloaded.';
+            }catch(error){if(current())exportStatus.textContent=error.message;}
+            finally{if(current())control.disabled=false;}
+          };
+          exports.appendChild(control);
+        }
         const headers=label=>[label,'Baseline · '+r.baseline.name,'Comparison · '+r.comparison.name,'Difference'];
         out.replaceChildren(el('p','Baseline '+selection(r.baseline)+' Comparison '+selection(r.comparison),'muted'),kpiTable,
+          exports,exportStatus,
           el('div','A random case in '+r.comparison.name+' takes longer than a random case in '+r.baseline.name+' '+pct(longer)+' of the time (50% means no shift).','muted'),
           ...[only('Only in '+r.baseline.name,r.activities.only_baseline),only('Only in '+r.comparison.name,r.activities.only_comparison)].filter(Boolean),
           el('h4','Activities: share of cases'),table(headers('Activity'),actRows),
@@ -6653,7 +11777,7 @@
     return box;
   }
 
-  function organizationSection(){
+  function organizationSection(inspection){
     const box=section('Who hands work to whom');box.id='owgEventLogOrganization';
     box.appendChild(el('div','Handovers and shared cases between the resources in this log. Resources are shown as Resource 01, 02… unless you choose to show names. No speed, waiting time or performance score is calculated for anyone.','muted'));
     const namesLabel=el('label');namesLabel.style.cssText='display:flex;gap:6px;align-items:center';
@@ -6661,16 +11785,65 @@
     const run=button('Show handovers','secondary');run.id='owgEventLogOrgRun';
     const rolesRun=button('Discover roles','secondary');rolesRun.id='owgEventLogRolesRun';
     const threshold=input('owgEventLogRolesThreshold','number');threshold.value='0.65';threshold.min='0.01';threshold.max='0.99';threshold.step='0.01';
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(namesLabel,run,field('Role similarity threshold',threshold),rolesRun);
+    const network=button('Download network (GraphML)','secondary');network.id='owgEventLogOrgGraphml';
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(namesLabel,run,field('Role similarity threshold',threshold),rolesRun,network);
     const out=el('div');out.id='owgEventLogOrgResults';out.setAttribute('role','status');
-    box.append(row,out);
+    const evidence=el('div');evidence.id='owgEventLogOrgCaseReview';
+    box.append(row,out,evidence);
     let request=0;
-    names.addEventListener('change',()=>{request++;out.replaceChildren();});
-    threshold.addEventListener('input',()=>{request++;out.replaceChildren();});
+    const clear=()=>{request++;out.replaceChildren();evidence.replaceChildren();};
+    names.addEventListener('change',clear);threshold.addEventListener('input',clear);
+    // The same network for Gephi, yEd or Cytoscape; pseudonymous unless names are shown.
+    network.onclick=async()=>{
+      try{
+        network.disabled=true;
+        const response=await api(logPath('organization.graphml',{names:names.checked?'shown':'pseudonymous'}));
+        download(state.logId+'-resources.graphml',await response.text(),'application/graphml+xml');
+        out.replaceChildren(el('div','Downloaded the resource network ('+(response.headers.get('X-OWG-Network')||'').replace(/; /g,', ')+'). It opens in Gephi, yEd and Cytoscape. '+(names.checked?'It contains resource names from the log.':'Resources are pseudonymous in the file.'),'muted'));
+      }catch(error){out.textContent=error.message;}
+      finally{network.disabled=false;}
+    };
+    function reviewCases(kind,pair,report,current){
+      const panel=el('div');
+      const titles={handover:'Handover',return:'Return handover',shared:'Shared cases'};
+      const heading=el('h4',titles[kind]+' · '+pair.join(kind==='shared'?' + ':' → '));heading.tabIndex=-1;
+      const message=el('div',null,'muted');message.setAttribute('role','status');
+      const rows=el('div'),nav=el('div',null,'row');
+      const first=button('First case page','secondary'),next=button('Next case page','secondary');
+      nav.append(first,next);panel.append(heading,message,rows,nav);
+      evidence.replaceChildren(panel);heading.focus();
+      const valid=()=>current()&&names.checked&&panel.isConnected;
+      let cursor=null;
+      async function load(after){
+        first.disabled=next.disabled=true;rows.replaceChildren();message.textContent='Loading cases…';
+        try{
+          const endpoint='/v1/event-logs/'+encodeURIComponent(state.logId)+'/organization/cases?case_type='+encodeURIComponent(report.case_notion);
+          const found=await (await api(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({names:'shown',kind,resources:pair,cohort:report.cohort,after,limit:30})})).json();
+          if(!valid())return;
+          cursor=found.next_after;
+          message.textContent=found.selected_cases.toLocaleString()+' matching cases. Showing '+found.cases.length+' on this page.';
+          if(found.cases.length){
+            rows.appendChild(table(['Case',...(kind==='shared'?[]:['Matches in case'])],found.cases.map(item=>{
+              const open=button(item.case_id,'secondary');open.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%';
+              open.setAttribute('aria-label','Open case '+item.case_id);
+              open.onclick=()=>{if(valid())inspection.open(item.case_id);};
+              return [open,...(kind==='shared'?[]:[item.matches])];
+            })));
+          }
+          first.disabled=after===null;next.disabled=cursor===null;
+        }catch(error){
+          if(!valid())return;
+          message.textContent=error.message;
+          const retry=button('Retry loading cases','secondary');retry.onclick=()=>load(after);rows.appendChild(retry);
+        }
+      }
+      first.onclick=()=>load(null);next.onclick=()=>load(cursor);load(null);
+    }
     rolesRun.onclick=async()=>{
       const generation=state.generation,ticket=++request;
       try{
-        rolesRun.disabled=true;out.replaceChildren(el('div','Grouping resources by the activities they perform…','muted'));
+        rolesRun.disabled=true;evidence.replaceChildren();out.replaceChildren(el('div','Grouping resources by the activities they perform…','muted'));
         const cutoff=Number(threshold.value);
         if(!(cutoff>0&&cutoff<1))throw new Error('Choose a role similarity threshold above 0 and below 1.');
         const r=await getJSON(logPath('roles',{names:names.checked?'shown':'pseudonymous',threshold:cutoff}));
@@ -6695,17 +11868,26 @@
     };
     run.onclick=async()=>{
       const generation=state.generation,ticket=++request;
+      const current=()=>generation===state.generation&&ticket===request&&box.isConnected;
       try{
-        out.replaceChildren(el('div','Reading resources…','muted'));
+        evidence.replaceChildren();out.replaceChildren(el('div','Reading resources…','muted'));
         const r=await getJSON(logPath('organization',{names:names.checked?'shown':'pseudonymous'}));
-        if(generation!==state.generation||ticket!==request)return;
+        if(!current())return;
         if(!r.resources.length){out.replaceChildren(el('div','This log has no resource column values to analyse.','muted'));return;}
-        const m=r.activity_resource_matrix;
+        const m=r.activity_resource_matrix,named=new Set(r.resources.map(item=>item.resource));
+        const count=(kind,pair,n)=>{
+          if(r.names!=='shown'||!pair.every(label=>named.has(label)))return n.toLocaleString();
+          const open=button(n.toLocaleString(),'secondary');
+          open.setAttribute('aria-label','Review '+kind+' cases for '+pair.join(kind==='shared'?' + ':' → '));
+          open.setAttribute('aria-controls',evidence.id);
+          open.onclick=()=>reviewCases(kind,pair,r,current);
+          return open;
+        };
         out.replaceChildren(
           el('div',Number(r.coverage.events_with_resource).toLocaleString()+' of '+Number(r.coverage.events).toLocaleString()+' events name a resource; '+Number(r.cases_with_handover).toLocaleString()+' cases contain a handover.'+(r.resources_truncated?' Less active resources are grouped as “Other resources”.':''),'muted'),
-          table(['From','To','Handovers','Cases'],r.handover_of_work.slice(0,25).map(h=>[h.from,h.to,Number(h.handovers).toLocaleString(),Number(h.cases).toLocaleString()])),
-          ...(r.subcontracting&&r.subcontracting.length?[el('h4','Subcontracting: work passed to another resource and straight back'),table(['From','To and back','Times','Cases'],r.subcontracting.slice(0,25).map(s=>[s.from,s.to,Number(s.times).toLocaleString(),Number(s.cases).toLocaleString()]))]:[]),
-          table(['Resources','Shared cases'],r.working_together.slice(0,25).map(w=>[w.resources.join(' + '),Number(w.shared_cases).toLocaleString()])),
+          table(['From','To','Handovers','Cases'],r.handover_of_work.slice(0,25).map(h=>[h.from,h.to,Number(h.handovers).toLocaleString(),count('handover',[h.from,h.to],h.cases)])),
+          ...(r.subcontracting&&r.subcontracting.length?[el('h4','Subcontracting: work passed to another resource and straight back'),table(['From','To and back','Times','Cases'],r.subcontracting.slice(0,25).map(s=>[s.from,s.to,Number(s.times).toLocaleString(),count('return',[s.from,s.to],s.cases)]))]:[]),
+          table(['Resources','Shared cases'],r.working_together.slice(0,25).map(w=>[w.resources.join(' + '),count('shared',w.resources,w.shared_cases)])),
           table(['Activity',...m.resources.slice(0,10)],m.activities.slice(0,15).map((a,i)=>[a,...m.events[i].slice(0,10).map(n=>n?Number(n).toLocaleString():'')])),
           el('div',r.interpretation+(r.working_together_excluded_cases?' '+r.working_together_excluded_cases+' cases with very many resources are left out of shared-case pairs.':''),'muted'));
       }catch(error){if(generation===state.generation&&ticket===request)out.textContent=error.message;}
@@ -6728,6 +11910,8 @@
     }
     const measures=[values.measure1,values.measure2].filter(Boolean).map(m=>{const i=m.indexOf(':');return i<0?{fn:m}:{fn:m.slice(0,i),of:m.slice(i+1)};});
     const spec={level:values.level,dimensions:dims,measures,limit:Number(values.limit)||100};
+    if(values.caseType)spec.case_type=values.caseType;
+    if(values.cohort&&Object.keys(values.cohort).length)spec.cohort=values.cohort;
     if(values.level==='cases'&&values.metrics&&values.metrics.length)spec.metrics=values.metrics;
     if(values.level==='cases'){
       const where={};const h=Number(values.hours);
@@ -6749,13 +11933,15 @@
       if(out&&typeof out==='object'&&!out.from_activity&&!out.to_activity&&out.stage_occurrence==='first')delete out.stage_occurrence;
       return out;};
     spec={...spec,where:unset(spec.where),metrics:Array.isArray(spec.metrics)?spec.metrics.map(unsetMetric):spec.metrics};
-    const allowed=new Set(['level','dimensions','measures','limit','metrics','where','case_type']);
+    const allowed=new Set(['level','dimensions','measures','limit','metrics','where','case_type','cohort']);
     // A stored spec echoes server defaults; only a non-default value is an unsupported option.
-    const defaults={cohort:'{}',activity_in:'[]',order:'"first_measure_desc"',time_zone:'null',time_of_week:'null'};
+    const defaults={activity_in:'[]',order:'"first_measure_desc"',time_zone:'null',time_of_week:'null'};
     if(Object.keys(spec).some(k=>!allowed.has(k)&&!(Object.hasOwn(defaults,k)&&JSON.stringify(spec[k]??null)===defaults[k])))
       throw new Error('This saved analysis uses options not supported by the builder; use Run instead.');
     if(!['cases','events'].includes(spec.level)||spec.limit!==100)throw new Error('This saved analysis cannot be edited in this builder; use Run instead.');
     if((spec.case_type||'')!==selectedCaseType)throw new Error('Select the saved analysis case notion before loading it.');
+    const cohort=spec.cohort??{};
+    if(typeof cohort!=='object'||Array.isArray(cohort))throw new Error('Saved analysis has an invalid case filter.');
     if(!Array.isArray(spec.dimensions)||spec.dimensions.length>2)throw new Error('Saved analysis dimensions cannot be edited here.');
     const dimOptions=new Set(ANALYSIS_DIMENSIONS[spec.level].map(x=>x[0]));
     const dims=spec.dimensions.map(d=>{
@@ -6812,7 +11998,7 @@
     const standard=new Set(ANALYSIS_MEASURES[spec.level].map(x=>x[0]));
     const measures=spec.measures.map(m=>{
       if(!m||typeof m!=='object'||typeof m.fn!=='string')throw new Error('Saved analysis has an invalid measure.');
-      const value=m.of===undefined?m.fn:m.fn+':'+m.of;
+      const value=m.of==null?m.fn:m.fn+':'+m.of;
       if(!standard.has(value)&&!(spec.level==='cases'&&['median','avg','sum','max'].includes(m.fn)&&
           typeof m.of==='string'&&m.of.startsWith('metric:')&&prior.has(m.of.slice(7))))
         throw new Error('Saved analysis uses a measure not available in the builder.');
@@ -6821,7 +12007,7 @@
     return {level:spec.level,dim1:dims[0]?.kind||'',attr1:dims[0]?.attribute||'',
       dim2:dims[1]?.kind||'',attr2:dims[1]?.attribute||'',measure1:measures[0],
       measure2:measures[1]||'',hours,endsWith:where.ends_with||'',
-      metrics:metrics.map(m=>JSON.parse(JSON.stringify(m)))};
+      metrics:metrics.map(m=>JSON.parse(JSON.stringify(m))),cohort:JSON.parse(JSON.stringify(cohort))};
   }
 
   // One typed case metric from form values; throws a readable error.
@@ -7037,11 +12223,21 @@
     return m.name+': '+(m.kind==='event_attribute_sum'?'sum of event attribute ':'case attribute ')+m.attribute+' ('+m.unit+')';
   }
 
-  function analysisSection(activityNames){
+  function analysisSection(activityNames,inspection){
     const metrics=[];let editingMetric=null;
     const box=section('Build an analysis');box.id='owgEventLogAnalysis';
     box.appendChild(el('div','Group cases or events by up to two dimensions and choose what to measure. The choices are fixed, so no query text is ever run directly.','muted'));
     const level=select('owgAnalysisLevel',[['cases','Cases'],['events','Events']]);
+    const activeCohort=filterOn()?globalCohort():null;
+    let loadedCohort=null;
+    const caseScope=select('owgAnalysisScope',[]),scopeField=field('Cases to analyse',caseScope);
+    function setScopeOptions(cohort){
+      loadedCohort=Object.keys(cohort).some(key=>key!=='label')?cohort:null;
+      const options=[['all','All cases'],...(activeCohort?[['active','Current case filter']]:[]),
+        ...(loadedCohort?[['saved','Saved case filter']]:[])];
+      setOptions(caseScope,options);caseScope.value=loadedCohort?'saved':'all';show(scopeField,options.length>1);
+    }
+    setScopeOptions({});
     const dim1=select('owgAnalysisDim1',[]),dim2=select('owgAnalysisDim2',[]);
     const attr1=input('owgAnalysisAttr1','text','attribute name'),attr2=input('owgAnalysisAttr2','text','attribute name');
     const measure1=select('owgAnalysisMeasure1',[]),measure2=select('owgAnalysisMeasure2',[]);
@@ -7049,6 +12245,9 @@
     const endsWith=input('owgAnalysisEnds','text','any activity');
     const run=button('Run analysis');run.id='owgAnalysisRun';
     const background=input('owgAnalysisBackground','checkbox');background.checked=true;
+    const retainJob=input('owgAnalysisRetainJob','checkbox');retainJob.checked=false;
+    const jobConsoleHost=el('div');
+    background.addEventListener('change',()=>{retainJob.disabled=!background.checked;if(!background.checked)retainJob.checked=false;});
     const cancel=button('Cancel analysis','secondary');cancel.id='owgAnalysisCancel';cancel.disabled=true;
     let running=false,cancelRequested=false,job=null,attempt=0;
     const name=input('owgAnalysisName','text','Analysis name');name.maxLength=120;
@@ -7064,7 +12263,7 @@
     };
     level.onchange=dim1.onchange=dim2.onchange=sync;sync();
     const row=el('div',null,'row');row.style.alignItems='end';
-    row.append(field('Analyse',level),field('Group by',dim1),f.attr1,field('Then by',dim2),f.attr2,field('Measure',measure1),field('Also measure',measure2),f.hours,f.ends,run,cancel);
+    row.append(field('Analyse',level),scopeField,field('Group by',dim1),f.attr1,field('Then by',dim2),f.attr2,field('Measure',measure1),field('Also measure',measure2),f.hours,f.ends,run,cancel);
     // Case metrics: typed per-case values that the measures above can use.
     const names=(activityNames||[]).slice(0,500).map(a=>[a,a]);
     const mKind=select('owgMetricKind',METRIC_KINDS),mName=input('owgMetricName','text','wait_for_approval');mName.maxLength=40;
@@ -7103,6 +12302,46 @@
       compareActivityA:field('Comparison activity A',mCompareActivityA),compareActivityB:field('Comparison activity B',mCompareActivityB),
       operation:field('Operation',mOperation)};
     for(const side of ['left','right'])for(const key of ['kind','metric','value','unit'])mf[side+key]=field((side==='left'?'Left':'Right')+' '+({kind:'operand',metric:'metric',value:'constant',unit:'constant unit'}[key]),operands[side][key]);
+    // Add exact-label lookup to each activity selector without altering the typed metric contract.
+    const metricActivities=new Map();
+    for(const [key,control,subject] of [
+      ['from',mFrom,'metric start activity'],['to',mTo,'metric end activity'],['activity',mActivity,'metric activity'],
+      ['statActivity',mStatActivity,'metric filtered activity'],['stageFrom',mStageFrom,'metric stage start'],
+      ['stageTo',mStageTo,'metric stage end'],['compareActivityA',mCompareActivityA,'comparison activity A'],
+      ['compareActivityB',mCompareActivityB,'comparison activity B']]){
+      const exact=input(control.id+'Exact','text','Exact activity label (optional)');exact.maxLength=400;
+      const lookup=activityLabelLookup(exact,{id:part=>control.id+part,subject});
+      const note=el('div','An exact label overrides the suggestion.','muted');
+      mf[key].append(field('Exact '+subject,exact),lookup.wrap,note);
+      let suggestion=control.value,added=null,changing=false;
+      const assign=(value,notify)=>{
+        if(added){added.remove();added=null;}
+        if(value&&Array.from(value).length<=200){
+          if(!Array.from(control.options).some(option=>option.value===value)){
+            added=document.createElement('option');added.value=value;added.textContent=value;control.appendChild(added);
+          }
+          control.value=value;note.textContent='An exact label overrides the suggestion.';
+        }else{
+          control.value=value?'':suggestion;
+          note.textContent=value?'Activity labels must have at most 200 characters.':'An exact label overrides the suggestion.';
+        }
+        if(notify){changing=true;control.dispatchEvent(new Event('change',{bubbles:true}));changing=false;}
+      };
+      exact.addEventListener('input',()=>{lookup.reset();assign(exact.value,true);});
+      control.addEventListener('change',()=>{
+        if(changing)return;
+        const value=control.value;
+        if(added){added.remove();added=null;}
+        if(Array.from(control.options).some(option=>option.value===value))suggestion=value;
+        control.value=suggestion;exact.value='';lookup.reset();note.textContent='An exact label overrides the suggestion.';
+      });
+      metricActivities.set(control,{exact,field:mf[key],set(value){
+        const v=String(value||'');lookup.reset();
+        const listed=Array.from(control.options).some(option=>option!==added&&option.value===v);
+        if(listed){if(added){added.remove();added=null;}control.value=v;suggestion=v;exact.value='';}
+        else{exact.value=v;assign(v,false);}
+      }});
+    }
     const mSync=()=>{const k=mKind.value;show(mf.from,k==='time_between');show(mf.fromOcc,k==='time_between');show(mf.to,k==='time_between');show(mf.toOcc,k==='time_between');
       const numeric=k==='event_attribute_statistic';
       show(mf.activity,k==='activity_count');show(mf.attribute,numeric||k.endsWith('_number')||k.endsWith('_sum'));show(mf.unit,numeric||k.endsWith('_number')||k.endsWith('_sum'));
@@ -7120,20 +12359,28 @@
     const library=el('div');library.id='owgMetricLibrary';
     const metricBox=document.createElement('fieldset');metricBox.style.cssText='border:1px solid var(--line,#ccc);border-radius:6px;padding:8px;margin-top:8px';
     const legend=el('legend','Case metrics (optional)');metricBox.append(legend,el('div','Define up to four values per case, then choose a measure. Numeric event statistics use only observed finite values; choose available or require all matching rows, optionally one activity and a first or last completed stage. Compare first and last completed stages adds three metrics atomically; fractional first-to-last change adds four, including (last minus first) divided by first, and selects a dimensionless ratio (2 means +200%, not 2%). A zero first-stage value leaves relative change unknown. Compare two distinct activities adds A, B, and signed B minus A as three ordinary metrics; absent or invalid matching values remain unknown. Compare a selected activity with the whole case using Total and Only this activity: the selected total divided by all recorded totals is a ratio, not a guaranteed 0–100% share. Missing selected values or zero whole-case totals remain unknown. Clear stage boundaries and the single-activity filter before comparing. Unfinished stages are not completed. Times are in seconds; declared units are never converted. Arithmetic uses earlier metrics or typed constants; ratio means dimensionless. Add/subtract need identical units; division by zero is missing. Saved arithmetic templates can add their saved dependencies together, but conflicting or missing definitions are refused atomically. Editing a metric name updates its dependent arithmetic and selected measures in the draft; rerun before saving or exporting. Save an analysis to retain all definitions together.','muted'),metricRow,metricList,library);
-    const readMetric=()=>caseMetric({kind:mKind.value,name:mName.value,from:mFrom.value,to:mTo.value,fromOccurrence:mFromOcc.value,toOccurrence:mToOcc.value,activity:mActivity.value,attribute:mAttribute.value,unit:mUnit.value,statistic:mStatistic.value,missingPolicy:mMissing.value,statActivity:mStatActivity.value,stageFrom:mStageFrom.value,stageTo:mStageTo.value,stageOccurrence:mStageOccurrence.value,operation:mOperation.value,
-      ...Object.fromEntries(Object.entries(operands).flatMap(([side,controls])=>Object.entries(controls).map(([key,node])=>[side+key[0].toUpperCase()+key.slice(1),node.value])))});
+    const readMetric=()=>{
+      if([...metricActivities.values()].some(item=>!item.field.hidden&&Array.from(item.exact.value).length>200))
+        throw new Error('Activity labels must have at most 200 characters.');
+      return caseMetric({kind:mKind.value,name:mName.value,from:mFrom.value,to:mTo.value,fromOccurrence:mFromOcc.value,toOccurrence:mToOcc.value,activity:mActivity.value,attribute:mAttribute.value,unit:mUnit.value,statistic:mStatistic.value,missingPolicy:mMissing.value,statActivity:mStatActivity.value,stageFrom:mStageFrom.value,stageTo:mStageTo.value,stageOccurrence:mStageOccurrence.value,operation:mOperation.value,
+        ...Object.fromEntries(Object.entries(operands).flatMap(([side,controls])=>Object.entries(controls).map(([key,node])=>[side+key[0].toUpperCase()+key.slice(1),node.value])))});
+    };
     // A changed metric draft cannot reuse an earlier result or its export/share grants.
     // Invalidate synchronously, including when a dependent metric is removed.
-    function invalidateMetricResult(){
+    function invalidateAnalysisResult(){
       resetSharing();last=null;lastSpec=null;out.replaceChildren();exports.enable(false);
       save.disabled=true;prepareShare.disabled=true;prepareCases.disabled=true;prepareCompany.disabled=true;
     }
+    caseScope.onchange=()=>{
+      invalidateAnalysisResult();
+      message.textContent='Case selection changed. Run the analysis to review the new result.';
+    };
     function useMetric(metric){
       if(running)throw new Error('Wait for the current analysis to finish or cancel it before changing this draft.');
       if(metrics.some(m=>m.name===metric.name))throw new Error('This analysis already has a metric named '+metric.name+'.');
       if(metrics.length>=4)throw new Error('Use at most 4 case metrics.');
       if(metric.kind==='arithmetic')for(const o of [metric.left,metric.right])if(o.kind==='metric'&&!metrics.some(m=>m.name===o.name))throw new Error('Add earlier metric '+o.name+' first.');
-      metrics.push(metric);renderMetrics();invalidateMetricResult();
+      metrics.push(metric);renderMetrics();invalidateAnalysisResult();
     }
     function renderMetrics(){
       metricList.replaceChildren(...metrics.map((m,i)=>{const item=el('div',metricText(m)+' ');
@@ -7143,7 +12390,7 @@
         if(running){message.textContent='Wait for the current analysis to finish or cancel it before changing this draft.';return;}
         const dependent=metrics.find(x=>x.kind==='arithmetic'&&[x.left,x.right].some(o=>o.kind==='metric'&&o.name===m.name));
         if(dependent){message.textContent='Remove dependent metric '+dependent.name+' first.';return;}
-        metrics.splice(i,1);if(editingMetric===m.name){editingMetric=null;mUpdate.disabled=true;}renderMetrics();invalidateMetricResult();};item.append(edit,rm);return item;}));
+        metrics.splice(i,1);if(editingMetric===m.name){editingMetric=null;mUpdate.disabled=true;}renderMetrics();invalidateAnalysisResult();};item.append(edit,rm);return item;}));
       for(const controls of Object.values(operands)){
         const keep=controls.metric.value;setOptions(controls.metric,metrics.length?metrics.map(m=>[m.name,m.name]):[['','(add an earlier metric)']]);
         if(metrics.some(m=>m.name===keep))controls.metric.value=keep;
@@ -7151,7 +12398,7 @@
       sync();
     }
     function populateMetric(m){
-      const choose=(control,value)=>{const v=String(value||'');if(v&&![...control.options].some(o=>o.value===v))throw new Error('This metric references an activity no longer listed in the log; it can still be run.');control.value=v;};
+      const choose=(control,value)=>metricActivities.get(control).set(value);
       mKind.value=m.kind;mName.value=m.name;
       if(m.kind==='time_between'){
         choose(mFrom,m.from_activity);choose(mTo,m.to_activity);
@@ -7372,13 +12619,13 @@
         throw new Error('Analysis changed during export. Run and review it again.');
       const stable=r=>JSON.stringify([r.columns,r.rows,r.units,r.matching,r.rows_truncated,r.metrics,r.non_finite_results_withheld]);
       if(!selected.source_content_sha256||!current.source_content_sha256||current.source_content_sha256!==selected.source_content_sha256||stable(current)!==stable(selected)){
-        invalidateMetricResult();
+        invalidateAnalysisResult();
         throw new Error('Saved-log data or analysis results changed. Run and review the analysis again before downloading.');
       }
       return current;
     }
     const exports=exportButtons('owgAnalysis',()=>last,r=>[r.columns,...r.rows],verifiedAnalysisExport,error=>{message.textContent=error.message;});
-    box.append(field('Run as a cancellable local job',background),
+    box.append(field('Run as a cancellable local job',background),field('Retain a successful background result in this session until expiry',retainJob),jobConsoleHost,
       el('p','Local jobs have a two-minute deadline including queue time. They use the log when execution starts; results are static. Results expire after ten minutes or restart. Leaving this view stops polling; work may continue until its deadline. Nothing is uploaded.','muted'),
       row,metricBox,message,out,exports.node,prepareShare,prepareCases,prepareCompany,sharing,saveRow,savedList);
     mAdd.onclick=()=>{try{useMetric(readMetric());message.textContent='Metric added; choose it under Measure.';}catch(error){message.textContent=error.message;}};
@@ -7408,7 +12655,7 @@
         const existing=new Set(metrics.map(m=>m.name));
         if(proposed.some(m=>existing.has(m.name)))throw new Error('A comparison metric name already exists. Choose a different base name.');
         // Validate the entire batch before mutation; no half-added comparisons.
-        metrics.push(...proposed);renderMetrics();invalidateMetricResult();
+        metrics.push(...proposed);renderMetrics();invalidateAnalysisResult();
         // Case metrics cannot be measured at the event level.
         level.value='cases';sync();
         measure1.value='avg:metric:'+proposed[proposed.length-1].name;measure2.value='';
@@ -7429,7 +12676,7 @@
         if(proposed.some(m=>existing.has(m.name)))
           throw new Error('An activity comparison metric name already exists. Choose a different base name.');
         // Validate the entire batch before mutation, including dependency order.
-        metrics.push(...proposed);renderMetrics();invalidateMetricResult();
+        metrics.push(...proposed);renderMetrics();invalidateAnalysisResult();
         level.value='cases';sync();
         measure1.value='avg:metric:'+proposed[2].name;measure2.value='';
         message.textContent='Added activity A, activity B, and signed B minus A metrics. Missing activity values remain unknown, never zero.';
@@ -7445,7 +12692,7 @@
         if(proposed.some(m=>existing.has(m.name)))
           throw new Error('An activity fraction metric name already exists. Choose a different base name.');
         // The numerator, denominator and typed division are one atomic addition.
-        metrics.push(...proposed);renderMetrics();invalidateMetricResult();
+        metrics.push(...proposed);renderMetrics();invalidateAnalysisResult();
         level.value='cases';sync();
         measure1.value='avg:metric:'+proposed[2].name;measure2.value='';
         message.textContent='Added selected activity total, whole-case total and their fraction. Missing values and zero denominators remain unknown; signed totals may produce ratios outside 0–1.';
@@ -7479,18 +12726,68 @@
         if(generation===state.generation&&box.isConnected&&cancellationAttempt===attempt)message.textContent='Cancellation could not be confirmed. No result will be displayed; the local deadline still applies.';
       }
     };
+    function reviewedGroups(result){
+      const panel=el('div');panel.id='owgAnalysisGroupCases';
+      let sequence=0;
+      const controls=result.rows.map((_,index)=>{
+        const open=button('Review cases','secondary');
+        open.setAttribute('aria-label','Review cases in result row '+(index+1));
+        open.onclick=()=>load(index,0);
+        return open;
+      });
+      const columns=[...result.columns,'Case evidence'];
+      const grid=table(columns,result.rows.map((row,index)=>[
+        ...row.map((value,i)=>cell(result.columns[i],value,result.units?.[result.columns[i]])),
+        controls[index]
+      ]));
+      async function load(index,offset){
+        const ticket=++sequence;
+        const current=()=>ticket===sequence&&last===result&&generation===state.generation&&panel.isConnected;
+        const heading=el('h4','Cases in result row '+(index+1));heading.tabIndex=-1;
+        const progress=el('p','Loading cases…','muted');progress.setAttribute('role','status');
+        panel.replaceChildren(heading,progress);heading.focus();
+        try{
+          const page=await(await api(base()+'/analysis/groups/cases',{method:'POST',
+            headers:{'Content-Type':'application/json'},body:JSON.stringify({
+              spec:result.spec,group_sha256:result.case_review_groups[index],offset,
+              expected_case_review_sha256:result.case_review_sha256
+            })
+          })).json();
+          if(!current())return;
+          const previous=button('Previous case page','secondary'),next=button('Next case page','secondary');
+          previous.disabled=page.offset===0;next.disabled=page.next_offset===null;
+          previous.onclick=()=>load(index,Math.max(0,page.offset-25));
+          next.onclick=()=>load(index,page.next_offset);
+          progress.textContent=page.cases.length?
+            'Showing '+(page.offset+1)+'–'+(page.offset+page.cases.length)+' of '+page.matching_cases+' cases.':
+            'No cases in this group.';
+          const metrics=result.metrics||[];
+          if(page.cases.length)panel.append(table(
+            ['Case','Case duration','Events','Distinct activities',...metrics.map(metric=>metric.name),'Evidence'],
+            page.cases.map(item=>{
+              const events=button('Open case','secondary');events.setAttribute('aria-label','Open analysis case '+item.case_id);
+              events.onclick=()=>{if(current())inspection.open(item.case_id,page.case_notion);};
+              return [item.case_id,duration(item.duration_seconds),item.event_count,item.distinct_activities,
+                ...metrics.map(metric=>cell(metric.name,item.metrics[metric.name],metric.unit)),events];
+            })
+          ),previous,next);
+        }catch(error){if(current())progress.textContent=error.message;}
+      }
+      return [grid,panel];
+    }
+
     async function execute(spec){
       if(running)throw new Error('Wait for this analysis or cancel it first.');
       const ownAttempt=++attempt,jobBase=base()+'/analysis-jobs';
+      const retainSuccessful=background.checked&&retainJob.checked;let retainedComplete=false;
       const current=()=>generation===state.generation&&box.isConnected&&ownAttempt===attempt;
-      running=true;cancelRequested=false;job=null;run.disabled=true;background.disabled=true;cancel.disabled=!background.checked;
+      running=true;cancelRequested=false;job=null;run.disabled=true;caseScope.disabled=true;background.disabled=true;cancel.disabled=!background.checked;retainJob.disabled=true;
       resetSharing();last=null;lastSpec=null;out.replaceChildren();exports.enable(false);save.disabled=true;prepareShare.disabled=true;prepareCases.disabled=true;prepareCompany.disabled=true;
-      if(state.caseType)spec.case_type=state.caseType;
       let r;
       try{
         if(background.checked){
           message.textContent='Submitting local analysis…';
-          const submitted=await (await api(jobBase,{method:'POST',signal:AbortSignal.timeout(10000),headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
+          const submitted=await (await api(jobBase+'?source_bound=true',{method:'POST',signal:AbortSignal.timeout(10000),headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
           job=jobBase+'/'+encodeURIComponent(submitted.job_id);
           let status=submitted;
           while(current()&&!cancelRequested&&['queued','running'].includes(status.state)){
@@ -7501,12 +12798,13 @@
           }
           if(!current()||cancelRequested)return;
           if(status.state!=='succeeded')throw new Error(status.state==='timed_out'?'Analysis reached its deadline; no partial result was returned.':status.state==='cancelled'?'Analysis cancelled; no result was returned.':status.error||'Analysis failed; no partial result was returned.');
-          // The job result has no atomic source fingerprint. Recompute under the
-          // same lock as the digest before showing a result that can be exported.
-          // A changed source between job completion and this read is reflected
-          // in the newly reviewed result, never silently attributed to the job.
-          r=await(await api(base()+'/analysis-source-bound',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
+          // The retained bytes are from the same cancellable query and source
+          // fingerprint, not a second execution against a possibly newer log.
+          if(!status.source_bound_result_available)throw Error('This background job has no source-bound result. Rerun the analysis.');
+          r=await(await api(job+'/result',{signal:AbortSignal.timeout(10000)})).json();
+          if(!/^[a-f0-9]{64}$/.test(r.source_content_sha256||''))throw Error('Source-bound job result is incomplete; rerun the analysis.');
           if(cancelRequested||!current())return;
+          retainedComplete=retainSuccessful;
         }else{
           message.textContent='Analysis running…';
           r=await (await api(base()+'/analysis-source-bound',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
@@ -7516,8 +12814,8 @@
       finally{
         const cleanup=job;job=null;running=false;
         // Deletion cancels unfinished work and erases retained bytes. Failure is bounded by server expiry.
-        if(cleanup)api(cleanup+'/delete',{method:'POST',signal:AbortSignal.timeout(10000)}).catch(()=>{});
-        if(current()){run.disabled=false;background.disabled=false;cancel.disabled=true;
+        if(cleanup&&!(retainedComplete&&current()&&!cancelRequested))api(cleanup+'/delete',{method:'POST',signal:AbortSignal.timeout(10000)}).catch(()=>{});
+        if(current()){run.disabled=false;caseScope.disabled=false;background.disabled=false;cancel.disabled=true;retainJob.disabled=!background.checked;
           if(cancelRequested)message.textContent='Analysis cancelled in this view; no result was displayed. Server cleanup requested; its deadline still applies.';}
       }
       if(!current())return;
@@ -7525,16 +12823,73 @@
       resetSharing();last=r;lastSpec=spec;exports.enable(true);save.disabled=false;prepareShare.disabled=false;prepareCases.disabled=false;prepareCompany.disabled=false;
       const units=r.units||{};
       out.replaceChildren(el('div',Number(r.matching.cases).toLocaleString()+' matching cases'+(r.rows_truncated?'; showing the first '+r.rows.length+' rows.':'.'),'muted'),
-        table(r.columns,r.rows.map(row=>row.map((v,i)=>cell(r.columns[i],v,units[r.columns[i]])))),
+        ...(r.case_notion?[el('div','Case notion: '+r.case_notion+'.','muted')]:[]),
+        ...(r.case_review_sha256?reviewedGroups(r):
+          [table(r.columns,r.rows.map(row=>row.map((v,i)=>cell(r.columns[i],v,units[r.columns[i]]))))]),
         ...(r.metrics||[]).map(c=>el('div',c.name+': '+Number(c.cases_with_value).toLocaleString()+' cases have a value, '+Number(c.cases_without_value).toLocaleString()+' do not'
           +(c.cases_without_from_activity!==undefined?' ('+c.cases_without_from_activity+' without '+c.definition.from_activity+', '+c.cases_without_to_activity+' without '+c.definition.to_activity+', '+c.cases_where_to_precedes_from+' where '+c.definition.to_activity+' comes first)':'')
           +(c.definition.kind==='arithmetic'?' ('+c.cases_with_missing_operand+' with a missing operand, '+c.cases_with_zero_divisor+' with a zero divisor; unit '+c.unit+')':'')
           +(c.cases_with_non_finite_value?' ('+c.cases_with_non_finite_value+' with a value that is not a finite number, such as NaN or an overflowing sum)':'')+'; cases without a value are left out of its measures.','muted')),
         ...(r.non_finite_results_withheld?[el('div',r.non_finite_results_withheld+' results overflowed and are shown as —.','muted')]:[]));
     }
+    function templateImportControls(){
+      const panel=document.createElement('details');panel.id='owgAnalysisTemplate';
+      panel.appendChild(el('summary','Import an analysis definition'));
+      const file=input('owgAnalysisTemplateFile','file');file.accept='.json,application/json';
+      const apply=button('Save imported analysis','secondary');apply.disabled=true;
+      const statusLine=el('div',null,'muted');statusLine.setAttribute('role','status');
+      const preview=el('div');
+      const row=el('div',null,'row');row.append(field('Analysis definition file',file),apply);
+      panel.append(row,statusLine,preview);
+      const endpoint=base()+'/analyses/template';
+      let revision=0,reviewed=null;
+      const current=ticket=>generation===state.generation&&ticket===revision&&panel.isConnected;
+      const send=async(path,body)=>(await api(endpoint+path,{method:'POST',
+        headers:{'Content-Type':'application/json'},body})).json();
+      file.onchange=async()=>{
+        const ticket=++revision,selected=file.files?.[0];
+        reviewed=null;apply.disabled=true;preview.replaceChildren();statusLine.textContent='';
+        if(!selected)return;
+        if(selected.size>65536){statusLine.textContent='Choose an analysis definition up to 64 KiB.';return;}
+        statusLine.textContent='Checking analysis definition…';
+        try{
+          const body=await selected.text();
+          if(!current(ticket))return;
+          const plan=await send('/preview',body);
+          if(!current(ticket))return;
+          const {name,spec}=plan.analysis;
+          statusLine.textContent=plan.duplicate?'This analysis is already saved.':plan.available_slots?'Ready to save.':'The saved analysis list is full.';
+          preview.replaceChildren(table(['Setting','Value'],[
+            ['Name',name],['Data level',spec.level],['Case notion',spec.case_type],
+            ['Case filter',Object.keys(spec.cohort).length?JSON.stringify(spec.cohort):'All cases'],
+            ['Dimensions',spec.dimensions.join(', ')||'None'],
+            ['Measures',spec.measures.map(measure=>measure.fn+(measure.of?' of '+measure.of:'')).join(', ')],
+            ['Case metrics',spec.metrics.map(metric=>metric.name).join(', ')||'None']
+          ]));
+          if(!plan.duplicate&&plan.available_slots){reviewed=body;apply.disabled=false;}
+        }catch(error){if(current(ticket))statusLine.textContent=error.message;}
+      };
+      apply.onclick=async()=>{
+        if(!reviewed||generation!==state.generation)return;
+        const ticket=++revision,body=reviewed;
+        reviewed=null;file.disabled=true;apply.disabled=true;statusLine.textContent='Saving definition…';
+        try{
+          const result=await send('/import',body);
+          if(!current(ticket))return;
+          file.value='';preview.replaceChildren();
+          statusLine.textContent=result.added?'Analysis definition saved.':'This analysis is already saved.';
+          await refresh();
+        }catch(error){if(current(ticket)){file.value='';preview.replaceChildren();statusLine.textContent=error.message;}}
+        finally{if(current(ticket))file.disabled=false;}
+      };
+      return panel;
+    }
+    box.appendChild(templateImportControls());
+    import('/analysis-job-console.js').then(m=>{if(jobConsoleHost.isConnected&&generation===state.generation)m.mount(jobConsoleHost,{api,isCurrent:()=>generation===state.generation&&box.isConnected});}).catch(()=>{if(jobConsoleHost.isConnected)jobConsoleHost.textContent='Job console unavailable; analysis remains available.';});
+
     async function refresh(){
       const r=await getJSON(base()+'/analyses');if(generation!==state.generation)return;
-      savedList.replaceChildren(r.analyses.length?table(['Saved analysis','','',''],r.analyses.map(a=>{
+      savedList.replaceChildren(r.analyses.length?table(['Saved analysis','Case notion','','','',''],r.analyses.map(a=>{
         const open=button('Run','secondary');open.setAttribute('aria-label','Run saved analysis '+a.name);
         open.onclick=()=>execute({...a.spec}).catch(error=>{message.textContent=error.message;});
         const load=button('Load into builder','secondary');load.setAttribute('aria-label','Load saved analysis '+a.name+' into builder');
@@ -7544,6 +12899,7 @@
             const draft=analysisDraft(a.spec,state.caseType);
             // All checks have passed; replace the draft in one synchronous operation.
             level.value=draft.level;
+            setScopeOptions(draft.cohort);
             metrics.splice(0,metrics.length,...draft.metrics);
             editingMetric=null;mUpdate.disabled=true;renderMetrics();
             dim1.value=draft.dim1;dim2.value=draft.dim2;
@@ -7555,13 +12911,31 @@
             message.textContent='Loaded '+a.name+' into the builder. Edit and run it, then save under a new name; the original is unchanged.';
           }catch(error){message.textContent=error.message;}
         };
+        const download=button('Download definition','secondary');
+        download.setAttribute('aria-label','Download definition for '+a.name);
+        download.onclick=async()=>{
+          download.disabled=true;
+          try{
+            const blob=await (await api(base()+'/analyses/'+encodeURIComponent(a.analysis_id)+'/template')).blob();
+            if(generation!==state.generation||!box.isConnected)return;
+            const link=el('a');link.href=URL.createObjectURL(blob);link.download=a.analysis_id+'-analysis.json';
+            document.body.appendChild(link);link.click();link.remove();
+            setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+          }catch(error){if(generation===state.generation)message.textContent=error.message;}
+          finally{download.disabled=false;}
+        };
         const del=button('Delete','secondary');del.setAttribute('aria-label','Delete saved analysis '+a.name);
         del.onclick=async()=>{try{await api(base()+'/analyses/'+encodeURIComponent(a.analysis_id)+'/delete',{method:'POST'});message.textContent='Analysis deleted.';await refresh();}catch(error){message.textContent=error.message;}};
-        return [a.name,open,load,del];})):el('div','No saved analyses yet.','muted'));
+        return [a.name,a.spec.case_type||'Default',open,load,download,del];})):el('div','No saved analyses yet.','muted'));
     }
     run.onclick=async()=>{
-      try{message.textContent='';await execute(analysisSpec({level:level.value,dim1:dim1.value,attr1:attr1.value,dim2:dim2.value,attr2:attr2.value,measure1:measure1.value,measure2:measure2.value,hours:hours.value,endsWith:endsWith.value.trim(),metrics:[...metrics]}));}
-      catch(error){message.textContent=error.message;}
+      try{
+        message.textContent='';
+        const cohort={active:activeCohort,saved:loadedCohort}[caseScope.value];
+        await execute(analysisSpec({level:level.value,dim1:dim1.value,attr1:attr1.value,dim2:dim2.value,attr2:attr2.value,
+          measure1:measure1.value,measure2:measure2.value,hours:hours.value,endsWith:endsWith.value.trim(),metrics:[...metrics],
+          caseType:state.caseType,cohort}));
+      }catch(error){message.textContent=error.message;}
     };
     save.onclick=async()=>{
       try{
@@ -7579,14 +12953,14 @@
   // Builds one compliance rule from form values; throws a readable error.
   function complianceRule(values){
     const rule={template:values.template,a:values.a};
-    if(!rule.a)throw new Error('Choose activity A.');
+    if(!rule.a||Array.from(rule.a).length>200)throw new Error('Choose activity A with at most 200 characters.');
     if(values.template==='existence'){
       const min=values.min===''?0:Number(values.min),max=values.max===''?null:Number(values.max);
       if(!Number.isInteger(min)||min<0||(max!==null&&(!Number.isInteger(max)||max<min)))throw new Error('Enter whole numbers with the maximum at least the minimum.');
       if(min===0&&max===null)throw new Error('Set a minimum above 0 or a maximum.');
       rule.min=min;if(max!==null)rule.max=max;return rule;
     }
-    rule.b=values.b;if(!rule.b||rule.b===rule.a)throw new Error('Choose a different activity B.');
+    rule.b=values.b;if(!rule.b||Array.from(rule.b).length>200||rule.b===rule.a)throw new Error('Choose a different activity B with at most 200 characters.');
     if(values.template==='response_within'){const h=Number(values.hours);if(!(h>0))throw new Error('Enter the time limit in hours.');rule.seconds=Math.round(h*3600);}
     return rule;
   }
@@ -7599,19 +12973,113 @@
     const message=el('div',null,'muted');message.id='owgClusterStatus';message.setAttribute('role','status');
     const out=el('div');out.id='owgClusterResults';
     const review=el('div');review.id='owgClusterCaseReview';
+    let lastReport=null;
+    const exports=exportButtons('owgClusterReport',()=>lastReport,value=>{
+      const report=value.report,scope=JSON.stringify(value.request.cohort||{});
+      const headers=['log_id','case_notion','case_scope_json','cluster','cluster_key','cluster_cases','cluster_share',
+        'cluster_variants','median_throughput_seconds','mean_throughput_seconds','mean_events_per_case',
+        'top_variants_json','more_common_activities_json','less_common_activities_json',
+        'cases_in_scope','variants_in_scope','variants_clustered','variants_assigned_to_nearest',
+        'activities_in_log','activities_in_features','cluster_method','choice','silhouette'];
+      const rows=report.clusters.map(cluster=>[report.log.log_id,report.case_notion,scope,cluster.cluster,cluster.cluster_key,
+        cluster.cases,cluster.share,cluster.variants,cluster.median_throughput_seconds,cluster.mean_throughput_seconds,
+        cluster.mean_events_per_case,JSON.stringify(cluster.top_variants),JSON.stringify(cluster.more_common_activities),
+        JSON.stringify(cluster.less_common_activities),report.cases,report.variants,report.variants_clustered,
+        report.variants_assigned_to_nearest,report.activities_in_log,report.activities_in_features,report.method,report.k_chosen_by,report.silhouette]);
+      return [headers,...rows];
+    });
+    exports.node.querySelector('#owgClusterReportJson').setAttribute('aria-label','Download cluster report JSON');
+    exports.node.querySelector('#owgClusterReportCsv').setAttribute('aria-label','Download cluster report CSV');
     const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Number of clusters',k),run);
-    box.append(row,message,out,review);
+    box.append(row,message,out,exports.node,review);
     const generation=state.generation,endpoint='/v1/event-logs/'+encodeURIComponent(state.logId)+'/trace-clusters';
     const number=n=>Number(n).toLocaleString();
-    let reviewTurn=0;
+    let reviewTurn=0,reportTurn=0;
+    k.addEventListener('input',()=>{
+      ++reportTurn;++reviewTurn;lastReport=null;exports.enable(false);run.disabled=false;out.replaceChildren();review.replaceChildren();
+      message.textContent='Settings changed. Find clusters again.';
+    });
     const request=async(suffix,spec)=>(await api(endpoint+suffix,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
-    function inspect(settings,cluster){
+    function inspect(settings,cluster,caseNotion){
       const turn=++reviewTurn,current=()=>generation===state.generation&&turn===reviewTurn;
       const title=el('h4','Cases in cluster '+cluster.cluster);title.tabIndex=-1;
       const status=el('div');status.setAttribute('role','status');
       const rows=el('div'),nav=el('div',null,'row');
       const previous=button('Previous case page','secondary'),next=button('Next case page','secondary');
-      nav.append(previous,next);review.replaceChildren(title,status,rows,nav);title.focus();
+      const download=button('Download cluster cases (CSV)','secondary');
+      download.setAttribute('aria-label','Download cases in cluster '+cluster.cluster+' as CSV');
+      const downloadNext=button('Download next case file','secondary');downloadNext.disabled=true;
+      downloadNext.setAttribute('aria-label','Download next cases in cluster '+cluster.cluster+' as CSV');
+      const exportStatus=el('div',null,'muted');exportStatus.setAttribute('role','status');
+      nav.append(previous,next,download,downloadNext);
+      const tagging=document.createElement('details');tagging.id='owgClusterTagging';tagging.appendChild(el('summary','Tag cases in this cluster'));
+      if(cluster.cases>100000){
+        tagging.appendChild(el('p','Tagging is limited to 100,000 cases at a time. Use the case list instead.','muted'));
+      }else{
+        const tag=input('owgClusterTagName','text','Tag name');tag.maxLength=60;
+        const note=input('owgClusterTagNote','text','Optional tag note');note.maxLength=500;
+        const preview=button('Preview cluster tag','secondary'),apply=button('Apply cluster tag','secondary');apply.disabled=true;
+        const tagStatus=el('div',null,'muted');tagStatus.id='owgClusterTagStatus';tagStatus.setAttribute('role','status');
+        const examples=el('div');examples.id='owgClusterTagPreview';
+        const tagRow=el('div',null,'row');tagRow.style.alignItems='end';tagRow.append(field('Tag',tag),field('Tag note',note),preview,apply);
+        tagging.append(el('p','The cluster is recomputed in the original case scope; cases may have changed since clustering. Preview the selection. Applying an existing tag replaces its notes for matching cases.','muted'),tagRow,tagStatus,examples);
+        let selection=null,tagTurn=0;
+        const reset=()=>{++tagTurn;selection=null;apply.disabled=true;preview.disabled=false;tagStatus.textContent='';examples.replaceChildren();};
+        tag.addEventListener('input',reset);note.addEventListener('input',reset);
+        const postTag=async(suffix,spec)=>(await api(endpoint+'/tag'+suffix,
+          {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
+        preview.onclick=async()=>{
+          const ticket=++tagTurn,active=()=>current()&&ticket===tagTurn;
+          selection=null;apply.disabled=true;examples.replaceChildren();
+          const name=tag.value.trim();if(!name){tagStatus.textContent='Enter a tag.';return;}
+          const spec={...settings,cluster_key:cluster.cluster_key,tag:name,note:note.value.trim(),case_type:caseNotion};
+          preview.disabled=true;tagStatus.textContent='Checking matching cases…';
+          try{
+            const result=await postTag('/preview',spec);if(!active())return;
+            selection={spec,digest:result.selection_sha256};apply.disabled=!result.matched_cases;
+            tagStatus.textContent=number(result.matched_cases)+' matching cases. '+number(result.already_tagged)+' already have this tag.'+
+              (result.already_tagged?' Applying it will replace their tag notes.':'');
+            examples.replaceChildren(result.examples.length?table(['Sample case','Current tag','Current note'],result.examples.map(item=>[
+              item.case_id,item.already_tagged?'Already tagged':'New assignment',item.note||'—'
+            ])):el('div','No matching cases.','muted'));
+          }catch(error){if(active())tagStatus.textContent=error.message;}
+          finally{if(active())preview.disabled=false;}
+        };
+        apply.onclick=async()=>{
+          if(!selection||!current())return;
+          const chosen=selection,ticket=++tagTurn,active=()=>current()&&ticket===tagTurn;
+          selection=null;preview.disabled=apply.disabled=tag.disabled=note.disabled=true;tagStatus.textContent='Applying tag…';
+          try{
+            const result=await postTag('',{...chosen.spec,expected_selection_sha256:chosen.digest});
+            if(!active())return;
+            document.querySelectorAll('#owgCaseTags').forEach(node=>node.dispatchEvent(new CustomEvent('owg-tags-changed')));
+            ++reportTurn;++reviewTurn;lastReport=null;exports.enable(false);out.replaceChildren();review.replaceChildren();run.disabled=false;
+            message.textContent='Tagged '+number(result.tagged)+' cases “'+result.tag+'”. Find clusters again; reanalyse other views if their filters use this tag.';
+          }catch(error){if(active())tagStatus.textContent=error.message;}
+          finally{if(active()){preview.disabled=tag.disabled=note.disabled=false;}}
+        };
+      }
+      review.replaceChildren(title,status,rows,nav,exportStatus,tagging);title.focus();
+      let exportAfter=null,exportPage=0,exportWritten=0;
+      async function downloadPage(cursor){
+        if(!current())return;download.disabled=downloadNext.disabled=true;exportStatus.textContent='Preparing cluster cases…';
+        try{
+          const response=await api(endpoint+'/cases.csv',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({...settings,cluster_key:cluster.cluster_key,...(cursor?{after:cursor}:{})})});
+          const blob=await response.blob();if(!current())return;
+          const page=cursor?exportPage+1:1;
+          downloadBlob(blob,'cluster-'+cluster.cluster+'-cases-'+page+'.csv');
+          const info=response.headers.get('X-OWG-Cluster-Cases')||'';
+          const written=/written=(\d+)/.exec(info),total=/total=(\d+)/.exec(info);
+          exportPage=page;exportWritten=(cursor?exportWritten:0)+(written?Number(written[1]):0);
+          exportAfter=response.headers.get('X-OWG-Next-Cursor');
+          exportStatus.textContent='Downloaded '+exportWritten.toLocaleString()+' of '+(total?Number(total[1]).toLocaleString():'the matching')+' cases'+
+            (exportAfter?'. Download the next file for more.':'.')+' Formula-like values are protected for spreadsheets.';
+        }catch(error){if(current())exportStatus.textContent=error.message;}
+        finally{if(current()){download.disabled=false;downloadNext.disabled=exportAfter===null;}}
+      }
+      download.onclick=()=>downloadPage(null);
+      downloadNext.onclick=()=>{if(exportAfter!==null)downloadPage(exportAfter);};
       const cursors=[null];let index=0,following=null;
       async function load(page){
         previous.disabled=next.disabled=true;status.textContent='Loading cases…';
@@ -7635,17 +13103,19 @@
     }
     const shares=list=>list.map(a=>a.activity+' ('+pct(a.case_share_in_cluster)+' vs '+pct(a.case_share_in_log)+')').join('; ')||'—';
     run.onclick=async()=>{
-      ++reviewTurn;review.replaceChildren();out.replaceChildren();
+      const ticket=++reportTurn,current=()=>generation===state.generation&&box.isConnected&&ticket===reportTurn;
+      ++reviewTurn;lastReport=null;exports.enable(false);review.replaceChildren();out.replaceChildren();
       try{
         message.textContent='Clustering…';run.disabled=true;
         const body={};if(k.value)body.k=Number(k.value);if(state.caseType)body.case_type=state.caseType;
         if(filterOn())body.cohort=globalCohort();
         const r=await request('',body);
-        if(generation!==state.generation)return;
+        if(!current())return;
         if(!r.cases){message.textContent='No cases match this selection.';return;}
+        lastReport={format:'openworkgraph.trace-cluster-report.v1',request:body,report:r};exports.enable(true);
         const rows=r.clusters.map(c=>{
           const open=button('Inspect cases','secondary');open.setAttribute('aria-label','Inspect cases in cluster '+c.cluster);
-          open.onclick=()=>inspect(body,c);
+          open.onclick=()=>{if(current())inspect(body,c,r.case_notion);};
           return ['Cluster '+c.cluster,number(c.cases)+' ('+pct(c.share)+')',number(c.variants),
           c.median_throughput_seconds===null?'—':duration(c.median_throughput_seconds),c.mean_events_per_case===null?'—':c.mean_events_per_case.toFixed(1),
           (c.top_variants[0]||{activities:[]}).activities.join(' → '),shares(c.more_common_activities),shares(c.less_common_activities),open];
@@ -7653,9 +13123,10 @@
         const how=r.k_chosen_by==='silhouette'?r.k+' clusters chosen by silhouette ('+(r.silhouette===null?'—':r.silhouette.toFixed(2))+')':r.k+' clusters as requested';
         out.replaceChildren(el('div',Number(r.cases).toLocaleString()+' cases, '+Number(r.variants).toLocaleString()+' variants; '+how+'.'+(r.variants_assigned_to_nearest?' '+Number(r.variants_assigned_to_nearest).toLocaleString()+' rare variants joined their nearest cluster.':''),'muted'),
           table(['Cluster','Cases','Variants','Median throughput','Events per case','Most common variant','More common than in the log','Less common than in the log','Evidence'],rows),
+          el('div','Features use '+number(r.activities_in_features)+' of '+number(r.activities_in_log)+' activities. '+number(r.variants_clustered)+' variants were clustered; '+number(r.variants_assigned_to_nearest)+' were assigned to their nearest cluster. The report lists up to five top variants and six contrasting activities per side.','muted'),
           el('div',r.interpretation,'muted'));
         message.textContent='';
-      }catch(error){if(generation===state.generation)message.textContent=error.message;}finally{run.disabled=false;}
+      }catch(error){if(current())message.textContent=error.message;}finally{if(current())run.disabled=false;}
     };
     return box;
   }
@@ -7666,14 +13137,20 @@
     const template=select('owgComplianceTemplate',COMPLIANCE_TEMPLATES);
     const options=activityNames.slice(0,500).map(x=>[x,x]);
     const a=select('owgComplianceA',options),b=select('owgComplianceB',options);if(options.length>1)b.selectedIndex=1;
+    const exactA=input('owgComplianceAExact','text','Exact activity A (optional)'),exactB=input('owgComplianceBExact','text','Exact activity B (optional)');
+    exactA.maxLength=exactB.maxLength=400;
+    const lookupA=activityLabelLookup(exactA,{id:part=>'owgComplianceA'+part,subject:'compliance activity A'});
+    const lookupB=activityLabelLookup(exactB,{id:part=>'owgComplianceB'+part,subject:'compliance activity B'});
+    exactA.addEventListener('input',lookupA.reset);exactB.addEventListener('input',lookupB.reset);
+    a.addEventListener('change',()=>{exactA.value='';lookupA.reset();});b.addEventListener('change',()=>{exactB.value='';lookupB.reset();});
     const hours=input('owgComplianceHours','number');hours.min='0';hours.step='any';
     const min=input('owgComplianceMin','number');min.min='0';min.step='1';const max=input('owgComplianceMax','number');max.min='0';max.step='1';
     const add=button('Add rule','secondary');add.id='owgComplianceAdd';
     const run=button('Check rules');run.id='owgComplianceRun';run.disabled=true;
-    const f={b:field('Activity B',b),hours:field('Within (hours)',hours),min:field('At least',min),max:field('At most',max)};
-    const sync=()=>{const t=template.value;show(f.b,t!=='existence');show(f.hours,t==='response_within');show(f.min,t==='existence');show(f.max,t==='existence');};
+    const f={b:field('Activity B',b),exactB:field('Exact activity B',exactB),lookupB:lookupB.wrap,hours:field('Within (hours)',hours),min:field('At least',min),max:field('At most',max)};
+    const sync=()=>{const t=template.value;show(f.b,t!=='existence');show(f.exactB,t!=='existence');show(f.lookupB,t!=='existence');show(f.hours,t==='response_within');show(f.min,t==='existence');show(f.max,t==='existence');};
     template.onchange=sync;sync();
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Rule',template),field('Activity A',a),...Object.values(f),add);
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Rule',template),field('Activity A',a),field('Exact activity A',exactA),lookupA.wrap,...Object.values(f),add);
     const pending=el('div');pending.id='owgComplianceRules';
     const message=el('div',null,'muted');message.id='owgComplianceStatus';message.setAttribute('role','status');
     const out=el('div');out.id='owgComplianceResults';
@@ -7738,11 +13215,12 @@
     };
     const label=r=>({response:'every '+r.a+' is eventually followed by '+r.b,chain_response:'every '+r.a+' is immediately followed by '+r.b,precedence:'every '+r.b+' needs an earlier '+r.a,response_within:'every '+r.a+' is followed by '+r.b+' within '+duration(r.seconds),segregation_of_duties:r.a+' and '+r.b+' are done by different people',not_coexistence:r.a+' and '+r.b+' never happen together',existence:r.a+' happens '+(r.max===undefined?'at least '+r.min:r.min===r.max?'exactly '+r.min:r.min+'–'+r.max)+' times'}[r.template]);
     function drawPending(){
+      ++checkTurn;++reviewTurn;out.replaceChildren();review.replaceChildren();
       pending.replaceChildren(rules.length?table(['Rule',''],rules.map((r,i)=>{const del=button('Remove','secondary');del.setAttribute('aria-label','Remove rule '+label(r));del.onclick=()=>{rules.splice(i,1);drawPending();};return [label(r),del];})):el('div','No rules added yet.','muted'));
       run.disabled=!rules.length;
     }
     drawPending();
-    add.onclick=()=>{try{if(rules.length>=20)throw new Error('Check at most 20 rules at once.');rules.push(complianceRule({template:template.value,a:a.value,b:b.value,hours:hours.value,min:min.value,max:max.value}));message.textContent='';drawPending();}catch(error){message.textContent=error.message;}};
+    add.onclick=()=>{try{if(rules.length>=20)throw new Error('Check at most 20 rules at once.');rules.push(complianceRule({template:template.value,a:exactA.value||a.value,b:exactB.value||b.value,hours:hours.value,min:min.value,max:max.value}));message.textContent='';drawPending();}catch(error){message.textContent=error.message;}};
     run.onclick=async()=>{
       const ticket=++checkTurn;
       const current=()=>ticket===checkTurn&&generation===state.generation;
@@ -7753,13 +13231,13 @@
         if(!current())return;
         const rows=r.results.map(res=>{
           const keep=button('Save as signal','secondary');keep.setAttribute('aria-label','Save as signal: '+res.description);
-          keep.onclick=async()=>{try{const sig={name:res.description.slice(0,120),when:{kind:'compliance',rule:res.rule}};if(state.caseType)sig.case_type=state.caseType;
-            await api('/v1/event-logs/'+encodeURIComponent(state.logId)+'/signals',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sig)});message.textContent='Saved as a signal.';}catch(error){message.textContent=error.message;}};
+          keep.onclick=async()=>{if(!current())return;try{const sig={name:res.description.slice(0,120),when:{kind:'compliance',rule:res.rule}};if(state.caseType)sig.case_type=state.caseType;
+            await api('/v1/event-logs/'+encodeURIComponent(state.logId)+'/signals',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sig)});if(current())message.textContent='Saved as a signal.';}catch(error){if(current())message.textContent=error.message;}};
           const rate=res.violation_rate===null?'—':pct(res.violation_rate)+' ['+pct(res.violation_rate_ci95[0])+', '+pct(res.violation_rate_ci95[1])+']';
           const actions=el('div',null,'row');
           if(res.violating_cases){
             const browse=button('Review violations','secondary');browse.setAttribute('aria-label','Review violations of '+res.description);
-            browse.onclick=()=>reviewViolations(res,scope);
+            browse.onclick=()=>{if(current())reviewViolations(res,scope);};
             actions.append(browse);
           }
           actions.append(keep);
@@ -7791,10 +13269,32 @@
       Object.entries({x:box.x+8,y:box.y+box.height+16+i*16,'font-size':11,'font-family':'sans-serif',fill:'#334155'}).forEach(([k,v])=>t.setAttribute(k,String(v)));t.textContent=line.slice(0,160);clone.appendChild(t);});
     return {text:new XMLSerializer().serializeToString(clone),width:box.width,height:box.height+pad};
   }
+  function caseEventDownload(logId,caseType,caseId,cohort,current){
+    const row=el('div',null,'row');
+    const control=button('Download case events (CSV)','secondary');
+    const message=el('span',null,'muted');message.setAttribute('role','status');
+    row.append(control,message);
+    control.onclick=async()=>{
+      if(!current())return;
+      control.disabled=true;message.textContent='Preparing case events…';
+      try{
+        const path='/v1/event-logs/'+encodeURIComponent(logId)+'/export/matching-cases?format=csv';
+        const spec={case_type:caseType,case_id:caseId,cohort};
+        const response=await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)});
+        const blob=await response.blob();
+        if(!current())return;
+        downloadBlob(blob,logId+'-case-events.csv');
+        message.textContent='Case events downloaded.';
+      }catch(error){if(current())message.textContent=error.message;}
+      finally{if(current())control.disabled=false;}
+    };
+    return row;
+  }
+
   function downloadBlob(blob,name){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   function mapFileName(ext){return 'process-map-'+String(state.logId||'log').replace(/[^A-Za-z0-9_-]/g,'').slice(0,40)+'.'+ext;}
 
-  function processMapSection(){
+  function processMapSection(inspection){
     const box=section('Process map');box.id='owgEventLogProcessMap';
     box.appendChild(el('div','Simplify the map with the sliders. Hidden activities are removed first, so arrows can join steps that had hidden work between them. Times are gaps between recorded events, not measured work.','muted'));
     const slider=(id,label,value)=>{const node=input(id,'range');node.min='5';node.max='100';node.step='5';node.value=String(value);
@@ -7804,11 +13304,12 @@
     const row=el('div',null,'row');row.style.alignItems='end';row.append(acts.wrap,paths.wrap);
     const status=el('div',null,'muted');status.id='owgMapStatus';status.setAttribute('role','status');
     const graphHost=el('div');graphHost.id='owgMapGraph';const slow=el('div');slow.id='owgMapSlowest';
-    const player=mapPlayback(box);
+    const player=mapPlayback(box,inspection);
     const svgButton=button('Download map (SVG)','secondary');svgButton.id='owgMapDownloadSvg';
     const pngButton=button('Download map (PNG)','secondary');pngButton.id='owgMapDownloadPng';
     const csvButton=button('Download map data (CSV)','secondary');csvButton.id='owgMapDownloadCsv';
-    const exportRow=el('div',null,'row');exportRow.append(svgButton,pngButton,csvButton);
+    const dotButton=button('Download map (Graphviz DOT)','secondary');dotButton.id='owgMapDownloadDot';
+    const exportRow=el('div',null,'row');exportRow.append(svgButton,pngButton,csvButton,dotButton);
     box.append(row,status,player.node,graphHost,exportRow,slow);
     const generation=state.generation;let timer=null,request=0,lastCaption='',lastMap=null;
     // The numbers behind the drawn map, one row per activity, start, path and end, for a spreadsheet.
@@ -7821,6 +13322,16 @@
       Object.entries(r.end_activities||{}).forEach(([a,n])=>lines.push(['end',a,'',n,'','','','']));
       downloadBlob(new Blob([toCSV(lines)],{type:'text/csv'}),mapFileName('csv'));
       status.textContent='Downloaded the map data: '+r.activities.length+' activities and '+r.transitions.length+' paths at the current settings.';
+    };
+    // The same map as a Graphviz graph, recomputed on the server at the current slider settings.
+    dotButton.onclick=async()=>{
+      try{
+        dotButton.disabled=true;
+        const response=await api(logPath('process-map.dot',{activities:String(Number(acts.node.value)/100),paths:String(Number(paths.node.value)/100)}));
+        downloadBlob(new Blob([await response.text()],{type:'text/vnd.graphviz'}),mapFileName('dot'));
+        status.textContent='Downloaded the map as a Graphviz graph ('+(response.headers.get('X-OWG-Map')||'').replace(/; /g,', ')+'). Render it with dot -Tsvg or any Graphviz viewer.';
+      }catch(error){status.textContent=error.message;}
+      finally{dotButton.disabled=false;}
     };
     const currentSvg=()=>graphHost.querySelector('#owgMapDrawing svg')||graphHost.querySelector('svg');
     svgButton.onclick=()=>{const svg=currentSvg();if(!svg){status.textContent='No map is drawn to download.';return;}
@@ -7866,29 +13377,41 @@
   }
 
   // Disco-style playback: one token per sampled case moves along the drawn map between its recorded events.
-  function mapPlayback(owner){
+  function mapPlayback(owner,inspection){
     const node=el('div');node.id='owgMapPlayback';
     const play=button('Play','secondary');play.id='owgPlaybackPlay';play.setAttribute('aria-pressed','false');play.disabled=true;
     const position=input('owgPlaybackPosition','range');position.min='0';position.max='1000';position.step='1';position.value='0';position.disabled=true;
     const length=select('owgPlaybackLength',[['20','20 seconds'],['60','1 minute'],['120','2 minutes']]);
+    const focus=select('owgPlaybackCase',[['','All sampled cases']]);focus.disabled=true;
+    const inspect=button('Open selected case','secondary');inspect.id='owgPlaybackOpenCase';inspect.disabled=true;
     const clock=el('span','—');clock.id='owgPlaybackTime';
     const message=el('div','Playback starts once the map is drawn.','muted');message.id='owgPlaybackStatus';message.setAttribute('role','status');
     const row=el('div',null,'row');row.style.alignItems='end';
     const where=field('Playback position',position);where.appendChild(clock);
     row.append(play,where,field('Playback length',length));
-    node.append(el('h4','Case playback'),row,message);
+    const review=el('div',null,'row');review.style.alignItems='end';
+    review.append(field('Case to follow',focus),inspect);
+    node.append(el('h4','Case playback'),row,review,message);
     const reduced=()=>window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let data=null,svgNode=null,layer=null,tokens=[],edges=new Map(),centres=new Map(),frame=0,last=0,ticket=0;
     const generation=state.generation;
     const stamp=t=>data&&data.origin?new Date(Date.parse(data.origin)+t*1000).toISOString().slice(0,16).replace('T',' ')+' UTC':'—';
     function stop(){cancelAnimationFrame(frame);frame=0;play.textContent='Play';play.setAttribute('aria-pressed','false');}
-    function reset(){stop();ticket++;data=null;tokens=[];if(layer)layer.remove();layer=null;play.disabled=true;position.disabled=true;}
+    function reset(){
+      stop();ticket++;data=null;tokens=[];if(layer)layer.remove();layer=null;
+      play.disabled=position.disabled=focus.disabled=inspect.disabled=true;
+      setOptions(focus,[['','All sampled cases']]);clock.textContent='—';position.removeAttribute('aria-valuetext');
+    }
     function paint(){
       if(!data)return;
-      const t=Number(position.value)/1000*data.span_seconds;
+      const focused=focus.value===''?null:Number(focus.value);
+      const steps=focused===null?null:data.cases[focused].events;
+      const start=steps?.[0]?.[0]??0,end=steps?.[steps.length-1]?.[0]??data.span_seconds;
+      const fraction=Number(position.value)/1000;
+      const t=fraction===1?end:start+fraction*(end-start);
       let moving=0;
       data.cases.forEach((c,k)=>{
-        const token=tokens[k],at=tokenAt(c.events,t);
+        const token=tokens[k],at=focused===null||focused===k?tokenAt(c.events,t):null;
         if(!at){token.setAttribute('visibility','hidden');return;}
         const from=data.activities[c.events[at.i][1]],next=c.events[at.i+1];
         let x,y;
@@ -7900,7 +13423,8 @@
         }
         token.setAttribute('cx',x.toFixed(1));token.setAttribute('cy',y.toFixed(1));token.setAttribute('visibility','visible');moving++;
       });
-      clock.textContent=stamp(t)+' · '+moving+' cases in progress';
+      const shown=focused===null?moving+' cases in progress':moving?'Selected case in progress':'Selected case outside this position';
+      clock.textContent=stamp(t)+' · '+shown;
       position.setAttribute('aria-valuetext',stamp(t));
     }
     function tick(now){
@@ -7922,6 +13446,14 @@
       play.textContent='Pause';play.setAttribute('aria-pressed','true');last=performance.now();frame=requestAnimationFrame(tick);
     };
     position.oninput=paint;
+    focus.onchange=()=>{
+      inspect.disabled=focus.value==='';
+      stop();position.value='0';paint();
+    };
+    inspect.onclick=()=>{
+      if(!data||focus.value==='')return;
+      stop();inspection.open(data.cases[Number(focus.value)].case_id);
+    };
     async function load(drawing,share){
       const mine=++ticket;
       message.textContent='Loading playback…';
@@ -7950,7 +13482,8 @@
           +(offMap?' '+Number(offMap).toLocaleString()+' steps follow paths hidden from the map and move in a straight line.':'')
           +(r.activities_hidden?' Events of '+r.activities_hidden+' hidden activities are left out.':'')
           +(cov.cases_truncated?' '+cov.cases_truncated+' long cases are shortened.':'')+' '+r.interpretation;
-        position.value='0';play.disabled=!r.cases.length;position.disabled=!r.cases.length;paint();
+        setOptions(focus,[['','All sampled cases'],...r.cases.map((c,i)=>[String(i),c.case_id])]);
+        position.value='0';play.disabled=position.disabled=focus.disabled=!r.cases.length;paint();
       }catch(error){if(mine===ticket)message.textContent=error.message;}
     }
     return {node,load,reset};
@@ -7966,24 +13499,136 @@
       return Number(c.lower_bound).toLocaleString()+'–'+Number(c.upper_bound).toLocaleString()+' (bounded history)';
     return 'unknown (bounded history)';
   }
+  function signalValueText(signal){
+    const {when,value}=signal;
+    if(when.kind==='due_date')return value===null?'—':when.metric==='late_share'?pct(value)+' late':Number(value).toLocaleString()+' overdue';
+    if(when.kind==='conformance')return value===null?'—':pct(value)+' of '+Number(signal.conformance.cases).toLocaleString()+' cases';
+    if(when.kind==='kpi'){
+      if(value===null)return '—';
+      if(when.metric.endsWith('_rate'))return pct(value);
+      return when.metric==='case_count'?Number(value).toLocaleString():duration(value);
+    }
+    return Number(signal.matching_cases).toLocaleString()+(signal.matching_cases===1?' case':' cases');
+  }
+  function signalEvidenceLinks(signal,inspection){
+    const node=el('div');
+    const cases=signal.evidence_cases||[];
+    const caseList=entries=>{
+      const list=el('ul');
+      for(const item of entries){
+        const row=el('li');
+        const open=button('Open case '+item.case_id,'secondary');
+        open.onclick=()=>inspection.open(item.case_id,signal.case_notion);
+        row.appendChild(open);
+        if(signal.when.condition==='open_longer_than'&&item.age_since_first_event_seconds!==undefined){
+          row.append(' Age '+duration(item.age_since_first_event_seconds)+', idle '+duration(item.idle_since_last_event_seconds)+'.');
+        }
+        list.appendChild(row);
+      }
+      return list;
+    };
+    if(cases.length)node.appendChild(caseList(cases.slice(0,5)));
+    if(cases.length>5){
+      const remaining=cases.length-5;
+      const more=document.createElement('details');
+      more.append(el('summary','Show '+remaining+' more '+(remaining===1?'case':'cases')),caseList(cases.slice(5)));
+      node.appendChild(more);
+    }
+    if(signal.evidence_truncated){
+      node.appendChild(el('div',Number(cases.length).toLocaleString()+' of '+Number(signal.matching_cases).toLocaleString()+
+        ' matching cases are available as evidence here.','muted'));
+    }
+    return node;
+  }
   function signalRule(values){
     const name=String(values.name||'').trim();if(!name)throw new Error('Name the signal.');
     const hours=Number(values.hours);
     if(values.kind==='kpi'){
       const rate=values.metric.endsWith('_rate');const raw=Number(values.threshold);
-      if(!(raw>=0))throw new Error('Enter a threshold.');
+      if(String(values.threshold??'').trim()===''||!Number.isFinite(raw)||raw<0)throw new Error('Enter a threshold.');
       const when={kind:'kpi',metric:values.metric,operator:values.operator,threshold:rate?raw/100:values.metric==='case_count'?raw:Math.round(raw*3600)};
       if(values.metric==='sla_breach_rate'){if(!(hours>0))throw new Error('Enter the SLA in hours.');when.sla_seconds=Math.round(hours*3600);}
       return {name,when};
     }
+    if(['contains_activity','lacks_activity'].includes(values.condition)&&
+       (!values.activity||Array.from(values.activity).length>200))throw new Error('Choose an activity label of 1 to 200 characters.');
     const when={kind:'cases',condition:values.condition};
+    const minimum=Number(values.minimumCases??1);
+    if(!Number.isInteger(minimum)||minimum<1||minimum>1000000000)throw new Error('Enter a whole number of matching cases from 1 to 1,000,000,000.');
+    if(minimum>1)when.minimum_cases=minimum;
     if(['duration_over','open_longer_than'].includes(values.condition)){if(!(hours>0))throw new Error('Enter the number of hours.');when.seconds=Math.round(hours*3600);}
     if(['contains_activity','lacks_activity'].includes(values.condition))when.activity=values.activity;
-    if(values.condition==='open_longer_than'){when.end_activities=String(values.ends||'').split(',').map(x=>x.trim()).filter(Boolean);if(!when.end_activities.length)throw new Error('List the activities that end a case.');}
+    if(values.condition==='open_longer_than'){if(values.pendingEnd)throw new Error('Add the entered end activity before continuing.');when.end_activities=values.ends;if(!when.end_activities.length)throw new Error('Add the activities that end a case.');}
     return {name,when};
   }
 
-  function signalSection(activityNames){
+  function signalPackControls(logId,onImported){
+    const node=document.createElement('details');node.id='owgSignalPack';
+    node.appendChild(el('summary','Move signal rules between logs'));
+    const generation=state.generation;
+    const endpoint='/v1/event-logs/'+encodeURIComponent(logId)+'/signals/pack';
+    const download=button('Download rule definitions','secondary');
+    const file=input('owgSignalPackFile','file');file.accept='.json,application/json';
+    const save=button('Import signal rules','secondary');save.disabled=true;
+    const message=el('div',null,'muted');message.id='owgSignalPackStatus';message.setAttribute('role','status');
+    const details=el('div');details.id='owgSignalPackPreview';
+    const row=el('div',null,'row');row.append(download,field('Signal rules file',file),save);
+    node.append(el('p','Download the rules for this log, including their case scopes. Importing a file adds rules without running checks or enabling alerts.','muted'),row,message,details);
+
+    let revision=0,previewedBody=null;
+    const current=ticket=>ticket===revision&&generation===state.generation&&node.isConnected;
+    const send=async(path,body)=>(await api(endpoint+path,{method:'POST',
+      headers:{'Content-Type':'application/json'},body})).json();
+    download.onclick=async()=>{
+      download.disabled=true;
+      try{
+        const blob=await (await api(endpoint)).blob();
+        if(generation!==state.generation||!node.isConnected)return;
+        const link=el('a');link.href=URL.createObjectURL(blob);link.download=logId+'-signals.json';
+        document.body.appendChild(link);link.click();link.remove();
+        setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+      }catch(error){if(generation===state.generation)message.textContent=error.message;}
+      finally{download.disabled=false;}
+    };
+    file.onchange=async()=>{
+      const ticket=++revision;
+      previewedBody=null;save.disabled=true;details.replaceChildren();message.textContent='';
+      const selected=file.files[0];
+      if(!selected)return;
+      if(selected.size>4*1024*1024){message.textContent='Choose a signal rules file no larger than 4 MiB.';return;}
+      message.textContent='Checking signal rules…';
+      try{
+        const body=await selected.text();
+        if(!current(ticket))return;
+        const plan=await send('/preview',body);
+        if(!current(ticket))return;
+        message.textContent=plan.new_rules+' to add. '+plan.duplicates+' already present or repeated in the file.'+
+          (plan.fits?'':' This log has room for '+plan.available_slots+' more rules.');
+        if(plan.rules.length)details.replaceChildren(table(['Signal','Rule type','Case notion','Status'],plan.rules.map(rule=>[
+          rule.name,rule.kind.replace(/_/g,' '),rule.case_type,rule.status==='new'?'Ready to add':'Duplicate'
+        ])));
+        if(plan.fits&&plan.new_rules){previewedBody=body;save.disabled=false;}
+      }catch(error){if(current(ticket))message.textContent=error.message;}
+    };
+    save.onclick=async()=>{
+      if(!previewedBody||generation!==state.generation)return;
+      const ticket=++revision,body=previewedBody;
+      previewedBody=null;file.disabled=true;save.disabled=true;
+      message.textContent='Importing signal rules…';
+      try{
+        const result=await send('/import',body);
+        if(!current(ticket))return;
+        file.value='';details.replaceChildren();
+        message.textContent=result.added+' rules added. '+result.duplicates+' duplicates skipped.';
+        await onImported();
+      }catch(error){
+        if(current(ticket)){file.value='';details.replaceChildren();message.textContent=error.message;}
+      }finally{if(current(ticket))file.disabled=false;}
+    };
+    return node;
+  }
+
+  function signalSection(activityNames,inspection){
     const box=section('Signals');box.id='owgEventLogSignals';
     box.appendChild(el('div','Save conditions to check this log against, such as a slow median or cases left open. Checking shows which signals hold now and which cases are new since the last check. Signals never execute business actions. Optional outbound counts-only alerts require separate opt-in below.','muted'));
     const name=input('owgSignalName','text','Signal name');name.maxLength=120;
@@ -7994,18 +13639,59 @@
     const threshold=input('owgSignalThreshold','number');threshold.min='0';threshold.step='any';
     const hours=input('owgSignalHours','number');hours.min='0';hours.step='any';
     const activity=select('owgSignalActivity',activityNames.slice(0,500).map(a=>[a,a]));
-    const ends=input('owgSignalEnds','text','Close, Cancel');
+    const ends=input('owgSignalEnds','text','Choose or enter one exact activity');ends.maxLength=200;
+    const endLabels=[],endList=el('ul');endList.id='owgSignalEndLabels';
+    const addEnd=button('Add end activity','secondary');addEnd.id='owgSignalAddEnd';
+    const endStatus=el('div',null,'muted');endStatus.setAttribute('role','status');
+    const endOptions=document.createElement('datalist');endOptions.id='owgSignalEndsList';
+    activityNames.slice(0,500).forEach(a=>{const option=document.createElement('option');option.value=a;endOptions.appendChild(option);});
+    ends.setAttribute('list',endOptions.id);
+    const minimum=input('owgSignalMinimumCases','number');minimum.min='1';minimum.max='1000000000';minimum.step='1';minimum.value='1';
+    const activeSignalCohort=filterOn()?globalCohort():null;
+    const signalScope=select('owgSignalScope',[['all','All cases'],['active','Current case filter']]);
+    const scopeField=field('Cases to check',signalScope);show(scopeField,activeSignalCohort!==null);
     const add=button('Save signal','secondary');add.id='owgSignalAdd';
+    const preview=button('Preview signal','secondary');preview.id='owgSignalPreview';
+    const previewStatus=el('div',null,'muted');previewStatus.id='owgSignalPreviewStatus';previewStatus.setAttribute('role','status');
+    const previewEvidence=el('div');previewEvidence.id='owgSignalPreviewEvidence';
     const evaluate=button('Check signals');evaluate.id='owgSignalEvaluate';
-    const fields={condition:field('Condition',condition),metric:field('KPI',metric),operator:field('Comparison',operator),threshold:field('Threshold',threshold),hours:field('Hours',hours),activity:field('Activity',activity),ends:field('Activities that end a case',ends)};
-    const sync=()=>{const k=kind.value==='kpi';show(fields.condition,!k);show(fields.metric,k);show(fields.operator,k);show(fields.threshold,k);
+    const fields={condition:field('Condition',condition),metric:field('KPI',metric),operator:field('Comparison',operator),threshold:field('Threshold',threshold),hours:field('Hours',hours),activity:field('Activity',activity),ends:field('Activity that ends a case',ends),minimum:field('Minimum matching cases',minimum)};
+    fields.ends.append(addEnd,endOptions,endList,endStatus);
+    const sync=()=>{const k=kind.value==='kpi';show(fields.minimum,!k);show(fields.condition,!k);show(fields.metric,k);show(fields.operator,k);show(fields.threshold,k);
       show(fields.hours,k?metric.value==='sla_breach_rate':['duration_over','open_longer_than'].includes(condition.value));
       show(fields.activity,!k&&['contains_activity','lacks_activity'].includes(condition.value));show(fields.ends,!k&&condition.value==='open_longer_than');};
     kind.onchange=condition.onchange=metric.onchange=sync;sync();
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Name',name),field('Watch',kind),...Object.values(fields),add);
+    const activityExact=input('owgSignalActivityExact','text','Exact activity label (optional)');activityExact.maxLength=400;
+    const activityLookup=activityLabelLookup(activityExact,{id:part=>'owgSignalActivity'+part,subject:'signal activity'});
+    const activityNote=el('div','An exact label overrides the suggestion; matching is literal.','muted');
+    fields.activity.append(field('Exact signal activity',activityExact),activityLookup.wrap,activityNote);
+    let activitySuggestion=activity.value,addedActivity=null;
+    activityExact.addEventListener('input',()=>{
+      activityLookup.reset();
+      if(addedActivity){addedActivity.remove();addedActivity=null;}
+      const value=activityExact.value;
+      if(value&&Array.from(value).length<=200){
+        if(!Array.from(activity.options).some(option=>option.value===value)){
+          addedActivity=document.createElement('option');addedActivity.value=value;addedActivity.textContent=value;activity.appendChild(addedActivity);
+        }
+        activity.value=value;activityNote.textContent='An exact label overrides the suggestion; matching is literal.';
+      }else{
+        activity.value=value?'':activitySuggestion;
+        activityNote.textContent=value?'Activity labels must have at most 200 characters.':'An exact label overrides the suggestion; matching is literal.';
+      }
+      activity.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    activity.addEventListener('change',()=>{
+      const selected=activity.value;
+      if(addedActivity){addedActivity.remove();addedActivity=null;}
+      if(Array.from(activity.options).some(option=>option.value===selected))activitySuggestion=selected;
+      activity.value=activitySuggestion;activityExact.value='';activityLookup.reset();
+      activityNote.textContent='An exact label overrides the suggestion; matching is literal.';
+    });
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Name',name),scopeField,field('Watch',kind),...Object.values(fields),preview,add);
     const rules=el('div');rules.id='owgSignalRules';
     const message=el('div',null,'muted');message.id='owgSignalStatus';message.setAttribute('role','status');
-    const out=el('div');out.id='owgSignalResults';
+    const out=el('div');out.id='owgSignalResults';out.setAttribute('aria-live','polite');
     const reviewHeading=el('h4','Review evaluated signals');
     const reviewNote=el('p','Acknowledge a specific triggered result locally, or reopen it. Snooze a result for one hour or one day; it returns on refresh after expiry. Reviews never send notifications, approve actions, or imply business outcomes. Stale results require a fresh Check signals.','muted');
     const inbox=el('div');inbox.id='owgSignalInbox';
@@ -8020,6 +13706,8 @@
     const deliveryRefresh=button('Refresh delivery status','secondary');deliveryRefresh.id='owgSignalDeliveryRefresh';
     const deliveryRemove=button('Remove webhook and erase queued alerts','secondary');deliveryRemove.id='owgSignalDeliveryRemove';deliveryRemove.disabled=true;
     const deliveryResume=button('Resume paused webhook','secondary');deliveryResume.id='owgSignalDeliveryResume';deliveryResume.disabled=true;
+    const deliveryPause=button('Pause webhook without deleting queue','secondary');deliveryPause.id='owgSignalDeliveryPause';deliveryPause.disabled=true;
+    const deliveryQueue=el('div');deliveryQueue.id='owgSignalDeliveryQueue';
     const deliveryStatus=el('p','No external delivery is enabled by default.','muted');
     deliveryStatus.id='owgSignalDeliveryStatus';deliveryStatus.setAttribute('role','status');
     const deliverySecret=input('owgSignalDeliverySecret','password');deliverySecret.readOnly=true;deliverySecret.autocomplete='off';
@@ -8032,7 +13720,7 @@
     deliveryPanel.append(deliveryHeading,deliveryNote,field('HTTPS webhook receiver',deliveryUrl),
       field('I authorize OWG to send external signal attention notifications',deliveryConsent),
       field('I reviewed the outbound disclosure: only counts and opaque notification IDs, no saved work or case evidence',countsConsent),
-      deliveryEnable,deliveryRefresh,deliveryResume,deliveryRemove,deliveryStatus,secretPane);
+      deliveryEnable,deliveryRefresh,deliveryPause,deliveryResume,deliveryRemove,deliveryStatus,deliveryQueue,secretPane);
     const transitionHeading=el('h4','Signal state changes');
     const transitionNote=el('p','Locally recorded triggered and cleared transitions from explicit or scheduled evaluations. Repeated unchanged results do not create alerts. This is not live source monitoring or a notification feed. Up to 5,000 transitions are retained per log.','muted');
     const transitionRefresh=button('Refresh signal changes','secondary');transitionRefresh.id='owgSignalTransitionRefresh';
@@ -8066,19 +13754,89 @@
     timelineStatus.id='owgSignalTimelineStatus';timelineStatus.setAttribute('role','status');timelineStatus.setAttribute('aria-live','polite');
     const timelineResults=el('div');timelineResults.id='owgSignalTimelineResults';
     const timelineControls=el('div',null,'actions');timelineControls.append(timelineFilter,timelineRefresh,timelinePrevious,timelineNext);
+    const episodePanel=el('details');episodePanel.append(el('summary','Historical signal episode review'));
+    const episodeStart=input('owgSignalEpisodeStart','date'),episodeEnd=input('owgSignalEpisodeEnd','date');
+    const episodeFilter=select('owgSignalEpisodeFilter',[
+      ['all','All evidence'],['cleared','Observed trigger to clearance'],['unresolved_at_window_end','Unresolved trigger'],
+      ['interrupted_by_repeated_trigger','Repeated trigger boundary'],['interrupted_by_ambiguous_timestamp','Interrupted by timestamp tie'],
+      ['clearance_without_retained_trigger','Clearance without retained trigger'],['ambiguous_timestamp','Ambiguous timestamp group']]);
+    episodeFilter.setAttribute('aria-label','Episode evidence status');
+    const episodeLog=input('owgSignalEpisodeLog','text','Exact log ID'),episodeRule=input('owgSignalEpisodeRule','text','Exact rule ID');
+    episodeLog.maxLength=128;episodeRule.maxLength=128;
+    const episodeClearScope=button('Clear log and rule filters','secondary');
+    const episodeRun=button('Review retained episodes','secondary'),episodeOutput=el('div');
+    episodeOutput.setAttribute('role','status');episodeOutput.setAttribute('aria-live','polite');
+    let episodeTurn=0,episodeReport=null;
+    const episodeDownload=exportButtons('owg-signal-episode-review',()=>episodeReport,r=>[
+      ['log_id','rule_id','status','trigger_at','clear_at','elapsed_seconds','ambiguous_at','ambiguous_trigger_count','ambiguous_clear_count','review_sha256'],
+      ...r.page.rows.map(x=>[x.log_id,x.rule_id,x.status,x.trigger_at,x.clear_at,x.elapsed_seconds,x.ambiguous_at,x.ambiguous_trigger_count,x.ambiguous_clear_count,r.review_sha256])]);
+    function clearEpisodes(){episodeTurn++;episodeReport=null;episodeOutput.replaceChildren();episodeDownload.enable(false);episodeRun.disabled=false;}
+    for(const c of [episodeStart,episodeEnd])c.addEventListener('input',clearEpisodes);
+    async function loadEpisodes(offset=0,pinned=false,sourcePin=null){
+      const old=episodeReport,t=++episodeTurn;
+      const live=()=>generation===state.generation&&t===episodeTurn;
+      episodeReport=null;episodeDownload.enable(false);episodeRun.disabled=true;
+      episodeOutput.replaceChildren(el('p','Reading retained signal journal…','muted'));
+      try{
+        if(!episodeStart.value||!episodeEnd.value)throw Error('Choose UTC start and exclusive end dates.');
+        const params=new URLSearchParams({start_date:episodeStart.value,end_date:episodeEnd.value,status:episodeFilter.value,offset:String(offset),limit:'50'});
+        if(episodeLog.value)params.set('log_id',episodeLog.value);
+        if(episodeRule.value)params.set('rule_id',episodeRule.value);
+        if(sourcePin)params.set('expected_review_sha256',sourcePin);else if(pinned&&old)params.set('expected_review_sha256',old.review_sha256);
+        const r=await getJSON('/v1/event-logs/signal-episode-review?'+params);
+        if(!live())return;
+        episodeReport=r;
+        const p=r.page,d=r.observed_trigger_to_clear_seconds;
+        const format=v=>v==null?'—':duration(v);
+        const prev=button('Previous episode page','secondary'),next=button('Next episode page','secondary');
+        prev.disabled=p.offset===0;next.disabled=p.next_offset===null;
+        prev.onclick=()=>loadEpisodes(Math.max(0,p.offset-50),true);
+        next.onclick=()=>loadEpisodes(p.next_offset,true);
+        episodeOutput.replaceChildren(el('p',r.retained_transition_count+' retained changes across '+r.retained_rule_count+
+          ' rules and '+r.retained_log_count+' logs; '+r.accounted_transitions+' accounted for. Summary covers the whole selected date window; filters affect evidence rows only.'),
+          table(['Evidence status','Rows'],Object.entries(r.status_counts).map(([k,v])=>[k.replaceAll('_',' '),v])),
+          table(['Observed trigger-to-clear pairs','Minimum','Median','Maximum','Mean'],[[d.count,format(d.minimum),format(d.p50),format(d.maximum),format(d.mean)]]),
+          el('p',p.matching_rows+' matching evidence rows; offset '+p.offset+' · exact review '+r.review_sha256,'muted'),
+          table(['Dataset','Signal','Status','Trigger (UTC)','Clear (UTC)','Observed elapsed','Ambiguous timestamp','Ambiguous changes','Evidence'],
+            p.rows.map(x=>{const open=button('Open log','secondary');open.onclick=async()=>{await refreshLogs(x.log_id);};
+              const focus=button('Filter this rule','secondary');focus.onclick=()=>{episodeLog.value=x.log_id;episodeRule.value=x.rule_id;loadEpisodes(0,true);};
+              const actions=el('div');actions.append(open,focus);
+              return [x.log_name,x.rule_name,x.status.replaceAll('_',' '),x.trigger_at||'—',x.clear_at||'—',format(x.elapsed_seconds),
+                x.ambiguous_at||'—',x.ambiguous_trigger_count+x.ambiguous_clear_count,actions];})),
+          prev,next,...r.interpretation.map(x=>el('p',x,'muted')));
+        episodeDownload.enable(true);
+      }catch(error){if(live())episodeOutput.replaceChildren(el('p',error.message,'note'));}
+      finally{if(live())episodeRun.disabled=false;}
+    }
+    episodeRun.onclick=()=>loadEpisodes();
+    for(const c of [episodeLog,episodeRule])c.addEventListener('input',clearEpisodes);
+    episodeClearScope.onclick=()=>{episodeLog.value=episodeRule.value='';if(episodeReport)loadEpisodes(0,true);else clearEpisodes();};
+    episodeFilter.onchange=()=>{if(episodeReport)loadEpisodes(0,true);else clearEpisodes();};
+    episodePanel.append(el('p','Read only retained evaluated changes in a UTC window (end exclusive). Elapsed time is not outage duration. JSON/CSV downloads contain the current evidence page.','muted'),
+      field('UTC start date',episodeStart),field('UTC end date (exclusive)',episodeEnd),field('Evidence status',episodeFilter),field('Filter by exact log ID (optional)',episodeLog),field('Filter by exact rule ID (optional)',episodeRule),episodeClearScope,episodeRun,episodeOutput,episodeDownload.node);
+    const ruleHistoryHost=el('div');episodePanel.append(ruleHistoryHost);
+    import('/signal-rule-history.js').then(m=>{if(ruleHistoryHost.isConnected&&generation===state.generation)m.mount(ruleHistoryHost,{getJSON,isCurrent:()=>generation===state.generation,focusRule:(row,report)=>{episodeStart.value=report.start_date_utc;episodeEnd.value=report.end_date_utc_exclusive;episodeFilter.value='all';episodeLog.value=row.log_id;episodeRule.value=row.rule_id;clearEpisodes();loadEpisodes(0,false,report.source_episode_review_sha256);episodeOutput.scrollIntoView({block:'nearest'});}});}).catch(()=>{if(ruleHistoryHost.isConnected)ruleHistoryHost.textContent='Rule history unavailable; existing episode review remains available.';});
     const allControls=el('div',null,'actions');allControls.append(allFilter,allRefresh,allPrevious,allNext);
-    box.append(row,message,rules,evaluate,out,reviewHeading,reviewNote,reviewRefresh,inbox,
+    box.append(row,previewStatus,previewEvidence,message,rules,evaluate,out,reviewHeading,reviewNote,reviewRefresh,inbox,
       deliveryPanel,transitionHeading,transitionNote,transitionRefresh,transitionPrevious,transitionNext,transitionStatus,transitionResults,
       allHeading,allNote,allControls,allStatus,allResults,
-      timelineHeading,timelineNote,timelineControls,timelineStatus,timelineResults);
-    const base=()=>'/v1/event-logs/'+encodeURIComponent(state.logId)+'/signals';
+      timelineHeading,timelineNote,timelineControls,timelineStatus,timelineResults,episodePanel);
     const selectedLogId=state.logId;
+    const base=()=>'/v1/event-logs/'+encodeURIComponent(selectedLogId)+'/signals';
+    let checkingSaved=false,savedCount=0;
+    const syncCheckActions=()=>{
+      evaluate.disabled=checkingSaved||savedCount===0;
+      rules.querySelectorAll('[data-signal-check]').forEach(control=>{control.disabled=checkingSaved;});
+    };
+    rules.after(signalPackControls(selectedLogId,refresh));
     const inboxBase=()=>'/v1/event-logs/'+encodeURIComponent(selectedLogId)+'/signal-inbox';
     const deliveryBase=()=>'/v1/schedules/signal-delivery/'+encodeURIComponent(selectedLogId);
-    let deliveryRequestId=0,hasDelivery=false;
+    let deliveryRequestId=0,hasDelivery=false,deliveryChannel=null,deliveryMutation=false;
     const deliverySync=()=>{
       deliveryEnable.disabled=hasDelivery||!deliveryConsent.checked||!countsConsent.checked||!deliveryUrl.value.trim();
-      deliveryRemove.disabled=!hasDelivery;
+      deliveryRemove.disabled=!hasDelivery||deliveryMutation;
+      deliveryPause.disabled=deliveryMutation||!deliveryChannel?.enabled;
+      deliveryResume.disabled=deliveryMutation||!deliveryChannel||deliveryChannel.enabled!==false;
     };
     deliveryConsent.onchange=countsConsent.onchange=deliveryUrl.oninput=deliverySync;
     const refreshDelivery=async()=>{
@@ -8086,7 +13844,8 @@
       const value=await getJSON(deliveryBase());
       if(generation!==state.generation||requestId!==deliveryRequestId)return;
       hasDelivery=value.configured===true;
-      deliveryResume.disabled=!hasDelivery||value.enabled!==false;
+      deliveryChannel=hasDelivery?value:null;
+      renderDeliveryQueue(value);
       deliveryStatus.textContent=hasDelivery
         ?'Counts-only webhook: '+(value.enabled?'enabled':'paused')+' for '+value.recipient_host+
           '; '+value.pending_notifications+' pending, '+value.delivered_notifications+
@@ -8094,6 +13853,47 @@
           ' No source facts or identities are included.'
         :'External alerts are disabled. Create an explicit saved-signal schedule first, then review the two delivery acknowledgements.';
       deliverySync();
+    };
+    const renderDeliveryQueue=value=>{
+      deliveryQueue.replaceChildren();
+      if(!value.configured)return;
+      deliveryQueue.append(el('h4','Pending external notifications'),
+        el('p','These are queued counts, not current signal evaluations. Delivery may already have reached a receiver after an unacknowledged attempt. Pause before dismissing a group. Dismissal does not acknowledge or clear signals.','muted'),
+        el('p',(value.dismissed_state_keys||0)+' exact states dismissed in this channel (limit '+(value.max_dismissed_state_keys||2000)+').'));
+      const groups=value.pending_groups||[];
+      if(!groups.length)deliveryQueue.append(el('p','No queued notification groups.'));
+      for(const group of groups){
+        const item=el('div');item.append(el('p',group.notification_id+' · '+group.unreviewed_signal_states_at_queue+
+          ' states at queue time · '+group.attempts+' attempts · queued '+group.created_at+' · next eligible retry '+group.next_attempt_at+
+          (group.previous_delivery_may_have_arrived?' · previous receipt possible':'')));
+        const discard=button('Dismiss this pending notification','secondary');
+        discard.setAttribute('aria-label','Dismiss '+group.notification_id);
+        discard.disabled=value.enabled||deliveryMutation;
+        discard.onclick=async()=>{
+          if(generation!==state.generation||deliveryMutation||deliveryChannel?.channel_id!==value.channel_id||deliveryChannel.enabled)return;
+          if(!window.confirm('Dismiss this exact pending group? These exact states will not be queued again in this channel. Their local review status is unchanged; earlier deliveries cannot be recalled.'))return;
+          await deliveryControl('/dismiss',{expected_channel_id:value.channel_id,notification_id:group.notification_id,
+            expected_queue_sha256:group.expected_queue_sha256,confirm_dismiss:true});
+        };
+        item.append(discard);deliveryQueue.append(item);
+      }
+    };
+    async function deliveryControl(suffix,body){
+      if(deliveryMutation||generation!==state.generation)return;
+      deliveryMutation=true;deliverySync();deliveryQueue.querySelectorAll('button').forEach(b=>b.disabled=true);
+      try{
+        await api(deliveryBase()+suffix,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+        if(generation===state.generation)await refreshDelivery();
+      }catch(error){
+        if(generation===state.generation){deliveryStatus.textContent=error.message;deliveryQueue.replaceChildren(el('p','Refresh delivery status before another queue action.','muted'));deliveryChannel=null;}
+      }finally{
+        deliveryMutation=false;
+        if(generation===state.generation){deliverySync();if(deliveryChannel)renderDeliveryQueue(deliveryChannel);}
+      }
+    }
+    deliveryPause.onclick=async()=>{
+      if(!deliveryChannel?.enabled||deliveryMutation)return;
+      await deliveryControl('/pause',{expected_channel_id:deliveryChannel.channel_id});
     };
     deliveryEnable.onclick=async()=>{
       if(!deliveryConsent.checked||!countsConsent.checked||hasDelivery||generation!==state.generation)return;
@@ -8124,14 +13924,9 @@
       finally{if(generation===state.generation)deliverySync();}
     };
     deliveryResume.onclick=async()=>{
-      if(generation!==state.generation||!hasDelivery)return;
+      if(generation!==state.generation||!deliveryChannel||deliveryChannel.enabled||deliveryMutation)return;
       if(!window.confirm('Resume outbound counts-only notification delivery to the previously approved webhook?'))return;
-      deliveryResume.disabled=true;
-      try{
-        await api(deliveryBase()+'/resume',{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({confirm_external_delivery:true})});
-        if(generation===state.generation)await refreshDelivery();
-      }catch(error){deliveryStatus.textContent=error.message;}
+      await deliveryControl('/resume',{confirm_external_delivery:true,expected_channel_id:deliveryChannel.channel_id});
     };
     deliveryRefresh.onclick=()=>refreshDelivery().catch(error=>{deliveryStatus.textContent=error.message;});
     const transitionBase=()=>'/v1/event-logs/'+encodeURIComponent(selectedLogId)+'/signal-history';
@@ -8246,16 +14041,18 @@
     // Cross-log overview is read-only. Counts cover every saved rule before
     // bounded display, and the source-log selection is refreshed before opening.
     // An old response cannot replace the current view after switching datasets.
-    let allRequestId=0,allPreviousOffset=null,allNextOffset=null;
-    async function refreshAllSignals(offset=0){
+    let allRequestId=0,allPreviousOffset=null,allNextOffset=null,allFingerprint=null;
+    async function refreshAllSignals(offset=0,pinned=false){
       const requestId=++allRequestId;
       allRefresh.disabled=true;allPrevious.disabled=true;allNext.disabled=true;
       allResults.replaceChildren();
       allStatus.textContent='Inspecting saved signal states across local logs…';
       try{
         const params=new URLSearchParams({status:allFilter.value,limit:'100',offset:String(offset)});
+        if(pinned&&allFingerprint)params.set('expected_fingerprint',allFingerprint);
         const r=await getJSON('/v1/event-logs/signal-overview?'+params);
         if(generation!==state.generation||requestId!==allRequestId)return;
+        allFingerprint=r.fingerprint;
         const counts=r.counts||{};
         allPreviousOffset=r.previous_offset??null;allNextOffset=r.next_offset??null;
         const returned=Number(r.returned_rules||0),matched=Number(r.matched_rules||0),start=Number(r.offset||0);
@@ -8267,7 +14064,7 @@
           ' unevaluated, '+Number(counts.unavailable||0)+' unavailable; '+
           Number(counts.snoozed||0)+' snoozed. Showing '+pageText+' of '+matched+' matching rules.'+
           (start&&!returned?' The list changed; use Previous or Refresh.':'')+
-          ' Results can change between pages. No source refresh or automatic action.';
+          ' Refresh to check current signal states.';
         const rows=(r.items||[]).map(item=>{
           const open=button('Open log','secondary');
           open.setAttribute('aria-label','Open dataset '+item.log_name+' to review signal '+item.name);
@@ -8303,10 +14100,10 @@
         if(generation===state.generation&&requestId===allRequestId){allRefresh.disabled=false;allPrevious.disabled=allPreviousOffset===null;allNext.disabled=allNextOffset===null;}
       }
     }
-    allFilter.onchange=()=>refreshAllSignals();
-    allRefresh.onclick=()=>refreshAllSignals();
-    allPrevious.onclick=()=>{if(allPreviousOffset!==null)refreshAllSignals(allPreviousOffset);};
-    allNext.onclick=()=>{if(allNextOffset!==null)refreshAllSignals(allNextOffset);};
+    allFilter.onchange=()=>{allFingerprint=null;refreshAllSignals();};
+    allRefresh.onclick=()=>{allFingerprint=null;refreshAllSignals();};
+    allPrevious.onclick=()=>{if(allPreviousOffset!==null)refreshAllSignals(allPreviousOffset,true);};
+    allNext.onclick=()=>{if(allNextOffset!==null)refreshAllSignals(allNextOffset,true);};
     // This journal describes state *changes*, not the current signal inbox.
     // An old request cannot repaint a different dataset after navigation.
     let timelineRequestId=0,timelineCursor='',timelineHistory=[],timelineNextCursor=null;
@@ -8366,45 +14163,94 @@
     reviewRefresh.onclick=()=>refreshInbox().catch(error=>{message.textContent=error.message;});
     async function refresh(){
       const r=await getJSON(base());if(generation!==state.generation)return;
-      rules.replaceChildren(r.rules.length?table(['Signal','Rule',''],r.rules.map(rule=>{
+      savedCount=r.rules.length;
+      rules.replaceChildren(savedCount?table(['Signal','Case scope','Rule','Actions'],r.rules.map(rule=>{
+        const check=button('Check','secondary');check.dataset.signalCheck='';
+        check.setAttribute('aria-label','Check signal '+rule.name);
+        check.onclick=()=>checkSaved(rule.rule_id);
         const del=button('Delete','secondary');del.setAttribute('aria-label','Delete signal '+rule.name);
+        const actions=el('div',null,'actions');actions.append(check,del);
         del.onclick=async()=>{try{await api(base()+'/'+encodeURIComponent(rule.rule_id)+'/delete',{method:'POST'});message.textContent='Signal deleted.';await refresh();}catch(error){message.textContent=error.message;}};
         const w=rule.when;const text=w.kind==='kpi'?w.metric.replace(/_/g,' ')+' '+w.operator+' '+w.threshold
           :w.kind==='conformance'?w.metric.replace(/_/g,' ')+' on '+w.net_name+' '+w.operator+' '+w.threshold+(w.recent_days?' (cases started in the last '+w.recent_days+' days)':'')
           :w.kind==='due_date'?(w.metric==='open_overdue_cases'?'open cases overdue for '+w.activity:'late share of '+w.activity)+' '+w.operator+' '+w.threshold+(w.due_attribute?' (due: '+w.due_attribute+')':' (due '+w.due_days+' days after start)')
           :w.kind==='compliance'?'compliance rule'+(w.rule&&w.rule.kind?': '+String(w.rule.kind).replace(/_/g,' '):'')
-          :w.condition.replace(/_/g,' ')+(w.activity?' '+w.activity:'')+(w.seconds?' '+duration(w.seconds):'');
-        return [rule.name,text,del];})):el('div','No saved signals yet.','muted'));
-      evaluate.disabled=!r.rules.length;
+          :w.condition.replace(/_/g,' ')+(w.activity?' '+w.activity:'')+(w.seconds?' '+duration(w.seconds):'')+(w.end_activities?.length?' · ends: '+w.end_activities.map(value=>JSON.stringify(value)).join(', '):'');
+        const scoped=Object.keys(rule.cohort||{}).some(key=>key!=='label');
+        const scope=(scoped?'Saved case filter':'All cases')+(rule.case_type?' · '+rule.case_type:'');
+        const minimumText=w.minimum_cases>1?' · minimum '+Number(w.minimum_cases).toLocaleString()+' cases':'';
+        return [rule.name,scope,text+minimumText,actions];})):el('div','No saved signals yet.','muted'));
+      syncCheckActions();
       await refreshInbox();
       await refreshAllSignals();
       await refreshTimeline();
       await refreshHistory();
       await refreshDelivery().catch(error=>{deliveryStatus.textContent=error.message;});
     }
+    const draftRule=()=>{
+      const values={name:name.value,kind:kind.value,condition:condition.value,metric:metric.value,operator:operator.value,threshold:threshold.value,hours:hours.value,activity:activity.value,ends:[...endLabels],pendingEnd:ends.value.length>0,minimumCases:minimum.value};
+      const body=signalRule(values);if(state.caseType)body.case_type=state.caseType;
+      if(activeSignalCohort&&signalScope.value==='active')body.cohort=activeSignalCohort;
+      return body;
+    };
+    let previewTurn=0;
+    const clearPreview=()=>{++previewTurn;previewStatus.textContent='';previewEvidence.replaceChildren();preview.disabled=false;};
+    const drawEnds=()=>endList.replaceChildren(...endLabels.map((label,index)=>{
+      const item=el('li',JSON.stringify(label)+' '),remove=button('Remove','secondary');
+      remove.setAttribute('aria-label','Remove signal end activity '+label);
+      remove.onclick=()=>{endLabels.splice(index,1);drawEnds();clearPreview();};item.appendChild(remove);return item;
+    }));
+    addEnd.onclick=()=>{
+      const value=ends.value;
+      if(!value.length){endStatus.textContent='Enter an activity label.';return;}
+      if(endLabels.includes(value)){endStatus.textContent='This activity is already selected.';return;}
+      if(endLabels.length>=20){endStatus.textContent='Select at most 20 end activities.';return;}
+      endLabels.push(value);ends.value='';endStatus.textContent='';drawEnds();clearPreview();
+    };
+    row.addEventListener('input',clearPreview);row.addEventListener('change',clearPreview);
+    preview.onclick=async()=>{
+      const ticket=++previewTurn;
+      const current=()=>ticket===previewTurn&&generation===state.generation&&box.isConnected;
+      preview.disabled=true;previewStatus.textContent='Checking draft signal…';previewEvidence.replaceChildren();
+      try{
+        const r=await (await api(base()+'/preview',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify(draftRule())})).json();
+        if(!current())return;
+        const cases=Number(r.cohort_cases).toLocaleString()+(r.cohort_cases===1?' case.':' cases.');
+        previewStatus.textContent=(r.signal.triggered?'Would trigger. ':'Would stay clear. ')+
+          'Result: '+signalValueText(r.signal)+'. Checked '+cases;
+        previewEvidence.replaceChildren(signalEvidenceLinks(r.signal,inspection));
+      }catch(error){if(current())previewStatus.textContent=error.message;}
+      finally{if(current())preview.disabled=false;}
+    };
     add.onclick=async()=>{
       try{
-        const values={name:name.value,kind:kind.value,condition:condition.value,metric:metric.value,operator:operator.value,threshold:threshold.value,hours:hours.value,activity:activity.value,ends:ends.value};
-        const body=signalRule(values);if(state.caseType)body.case_type=state.caseType;
+        const body=draftRule();
         await api(base(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-        message.textContent='Signal saved.';name.value='';await refresh();
+        message.textContent='Signal saved.';name.value='';clearPreview();await refresh();
       }catch(error){message.textContent=error.message;}
     };
-    evaluate.onclick=async()=>{
+    async function checkSaved(ruleId){
+      const current=()=>generation===state.generation&&box.isConnected;
+      if(checkingSaved||!current())return;
+      checkingSaved=true;syncCheckActions();
       try{
-        const r=await (await api(base()+'/evaluate',{method:'POST'})).json();if(generation!==state.generation)return;
+        const path=ruleId?'/'+encodeURIComponent(ruleId)+'/evaluate':'/evaluate';
+        const r=await (await api(base()+path,{method:'POST'})).json();
+        if(!current())return;
         out.replaceChildren(
-          el('div',r.triggered+' of '+r.signals.length+' signals hold now.','muted'),
-          table(['Signal','Holds','Value or matching cases','New since last check','Example cases'],r.signals.map(sig=>[
+          el('div',ruleId?'Checked '+r.signals[0].name+'.':r.triggered+' of '+r.signals.length+' signals hold now.','muted'),
+          table(['Signal','Holds','Value or matching cases','New since last check','Evidence cases'],r.signals.map(sig=>[
             sig.name,sig.triggered?'yes':'no',
-            sig.when.kind==='due_date'?(sig.value===null?'—':sig.when.metric==='late_share'?pct(sig.value)+' late':Number(sig.value).toLocaleString()+' overdue'):sig.when.kind==='conformance'?(sig.value===null?'—':pct(sig.value)+' of '+Number(sig.conformance.cases).toLocaleString()+' cases'):sig.when.kind==='kpi'?(sig.value===null?'—':sig.when.metric.endsWith('_rate')?pct(sig.value):sig.when.metric==='case_count'?Number(sig.value).toLocaleString():duration(sig.value)):Number(sig.matching_cases).toLocaleString()+' cases',
+            signalValueText(sig),
             (sig.when.kind==='kpi'||sig.when.kind==='conformance'||sig.when.kind==='due_date')?(sig.changed_since_last_evaluation?'changed':'—'):newCaseChange(sig),
-            (sig.evidence_cases||[]).slice(0,5).map(c=>c.case_id+(sig.when.condition==='open_longer_than'&&c.age_since_first_event_seconds!==undefined?
-              ' (age '+duration(c.age_since_first_event_seconds)+', idle '+duration(c.idle_since_last_event_seconds)+')':'')).join(', ')])),
+            signalEvidenceLinks(sig,inspection)])),
           el('div',r.interpretation,'muted'));
         await refresh();
-      }catch(error){out.replaceChildren(el('div',error.message,'muted'));}
-    };
+      }catch(error){if(current())out.replaceChildren(el('div',error.message,'muted'));}
+      finally{checkingSaved=false;if(current())syncCheckActions();}
+    }
+    evaluate.onclick=()=>checkSaved(null);
     refresh().catch(error=>{message.textContent=error.message;});
     // Signals saved from other sections (e.g. a Petri net conformance alert) appear without a reload.
     box.addEventListener('owg-signals-changed',()=>{refresh().catch(error=>{message.textContent=error.message;});});
@@ -8439,7 +14285,19 @@
     const cases=el('div');cases.id='owgBatchCases';
     const resWrap=el('div');const resLabel=el('label',' Separate by resource');resLabel.htmlFor=byResource.id;resWrap.append(byResource,resLabel);
     const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Gap within a batch (seconds)',gap),field('Smallest batch',size),resWrap,run);
-    box.append(row,out,batches,cases);
+    // One row per activity: how much of it is batched, batch sizes, waits and the simulation proposal.
+    let lastBatching=null;
+    const exports=exportButtons('owgBatchReport',()=>lastBatching,r=>[
+      ['activity','events','batched_share','batches','simultaneous_batches','median_batch_size','p90_batch_size','max_batch_size',
+        'median_wait_before_batched_seconds','median_wait_before_unbatched_seconds','proposed_batch_size','proposed_max_wait_minutes'],
+      ...r.activities.map(a=>[a.activity,a.events,a.batched_share,a.batches,a.simultaneous_batches||0,
+        a.batch_size?a.batch_size.median:'',a.batch_size?a.batch_size.p90:'',a.batch_size?a.batch_size.max:'',
+        a.median_wait_before_batched_seconds,a.median_wait_before_unbatched_seconds,
+        a.simulation_batch_proposal?a.simulation_batch_proposal.size:'',a.simulation_batch_proposal?a.simulation_batch_proposal.max_wait_minutes:''])]);
+    box.append(row,out,batches,cases,exports.node);
+    // Other settings find other batches; the old summary is no longer downloadable.
+    const staleBatching=()=>{lastBatching=null;exports.enable(false);};
+    row.addEventListener('change',staleBatching);row.addEventListener('input',staleBatching);
     const generation=state.generation,endpoint='/v1/event-logs/'+encodeURIComponent(state.logId)+'/batching';
     const number=n=>Number(n).toLocaleString();
     const utc=value=>value.replace('T',' ').replace('Z',' UTC');
@@ -8494,7 +14352,7 @@
       }),clearCases);
     }
     run.onclick=async()=>{
-      ++batchTurn;batches.replaceChildren();clearCases();run.disabled=true;
+      ++batchTurn;batches.replaceChildren();clearCases();run.disabled=true;staleBatching();
       out.replaceChildren(el('div','Finding batches…','muted'));
       try{
         const spec={gap_seconds:Number(gap.value),min_batch_size:Number(size.value),by_resource:byResource.checked};
@@ -8515,6 +14373,7 @@
           el('div',Number(r.batched_events).toLocaleString()+' of '+Number(r.events).toLocaleString()+' events were in batches ('+r.grouping+(r.resources_recorded?'':'; no resources are recorded in this log')+').','muted'),
           shown.length?table(['Activity','Events in batches','Batches','Batch size (median)','Wait before: batched vs not','Simulation proposal','Evidence'],rows):el('div','No batches with these settings.','muted'),
           el('div',r.interpretation,'muted'));
+        lastBatching=r;exports.enable(true);
       }catch(error){if(generation===state.generation)out.replaceChildren(el('div',error.message,'muted'));}
       finally{run.disabled=false;}
     };
@@ -8522,7 +14381,7 @@
   }
 
   // Which event attributes the log carries: coverage, type, case- or event-level, frequent values.
-  function attributeProfileSection(){
+  function attributeProfileSection(inspection){
     const box=section('Attributes');box.id='owgAttributeProfile';
     box.appendChild(el('div','See which attributes the events carry, how often, whether each stays fixed within a case, and the most frequent values with the median duration of their cases. Use it to choose filters and comparisons.','muted'));
     const run=button('Profile attributes','secondary');run.id='owgAttributeProfileRun';
@@ -8539,10 +14398,39 @@
         const r=await (await api('/v1/event-logs/'+encodeURIComponent(state.logId)+'/attribute-profile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
         if(generation!==state.generation)return;
         if(!r.attributes.length){out.replaceChildren(el('div','The events carry no attributes. Keep extra columns as attributes when importing a CSV.','muted'));return;}
-        const rows=r.attributes.map(a=>[a.attribute,pct(a.case_coverage)+' of cases',
-          a.kind==='numeric'?'number':'text',a.level==='case'?'fixed per case':'changes within '+Number(a.cases_where_value_changes).toLocaleString()+' cases',
-          Number(a.distinct_values).toLocaleString()+(a.unique_per_event?' (unique per event)':''),
-          a.numeric?num(a.numeric.min)+' – '+num(a.numeric.max)+', median '+num(a.numeric.median):a.unique_per_event?'—':a.top_values.map(v=>v.value+' ('+pct(v.case_share)+', '+duration(v.median_case_duration_seconds)+')').join('; ')]);
+        const review=(attribute,selection,label,text,count)=>{
+          if(!count)return el('span',text);
+          const open=button(text,'secondary');
+          open.setAttribute('aria-label','Review cases '+label);
+          open.onclick=()=>inspection.attributeMatch(r.cohort,attribute,selection,'Cases '+label+'.');
+          return open;
+        };
+        const rows=r.attributes.map(a=>{
+          const present=el('div',null,'row');
+          present.appendChild(review(a.attribute,{},'with '+a.attribute,pct(a.case_coverage)+' of cases',a.cases));
+          const missing=r.cases-a.cases;
+          if(missing)present.appendChild(review(a.attribute,{match:'missing'},'missing '+a.attribute,
+            num(missing)+' missing',missing));
+          const level=a.cases_where_value_changes
+            ?review(a.attribute,{match:'varying'},'where '+a.attribute+' changes',
+              'Changes within '+num(a.cases_where_value_changes)+' cases',a.cases_where_value_changes)
+            :'Fixed per case';
+          const values=el('div');
+          if(a.numeric)values.appendChild(el('div',num(a.numeric.min)+' – '+num(a.numeric.max)+', median '+num(a.numeric.median)));
+          if(!a.unique_per_event&&a.top_values.length){
+            const details=document.createElement('details');
+            const list=el('ul');list.style.cssText='padding-left:20px;margin:4px 0';
+            a.top_values.forEach(v=>{
+              const item=el('li');
+              item.append(review(a.attribute,{value:v.value},'with '+a.attribute+' = '+v.value,
+                v.value+' ('+pct(v.case_share)+', '+duration(v.median_case_duration_seconds)+')',v.cases));
+              list.appendChild(item);
+            });
+            details.append(el('summary','Frequent values'),list);values.appendChild(details);
+          }
+          return [a.attribute,present,a.kind==='numeric'?'number':'text',level,
+            num(a.distinct_values)+(a.unique_per_event?' (unique per event)':''),values];
+        });
         out.replaceChildren(
           el('div',Number(r.cases).toLocaleString()+' cases; median case time '+duration(r.median_case_duration_seconds)+'. Frequent values show the share of cases and their median case time.','muted'),
           table(['Attribute','Present in','Type','Level','Distinct values','Range or frequent values'],rows),
@@ -8555,8 +14443,8 @@
   }
 
   function predictionSpec(values){
-    const ends=String(values.ends||'').split(',').map(x=>x.trim()).filter(Boolean);
-    if(!ends.length)throw new Error('List the activities that end a case.');
+    const ends=values.ends;
+    if(!Array.isArray(ends)||!ends.length||ends.length>20||ends.some(label=>typeof label!=='string'||!label.length||label.length>200))throw new Error('List the activities that end a case.');
     const spec={end_activities:ends,limit:50};
     if(values.outcome==='duration_over'){const h=Number(values.hours);if(!(h>0))throw new Error('Enter the hours for the outcome.');spec.outcome={kind:'duration_over',seconds:Math.round(h*3600)};}
     if(values.outcome==='contains_activity'){if(!values.activity)throw new Error('Choose the outcome activity.');spec.outcome={kind:'contains_activity',activity:values.activity};}
@@ -8565,41 +14453,242 @@
     return spec;
   }
 
+  function predictionCaseButton(inspection,caseId){
+    const open=button('Open case','secondary');open.setAttribute('aria-label','Open case '+caseId);
+    open.onclick=()=>inspection.open(caseId);
+    return open;
+  }
+
+  function predictionCaseStatus(result){
+    return {
+      not_in_selection:'This case key does not match any case in the current selection.',
+      completed:'This case has reached one of the selected end activities.',
+      unsupported:'This open case has too little comparable history for an estimate.'
+    }[result.case_selection];
+  }
+
   // What usually happens next in open cases, learned from completed cases and checked by a temporal backtest.
-  function nextActivitySection(activityNames){
+  function nextActivityLandmarksPanel(post,getSettings,valid,inspection){
+    const panel=document.createElement('details');panel.id='owgNextLandmarks';
+    const dates=input('owgNextLandmarkDates','text','2026-01-01, 2026-02-01');
+    const days=input('owgNextLandmarkDays','number');days.min='1';days.max='365';days.value='30';
+    const support=input('owgNextLandmarkSupport','number');support.min='1';support.max='10000';support.value='5';
+    const training=input('owgNextLandmarkTraining','number');training.min='1';training.max='10000';training.value='10';
+    const run=button('Evaluate historical cutoffs','secondary');run.id='owgNextLandmarkRun';
+    const notice=el('p',null,'muted');notice.setAttribute('role','status');
+    const summary=el('div'),detail=el('div'),evidence=el('div');
+    let report=null,turn=0,pageTurn=0;
+    const active=t=>valid()&&panel.isConnected&&t===turn;
+    const share=v=>v==null?'—':pct(v);
+    const bounds=b=>b?share(b.lower)+' – '+share(b.upper):'—';
+    const pp=v=>v==null?'—':(v>0?'+':'')+(100*v).toFixed(1)+' pp';
+    const delta=b=>pp(b.lower)+' – '+pp(b.upper);
+    const name=x=>x.case_ends?'(case ends)':x.activity;
+    const predicted=list=>list.length?list.map(x=>name(x)+' '+share(x.probability)).join(', '):'Abstained';
+    const downloads=exportButtons('owg-next-activity-landmarks',()=>report,r=>[
+      ['cutoff','observed_until','training_cases','open_at_cutoff','ambiguous_open_membership','membership_sensitive_top1_lower','membership_sensitive_top1_upper','predicted','resolved_predictions','top1_hits','top1_lower','top1_upper','top3_lower','top3_upper','paired_last_lower','paired_last_upper','review_sha256'],
+      ...r.landmarks.map(l=>[l.cutoff,l.observed_until,l.training_cases,l.open_at_cutoff,l.ambiguous_open_membership,l.top1.membership_sensitive_hit_share_bounds.lower,l.top1.membership_sensitive_hit_share_bounds.upper,l.top1.predicted,l.top1.resolved_predictions,l.top1.hits,
+        l.top1.whole_population_hit_share_bounds.lower,l.top1.whole_population_hit_share_bounds.upper,
+        l.top3.whole_population_hit_share_bounds.lower,l.top3.whole_population_hit_share_bounds.upper,
+        l.paired_vs_last_activity.paired_hit_share_change_bounds.lower,l.paired_vs_last_activity.paired_hit_share_change_bounds.upper,r.review_sha256])]);
+    function clear(){++turn;++pageTurn;report=null;summary.replaceChildren();detail.replaceChildren();evidence.replaceChildren();downloads.enable(false);run.disabled=false;}
+    for(const c of [dates,days,support,training])c.addEventListener('input',()=>{clear();notice.textContent='Settings changed; evaluate again.';});
+    function browse(landmark,status){
+      const t=turn,p=++pageTurn,identity=report;
+      if(!identity)return;
+      const heading=el('h5','Open cases at '+landmark.cutoff);heading.tabIndex=-1;
+      const progress=el('p',null,'muted');progress.setAttribute('role','status');
+      const rows=el('div'),prev=button('Previous page','secondary'),next=button('Next page','secondary');
+      evidence.replaceChildren(heading,progress,rows,prev,next);heading.focus();
+      let offset=0,following=null,seq=0;
+      async function load(start){
+        const n=++seq,live=()=>active(t)&&p===pageTurn&&n===seq;
+        prev.disabled=next.disabled=true;progress.textContent='Loading reviewed cases…';
+        try{
+          const result=await post('/landmarks/evidence',{settings:identity.inputs,expected_review_sha256:identity.review_sha256,
+            cutoff:landmark.cutoff,status,offset:start,limit:50});
+          if(!live())return;
+          offset=start;following=result.next_offset;
+          progress.textContent=result.total+' cases in this selection.';
+          rows.replaceChildren(table(['Case','Last known activity','Model top 3','Current-activity baseline','Recorded next activity','Outcome / abstention','Evidence'],
+            result.cases.map(c=>[c.case_id,c.last_activity,predicted(c.model)+(c.distribution_scores?.model?' · Brier '+c.distribution_scores.model.brier.map(v=>v.toFixed(3)).join(' – '):''),predicted(c.last_activity_baseline),
+              c.actual_next_activity??'Unresolved', [c.outcome_reason,c.abstention_reason].filter(Boolean).join(' · ')||'Resolved',
+              predictionCaseButton(inspection,c.case_id)])));
+        }catch(error){if(live()){progress.textContent=error.message;rows.replaceChildren();following=null;}}
+        finally{if(live()){prev.disabled=offset===0;next.disabled=following===null;}}
+      }
+      prev.onclick=()=>load(Math.max(0,offset-50));next.onclick=()=>load(following);load(0);
+    }
+    function show(l){
+      ++pageTurn;evidence.replaceChildren();
+      const scoreRows=[['History model top 1',l.top1],['History model top 3',l.top3],
+        ['Overall top 1',l.overall_baseline],['Current activity top 1',l.last_activity_baseline]];
+      const actions=el('div',null,'row');
+      for(const status of ['all','resolved','unresolved','abstained']){
+        const b=button('Review '+status+' cases','secondary');b.onclick=()=>browse(l,status);actions.append(b);
+      }
+      detail.replaceChildren(el('h4','Landmark '+l.cutoff),
+        el('p','Training: '+l.training_cases+' cases; '+l.training_cases_excluded_ambiguous_timestamps+' excluded for ambiguous timestamps. Observed through '+l.observed_until+
+          (l.observation_window_shortened_by_log_end?' (shortened at log end).':'.'),'muted'),
+        el('p','Open population: '+l.open_population_size_bounds.lower+' – '+l.open_population_size_bounds.upper+
+          ' cases. '+l.ambiguous_open_membership+' mixed completion ties are excluded from prediction.','muted'),
+        table(['Estimator','Predicted','Resolved','Hits','Resolved accuracy','Definitely-open bounds','Membership-sensitive bounds'],
+          scoreRows.map(([label,s])=>[label,s.predicted,s.resolved_predictions,s.hits,share(s.resolved_accuracy),bounds(s.whole_population_hit_share_bounds),bounds(s.membership_sensitive_hit_share_bounds)])),
+        ...(l.ambiguous_open_membership?[el('h5','Uncertain membership examples'),
+          table(['Case','Last visible timestamp','Tied activities'],l.ambiguous_membership_examples.map(r=>[
+            r.case_id,r.last_event_at,r.last_timestamp_activities.join(' · ')])),
+          el('p',l.ambiguous_membership_examples_truncated?'Showing the first 100 examples; the full count is included in the bounds.':'All uncertain membership cases shown.','muted')]:[]),
+        table(['Paired comparison','Common predictions','Resolved pairs','Hit-share difference bounds'],
+          [['Overall',l.paired_vs_overall],['Current activity',l.paired_vs_last_activity]].map(([label,s])=>
+            [label,s.paired_predictions,s.paired_resolved,delta(s.paired_hit_share_change_bounds)])),
+        el('h5','Top prediction calibration'),table(['Probability bin','Predicted','Resolved','Mean probability','Observed hit-share bounds'],
+          l.calibration.bins.map(b=>[share(b.lower)+' – '+share(b.upper),b.predicted,b.resolved,share(b.mean_top1_probability),bounds(b.observed_hit_share_bounds)])),
+        ...(l.distribution_validation?[
+          el('h5','Full next-activity probability distribution validation'),
+          el('p','Lower loss is better. The full empirical distribution is scored, including probability on synthetic case end; unresolved observations are not scored as case end.','muted'),
+          table(['Estimator','Predicted / open','Resolved','Zero actual probability','Mean END mass','Resolved Brier','Brier bounds','Resolved clipped log loss','Log-loss bounds'],
+            Object.entries(l.distribution_validation.estimators).map(([key,s])=>{
+              const n=v=>v==null?'—':Number(v).toFixed(4);
+              const b=v=>n(v.lower)+' – '+n(v.upper);
+              return [key.replaceAll('_',' '),s.predicted+' / '+s.population,s.resolved,s.resolved_zero_actual_probability,share(s.mean_synthetic_end_mass),
+                n(s.brier.resolved_mean),b(s.brier.predicted_population_mean_bounds),n(s.clipped_log_loss.resolved_mean),b(s.clipped_log_loss.predicted_population_mean_bounds)];})),
+          table(['Paired history minus baseline','Common predictions','Resolved pairs','Brier difference bounds','Log-loss difference bounds'],
+            Object.entries(l.distribution_validation.paired_comparisons).map(([k,s])=>{
+              const b=v=>v.lower==null?'—':v.lower.toFixed(4)+' – '+v.upper.toFixed(4);
+              return [k.replaceAll('_',' '),s.paired_predictions,s.paired_resolved,b(s.brier.paired_population_mean_difference_bounds),b(s.clipped_log_loss.paired_population_mean_difference_bounds)];})),
+          ...l.distribution_validation.interpretation.map(t=>el('p',t,'muted'))
+        ]:[]),
+        el('h5','Outcome and abstention accounting'),table(['Outcome','Cases'],Object.entries(l.outcomes)),
+        table(['Abstention','Cases'],Object.entries(l.abstentions)),actions);
+    }
+    run.onclick=async()=>{
+      clear();const t=turn;run.disabled=true;notice.textContent='Evaluating historical landmarks…';
+      try{
+        const settings=getSettings();
+        if(!settings.end_activities.length)throw Error('Set completion labels in the next-activity controls first.');
+        const cutoffs=dates.value.split(',').map(x=>x.trim()).filter(Boolean).map(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)?x+'T00:00:00Z':x);
+        const packet={format:'openworkgraph.next-activity-landmarks.v1',cutoffs,horizon_days:Number(days.value),
+          min_support:Number(support.value),minimum_training_cases:Number(training.value),...settings};
+        const r=await post('/landmarks',packet);if(!active(t))return;
+        report=r;
+        const picker=select('owgNextLandmarkPicker',r.landmarks.map((l,i)=>[String(i),l.cutoff]));
+        picker.onchange=()=>show(r.landmarks[Number(picker.value)]);
+        const assumptions=el('ul');r.assumptions.forEach(a=>assumptions.append(el('li',a)));
+        summary.replaceChildren(table(['Cutoff','Open cases','Training cases','Prediction coverage','Top 1 hit-share bounds','Top 3 hit-share bounds'],
+          r.landmarks.map(l=>[l.cutoff,l.open_at_cutoff+(l.ambiguous_open_membership?' (+ '+l.ambiguous_open_membership+' uncertain)':''),l.training_cases,share(l.top1.prediction_coverage),
+            bounds(l.top1.whole_population_hit_share_bounds),bounds(l.top3.whole_population_hit_share_bounds)])),
+          el('p',r.distinct_open_cases_across_landmarks+' distinct open cases; '+r.repeated_open_cases_across_landmarks+
+            ' appear at multiple landmarks. No pooled independent accuracy is reported.','muted'),
+          field('Inspect landmark',picker),assumptions);
+        show(r.landmarks[0]);downloads.enable(true);notice.textContent='Historical evaluation complete. This is not prospective validation.';
+      }catch(error){if(active(t))notice.textContent=error.message;}
+      finally{if(active(t))run.disabled=false;}
+    };
+    panel.append(el('summary','Historical as-of next-activity validation'),
+      el('p','Evaluate open cases at explicit historical cutoffs. Learn only from earlier visible completions; score the first subsequent event. Uses the entire selected case notion, not the global filter.','muted'),
+      field('UTC dates or timestamps (comma-separated)',dates),field('Observation horizon (days)',days),
+      field('Minimum matching steps',support),field('Minimum training cases',training),run,notice,downloads.node,summary,detail,evidence);
+    return {panel,clear};
+  }
+
+  function nextActivitySection(activityNames,inspection){
     const box=section('Next activity in open cases');box.id='owgNextActivity';
     box.appendChild(el('div','Estimate what usually comes next in each open case, from completed cases that had the same recent activities. Check the backtest before relying on it.','muted'));
-    const ends=input('owgNextEnds','text','for example Pay, Close');ends.maxLength=2000;
+    const ends=input('owgNextEnds','text','Choose or enter one exact activity');ends.maxLength=200;
+    const endLabels=[];const endListView=el('ul');endListView.id='owgNextEndLabels';
+    const addEnd=button('Add end activity','secondary');addEnd.id='owgNextAddEnd';
+    const endStatus=el('div',null,'muted');endStatus.setAttribute('role','status');
     const listId='owgNextEndsList';const list=document.createElement('datalist');list.id=listId;activityNames.slice(0,500).forEach(a=>{const o=document.createElement('option');o.value=a;list.appendChild(o);});ends.setAttribute('list',listId);
-    const history=select('owgNextHistory',[['1','1 activity'],['2','2 activities'],['3','3 activities']]);history.value='2';
+    const history=select('owgNextHistory',[['1','1 activity'],['2','2 activities'],['3','3 activities'],['4','4 activities']]);history.value='2';
+    const exact=input('owgNextCaseKey','text');exact.maxLength=200;
     const run=button('Predict next activities','secondary');run.id='owgNextRun';
     const out=el('div');out.id='owgNextResults';out.setAttribute('role','status');
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Activities that end a case (comma-separated)',ends),field('Recent history to match',history),run);
-    box.append(row,list,out);
+    const evidence=el('div');evidence.id='owgNextTrainingEvidence';
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Activity that ends a case',ends),addEnd,field('Recent history to match',history),field('Exact case key (optional)',exact),run);
+    box.append(row,list,endListView,endStatus,out,evidence);
     const generation=state.generation;
+    const base='/v1/event-logs/'+encodeURIComponent(state.logId)+'/next-activity';
+    const post=async(path,spec)=>(await api(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
     const name=n=>n.case_ends?'(case ends)':n.activity;
+    const historyText=list=>list.length?list.map(value=>JSON.stringify(value)).join(' → '):'All completed-case steps';
+    let turn=0,selection=0;
+    const current=t=>generation===state.generation&&box.isConnected&&t===turn;
+    const exactEndSelection=()=>{
+      if(ends.value.length)throw new Error('Add the entered end activity before predicting.');
+      if(!endLabels.length)throw new Error('Add the activities that end a case.');
+      return [...endLabels];
+    };
+    const landmarks=nextActivityLandmarksPanel(post,()=>({
+      end_activities:exactEndSelection(),history:Number(history.value),
+      ...(state.caseType?{case_type:state.caseType}:{})}),()=>generation===state.generation&&box.isConnected,inspection);
+    box.append(landmarks.panel);
+    for(const control of [ends,history,exact])control.addEventListener('input',()=>{
+      ++turn;run.disabled=false;out.replaceChildren();evidence.replaceChildren();landmarks.clear();
+    });
+    const invalidate=()=>{++turn;run.disabled=false;out.replaceChildren();evidence.replaceChildren();landmarks.clear();};
+    const drawEnds=()=>endListView.replaceChildren(...endLabels.map((label,index)=>{
+      const item=el('li',JSON.stringify(label)+' '),remove=button('Remove','secondary');
+      remove.setAttribute('aria-label','Remove end activity '+label);
+      remove.onclick=()=>{endLabels.splice(index,1);drawEnds();invalidate();};item.appendChild(remove);return item;
+    }));
+    addEnd.onclick=()=>{
+      const value=ends.value;
+      if(!value.length){endStatus.textContent='Enter an activity label.';return;}
+      if(endLabels.includes(value)){endStatus.textContent='This activity is already selected.';return;}
+      if(endLabels.length>=20){endStatus.textContent='Select at most 20 end activities.';return;}
+      endLabels.push(value);ends.value='';endStatus.textContent='';drawEnds();invalidate();
+    };
+    function inspect(t,settings,snapshot,prediction){
+      const selected=++selection,active=()=>current(t)&&selected===selection;
+      const title=el('h4','Training observations for '+prediction.case_id);title.tabIndex=-1;
+      const status=el('div');status.setAttribute('role','status');
+      const rows=el('div'),nav=el('div',null,'row'),previous=button('Previous page','secondary'),next=button('Next page','secondary');
+      nav.append(previous,next);evidence.replaceChildren(title,el('p',historyText(prediction.matched_history),'muted'),status,rows,nav);title.focus();
+      const cursors=[null];let page=0,more=null;
+      async function load(index){
+        status.textContent='Loading completed-case steps…';rows.replaceChildren();previous.disabled=next.disabled=true;
+        try{
+          const result=await post('/training-evidence',{settings,case_id:prediction.case_id,expected_snapshot:snapshot,after:cursors[index]});
+          if(!active())return;
+          page=index;more=result.next_after;
+          status.textContent=Number(result.support).toLocaleString()+' matching completed-case steps. Showing '+result.occurrences.length+'.';
+          rows.replaceChildren(table(['Completed case','Step','Activity','Recorded next step','Evidence'],result.occurrences.map(item=>[
+            item.case_id,item.step,item.activity,item.case_ends?'Case ended':item.next_activity,predictionCaseButton(inspection,item.case_id)
+          ])));
+          previous.disabled=page===0;next.disabled=more===null;
+        }catch(error){if(active())status.textContent=error.message;}
+      }
+      previous.onclick=()=>load(page-1);next.onclick=()=>{cursors[page+1]=more;load(page+1);};
+      load(0);
+    }
     run.onclick=async()=>{
-      run.disabled=true;
+      const t=++turn;
+      run.disabled=true;out.replaceChildren(el('div','Estimating next activities…','muted'));evidence.replaceChildren();
       try{
-        const endList=ends.value.split(',').map(x=>x.trim()).filter(Boolean);
-        if(!endList.length)throw new Error('List the activities that end a case.');
-        const spec={end_activities:endList,history:Number(history.value),limit:50};
+        const spec={end_activities:exactEndSelection(),history:Number(history.value),limit:50};
         if(state.caseType)spec.case_type=state.caseType;
         if(filterOn())spec.cohort=globalCohort();
-        const r=await (await api('/v1/event-logs/'+encodeURIComponent(state.logId)+'/next-activity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
-        if(generation!==state.generation)return;
+        const caseId=exact.value;
+        const r=await post('',{...spec,...(caseId?{case_id:caseId}:{})});
+        if(!current(t))return;
         const b=r.backtest;
         const quality=b.available?'Backtest on '+Number(b.test_cases).toLocaleString()+' cases that ended after '+String(b.cutoff_case_ended_at).slice(0,10)+': the first guess was right '+pct(b.top1_accuracy)+' of the time and one of the top three '+pct(b.top3_accuracy)+', against '+pct(b.baseline_current_activity_only)+' when looking at the current activity only and '+pct(b.baseline_most_frequent_next)+' when always guessing the most common step.':'No backtest: '+b.reason+'.';
-        const rows=r.predictions.map(p=>[p.case_id,p.last_activity,p.next.map(n=>name(n)+' '+pct(n.probability)).join(', '),p.history_used?'last '+p.history_used+' '+(p.history_used===1?'activity':'activities'):'all completed cases',Number(p.support).toLocaleString()]);
+        const rows=r.predictions.map(p=>{
+          const actions=el('div',null,'row');actions.append(predictionCaseButton(inspection,p.case_id));
+          const training=button('Inspect training observations','secondary');training.setAttribute('aria-label','Inspect training observations for '+p.case_id);
+          training.onclick=()=>inspect(t,spec,r.evidence_snapshot,p);actions.append(training);
+          return [p.case_id,p.last_activity,p.next.map(n=>name(n)+' '+pct(n.probability)).join(', '),historyText(p.matched_history),Number(p.support).toLocaleString(),actions];
+        });
         const expected=r.expected_next_across_open_cases.map(e=>[name(e),e.expected_cases.toLocaleString()]);
+        const heading=caseId?'Selected case':rows.length<r.open_cases?'Most recently active open cases (showing '+rows.length+' of '+Number(r.open_cases).toLocaleString()+')':'Most recently active open cases';
         out.replaceChildren(
           el('div',Number(r.open_cases).toLocaleString()+' open and '+Number(r.completed_cases).toLocaleString()+' completed cases. '+quality),
           el('h4','Expected next steps across open cases'),table(['Next step','Expected cases'],expected),
-          el('h4','Most recently active open cases'),
-          rows.length?table(['Case','Last activity','Likely next','Matched on','Completed-case steps behind it'],rows):el('div','No open cases.','muted'),
+          el('h4',heading),
+          rows.length?table(['Case','Last activity','Likely next','Matched on','Completed-case steps behind it','Evidence'],rows):el('div',predictionCaseStatus(r)||'No open cases.','muted'),
           el('div',r.interpretation,'muted'));
-      }catch(error){out.replaceChildren(el('div',error.message,'muted'));}
-      finally{run.disabled=false;}
+      }catch(error){if(current(t))out.replaceChildren(el('div',error.message,'muted'));}
+      finally{if(current(t))run.disabled=false;}
     };
     return box;
   }
@@ -8615,26 +14704,73 @@
       Number(b.still_open_unscored_cases).toLocaleString()+' are still open and not scored'+(b.still_open_already_beyond_p90?', '+Number(b.still_open_already_beyond_p90).toLocaleString()+' already past their 90th percentile':'')+'. '+b.scoring_note;
   };
 
-  function predictionSection(activityNames){
+  function predictionSection(activityNames,inspection){
     const box=section('Predict open cases');box.id='owgEventLogPredictions';
     box.appendChild(el('div','Estimate how much longer open cases will take, and how likely an outcome is, from cases that were at the same point. Learning from completed cases only is biased toward short times when long cases are still open; including still-open cases corrects for that and takes into account how long each case has already waited. A backtest shows how accurate these estimates have been. Estimates are not commitments, and nobody is rated.','muted'));
-    const ends=input('owgPredictEnds','text','Close, Cancel');
+    const ends=input('owgPredictEnds','text','Choose or enter one exact activity');ends.maxLength=200;
+    const endLabels=[];const endListView=el('ul');endListView.id='owgPredictEndLabels';
+    const addEnd=button('Add end activity','secondary');addEnd.id='owgPredictAddEnd';
+    const endStatus=el('div',null,'muted');endStatus.setAttribute('role','status');
+    const listId='owgPredictEndsList';const list=document.createElement('datalist');list.id=listId;
+    activityNames.slice(0,500).forEach(a=>{const o=document.createElement('option');o.value=a;list.appendChild(o);});ends.setAttribute('list',listId);
+    const selectedEnds=()=>{
+      if(ends.value.length)throw new Error('Add the entered end activity before predicting.');
+      return [...endLabels];
+    };
     const outcome=select('owgPredictOutcome',[['','Remaining time only'],['duration_over','Case takes longer than…'],['contains_activity','Case will include activity…']]);
     const hours=input('owgPredictHours','number');hours.min='0';hours.step='any';
     const activity=select('owgPredictActivity',activityNames.slice(0,500).map(x=>[x,x]));
     const estimator=select('owgPredictEstimator',[['completed_cases','Completed cases only'],['survival','Completed and still-open cases']]);
+    const exact=input('owgPredictCaseKey','text');exact.maxLength=200;
+    const rankLabels={age:'Longest open',idle:'Longest idle',remaining:'Longest estimated remaining time',outcome:'Highest estimated outcome likelihood'};
+    const rankBy=select('owgPredictRank',[['automatic','Automatic'],...Object.entries(rankLabels)]);
+    const limit=select('owgPredictResultsLimit',[25,50,100,200].map(n=>[String(n),String(n)]));limit.value='50';
     const run=button('Predict');run.id='owgPredictRun';
     const watch=button('Monitor quality over time','secondary');watch.id='owgPredictMonitor';
     const f={hours:field('Hours',hours),activity:field('Activity',activity)};
-    const sync=()=>{show(f.hours,outcome.value==='duration_over');show(f.activity,outcome.value==='contains_activity');};
-    outcome.onchange=sync;sync();
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Activities that end a case',ends),field('Also predict',outcome),f.hours,f.activity,field('Learn from',estimator),run,watch);
+    const outcomeExact=input('owgPredictOutcomeExact','text','Exact activity label (optional)');outcomeExact.maxLength=400;
+    const outcomeLookup=activityLabelLookup(outcomeExact,{id:part=>'owgPredictOutcomeActivity'+part,subject:'prediction outcome activity'});
+    const outcomeNote=el('div','An exact label overrides the suggestion; matching is literal.','muted');
+    f.activity.append(field('Exact outcome activity',outcomeExact),outcomeLookup.wrap,outcomeNote);
+    let suggestion=activity.value,addedOutcome=null;
+    outcomeExact.addEventListener('input',()=>{
+      outcomeLookup.reset();
+      if(addedOutcome){addedOutcome.remove();addedOutcome=null;}
+      const value=outcomeExact.value;
+      if(value&&Array.from(value).length<=200){
+        if(!Array.from(activity.options).some(option=>option.value===value)){
+          addedOutcome=document.createElement('option');addedOutcome.value=value;addedOutcome.textContent=value;activity.appendChild(addedOutcome);
+        }
+        activity.value=value;outcomeNote.textContent='An exact label overrides the suggestion; matching is literal.';
+      }else{
+        activity.value=value?'':suggestion;
+        outcomeNote.textContent=value?'Activity labels must have at most 200 characters.':'An exact label overrides the suggestion; matching is literal.';
+      }
+      activity.dispatchEvent(new Event('input',{bubbles:true}));
+      ++watchTurn;monitorOut.replaceChildren();watch.disabled=false;
+    });
+    activity.addEventListener('change',()=>{
+      const selected=activity.value;
+      if(addedOutcome){addedOutcome.remove();addedOutcome=null;}
+      if(Array.from(activity.options).some(option=>option.value===selected))suggestion=selected;
+      activity.value=suggestion;outcomeExact.value='';outcomeLookup.reset();
+      outcomeNote.textContent='An exact label overrides the suggestion; matching is literal.';
+      ++watchTurn;monitorOut.replaceChildren();watch.disabled=false;
+    });
+    const sync=()=>{
+      show(f.hours,outcome.value==='duration_over');show(f.activity,outcome.value==='contains_activity');
+      rankBy.querySelector('option[value="outcome"]').disabled=!outcome.value;
+      if(!outcome.value&&rankBy.value==='outcome')rankBy.value='automatic';
+      rankBy.disabled=limit.disabled=Boolean(exact.value);
+    };
+    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Activity that ends a case',ends),addEnd,field('Also predict',outcome),f.hours,f.activity,field('Learn from',estimator),field('Exact case key (optional)',exact),
+      field('Rank estimates by',rankBy),field('Maximum estimates shown',limit),run,watch);
     const out=el('div');out.id='owgPredictResults';out.setAttribute('role','status');
     const monitorOut=el('div');monitorOut.id='owgPredictMonitoring';monitorOut.setAttribute('role','status');
     const snapButton=button('Save a snapshot to score later','secondary');snapButton.id='owgPredictSnapshot';
     const snapOut=el('div');snapOut.id='owgPredictSnapshots';
     const snapStatus=el('div',null,'muted');snapStatus.id='owgPredictSnapshotStatus';snapStatus.setAttribute('role','status');snapStatus.setAttribute('aria-live','polite');
-    box.append(row,out,monitorOut,el('h4','Prediction snapshots'),
+    box.append(row,list,endListView,endStatus,out,monitorOut,el('h4','Prediction snapshots'),
       el('div','A snapshot freezes today\u2019s estimates for every open case (completed-cases learning). After you append newer events, score it to see how the estimates held up against what actually happened.','muted'),
       snapButton,snapStatus,snapOut);
     const generation=state.generation;
@@ -8657,6 +14793,51 @@
             if(t)parts.push(el('div','Typical error '+duration(t.mean_absolute_error_seconds)+' (median '+duration(t.median_absolute_error_seconds)+') vs '+(t.naive_mean_absolute_error_seconds===null?'—':duration(t.naive_mean_absolute_error_seconds))+' for one estimate for every case. Range covered '+pct(t.coverage_10_90)+' ['+pct(t.coverage_10_90_ci95[0])+', '+pct(t.coverage_10_90_ci95[1])+'] against 80% nominal. '+t.still_open_known_misses+' still-open cases are already past their range.'));
             else parts.push(el('div','No frozen case has finished yet; append newer events and score again.','muted'));
             if(e.outcome)parts.push(el('div','Outcome: Brier '+Number(e.outcome.brier_score).toFixed(3)+(e.outcome.base_rate_brier_score===null?'':' vs '+Number(e.outcome.base_rate_brier_score).toFixed(3)+' for the base rate')+'; happened in '+pct(e.outcome.observed_rate)+' against '+pct(e.outcome.mean_predicted)+' predicted.'));
+            if(e.cases_with_inconsistent_observation)parts.push(el('div',
+              e.cases_with_inconsistent_observation+' frozen cases have inconsistent observation timing and are not scored as completed.','muted'));
+            const bounds=e.frozen_population_bounds;
+            if(bounds&&bounds.frozen_cases){
+              parts.push(el('div','Whole frozen population: '+bounds.known_inside_range+' known inside the range, '+
+                bounds.known_outside_range+' known outside, '+bounds.range_membership_unknown+
+                ' unknown. Eventual range coverage between '+pct(bounds.eventual_range_coverage_lower)+' and '+
+                pct(bounds.eventual_range_coverage_upper)+'; at least '+duration(bounds.eventual_mae_lower_bound_seconds)+
+                ' mean absolute error. Bounds assume complete observation, not confidence intervals.'));
+            }
+            const paired=e.paired_remaining_time;
+            if(paired)parts.push(el('div','Paired time comparison: '+paired.paired_cases+' finished cases with both estimates · '+
+              duration(paired.model_mae_seconds)+' OWG vs '+duration(paired.baseline_mae_seconds)+' naive error · '+
+              paired.model_better_cases+' better, '+paired.baseline_better_cases+' worse, '+paired.tied_cases+' tied.'));
+            const pop=e.paired_remaining_time_population;
+            if(pop&&pop.paired_cases){
+              const signed=v=>v===null?'—':(v<0?'−':v>0?'+':'')+duration(Math.abs(v));
+              parts.push(el('div','Whole paired population: '+pop.paired_cases+' valid pairs, '+pop.cases_without_valid_pair+
+                ' without a valid pair. Eventual OWG minus naive mean absolute error: '+
+                signed(pop.eventual_mean_absolute_error_difference_lower_seconds)+' to '+
+                signed(pop.eventual_mean_absolute_error_difference_upper_seconds)+
+                ' (negative favors OWG). Model better in '+pop.model_better_cases_lower+'–'+pop.model_better_cases_upper+
+                ' cases; baseline better in '+pop.baseline_better_cases_lower+'–'+pop.baseline_better_cases_upper+
+                '. These are identification bounds, not confidence intervals.'));
+            }
+            const proper=e.proper_remaining_time_scores;
+            if(proper&&proper.interval_80.eligible_cases){
+              const it=proper.interval_80;
+              parts.push(el('div','80% interval score (lower is better): '+(it.finished_mean_interval_score_seconds===null?'no finished scores':duration(it.finished_mean_interval_score_seconds))+
+                '; population minimum '+duration(it.eventual_mean_interval_score_lower_seconds)+
+                (it.eventual_mean_interval_score_upper_seconds===null?', upper bound unknown':' (all eligible cases finished)')+
+                '. Mean frozen range width '+duration(it.mean_frozen_width_seconds)+
+                '; '+it.finished_early_misses+' early misses, '+it.finished_late_misses+' late misses, '+it.censored_known_late_misses+' open known late misses. '+it.ineligible_cases+' ineligible cases.'));
+              const quantiles=el('ul');
+              for(const q of proper.quantiles)quantiles.appendChild(el('li','P'+Math.round(q.quantile*100)+
+                ' pinball loss: '+(q.finished_mean_pinball_seconds===null?'—':duration(q.finished_mean_pinball_seconds))+
+                ' finished; population minimum '+(q.eventual_mean_pinball_lower_seconds===null?'—':duration(q.eventual_mean_pinball_lower_seconds))+
+                ' ('+q.eligible_cases+' eligible, '+q.ineligible_cases+' ineligible).'));
+              parts.push(quantiles);
+            }
+            const ob=e.paired_outcome_bounds;
+            if(ob)parts.push(el('div','Paired outcome risk: '+ob.known_outcome_cases+' known and '+ob.unknown_outcome_cases+
+              ' unknown outcomes. Eventual OWG minus base-rate Brier difference between '+
+              ob.eventual_model_minus_baseline_brier_lower.toFixed(3)+' and '+ob.eventual_model_minus_baseline_brier_upper.toFixed(3)+
+              ' (negative favors OWG). '+ob.frozen_cases_without_paired_risk+' frozen cases lack paired risks.'));
             parts.push(el('div',e.interpretation,'muted'));result.replaceChildren(...parts);
           }catch(error){result.replaceChildren(el('div',error.message,'muted'));}
         };
@@ -8667,7 +14848,7 @@
     };
     snapButton.onclick=async()=>{
       try{
-        const spec={...predictionSpec({ends:ends.value,outcome:outcome.value,hours:hours.value,activity:activity.value,estimator:'completed_cases'})};
+        const spec={...predictionSpec({ends:selectedEnds(),outcome:outcome.value,hours:hours.value,activity:activity.value,estimator:'completed_cases'})};
         delete spec.limit;if(state.caseType)spec.case_type=state.caseType;
         const sn=await (await api(snapBase(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
         snapStatus.textContent='Saved a snapshot of '+Number(sn.predicted_cases).toLocaleString()+' open cases'+(sn.unsupported_open_cases?' ('+sn.unsupported_open_cases+' without enough comparable history)':'')+'.';
@@ -8675,31 +14856,78 @@
       }catch(error){snapStatus.textContent=error.message;}
     };
     listSnapshots().catch(()=>{});
+    let predictTurn=0,watchTurn=0;
+    const invalidate=()=>{
+      ++predictTurn;++watchTurn;out.replaceChildren();monitorOut.replaceChildren();run.disabled=false;watch.disabled=false;sync();
+    };
+    const drawEnds=()=>endListView.replaceChildren(...endLabels.map((label,index)=>{
+      const item=el('li',JSON.stringify(label)+' '),remove=button('Remove','secondary');
+      remove.setAttribute('aria-label','Remove end activity '+label);
+      remove.onclick=()=>{endLabels.splice(index,1);drawEnds();invalidate();};item.appendChild(remove);return item;
+    }));
+    addEnd.onclick=()=>{
+      const value=ends.value;
+      if(!value.length){endStatus.textContent='Enter an activity label.';return;}
+      if(endLabels.includes(value)){endStatus.textContent='This activity is already selected.';return;}
+      if(endLabels.length>=20){endStatus.textContent='Select at most 20 end activities.';return;}
+      endLabels.push(value);ends.value='';endStatus.textContent='';drawEnds();invalidate();
+    };
+    for(const control of [ends,outcome,hours,activity,estimator,exact,rankBy,limit])control.addEventListener('input',invalidate);
+    sync();
     run.onclick=async()=>{
+      const t=++predictTurn;
+      const current=()=>generation===state.generation&&box.isConnected&&t===predictTurn;
+      run.disabled=true;out.replaceChildren(el('div','Estimating open cases…','muted'));
       try{
-        const spec=predictionSpec({ends:ends.value,outcome:outcome.value,hours:hours.value,activity:activity.value,estimator:estimator.value});
+        const spec=predictionSpec({ends:selectedEnds(),outcome:outcome.value,hours:hours.value,activity:activity.value,estimator:estimator.value});
+        if(exact.value){spec.case_id=exact.value;spec.limit=1;}else spec.limit=Number(limit.value);
+        const rank=spec.case_id?'automatic':rankBy.value;
         if(state.caseType)spec.case_type=state.caseType;
-        const r=await (await api('/v1/event-logs/'+encodeURIComponent(state.logId)+'/predictions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
-        if(generation!==state.generation)return;
+        if(filterOn())spec.cohort=globalCohort();
+        const path='/v1/event-logs/'+encodeURIComponent(state.logId)+'/predictions';
+        const r=await (await api(path+(rank==='automatic'?'':'?rank_by='+encodeURIComponent(rank)),
+          {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
+        if(!current())return;
         const b=r.backtest;
         const quality=b.design==='as_of_replay'?asOfBacktestText(b):b.available?'Backtest on '+Number(b.scored_prefixes).toLocaleString()+' later steps: typical error '+duration(b.mean_absolute_error_seconds)+' vs '+duration(b.naive_mean_absolute_error_seconds)+' for a naive guess; the range held the actual time '+pct(b.p10_p90_coverage)+' of the time (target 80%).'+(b.brier_score!==undefined?' Outcome Brier score '+b.brier_score.toFixed(3)+' vs '+b.base_rate_brier_score.toFixed(3)+' for the base rate.':''):'No backtest: '+b.reason+'.';
-        const headers=['Case','Latest activity','Open for','Expected remaining','Likely range',...(spec.outcome?['Outcome likelihood']:[]),'Based on'];
-        const rows=r.predictions.map(p=>[p.case_id,p.last_activity,duration(p.age_seconds),remainingText(p),
+        const headers=['Case','Latest activity','Open for','Idle for','Expected remaining','Likely range',...(spec.outcome?['Outcome likelihood']:[]),'Based on','Evidence'];
+        const rows=r.predictions.map(p=>[p.case_id,p.last_activity,duration(p.age_seconds),duration(p.idle_seconds),remainingText(p),
           (p.remaining_p10_seconds===null?'unknown':duration(p.remaining_p10_seconds))+' – '+(p.remaining_p90_seconds===null?'unknown':duration(p.remaining_p90_seconds)),
           ...(spec.outcome?[p.outcome_probability_ci95?pct(p.outcome_probability)+' ['+pct(p.outcome_probability_ci95[0])+', '+pct(p.outcome_probability_ci95[1])+']':'—']:[]),
           Number(p.comparable_cases).toLocaleString()+' cases ('+({same_activity_and_step:'same step',same_activity:'same activity',all_completed_cases:'all cases',all_cases:'all cases'})[p.basis]+')'+
-            (p.comparable_cases_still_open?', '+Number(p.comparable_cases_still_open).toLocaleString()+' still open':'')]);
+            (p.comparable_cases_still_open?', '+Number(p.comparable_cases_still_open).toLocaleString()+' still open':''),
+          predictionCaseButton(inspection,p.case_id)]);
+        const selection=predictionCaseStatus(r);
+        const report={...r,selected_case_id:spec.case_id??null};
+        const exports=exportButtons('owgPredictExport',()=>report,value=>{
+          const coverage=[value.log.log_id,value.case_notion,value.as_of,value.settings.estimator,value.selected_case_id?'':value.ranked_by,value.selected_case_id,
+            value.open_cases,value.predicted_open_cases,value.predictions.length,value.predictions_truncated];
+          const columns=['Log ID','Case notion','As of (UTC)','Estimator','Ranked by','Selected case key','Open cases','Cases with comparable history','Estimates shown','Truncated',
+            'Case','Latest activity','Open seconds','Idle seconds','Median remaining seconds','Low remaining seconds','High remaining seconds','At least remaining seconds','Estimate withheld',
+            'Outcome probability','Outcome CI low','Outcome CI high','Comparable cases','Comparable still open','Basis'];
+          const data=value.predictions.map(p=>[...coverage,p.case_id,p.last_activity,p.age_seconds,p.idle_seconds,
+            p.median_remaining_seconds,p.remaining_p10_seconds,p.remaining_p90_seconds,p.remaining_at_least_seconds,p.estimate_withheld??false,
+            p.outcome_probability,p.outcome_probability_ci95?.[0],p.outcome_probability_ci95?.[1],p.comparable_cases,p.comparable_cases_still_open,p.basis]);
+          return [columns,...(data.length?data:[[...coverage,...Array(columns.length-coverage.length).fill('')]])];
+        });
+        exports.enable(true);
         out.replaceChildren(el('div',Number(r.open_cases).toLocaleString()+' open cases; '+Number(r.predicted_open_cases).toLocaleString()+' have enough comparable history'+
             (r.withheld_estimates?'; '+Number(r.withheld_estimates).toLocaleString()+' estimates withheld because too many comparable cases are still open':'')+'.','muted'),
-          el('div',quality,'muted'),table(headers,rows),el('div',r.interpretation,'muted'));
-      }catch(error){out.replaceChildren(el('div',error.message,'muted'));}
+          el('div',r.log.name+' · '+r.case_notion+(r.as_of?' · As of '+r.as_of.replace('T',' ').replace('Z',' UTC'):''),'muted'),
+          el('div',quality,'muted'),
+          ...(!spec.case_id&&rows.length?[el('div','Showing '+rows.length+' of '+Number(r.predicted_open_cases).toLocaleString()+' estimates · '+rankLabels[r.ranked_by]+'.'+
+            (r.ranked_by==='remaining'&&r.withheld_estimates?' Withheld medians appear first.':'')+
+            (r.predictions_truncated?' Use an exact case key to look up another open case.':''),'muted')]:[]),
+          rows.length?table(headers,rows):el('div',selection||'No estimates are available for the selected open cases.','muted'),
+          el('div',r.interpretation,'muted'),exports.node);
+      }catch(error){if(current())out.replaceChildren(el('div',error.message,'muted'));}
+      finally{if(current())run.disabled=false;}
     };
-    let watchTurn=0;
     watch.onclick=async()=>{
       const t=++watchTurn;watch.disabled=true;monitorOut.replaceChildren(el('div','Replaying past windows…','muted'));
       try{
         // Monitoring scores the completed-cases estimator, whatever the live setting.
-        const spec={...predictionSpec({ends:ends.value,outcome:outcome.value,hours:hours.value,activity:activity.value,estimator:'completed_cases'}),windows:6};
+        const spec={...predictionSpec({ends:selectedEnds(),outcome:outcome.value,hours:hours.value,activity:activity.value,estimator:'completed_cases'}),windows:6};
         delete spec.estimator;if(state.caseType)spec.case_type=state.caseType;
         const r=await (await api('/v1/event-logs/'+encodeURIComponent(state.logId)+'/predictions/monitoring',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
         if(generation!==state.generation||t!==watchTurn)return;
@@ -8791,6 +15019,183 @@
         (p.previous_window_coverage_after===null?'.':' and '+pct(p.previous_window_coverage_after)+' of the window before.'):null};
   }
 
-  window.__owgEventLogModel={simBatch,simPriorities,objectModelArcs,objectModelText,visitRows,simUncertainty,uncertaintyRows,objectRule,attributeChangeSummary,measuredMinutes,validationText,flatteningSummary,simArrivals,simPool,simCalendar,caseMetric,refactorMetricGraph,savedMetricBundle,stageComparisonMetrics,activityComparisonMetrics,activityShareMetrics,metricText,reasonText,followSpec,followText,mergeActiveCohort,tokenAt,dotLayout,treeOutline,predictionSpec,complianceRule,analysisSpec,analysisDraft,signalRule,newCaseChange,detectFormat,csvHeader,parsePaths,duration,cohortSpec,toCSV,parseWeightedPaths,formatWeightedPaths,packMapping,packGuess,packReportRows,monitoringRows,impactSpec,impactRows};
+  // Called only by explicit local snapshot handoff. Never load another log
+  // if the requested retained ID has disappeared or a newer selection wins.
+  let discoveryInspectionGeneration=0;
+  function matchingDiscoveryInspection(result,basis,page){
+    const sha=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
+    const count=n=>Number.isSafeInteger(n)&&n>=0;
+    const input=value=>value?.format==='openworkgraph.discovery-projection.v1'&&sha(value.sha256)&&
+      count(value.events)&&count(value.cases)&&value.cases<=value.events;
+    if(!result||result.format!=='openworkgraph.discovery-selection-inspection.v1'||
+      result.reference!==basis.reference||result.workflow_id!==basis.workflow_id||result.revision!==basis.revision||
+      result.process_sha256!==basis.content_sha256||!/^log_[a-f0-9]{16}$/.test(result.log_id||'')||
+      (basis.log_id&&result.log_id!==basis.log_id)||!sha(result.selection_sha256)||
+      !result.selection||typeof result.selection.case_notion!=='string'||
+      !result.selection.cohort||!result.selection.settings||
+      !input(result.current_effective_input)||
+      !(result.original_effective_input===null||input(result.original_effective_input))||
+      result.historical_rows_retained!==false||result.raw_source_fingerprint_rechecked!==false||
+      result.business_case_identity_verified!==false||result.business_outcomes_verified!==false||
+      result.execution_authorized!==false||!Number.isFinite(Date.parse(result.checked_at)))return false;
+    const current=result.current_effective_input,original=result.original_effective_input;
+    const drift=result.case_drift;
+    if(!drift||!['complete','not_recorded','current_work_budget_exceeded','unavailable'].includes(drift.status))return false;
+    const complete=drift.status==='complete';
+    if(complete&&(!original||!['added','removed','modified','unchanged','original_cases','current_cases'].every(key=>count(drift[key]))||
+      drift.original_cases!==original.cases||drift.current_cases!==current.cases||
+      drift.removed+drift.modified+drift.unchanged!==drift.original_cases||
+      drift.added+drift.modified+drift.unchanged!==drift.current_cases||drift.removed_case_ids_retained!==false))return false;
+    const caseStatus=row=>complete?['added','modified','unchanged'].includes(row.comparison_status):row.comparison_status==='unknown';
+    if(page.expected_projection_sha256&&current.sha256!==page.expected_projection_sha256)return false;
+    if(result.effective_input_status!==(original===null?'not_recorded':
+      original.sha256===current.sha256&&original.events===current.events&&original.cases===current.cases?'matches':'changed'))return false;
+    if(page.case_id!==undefined){
+      return result.mode==='events'&&result.case_id===page.case_id&&result.offset===page.offset&&caseStatus(result)&&
+        count(result.total_events)&&result.total_events>0&&result.total_events<=current.events&&
+        Array.isArray(result.events)&&result.events.length<=page.limit&&
+        result.events.every(row=>typeof row.event_id==='string'&&typeof row.activity==='string'&&Number.isFinite(Date.parse(row.timestamp)))&&
+        (result.next_offset===null?result.offset+result.events.length>=result.total_events:
+          result.events.length>0&&result.next_offset===result.offset+result.events.length&&result.next_offset<result.total_events);
+    }
+    const filter=page.case_status||'all';
+    if(filter!=='all'&&(!complete||!['added','modified','unchanged'].includes(filter)))return false;
+    const matching=filter==='all'?current.cases:drift[filter];
+    return result.mode==='cases'&&result.case_status===filter&&result.matching_cases===matching&&Array.isArray(result.cases)&&result.cases.length<=page.limit&&result.cases.length<=matching&&
+      new Set(result.cases.map(row=>row.case_id)).size===result.cases.length&&
+      result.cases.every(row=>typeof row.case_id==='string'&&row.case_id.length>0&&count(row.events)&&row.events>0&&
+        count(row.timestamp_ties)&&row.timestamp_ties<row.events&&caseStatus(row)&&(filter==='all'||row.comparison_status===filter)&&typeof row.elapsed_seconds==='number'&&Number.isFinite(row.elapsed_seconds)&&row.elapsed_seconds>=0)&&
+      (result.next_after===null||(result.cases.length===page.limit&&result.next_after===result.cases.at(-1).case_id));
+  }
+
+  async function openDiscoverySelection(basis){
+    if(!basis||typeof basis.workflow_id!=='string'||!/^[-a-zA-Z0-9_]{1,80}$/.test(basis.workflow_id)||
+      !Number.isSafeInteger(basis.revision)||basis.revision<1||!(/^[a-f0-9]{64}$/).test(basis.content_sha256||'')||
+      !/^urn:openworkgraph:local-log-discovery:[a-f0-9]{64}$/.test(basis.reference||'')||
+      (basis.log_id!==undefined&&!/^log_[a-f0-9]{16}$/.test(basis.log_id)))throw Error('Invalid saved discovery source reference.');
+    basis={...basis};
+    const workspace=document.getElementById('owgEventLogCard');
+    if(!workspace)throw Error('Local event-log workspace unavailable.');
+    const generation=++discoveryInspectionGeneration;
+    let panel=document.getElementById('owgDiscoverySourceInspection');
+    if(!panel){panel=section('Exact discovery cohort inspection');panel.id='owgDiscoverySourceInspection';workspace.appendChild(panel);}
+    panel.replaceChildren(el('h3','Exact discovery cohort inspection'));
+    panel.style.overflowWrap='anywhere';
+    panel.appendChild(el('p','Saved process revision '+basis.revision+' · '+basis.workflow_id+'. This view is separate from the ordinary workspace filters and never changes the saved process or source log.','muted'));
+    const message=el('p');message.setAttribute('role','status');
+    const scope=el('div'),caseList=el('div'),eventList=el('div');
+    const refresh=button('Reopen exact selection','secondary'),close=button('Close source inspection','secondary');
+    const controls=el('div',null,'row');controls.append(refresh,close);panel.append(controls,message,scope,caseList,eventList);
+    const current=()=>generation===discoveryInspectionGeneration&&panel.isConnected;
+    let digest=null,caseTurn=0,eventTurn=0,caseFilter='all';
+    async function query(page){
+      const body={reference:basis.reference,expected_process_sha256:basis.content_sha256,...page};
+      const result=await (await api('/v1/event-log-discovery/inspect-selection?'+new URLSearchParams({workflow_id:basis.workflow_id,revision:String(basis.revision)}),
+        {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+      if(!matchingDiscoveryInspection(result,basis,page))throw Error('Source inspection response does not match the saved selection.');
+      return result;
+    }
+    const reset=error=>{++caseTurn;++eventTurn;digest=null;scope.replaceChildren();caseList.replaceChildren();eventList.replaceChildren();message.textContent=String(error.message||error)+' Reopen the selection to continue.';};
+    const caseStatusLabel=value=>({added:'Added to selection',modified:'Projection modified',unchanged:'Unchanged projection',unknown:'Unknown'})[value]||'Unknown';
+    function showScope(result){
+      const names={matches:'The effective input matches the recorded projection.',changed:'The effective input changed. The cases below are the current result of the original filter, not reconstructed historical cases.',not_recorded:'This older snapshot did not retain an effective-input digest. Historical membership cannot be established.'};
+      const text=el('pre',JSON.stringify(result.selection,null,2));text.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';
+      scope.replaceChildren(el('p',names[result.effective_input_status]),
+        table(['Effective input','Cases','Case-event rows','SHA-256'],[
+          ['At recording',result.original_effective_input?.cases??'Unknown',result.original_effective_input?.events??'Unknown',result.original_effective_input?.sha256??'Not recorded'],
+          ['Current',result.current_effective_input.cases,result.current_effective_input.events,result.current_effective_input.sha256]]),text,
+        el('p','Checked '+result.checked_at+'. Raw source fingerprint not rechecked here. Equal timestamps use a stable event-ID tie break, not proof of order.','muted'));
+      const drift=result.case_drift;
+      if(drift.status==='complete'){
+        scope.appendChild(table(['Case projection comparison','Count'],[
+          ['Added to current selection',drift.added],['Removed from selection',drift.removed],
+          ['Modified projected rows',drift.modified],['Unchanged projected rows',drift.unchanged]]));
+        scope.appendChild(el('p','Complete bounded fingerprint comparison. Removed case keys were not retained and cannot be reconstructed. Case changes can reflect filters, mappings or source changes, not business outcomes.','muted'));
+      }else scope.appendChild(el('p',drift.status==='current_work_budget_exceeded'?
+        'Current selection exceeds the complete case-comparison budget. No partial case differences are reported.':
+        'An original complete case-fingerprint index is unavailable. Case-level differences are unknown.','muted'));
+
+    }
+    async function loadCases(after=null,initial=false){
+      const turn=++caseTurn;++eventTurn;eventList.replaceChildren();caseList.replaceChildren();refresh.disabled=true;
+      message.textContent='Checking exact current discovery selection…';
+      if(initial)caseFilter='all';
+      const page={limit:30,case_status:caseFilter,...(initial?{}:{expected_projection_sha256:digest}),...(after===null?{}:{after})};
+      try{
+        const result=await query(page);
+        if(!current()||turn!==caseTurn)return;
+        digest=result.current_effective_input.sha256;showScope(result);
+        message.textContent=caseFilter==='all'?'Current selected cases: '+result.current_effective_input.cases+'. Showing '+result.cases.length+' on this page.':
+          'Matching '+caseFilter+' cases: '+result.matching_cases+'. Showing '+result.cases.length+' on this page.';
+        const rows=result.cases.map(row=>{
+          const open=button(row.case_id,'secondary');open.style.cssText='max-width:100%;overflow-wrap:anywhere;white-space:normal';
+          open.setAttribute('aria-label','Inspect exact selected case '+row.case_id);
+          open.onclick=()=>loadEvents(row.case_id,0);
+          return [open,row.events,duration(row.elapsed_seconds),row.timestamp_ties,caseStatusLabel(row.comparison_status)];
+        });
+        const first=button('First selected case page','secondary'),next=button('Next selected case page','secondary');
+        first.disabled=after===null;next.disabled=result.next_after===null;
+        first.onclick=()=>loadCases();next.onclick=()=>loadCases(result.next_after);
+        const filter=select('owgDiscoveryCaseDriftFilter',[['all','All current cases'],['added','Added'],['modified','Modified'],['unchanged','Unchanged']]);
+        filter.value=caseFilter;filter.disabled=result.case_drift.status!=='complete';
+        filter.onchange=()=>{caseFilter=filter.value;loadCases(null);};
+        caseList.replaceChildren(field('Case projection change',filter),
+          table(['Supplied case key','Projected events','Elapsed time','Equal-timestamp events','Original comparison'],rows),first,next);
+      }catch(error){if(current()&&turn===caseTurn)reset(error);}
+      finally{if(current())refresh.disabled=false;}
+    }
+    async function loadEvents(caseId,offset){
+      if(!digest)return;
+      const turn=++eventTurn,checkedDigest=digest;
+      eventList.replaceChildren(el('p','Checking selected case…','muted'));
+      try{
+        const result=await query({limit:100,case_id:caseId,offset,expected_projection_sha256:checkedDigest});
+        if(!current()||turn!==eventTurn||checkedDigest!==digest)return;
+        const first=button('First selected event page','secondary'),next=button('Next selected event page','secondary');
+        first.disabled=offset===0;next.disabled=result.next_offset===null;
+        first.onclick=()=>loadEvents(caseId,0);next.onclick=()=>loadEvents(caseId,result.next_offset);
+        eventList.replaceChildren(el('h4','Selected case '+caseId),
+          el('p','Showing '+result.events.length+' of '+result.total_events+' effective events at offset '+offset+'. '+caseStatusLabel(result.comparison_status)+'.'),
+          table(['Event ID','Effective activity','Timestamp (UTC)'],result.events.map(row=>[row.event_id,row.activity,row.timestamp])),first,next);
+        // Reuse the existing exact original-observation drill-down, if the
+        // selected source is an observed execution snapshot.
+        const sourceLog={log_id:result.log_id,observed_execution_snapshot:result.observed_execution_snapshot};
+        if(sourceLog.observed_execution_snapshot?.manifest_available===true&&window.owgObservedExecutionLog?.renderObservationCheck)
+          window.owgObservedExecutionLog.renderObservationCheck(eventList,sourceLog,caseId,result.events,
+            ()=>current()&&turn===eventTurn&&digest===checkedDigest);
+      }catch(error){if(current()&&turn===eventTurn)reset(error);}
+    }
+    refresh.onclick=()=>loadCases(null,true);
+    close.onclick=()=>{++discoveryInspectionGeneration;panel.remove();};
+    document.querySelector('[role=tab][data-tab=evidence]')?.click();
+    panel.scrollIntoView({block:'start'});
+    await loadCases(null,true);
+    return current()&&digest!==null;
+  }
+
+  window.owgEventLogWorkspace=Object.freeze({
+    openDiscoverySelection,
+    async openSaved(logId){
+      if(typeof logId!=='string'||!/^log_[a-f0-9]{16}$/.test(logId))throw Error('Invalid event-log reference.');
+      const pick=document.getElementById('owgEventLogPick');
+      if(!pick)throw Error('Event-log workspace not available.');
+      const generation=state.generation,request=++state.refresh;
+      const data=await getJSON('/v1/event-logs');
+      if(request!==state.refresh||generation!==state.generation)throw Error('Event-log selection changed.');
+      const logs=Array.isArray(data.logs)?data.logs:[];
+      if(!logs.some(log=>log.log_id===logId))throw Error('The requested event log is no longer retained.');
+      state.logs=logs;
+      setOptions(pick,logs.map(log=>[log.log_id,log.name+' · '+Number(log.events).toLocaleString()+' events']));
+      show(document.getElementById('owgEventLogManage'),true);
+      pick.value=logId;
+      const pending=selectLog(logId),selectedGeneration=state.generation;
+      pick.dispatchEvent(new Event('owg-saved-log-selected'));
+      await pending;
+      if(request!==state.refresh||selectedGeneration!==state.generation||state.logId!==logId||pick.value!==logId)throw Error('Event-log selection changed.');
+      status('Opened saved workflow snapshot. Select Analyse to explore the retained observations.');
+      return true;
+    }
+  });
+  window.__owgEventLogModel={matchingDiscoveryInspection,simBatch,simPriorities,objectModelArcs,objectModelText,visitRows,simUncertainty,uncertaintyRows,objectRule,attributeChangeSummary,measuredMinutes,validationText,flatteningSummary,simArrivals,simPool,simCalendar,caseMetric,refactorMetricGraph,savedMetricBundle,stageComparisonMetrics,activityComparisonMetrics,activityShareMetrics,metricText,reasonText,followSpec,followText,mergeActiveCohort,tokenAt,dotLayout,treeOutline,predictionSpec,complianceRule,analysisSpec,analysisDraft,signalRule,newCaseChange,detectFormat,csvHeader,parsePaths,duration,cohortSpec,toCSV,parseWeightedPaths,formatWeightedPaths,packMapping,packGuess,packReportRows,monitoringRows,impactSpec,impactRows};
   if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('DOMContentLoaded',build);
 })();

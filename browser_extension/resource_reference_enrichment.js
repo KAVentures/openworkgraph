@@ -4,15 +4,18 @@
   const recent = new Map();
   let cachedPolicy = null;
   let cachedPolicyAt = 0;
+  let recentEpoch = -1;
 
   const SENSOR_NAMESPACE = "openworkgraph-resource-reference-sensor-v1:";
 
-  async function loadPolicy({force = false} = {}) {
-    if (!force && cachedPolicy && Date.now() - cachedPolicyAt < 5000) return cachedPolicy;
+  async function loadPolicy() {
+    if (cachedPolicy && Date.now() - cachedPolicyAt < 5000) return cachedPolicy;
     let data = null;
     try {
       if (typeof getJson === "function") data = await getJson("/v1/browser-context");
     } catch (_) {}
+    // An unpaired worker or temporary outage must not poison the policy cache.
+    if (!data) return null;
     cachedPolicy = {
       settings: data?.signal_settings || {},
       excluded_browser_host_patterns: Array.isArray(data?.excluded_browser_host_patterns) ? data.excluded_browser_host_patterns : [],
@@ -34,6 +37,25 @@
     if (provider === "linear") return host === "linear.app";
     if (provider === "chatgpt") return host === "chatgpt.com" || host === "chat.openai.com";
     if (provider === "claude") return host === "claude.ai";
+    if (provider === "hubspot") return /^app(?:-[a-z0-9]{1,20})?\.hubspot\.com$/.test(host);
+    if (provider === "zendesk") return host.endsWith(".zendesk.com") && host.split(".").length === 3;
+    if (provider === "servicenow") return host.endsWith(".service-now.com") && host.split(".").length === 3;
+    if (provider === "notion") return host === "www.notion.so" || host === "notion.so";
+    if (provider === "asana") return host === "app.asana.com";
+    if (provider === "figma") return host === "www.figma.com" || host === "figma.com";
+    if (provider === "trello") return host === "trello.com";
+    if (provider === "freshdesk") return host.endsWith(".freshdesk.com") && host.split(".").length === 3;
+    if (provider === "pipedrive") return host.endsWith(".pipedrive.com") && host.split(".").length === 3;
+    if (provider === "gitlab") return host === "gitlab.com";
+    if (provider === "azure_devops") return host === "dev.azure.com";
+    if (provider === "clickup") return host === "app.clickup.com";
+    if (provider === "monday") return host.endsWith(".monday.com") && host.split(".").length === 3 && !["www", "auth", "api", "support"].includes(host.split(".")[0]);
+    if (provider === "confluence") return host.endsWith(".atlassian.net") && host.split(".").length === 3;
+    if (provider === "onedrive") return host === "onedrive.live.com";
+    if (provider === "sharepoint") return /^[a-z0-9-]{1,63}(?:-my)?\.sharepoint\.com$/.test(host);
+    if (provider === "teams") return host === "teams.microsoft.com" || host === "teams.cloud.microsoft";
+    if (provider === "slack") return host === "app.slack.com" || (host.endsWith(".slack.com") && host.split(".").length === 3 && host !== "api.slack.com");
+    if (provider === "outlook") return host === "outlook.office.com" || host === "outlook.office365.com" || host === "outlook.live.com";
     return false;
   }
 
@@ -51,11 +73,19 @@
     return false;
   }
 
+  // Must match _EQUIVALENT_HOSTS in shared/core/resource_references.py.
+  const EQUIVALENT_HOSTS = {
+    outlook: "outlook.office.com",
+    teams: "teams.microsoft.com",
+    notion: "www.notion.so",
+  };
+
   function canonical(candidate) {
+    const provider = String(candidate?.provider || "").toLowerCase();
     return [
-      String(candidate?.provider || "").toLowerCase(),
+      provider,
       String(candidate?.resource_kind || "").toLowerCase(),
-      String(candidate?.host || "").toLowerCase(),
+      EQUIVALENT_HOSTS[provider] || String(candidate?.host || "").toLowerCase(),
       String(candidate?.resolver_locator || ""),
     ].join("|");
   }
@@ -106,7 +136,11 @@
     return out;
   }
 
-  function recentlySent(ref) {
+  function recentlySent(ref, epoch) {
+    if (recentEpoch !== epoch) {
+      recent.clear();
+      recentEpoch = epoch;
+    }
     const key = String(ref?.resource_ref || "");
     if (!key) return true;
     const now = Date.now();
@@ -118,15 +152,16 @@
     return now - previous < 1000;
   }
 
-  async function observeUrl(rawUrl, tab, reason) {
-    const policy = await loadPolicy();
-    const settings = policy.settings || {};
-    if (!settings.business_object_references) return;
-
+  async function observeUrl(rawUrl, tab, reason, epoch = browserCaptureEpoch) {
+    await browserPauseReady;
+    if (!captureAllowed(epoch) || tab?.incognito) return;
     const parser = globalThis.OpenWorkGraphResourceReferences;
     if (!parser?.parse) return;
     const candidate = parser.parse(rawUrl);
     if (!candidate) return;
+
+    const policy = await loadPolicy();
+    if (!captureAllowed(epoch) || !policy?.settings.business_object_references) return;
 
     let currentTab = tab || null;
     try {
@@ -135,14 +170,14 @@
     // Browsers can expose incognito/private tabs to an extension only after the
     // user explicitly enables extension access there. OWG still treats private
     // browsing as out of scope and never emits evidence from those tabs.
-    if (currentTab?.incognito) return;
+    if (!captureAllowed(epoch) || currentTab?.incognito) return;
 
     const page = typeof safeUrl === "function" ? safeUrl(rawUrl || currentTab?.url || "") : null;
     if (!page) return;
     const candidateHost = String(candidate.host || "").toLowerCase();
     if (!candidateHost || candidateHost !== String(page.hostname || "").toLowerCase()) return;
 
-    const title = String(currentTab?.title || "").slice(0, 240);
+    const title = owgCutAtWord(currentTab?.title || "", 240);
     if (matchesPattern(page.hostname, policy.excluded_browser_host_patterns)) return;
     // If title exclusions exist, do not emit until a title is actually known.
     // That prevents a rich locator from entering the retry queue before the
@@ -155,7 +190,7 @@
     // that locator enters canonical evidence remains controlled server-side by
     // resource_reference_locators.
     const reference = await normalizeCandidate(candidate, true);
-    if (!reference || recentlySent(reference)) return;
+    if (!captureAllowed(epoch) || !reference || recentlySent(reference, epoch)) return;
 
     await sendBrowserEvent({
       observed_at: new Date().toISOString(),
@@ -168,13 +203,15 @@
         tab_id: currentTab?.id ?? null,
         window_id: currentTab?.windowId ?? null,
       },
-    });
+    }, epoch);
   }
 
-  async function observeTab(tabId, rawUrl, reason) {
+  async function observeTab(tabId, rawUrl, reason, epoch = browserCaptureEpoch) {
+    await browserPauseReady;
+    if (!captureAllowed(epoch)) return;
     try {
       const tab = tabId != null ? await ext.tabs.get(tabId) : null;
-      await observeUrl(rawUrl || tab?.url || "", tab, reason);
+      await observeUrl(rawUrl || tab?.url || "", tab, reason, epoch);
     } catch (_) {}
   }
 
@@ -197,5 +234,4 @@
     });
   }
 
-  loadPolicy({force: true});
 })();

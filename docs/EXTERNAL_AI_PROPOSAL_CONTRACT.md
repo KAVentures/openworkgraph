@@ -1,0 +1,130 @@
+# External AI workflow proposal return contract (P0 #1663)
+
+The existing OWG workflow evidence export already provides observed work
+examples and drafting guidance to an external AI. This local command adds
+a structured return path for the AI's interpretation without introducing
+a model, a new source store or another agent runtime.
+
+## Prepare a proposal request
+
+Export the existing workflow evidence with canonical excerpts included.
+For a ZIP export, extract WORKFLOW_EVIDENCE.json locally. Review its
+representation and authorization before sharing it with your existing AI.
+
+From the OWG repository:
+
+```sh
+python -m shared.external_ai_proposal prepare \
+  --evidence WORKFLOW_EVIDENCE.json --output proposal-request.json \
+  --confirm-local-review
+```
+
+The request contains the exact canonical JSON evidence digest, the required
+proposal shape, instructions and coverage metadata, not copies of captured
+event text. Keep the independently printed evidence digest. Give the
+authorized external AI the request and original evidence export. Ask it to
+return a JSON object following proposal_shape with each section populated
+by one to twenty entries. Each entry has kind, text and citations. Each
+citation is an exact execution_id and event_ref pair from that excerpt.
+
+The goal, actors, trigger, inputs, outputs, variants, exceptions, policy,
+unknowns, current tools, redesign and human approval sections are required.
+Entries distinguish observed, inferred, proposed and unknown. Observations
+and interpretations require evidence references. Policy and human approval
+entries must be proposed or unknown; an observed action is not permission.
+Unknowns should describe missing business facts or evidence, not invent them.
+
+## Review the external AI's returned proposal
+
+Save the AI's returned JSON locally, then run:
+
+```sh
+python -m shared.external_ai_proposal review \
+  --evidence WORKFLOW_EVIDENCE.json --evidence-sha256 EXACT_EVIDENCE_PIN \
+  --proposal proposal.json --output proposal-review.json \
+  --confirm-local-review
+```
+
+The validator rejects changed evidence, missing sections, unsupported fields,
+fabricated or cross-execution references, ambiguous event identifiers,
+inconsistent excerpt coverage and observed/inferred approval assertions.
+When the export reaches a source limit, contains a truncated excerpt or has
+an empty excerpt, the unknowns section must include an unknown entry.
+The report records entry kinds, citation counts, excerpt coverage, uncited
+execution counts and exact proposal/evidence/review digests. It does not
+copy proposal text or captured event text. Both commands refuse overwriting
+an existing output; outputs may still contain sensitive opaque identifiers
+and should be handled locally.
+
+A passing review means only that the proposal structure and citation
+membership match the supplied artifact. It does not prove that the AI
+interpreted the references correctly, the workflow is complete, the evidence
+is authentic or still authorized, a policy is valid, or a business outcome
+occurred. Human review of the original evidence and material ambiguities
+is still required. Do not execute the draft or silently import it as approved
+knowledge. This offline first slice does not provide dashboard approval,
+live source checking, an MCP write surface, or verified target-client
+deployment. Those remain separate P0 delivery work.
+
+## Validation
+
+```sh
+python -m pytest -q tests/test_external_ai_proposal.py
+```
+
+The tests cover exact execution/event membership, cross-execution and
+fabricated citations, required sections and authority boundaries, coverage
+and stale pins, no captured/claim text in the report, and exclusive CLI
+output. Fixtures match the existing workflow evidence export shape; actual
+authenticated export and target-client acceptance still need integration
+validation.
+
+## Local workspace integration
+
+The workflow-evidence export archive (`GET /v1/workflow-evidence/export`) now
+includes `PROPOSAL_REQUEST.json` (the `prepare` output pinned to that exact
+`WORKFLOW_EVIDENCE.json`) whenever at least one run was selected. Give both
+files to the external AI.
+
+`POST /v1/workflow-evidence/proposal-review` runs the same structural `review`
+in the local workspace. It requires a local dashboard session (an API bearer
+token is refused), accepts JSON
+`{"evidence": ..., "evidence_sha256": ..., "proposal": ...}` up to 16 MiB,
+rejects duplicate keys and extra fields, stores nothing and authorizes nothing.
+A refusal returns 422 with the reason.
+
+## Gateway (organization) integration
+
+`GET /v1/workflow-evidence?execution_ids=...&include_proposal_request=true`
+adds `proposal_request` (the `prepare` output). Its `evidence_sha256` pins the
+bundle as it was before that key was attached.
+
+`POST /v1/workflow-evidence/proposal-review` (scope `evidence:read`) takes
+`{"execution_ids", "since"?, "until"?, "max_events_per_run"?, "evidence_sha256",
+"proposal", "actor_id"?}`. The caller never supplies evidence: the gateway
+rebuilds the actor-scoped bundle from synced events, so a citation to an event
+the caller cannot read, or a changed selection, is refused (422 for review
+failures, 400 for an unknown selection). Each review is audited as
+`workflow_evidence.proposal_review` with the proposal digest only.
+
+## Hosted plugin (ChatGPT / Claude)
+
+The hosted `get_workflow_evidence` tool takes three optional arguments; no new
+tool is added. With explicit `execution_ids`:
+
+1. `include_proposal_request=true` returns `proposal_request`. Hosted responses
+   expose `event_id`, so its `citation_shape` is `{execution_id, event_id}`.
+2. Calling again with the same `execution_ids`/`since`/`until` plus
+   `proposal_json` and `evidence_sha256` returns the structural review. The
+   server rebuilds the evidence, translates `event_id` citations to canonical
+   refs, and refuses citations outside that rebuilt, actor-scoped bundle.
+
+Proposal pins always cover the rich (100 events per run) window, so compact and
+rich calls pin the same bundle. Reviews are audited as
+`plugin.workflow_proposal.review` with the proposal digest only.
+
+## Local MCP
+
+The local `get_workflow_evidence` MCP tool accepts the same optional
+`include_proposal_request`, `proposal_json` and `evidence_sha256` arguments.
+Local bundles keep `event_ref`, so citations use `{execution_id, event_ref}`.

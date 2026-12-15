@@ -35,7 +35,9 @@ jobs:
           for path in dashboard/*.js browser_extension/*.js gateway/*.js tests/browser/*.cjs .github/scripts/*.cjs; do
             node --check "$path"
           done
+      - name: Run browser capture boundary regressions
+        run: node --test tests/js/browser_capture_epoch.test.mjs tests/js/workflow_enrichment.test.mjs
       - name: Clarify scope
         run: |
-          echo "Draft syntax only. Ready-for-review triggers all six full CI workflows."
+          echo "Draft syntax and focused browser regressions. Ready-for-review triggers full CI."
           echo "This is not a substitute for native, browser, package or scale acceptance."

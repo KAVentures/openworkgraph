@@ -59,6 +59,11 @@ def verify_provider_attempt(
         return {**unknown, "reason": "invalid_clock"}
     if not callable(read_events):
         return {**unknown, "reason": "invalid_provider_reader"}
+    # The verifier is a security boundary, including for direct callers.
+    # Never let an omitted grant callback turn an authenticated provider event
+    # into an authorized verification verdict.
+    if recheck_authorization is None:
+        return {**unknown, "reason": "authorization_required"}
     if recheck_authorization is not None:
         if not callable(recheck_authorization):
             return {**unknown, "reason": "invalid_authorization_guard"}
@@ -84,6 +89,9 @@ def verify_provider_attempt(
         return {**unknown, "reason": "incomplete_or_unauthenticated"}
     if payload.get("account") != account or payload.get("object_id") != object_id:
         return {**unknown, "reason": "source_scope_mismatch"}
+    # Measure freshness after network I/O, not at the start of a slow read.
+    if now is None:
+        current = datetime.now(timezone.utc)
     checked = _utc(payload.get("checked_at"))
     # A provider snapshot dated in the future is not evidence of a completed
     # recheck. Permit only a small clock skew; never accept an arbitrarily

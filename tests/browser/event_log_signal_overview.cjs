@@ -45,7 +45,8 @@ const path=require('node:path');
     await page.locator('#owgEventLogCard').waitFor();
 
     const malicious='<img src=x onerror="window.signalOverviewInjected=true">';
-    const csv='case,activity,time\nC1,Open,2024-01-01T00:00:00Z\nC1,Close,2024-01-02T00:00:00Z\n';
+    const csv='case,activity,time\nC1,Open,2024-01-01T00:00:00Z\nC1,Close,2024-01-02T00:00:00Z\n'+
+      Array.from({length:59},(_,i)=>'C'+(i+2)+',Open,2024-01-03T00:00:00Z\n').join('');
     const setup=await page.evaluate(async({csv,malicious})=>{
       async function json(url,options={}){
         const r=await fetch(url,{...options,cache:'no-store'});
@@ -78,6 +79,20 @@ const path=require('node:path');
     // The overview intentionally does not depend on which log is selected.
     await page.locator('#owgEventLogAnalyze').click();
     await page.locator('#owgSignalAllStatus').filter({hasText:/2 signal states need attention across 2 saved logs/}).waitFor();
+    await page.locator('#owgSignalName').fill('Draft preview');
+    await page.locator('#owgSignalKind').selectOption('kpi');
+    await page.locator('#owgSignalMetric').selectOption('case_count');
+    await page.getByRole('button',{name:'Preview signal',exact:true}).click();
+    const preview=page.locator('#owgSignalPreviewStatus');
+    await preview.getByText('Enter a threshold.',{exact:true}).waitFor();
+    await page.locator('#owgSignalThreshold').fill('0');
+    await page.getByRole('button',{name:'Preview signal',exact:true}).click();
+    await preview.getByText('Would trigger. Result: 60. Checked 60 cases.',{exact:true}).waitFor();
+    await page.locator('#owgSignalThreshold').fill('100');
+    assert.equal(await preview.textContent(),'');
+    await page.getByRole('button',{name:'Preview signal',exact:true}).click();
+    await preview.getByText('Would stay clear. Result: 60. Checked 60 cases.',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Delete signal Draft preview'}).count(),0);
     const rows=page.locator('#owgSignalAllResults tbody tr');
     assert.equal(await rows.count(),2);
     assert.equal(await page.locator('#owgSignalAllResults img').count(),0);
@@ -184,6 +199,113 @@ const path=require('node:path');
       '/v1/schedules/signal-delivery/'+id)).json()),setup.a);
     assert.equal(removed.configured,false,'removal revokes key and pending delivery');
 
+    await page.getByText('Move signal rules between logs',{exact:true}).click();
+    const pack=page.locator('#owgSignalPack');
+    const [packFile]=await Promise.all([page.waitForEvent('download'),
+      pack.getByRole('button',{name:'Download rule definitions',exact:true}).click()]);
+    const fileData=await fs.readFile(await packFile.path());
+    const document=JSON.parse(fileData);
+    assert.equal(document.rules.length,2);
+    assert(document.rules.every(rule=>!('rule_id' in rule)&&!('last_evaluated_at' in rule)&&rule.case_type==='case'));
+    await page.locator('#owgEventLogPick').selectOption(setup.b);
+    await page.locator('#owgEventLogAnalyze').click();
+    await page.getByText('Move signal rules between logs',{exact:true}).click();
+    const pick=pack.getByLabel('Signal rules file',{exact:true});
+    await pick.setInputFiles({name:packFile.suggestedFilename(),mimeType:'application/json',buffer:fileData});
+    await pack.getByText('2 to add. 0 already present or repeated in the file.',{exact:true}).waitFor();
+    assert.equal(await pack.locator('img').count(),0);
+    assert.equal(await page.evaluate(()=>window.signalOverviewInjected),undefined);
+    assert.equal(await page.locator('#owgSignalRules tbody tr').count(),1);
+    await pack.getByRole('button',{name:'Import signal rules',exact:true}).click();
+    await pack.getByText('2 rules added. 0 duplicates skipped.',{exact:true}).waitFor();
+    await page.waitForFunction(()=>document.querySelectorAll('#owgSignalRules tbody tr').length===3);
+    await pick.setInputFiles({name:packFile.suggestedFilename(),mimeType:'application/json',buffer:fileData});
+    await pack.getByText('0 to add. 2 already present or repeated in the file.',{exact:true}).waitFor();
+    assert(await pack.getByRole('button',{name:'Import signal rules',exact:true}).isDisabled());
+
+    await page.locator('#owgEventLogPick').selectOption(setup.a);
+    await page.locator('#owgEventLogAnalyze').click();
+    await page.locator('#owgCaseFilterContainsActivity').fill('Close');
+    await page.locator('#owgCaseFilterApply').click();
+    const scope=page.getByLabel('Cases to check',{exact:true});
+    await scope.waitFor();
+    assert.equal(await scope.inputValue(),'all');
+    await page.locator('#owgSignalName').fill('Closed cohort');
+    await page.locator('#owgSignalCondition').selectOption('contains_activity');
+    await page.locator('#owgSignalActivity').selectOption('Open');
+    await page.locator('#owgSignalMinimumCases').fill('2');
+    await page.getByRole('button',{name:'Preview signal',exact:true}).click();
+    await preview.getByText('Would trigger. Result: 60 cases. Checked 60 cases.',{exact:true}).waitFor();
+    const draftEvidence=page.locator('#owgSignalPreviewEvidence');
+    await draftEvidence.getByText('50 of 60 matching cases are available as evidence here.',{exact:true}).waitFor();
+    assert.equal(await draftEvidence.getByRole('button',{name:/Open case/}).count(),5);
+    await draftEvidence.getByText('Show 45 more cases',{exact:true}).click();
+    const evidenceRequest=page.waitForRequest(r=>r.url().includes('/case-events/query?')&&r.postDataJSON()?.case_id==='C2');
+    await draftEvidence.getByRole('button',{name:'Open case C2',exact:true}).click();
+    assert.equal(new URL((await evidenceRequest).url()).searchParams.get('case_type'),'case');
+    const caseEvents=page.locator('#owgEventLogCaseEvents');
+    await caseEvents.getByRole('heading',{name:'Case C2',exact:true}).waitFor();
+    await caseEvents.getByText('Open',{exact:true}).waitFor();
+    await scope.selectOption('active');
+    await page.getByRole('button',{name:'Preview signal',exact:true}).click();
+    await preview.getByText('Would stay clear. Result: 1 case. Checked 1 case.',{exact:true}).waitFor();
+    await draftEvidence.getByRole('button',{name:'Open case C1',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Save signal',exact:true}).click();
+    const saved=page.locator('#owgSignalRules tr').filter({hasText:'Closed cohort'});
+    await saved.getByText('Saved case filter',{exact:false}).waitFor();
+    await saved.getByText('minimum 2 cases',{exact:false}).waitFor();
+    const definition=await page.evaluate(async id=>{
+      const response=await fetch('/v1/event-logs/'+id+'/signals');
+      return (await response.json()).rules.find(rule=>rule.name==='Closed cohort');
+    },setup.a);
+    assert.deepEqual(definition.cohort,{activity:'Close'});
+    assert.equal(definition.when.minimum_cases,2);
+    await page.locator('#owgCaseFilterClear').click();
+    await scope.waitFor({state:'hidden'});
+    const readRules=async()=>page.evaluate(async id=>(
+      await (await fetch('/v1/event-logs/'+id+'/signals')).json()
+    ).rules,setup.a);
+    const beforeCheck=await readRules();
+    await page.getByRole('button',{name:'Check signal Closed cohort',exact:true}).click();
+    await page.locator('#owgSignalResults').getByText('Checked Closed cohort.',{exact:true}).waitFor();
+    assert.equal(await page.locator('#owgSignalResults tbody tr').count(),1);
+    await page.locator('#owgSignalResults').getByRole('button',{name:'Open case C1',exact:true}).click();
+    await caseEvents.getByRole('heading',{name:'Case C1',exact:true}).waitFor();
+    await caseEvents.getByText('Close',{exact:true}).waitFor();
+    const afterCheck=await readRules();
+    assert.ok(afterCheck.find(rule=>rule.rule_id===definition.rule_id).last_evaluated_at);
+    assert.deepEqual(afterCheck.filter(rule=>rule.rule_id!==definition.rule_id),
+      beforeCheck.filter(rule=>rule.rule_id!==definition.rule_id));
+    await page.locator('#owgSignalEvaluate').click();
+    await page.locator('#owgSignalResults').getByText('signals hold now.',{exact:false}).waitFor();
+    const evaluated=page.locator('#owgSignalResults tbody tr').filter({hasText:'Closed cohort'});
+    await evaluated.getByText('no',{exact:true}).waitFor();
+    await evaluated.getByText('1 case',{exact:true}).waitFor();
+    // Completion labels are literal: punctuation and whitespace must survive preview and save.
+    await page.locator('#owgSignalName').fill('Exact completion');
+    await page.locator('#owgSignalKind').selectOption('cases');
+    await page.locator('#owgSignalCondition').selectOption('open_longer_than');
+    await page.locator('#owgSignalHours').fill('1');
+    await page.locator('#owgSignalEnds').fill('Close');
+    await page.locator('#owgSignalAddEnd').click();
+    await page.locator('#owgSignalEnds').fill('Close, archived');
+    await page.locator('#owgSignalAddEnd').click();
+    await page.locator('#owgSignalEnds').fill('  Exact  ');
+    await page.locator('#owgSignalAddEnd').click();
+    const [checked]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/signals/preview')),
+      page.locator('#owgSignalPreview').click()]);
+    assert.deepEqual(checked.request().postDataJSON().when.end_activities,['Close','Close, archived','  Exact  ']);
+    await preview.getByText(/Would (trigger|stay clear)/).waitFor();
+    await page.getByRole('button',{name:'Remove signal end activity   Exact  '}).click();
+    assert.equal(await preview.textContent(),'');
+    await page.locator('#owgSignalEnds').fill('Unadded');
+    await page.locator('#owgSignalAdd').click();
+    await page.locator('#owgSignalStatus').getByText('Add the entered end activity before continuing.').waitFor();
+    await page.locator('#owgSignalEnds').fill('');
+    const [created]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/signals')&&r.request().method()==='POST'),
+      page.locator('#owgSignalAdd').click()]);
+    assert.deepEqual(created.request().postDataJSON().when.end_activities,['Close','Close, archived']);
+    await page.locator('#owgSignalRules tr').filter({hasText:'Exact completion'}).getByText(/Close, archived/).waitFor();
     await page.addScriptTag({content:await fs.readFile(require.resolve('axe-core/axe.min.js'),'utf8')});
     const audit=await page.evaluate(()=>window.axe.run(document.querySelector('#owgEventLogSignals'),{
       runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}

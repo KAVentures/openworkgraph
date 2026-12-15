@@ -93,6 +93,54 @@ def test_cohorts_limit_and_settings_validation():
             predictions.predict(log, bad)
 
 
+@pytest.mark.parametrize("estimator", ["completed_cases", "survival"])
+def test_live_prediction_ranking_changes_only_selection_order(estimator):
+    log = _log(open_cases=(
+        ("z-old", [("Receive", -60), ("Check", 0)]),
+        ("a-old", [("Receive", -60), ("Check", 0)]),
+        ("idle", [("Receive", -30), ("Check", -29)]),
+        ("risk", [("Receive", 0), ("Fix", 1)]),
+    ))
+    spec = {"end_activities": ["Close"], "estimator": estimator,
+            "outcome": {"kind": "contains_activity", "activity": "Fix"}}
+    automatic = predictions.predict(log, spec)
+    assert automatic["ranked_by"] == "outcome" and automatic["predictions"][0]["case_id"] == "risk"
+    ranked = predictions.predict(log, {**spec, "limit": 2}, rank_by="age")
+    assert ranked["ranked_by"] == "age" and ranked["predictions_truncated"] is True
+    assert list(_by_case(ranked)) == ["a-old", "z-old"]
+    assert ranked["predicted_open_cases"] == 4
+    for field, value in automatic["backtest"].items():
+        assert ranked["backtest"][field] == (pytest.approx(value) if isinstance(value, float) else value)
+    assert all(item == _by_case(automatic)[item["case_id"]] for item in ranked["predictions"])
+    idle = predictions.predict(log, spec, rank_by="idle")
+    assert list(_by_case(idle)) == ["idle", "a-old", "z-old", "risk"]
+    remaining = predictions.predict(log, spec, rank_by="remaining")
+    assert sorted(remaining["predictions"], key=lambda item: (item["median_remaining_seconds"] is not None,
+                  -(item["median_remaining_seconds"] or 0), item["case_id"])) == remaining["predictions"]
+    with pytest.raises(workspace.EventLogWorkspaceError, match="choose an outcome"):
+        predictions.predict(log, {"end_activities": ["Close"]}, rank_by="outcome")
+
+
+@pytest.mark.parametrize("estimator", ["completed_cases", "survival"])
+def test_exact_open_case_preserves_model_and_cohort(estimator):
+    log = _log()
+    spec = {"end_activities": ["Close"], "estimator": estimator}
+    all_cases = predictions.predict(log, spec)
+    limited = predictions.predict(log, {**spec, "limit": 1})
+    target = next(key for key in _by_case(all_cases) if key not in _by_case(limited))
+    selected = predictions.predict(log, {**spec, "limit": 1}, case_id=target)
+    assert selected["case_selection"] == "predicted"
+    assert selected["predictions"] == [_by_case(all_cases)[target]]
+    assert selected["predicted_open_cases"] == all_cases["predicted_open_cases"]
+    assert selected["backtest"] == all_cases["backtest"]
+    assert not selected["predictions_truncated"]
+    excluded = predictions.predict(log, {**spec, "cohort": {"activity": "Fix"}}, case_id="open-check")
+    assert excluded["case_selection"] == "not_in_selection" and not excluded["predictions"]
+    assert predictions.predict(log, spec, case_id="c0")["case_selection"] == "completed"
+    assert predictions.predict(log, spec, case_id="Open-check")["case_selection"] == "not_in_selection"
+    assert predictions.predict(log, {**spec, "min_support": 1000}, case_id=target)["case_selection"] == "unsupported"
+
+
 def test_real_http_route_requires_a_dashboard_session(tmp_path):
     code = r'''
 from datetime import datetime, timedelta, timezone
@@ -118,6 +166,13 @@ with TestClient(app) as client:
     assert result.status_code == 200 and result.headers["cache-control"] == "no-store", result.text
     assert result.json()["predictions"][0]["case_id"] == "open"
     assert result.json()["predictions"][0]["median_remaining_seconds"] == 7200
+    assert client.post(path + "?rank_by=idle", json=body, headers=headers).json()["ranked_by"] == "idle"
+    assert client.post(path + "?rank_by=other", json=body, headers=headers).status_code == 422
+    assert client.post(path + "?rank_by=outcome", json=body, headers=headers).status_code == 422
+    selection = {**body, "case_id": "open"}
+    assert client.post(path, json=selection, headers=bearer).status_code in (401, 403)
+    assert client.post(path, json=selection, headers=headers).json()["case_selection"] == "predicted"
+    assert client.post(path, json={**body, "case_id": 1}, headers=headers).status_code == 422
     assert client.post(path, json={"end_activities": []}, headers=headers).status_code == 422
 '''
     env = os.environ.copy()

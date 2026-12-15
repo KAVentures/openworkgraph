@@ -595,6 +595,10 @@ async def local_capability_guard(request: Request, call_next):
             return _json_error("active agent grant required", 401)
         return await call_next(request)
 
+    # Dedicated route authenticates a scoped write-only producer before reading its body.
+    if method=="POST" and path=="/v1/process-catalog/procurement-producer/ingest":
+        return await call_next(request)
+
     if path.startswith("/v1/"):
         if not _api_authenticated(request):
             return _json_error("authentication required", 401)
@@ -792,6 +796,8 @@ app.include_router(_object_lead_time_router)
 # R24 same-pair co-attached events are a separate local-only session-scoped read.
 from .event_log_object_binding_routes import router as _object_binding_router  # noqa: E402
 app.include_router(_object_binding_router)
+from .event_log_relationship_comparison_routes import router as _relationship_comparison_router  # noqa: E402
+app.include_router(_relationship_comparison_router)
 from .automation_monitoring_routes import router as _automation_monitoring_router  # noqa: E402
 app.include_router(_automation_monitoring_router)
 from .communications_routes import router as _communications_router  # noqa: E402
@@ -800,6 +806,8 @@ from .focus_report_routes import router as _focus_report_router  # noqa: E402
 app.include_router(_focus_report_router)
 from .process_pdd_routes import router as _process_pdd_router  # noqa: E402
 app.include_router(_process_pdd_router)
+from .agent_procurement_routes import router as _agent_procurement_router  # noqa: E402
+app.include_router(_agent_procurement_router)
 from .automation_pipeline_routes import router as _automation_pipeline_router  # noqa: E402
 app.include_router(_automation_pipeline_router)
 from .review_choice_routes import router as _review_choice_router  # noqa: E402

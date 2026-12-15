@@ -23,6 +23,11 @@ def heartbeat(**changes):
     ({},0,'recording_reported'),({},44,'recording_signal_stale'),({},61,'unknown'),
     ({'collector_state':'paused','capture_policy':'paused'},15,'paused_reported'),
     ({'collector_state':'stopped','capture_policy':'stopped'},15,'stopped_reported'),
+    ({'collector_state':'paused','capture_policy':'paused','collector_age_seconds':None},15,'paused_reported'),
+    ({'collector_state':'stopped','capture_policy':'stopped','collector_age_seconds':None},15,'stopped_reported'),
+    ({'collector_state':'paused','capture_policy':'recording'},15,'collector_unavailable'),
+    ({'collector_state':'paused','capture_policy':'paused'},44,'collector_unavailable'),
+    ({'collector_state':'stopped','capture_policy':'stopped','collector_age_seconds':True},0,'collector_unavailable'),
     ({'collector_state':'no_recent_collector_heartbeat'},15,'collector_unavailable'),
     ({'collector_age_seconds':True},0,'recording_signal_stale'),
     ({'capture_policy':'paused'},0,'recording_signal_stale'),
@@ -230,3 +235,66 @@ def test_report_write_fences_revocation_on_both_databases(store,monkeypatch):
     monkeypatch.setattr(db,'_execute',original)
     assert db.revoke_token('owned')
     assert db.last_recorder_heartbeat(organization_id='acme',actor_id='alice') is None
+
+
+@pytest.mark.parametrize('bad',[False,True,0,[],['unexpected'],'private input'])
+def test_non_mapping_recorder_report_is_invalid_without_echo(bad):
+    result=recorder_status(bad,enrolled_at=ENROLLED,now=NOW)
+    assert result['report_status']=='invalid_report'
+    assert result['status']=='unknown'
+    assert not result['fresh_authenticated_device_report']
+    assert 'private input' not in json.dumps(result)
+
+
+def test_paused_and_stopped_heartbeat_expiry_preserves_legacy_policy_claim():
+    for state in ('paused','stopped'):
+        raw=heartbeat(collector_state=state,capture_policy=state,collector_age_seconds=40)
+        current=recorder_status(raw,enrolled_at=ENROLLED,now=NOW)
+        assert current['status']==state+'_reported'
+        assert current['status_expires_at']==(NOW+timedelta(seconds=5)).isoformat()
+        stale=recorder_status(raw,enrolled_at=ENROLLED,now=NOW+timedelta(seconds=6))
+        assert stale['status']=='collector_unavailable'
+        legacy=recorder_status(dict(raw,collector_age_seconds=None),enrolled_at=ENROLLED,now=NOW)
+        assert legacy['status']==state+'_reported'
+        assert not legacy['collector_signal_recent']
+        assert legacy['status_expires_at']==(NOW+timedelta(seconds=60)).isoformat()
+
+
+def test_device_history_and_current_actor_evidence_have_distinct_scopes(store):
+    db=store.db
+    init_employee_schema(db)
+    for token,org,actor in [('old','acme','previous'),('current','acme','current'),('foreign','other','current')]:
+        db.put_token(token_id=token,token=token,token_type='device',organization_id=org,
+            actor_id=actor,device_id='reused-device',scopes={'evidence:write'},replace_device=token=='current')
+        db.insert_events(db.authenticate(token),[
+            {'event_id':token+'-1','observed_at':NOW.isoformat(),'event_type':'focus'},
+        ])
+    # The current identity's latest received event is deliberately older
+    # than device history. Foreign organizations must not affect either.
+    with db.connect() as conn:
+        for event,at in [('old-1',NOW),('current-1',NOW-timedelta(days=2)),
+                         ('foreign-1',NOW+timedelta(days=1))]:
+            db._execute(conn,'UPDATE evidence_events SET ingested_at = ? WHERE event_id = ?',
+                        (at.isoformat(),event))
+    devices=people_and_devices(db,'acme')['unlinked_devices']
+    assert len(devices)==1 and devices[0]['actor_id']=='current'
+    value=devices[0]
+    assert value['events']==2 and value['last_evidence_at']==NOW.isoformat()
+    assert value['actor_evidence_events']==1
+    assert value['actor_last_evidence_at']==(NOW-timedelta(days=2)).isoformat()
+    assert value['evidence_scope']=='device_history_all_actors'
+    assert value['actor_evidence_scope']=='current_actor_device_history'
+
+
+@pytest.mark.parametrize('bad_now',['not-a-clock',datetime(2026,10,22,12)])
+def test_invalid_comparison_clock_is_unknown(bad_now):
+    value=recorder_status(heartbeat(),enrolled_at=ENROLLED,now=bad_now)
+    assert value['report_status']=='invalid_report'
+    assert not value['fresh_authenticated_device_report']
+
+
+def test_oversized_collector_age_cannot_make_current_status_invalid_after_publication():
+    result=recorder_status(heartbeat(collector_age_seconds=10**1000),enrolled_at=ENROLLED,now=NOW)
+    assert result['status']=='recording_signal_stale'
+    assert result['fresh_authenticated_device_report']
+    assert not result['collector_signal_recent']

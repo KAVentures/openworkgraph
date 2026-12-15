@@ -32,6 +32,30 @@ const path=require('node:path');
   await page.getByRole('button',{name:'Inspect cases containing Action000',exact:true}).click();
   await page.locator('#owgEventLogCasesStatus').filter({hasText:'2 matching cases'}).waitFor();
   assert.equal(await page.locator('#owgEventLogCasesExactActivity').inputValue(),'');
+  await page.locator('#owgVariantCoverageRun').click();
+  const coverage=page.locator('#owgVariantCoverageRun').locator('..');
+  await coverage.getByText('Showing ranks 1–2 of 2.').waitFor();
+  await coverage.getByRole('button',{name:'Inspect variant 1 cases',exact:true}).click();
+  const variants=page.locator('#owgVariantCoverageCases');
+  await variants.locator('#owgVariantCoverageCasesStatus').getByText('1 matching cases. Showing 1 on this page.').waitFor();
+  await variants.getByRole('button',{name:'Open case one',exact:true}).click();
+  await variants.getByText('Showing 100 of 502 events.',{exact:false}).waitFor();
+  const [trace]=await Promise.all([page.waitForEvent('download'),
+    variants.getByRole('button',{name:'Download case events (CSV)',exact:true}).click()]);
+  const exportedRows=(await fs.readFile(await trace.path(),'utf8')).trim().split(/\r?\n/).slice(1);
+  assert.equal(exportedRows.length,502);
+  assert.deepEqual([...new Set(exportedRows.map(line=>line.split(',')[0]))],['one']);
+  await coverage.getByRole('button',{name:'Inspect variant 2 cases',exact:true}).click();
+  await variants.getByRole('button',{name:'Open case two',exact:true}).click();
+  await variants.getByText('Showing 100 of 501 events.',{exact:false}).waitFor();
+  assert.equal(await page.locator('#owgActivityProfilePick option').filter({hasText:rare}).count(),0);
+  await page.locator('#owgActivityProfileExact').fill('rare');await page.locator('#owgActivityProfileFind').click();
+  await page.locator('#owgActivityProfileMatches').selectOption(rare);await page.locator('#owgActivityProfileUse').click();
+  assert.equal(await page.locator('#owgActivityProfileExact').inputValue(),rare);
+  await page.locator('#owgActivityProfileRun').click();
+  await page.locator('#owgActivityProfileStatus').filter({hasText:'happens in 1 of 2 cases'}).waitFor();
+  await page.locator('#owgActivityProfileResults').getByRole('button',{name:'Cases with '+rare.trim(),exact:true}).click();
+  await page.locator('#owgEventLogCasesList').getByRole('button',{name:'Open case one',exact:true}).waitFor();
   await page.locator('#owgCaseFilterAdd').click();
   assert.equal(await page.locator('#owgCaseFilterFrom1 option').count(),500);
   assert.equal(await page.locator('#owgCaseFilterFrom1 option').filter({hasText:rare}).count(),0);
@@ -67,6 +91,29 @@ const path=require('node:path');
   await page.locator('#owgCaseFilterFromMatches1').selectOption(rare);await page.locator('#owgCaseFilterFromUse1').click();
   await page.locator('#owgCaseFilterApply').click();
   await page.locator('#owgCaseFilterCount').filter({hasText:'Filtered: 1 of 2 cases'}).waitFor();
+  await page.locator('#owgCaseFilterDurationMin').fill('8');
+  await page.locator('#owgCaseFilterDurationMax').fill('8.36');
+  const [filtered]=await Promise.all([
+    page.waitForResponse(response=>response.url().includes('/summary?')&&new URL(response.url()).searchParams.has('duration_max')),
+    page.locator('#owgCaseFilterApply').click()
+  ]);
+  assert.equal((await filtered.json()).cases,1);
+  await page.locator('#owgDurationUnit').selectOption('60');
+  await page.locator('#owgDurationBounds').fill('501, 502');
+  await page.locator('#owgDurationRun').click();
+  const duration=page.locator('#owgDurationResults');
+  const band='501 minutes to less than 502 minutes';
+  await duration.getByRole('button',{name:'Inspect cases with duration '+band}).click();
+  await page.locator('#owgEventLogCasesStatus').getByText('1 matching cases (case filter applied). Showing 1 on this page.').waitFor();
+  await page.locator('#owgEventLogCasesList').getByRole('button',{name:'Open case one',exact:true}).click();
+  await page.locator('#owgEventLogCaseEvents').getByText('Action000',{exact:true}).first().waitFor();
+  assert.equal(await duration.getByRole('button',{name:'Inspect cases with duration 502 minutes or more'}).isDisabled(),true);
+  await duration.getByRole('button',{name:'Use duration band '+band+' as filter'}).click();
+  await page.waitForFunction(()=>document.querySelector('#owgCaseFilterDurationMin')?.value==='8.35');
+  assert.equal(await page.locator('#owgCaseFilterDurationMax').inputValue(),'8.36');
+  assert.equal((await page.locator('#owgCaseFilterFromExact1').inputValue())||(await page.locator('#owgCaseFilterFrom1').inputValue()),rare);
+  assert.equal((await page.locator('#owgCaseFilterToExact1').inputValue())||(await page.locator('#owgCaseFilterTo1').inputValue()),'Finish');
+  await page.locator('#owgCaseFilterCount').filter({hasText:'Filtered: 1 of 2 cases'}).waitFor();
   await page.addScriptTag({content:await fs.readFile(require.resolve('axe-core/axe.min.js'),'utf8')});
   const audits=await page.evaluate(async()=>{
     const options={runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']},resultTypes:['violations']};
@@ -74,6 +121,6 @@ const path=require('node:path');
   });
   for(const audit of audits)assert.deepEqual(audit.violations.map(v=>v.id),[]);await page.setViewportSize({width:390,height:900});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1));assert.deepEqual(errors,[]);
-  console.log('Case evidence browser passed: rare exact label, evidence, suggestion reset, filter lookup, axe/mobile.');
+  console.log('Case evidence browser passed: rare exact label, evidence, suggestion reset, filter lookup, duration-band evidence and filtering, axe/mobile.');
  }finally{if(browser)await browser.close();server.kill('SIGTERM');await Promise.race([new Promise(r=>server.once('exit',r)),new Promise(r=>setTimeout(r,5000))]);if(server.exitCode===null)server.kill('SIGKILL');await fs.rm(scratch,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exit(1);});

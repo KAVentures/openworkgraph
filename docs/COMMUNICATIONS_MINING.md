@@ -83,6 +83,14 @@ analysis or change the taxonomy.
 | `PUT /v1/communications/taxonomy` | Save a taxonomy (`openworkgraph.communications-taxonomy.v1`). |
 | `POST /v1/communications/taxonomy/reset` | Restore the default taxonomy. |
 
+## Preview keyword taxonomy edits
+
+Use **Preview changes on reviewed training messages** before saving edited keyword terms.
+The preview compares both taxonomies on the same labelled training examples and shows
+exact intent transitions, newly correct and regressed messages, ambiguity and per-intent
+quality by declared language. It never uses held-out messages. **Apply reviewed taxonomy**
+checks the exact preview basis again before saving. See [taxonomy change review](COMMUNICATIONS_TAXONOMY_CHANGE.md).
+
 ## Learned intents from reviewed examples
 
 Keyword taxonomies are transparent, but they miss phrasings and languages nobody
@@ -148,6 +156,8 @@ each language:
 The macro F1 covers only intents with enough support. These measure agreement with
 your own labels, on your own messages; they are not verified reasons for contact.
 
+**Paired evaluation.** Compare the existing keyword taxonomy and trained learned classifier on the same reviewed holdout with [aggregate paired classifier evaluation](COMMUNICATIONS_PAIRED_EVALUATION.md), including decision coverage, abstentions, lexical-overlap screening and reviewer-labelled languages. No threshold is tuned.
+
 **Learned analysis.** Choose *Learned model* under *Intents from*.
 
 - The report adds `learned_intents`: present and uncertain counts, and the share
@@ -174,3 +184,7 @@ Routes require the local dashboard session; the API token is refused.
 
 `POST /v1/communications/analyze` accepts `classifier=learned` and
 `review_sample=1–200`; sampling also needs the confirmation header.
+
+
+For cutoff-aware response episodes, repeat contacts and deadline sensitivity,
+see [Communications response episodes](COMMUNICATIONS_RESPONSE_EPISODES.md).

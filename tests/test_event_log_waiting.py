@@ -4,6 +4,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 import os
+import csv
+import io
 from pathlib import Path
 import subprocess
 import sys
@@ -50,11 +52,16 @@ def _by(result):
     return {a["activity"]: a for a in result["activities"]}
 
 
-@pytest.mark.parametrize("bad_attribute", [None, 12, [], {}, "bad\\nname", "bad\\\"name"])
+@pytest.mark.parametrize("bad_attribute", [None, 12, [], {}, "bad\nname", "bad\x01name"])
 def test_invalid_lifecycle_attribute_is_rejected_as_workspace_error(bad_attribute):
     log = _lifecycle_log()
     with pytest.raises(workspace.EventLogWorkspaceError, match="Attribute names"):
         waiting.waiting_time(log, lifecycle_attribute=bad_attribute)
+
+
+def test_lifecycle_attribute_pointer_preserves_literal_quote_and_backslash():
+    assert waiting._path('bad"name') == '/bad"name'
+    assert waiting._path(r"bad\name") == r"/bad\name"
 
 
 def test_lifecycle_pairs_split_processing_from_waiting():
@@ -254,6 +261,17 @@ def test_overlapping_work_is_not_waiting_and_counts_once_as_busy():
     assert result["flow_efficiency"]["busy_seconds"] == 3 * 3600
 
 
+def test_completion_before_start_does_not_close_start():
+    log = _import(["case", "activity", "time", "lifecycle:transition"], [
+        ("a", "A", _at(0, 0), "complete"), ("a", "A", _at(0, 1), "start"),
+        ("a", "A", _at(0, 2), "start"),
+        ("b", "B", _at(0, 0), "start"), ("b", "B", _at(0, 1), "complete")])
+    instances = waiting.waiting_time(log)["instances"]
+    assert instances["end_before_start"] == 1
+    assert instances["unmatched_starts"] == 2
+    assert instances["activities_with_open_starts"] == 1
+
+
 def test_end_time_attribute_with_offsets_and_bad_values():
     log = _import(["case", "activity", "time", "finished"], [
         ("a", "Receive", _at(0, 0), "2024-01-01T02:00:00+01:00"),   # 1 h after start in UTC
@@ -292,7 +310,7 @@ def test_end_attribute_invalid_end_remains_in_coverage_denominator():
 
 def test_settings_validation_and_cohorts():
     log = _lifecycle_log()
-    for bad in ({"mode": "fast"}, {"mode": "end_attribute"}, {"end_attribute": 'x"y'}, {"lifecycle_attribute": ""}):
+    for bad in ({"mode": "fast"}, {"mode": "end_attribute"}, {"end_attribute": "bad\x01name"}, {"end_attribute": "bad\n"}, {"lifecycle_attribute": ""}):
         with pytest.raises(workspace.EventLogWorkspaceError):
             waiting.waiting_time(log, **bad)
     only = waiting.waiting_time(log, cohort={"activity": "Close"})
@@ -365,3 +383,32 @@ def test_csv_attribute_columns_are_kept_and_bounded():
     plain = workspace.import_log(BytesIO(text.encode()), name="w", source_format="csv", mapping={
         "case_column": "case", "activity_column": "activity", "timestamp_column": "time"})
     assert plain["events"] == 1
+
+
+@pytest.mark.parametrize("attribute", ['finish"time', r'finish\time', 'finish/time', 'finish~time', 'finish.time'])
+def test_end_time_uses_literal_attribute_name(attribute):
+    data = io.StringIO(newline="")
+    writer = csv.writer(data)
+    writer.writerow(["case", "activity", "time", attribute])
+    writer.writerow(["a", "Work", _at(0, 0), _at(0, 2)])
+    log = workspace.import_log(BytesIO(data.getvalue().encode()), name="literal", source_format="csv", mapping={
+        "case_column": "case", "activity_column": "activity", "timestamp_column": "time",
+        "attribute_columns": [attribute]})["log_id"]
+    result = waiting.waiting_time(log, end_attribute=attribute)
+    assert result["available"]
+    assert result["activities"][0]["processing"]["median_seconds"] == 7200
+
+
+def test_lifecycle_uses_literal_attribute_name():
+    attribute = 'stage/"~\\name'
+    data = io.StringIO(newline="")
+    writer = csv.writer(data)
+    writer.writerow(["case", "activity", "time", attribute])
+    writer.writerow(["a", "Work", _at(0, 0), "start"])
+    writer.writerow(["a", "Work", _at(0, 2), "complete"])
+    log = workspace.import_log(BytesIO(data.getvalue().encode()), name="literal", source_format="csv", mapping={
+        "case_column": "case", "activity_column": "activity", "timestamp_column": "time",
+        "attribute_columns": [attribute]})["log_id"]
+    result = waiting.waiting_time(log, lifecycle_attribute=attribute)
+    assert result["available"] and result["mode_used"] == "lifecycle"
+    assert result["activities"][0]["processing"]["median_seconds"] == 7200
