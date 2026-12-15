@@ -3159,3 +3159,213 @@ def test_trace_batch_cli_associations_cannot_target_unselected_job():
         batchop._choices(jobs + jobs, [])
     with pytest.raises(ValueError):
         batchop._choices(jobs, [('2', 'a' * 64, 'b' * 64, 'c' * 64, 'd' * 64, 'inspect_together')])
+
+
+@pytest.fixture
+def retained_progress_history(partial_and_zero_claim_review_package):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_progress as progress
+
+    prepared, receipt, pin = partial_and_zero_claim_review_package
+    before = progress.project(prepared, receipt, pin, [])
+    value, blank = prepared[0][4:]
+    raw = b'Explicit local human reason for this disposition.'
+    reason = sha256(raw).hexdigest()
+    first = change(blank['claims'][0], review.STATES[1], reason, (review.CITATION_STATES[1],))
+    partial = review.apply_decisions(value, value[intake.PIN], blank, review.digest(blank), [first])
+    partial_pin = review.digest(partial)
+    partial_report = review.project(value, value[intake.PIN], partial, partial_pin, {reason: raw})
+    second_value, second_blank = prepared[1][4:]
+    second_pin = review.digest(second_blank)
+    zero = review.project(second_value, second_value[intake.PIN], second_blank, second_pin, {})
+    partial_binding = (1, partial, partial_pin, {reason: raw}, partial_report[review.PIN])
+    zero_binding = (2, second_blank, second_pin, {}, zero[review.PIN])
+    middle = progress.project(prepared, receipt, pin, [partial_binding, zero_binding])
+    second = change(partial['claims'][1], review.STATES[2], reason, (review.CITATION_STATES[2],))
+    complete = review.apply_decisions(value, value[intake.PIN], partial, partial_pin, [second])
+    complete_pin = review.digest(complete)
+    complete_report = review.project(value, value[intake.PIN], complete, complete_pin, {reason: raw})
+    final = progress.project(prepared, receipt, pin, [
+        (1, complete, complete_pin, {reason: raw}, complete_report[review.PIN]), zero_binding])
+    missing = progress.project(prepared, receipt, pin, [zero_binding])
+    return before, middle, final, missing
+
+
+def _progress_history_pairs(reports):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_progress as progress
+    return [(value, value[progress.PIN]) for value in reports]
+
+
+def test_progress_history_preserves_missing_zero_and_changed_dispositions(retained_progress_history):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_history as history
+
+    before, middle, final, missing = retained_progress_history
+    pairs = _progress_history_pairs([before, middle, final, missing, final, final])
+    original = deepcopy(pairs)
+    report = history.project(pairs)
+    assert pairs == original
+    assert report['snapshot_count'] == 6
+    assert report['distinct_progress_artifact_count'] == 4
+    assert report['transition_count'] == 5
+    assert report['claim_count'] == report['citation_count'] == 2
+    assert report['prepared_job_count'] == 2
+    assert report['comparison_basis'] == 'retained_progress_artifacts_only'
+    assert report['missing_binding_does_not_establish_revocation']
+    assert all(report[field] is False for field in history.FALSE_FIELDS)
+    added, changed, lost, restored, repeated = report['transitions']
+    assert added['job_transition_counts']['binding_added'] == 2
+    assert added['claim_transition_counts']['binding_added'] == 2
+    assert added['jobs'][1]['after_state'] == 'retained_zero_claim_review'
+    assert added['jobs'][1]['changed_claim_rows'] == []
+    assert changed['job_transition_counts']['retained_review_identity_changed'] == 1
+    assert changed['claim_transition_counts']['state_and_citation_count_changed'] == 1
+    assert changed['jobs'][0]['unreviewed_claim_count_delta'] == -1
+    assert changed['jobs'][0]['unreviewed_citation_count_delta'] == -1
+    assert changed['jobs'][0]['citation_state_count_deltas']['declared_insufficient'] == 1
+    assert lost['job_transition_counts']['binding_no_longer_supplied'] == 1
+    assert lost['claim_transition_counts']['binding_no_longer_supplied'] == 2
+    assert restored['job_transition_counts']['binding_added'] == 1
+    assert repeated['identical_retained_artifact']
+    assert repeated['job_transition_counts']['unchanged'] == 2
+    assert not repeated['jobs'][0]['changed_claim_rows']
+    assert history.digest({k: v for k, v in report.items() if k != history.PIN}) == report[history.PIN]
+    assert history.project(pairs) == report
+    assert b'Explicit local human reason' not in history.canonical(report)
+
+
+@pytest.mark.parametrize('which', [
+    'unsafe_flag', 'extra_field', 'job_total', 'claim_count', 'citation_total',
+    'reason_count', 'wrong_state', 'unknown_claim_state', 'duplicate_claim',
+    'wrong_claim_flag', 'duplicate_supplement', 'changed_source', 'changed_frozen_claim',
+    'changed_prepared_package', 'forged_missing_binding', 'reordered_jobs',
+])
+def test_progress_history_rejects_resealed_inconsistent_or_foreign_artifacts(retained_progress_history, which):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_progress as progress
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_history as history
+
+    before, middle, _, _ = retained_progress_history
+    bad = deepcopy(middle)
+    first, second = bad['jobs']
+    if which == 'unsafe_flag':
+        bad['execution_authorized'] = True
+    elif which == 'extra_field':
+        bad['extra'] = None
+    elif which == 'job_total':
+        bad['prepared_job_count'] += 1
+    elif which == 'claim_count':
+        first['claim_count'] += 1
+    elif which == 'citation_total':
+        first['claim_rows'][0]['unreviewed_citation_count'] = 1
+    elif which == 'reason_count':
+        first['unique_reason_count'] = 0
+    elif which == 'wrong_state':
+        first['state'] = progress.STATES[4]
+    elif which == 'unknown_claim_state':
+        first['claim_rows'][0]['declared_state'] = 'not-a-state'
+    elif which == 'duplicate_claim':
+        first['claim_rows'][1] = deepcopy(first['claim_rows'][0])
+    elif which == 'wrong_claim_flag':
+        first['claim_rows'][0]['human_declaration_row_supplied'] = False
+    elif which == 'duplicate_supplement':
+        second['supplement_sha256'] = first['supplement_sha256']
+    elif which == 'changed_source':
+        first['session_bytes_sha256'] = 'a' * 64
+    elif which == 'changed_frozen_claim':
+        first['claim_rows'][0]['original_claim_row_sha256'] = 'b' * 64
+    elif which == 'changed_prepared_package':
+        bad['prepared_review_package_sha256'] = 'c' * 64
+    elif which == 'forged_missing_binding':
+        first['retained_review_supplied'] = False
+    elif which == 'reordered_jobs':
+        bad['jobs'].reverse()
+    reseal(bad, progress.PIN)
+    with pytest.raises(ValueError):
+        history.project(_progress_history_pairs([before, bad]))
+
+
+def test_progress_history_rejects_reused_review_identity_even_after_missing_binding(retained_progress_history):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_progress as progress
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_history as history
+
+    _, middle, final, missing = retained_progress_history
+    forged = deepcopy(final)
+    forged['jobs'][0]['clarification_review_sha256'] = middle['jobs'][0]['clarification_review_sha256']
+    reseal(forged, progress.PIN)
+    with pytest.raises(ValueError, match='conflicting retained rows'):
+        history.project(_progress_history_pairs([middle, missing, forged]))
+
+
+def test_progress_history_pagination_uses_exact_history_and_preserves_denominators(retained_progress_history):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_history as history
+
+    pairs = _progress_history_pairs(retained_progress_history)
+    report = history.project(pairs)
+    first = history.page(pairs, report[history.PIN], transition_ordinal=1, limit=1)
+    second = history.page(pairs, report[history.PIN], transition_ordinal=1, offset=first['next_offset'], limit=1)
+    whole = history.page(pairs, report[history.PIN], transition_ordinal=1, limit=100)
+    assert first['matching_changed_claim_count'] == second['matching_changed_claim_count'] == 2
+    assert first['rows'] + second['rows'] == whole['rows']
+    assert first['next_offset'] == 1
+    assert second['next_offset'] is None
+    assert history.page(pairs, report[history.PIN], transition_ordinal=1, offset=2)['rows'] == []
+    changed_only = history.page(pairs, report[history.PIN], transition_ordinal=2, changed_only=True)
+    assert changed_only['matching_job_count'] == 1
+    assert changed_only['matching_changed_claim_count'] == 1
+    for invalid in ({'transition_ordinal': 0}, {'transition_ordinal': 4},
+                    {'transition_ordinal': 1, 'offset': 3}, {'transition_ordinal': 1, 'limit': 0},
+                    {'transition_ordinal': True}, {'transition_ordinal': 1, 'changed_only': 1}):
+        with pytest.raises(ValueError):
+            history.page(pairs, report[history.PIN], **invalid)
+    with pytest.raises(ValueError):
+        history.page(pairs, '0' * 64, transition_ordinal=1)
+    with pytest.raises(ValueError):
+        history.project([pairs[0]])
+    with pytest.raises(ValueError):
+        history.project([pairs[0]] * (history.MAX_SNAPSHOTS + 1))
+    with pytest.raises(ValueError):
+        history.project([pairs[0], (pairs[1][0], '0' * 64)])
+
+
+def test_progress_history_private_artifact_round_trip_and_tamper(retained_progress_history, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_history as history
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_history_operator as historyop
+
+    bindings = []
+    for ordinal, (value, logical) in enumerate(_progress_history_pairs(retained_progress_history), 1):
+        path = tmp_path / ('progress-' + str(ordinal) + '.json')
+        raw = history.canonical(value)
+        path.write_bytes(raw)
+        path.chmod(0o600)
+        bindings.append((path, sha256(raw).hexdigest(), logical))
+    before = [path.read_bytes() for path, _, _ in bindings]
+    result = historyop.preview(bindings, confirmed=True)
+    with pytest.raises(ValueError):
+        historyop.preview(bindings)
+    target = tmp_path / 'history.json'
+    with pytest.raises(ValueError):
+        historyop.retain(bindings, target=target, expected='0' * 64, confirmed=True)
+    assert not target.exists()
+    assert historyop.retain(bindings, target=target, expected=result[history.PIN], confirmed=True) == result
+    assert target.read_bytes() == history.canonical(result)
+    assert historyop.retain(bindings, target=target, expected=result[history.PIN],
+                            verify=True, confirmed=True) == result
+    assert historyop.page(bindings, result[history.PIN], transition_ordinal=1,
+                          limit=1, confirmed=True)['returned_count'] == 1
+    with pytest.raises((ValueError, OSError)):
+        historyop.retain(bindings, target=bindings[0][0], expected=result[history.PIN],
+                         verify=True, confirmed=True)
+    with pytest.raises((ValueError, OSError)):
+        historyop.preview([bindings[0], bindings[0]], confirmed=True)
+    assert [path.read_bytes() for path, _, _ in bindings] == before
+    target.write_bytes(b'{}')
+    with pytest.raises((ValueError, OSError)):
+        historyop.retain(bindings, target=target, expected=result[history.PIN], verify=True, confirmed=True)
+    bindings[0][0].write_bytes(b'{}')
+    with pytest.raises((ValueError, OSError)):
+        historyop.preview(bindings, confirmed=True)
+
+
+def test_progress_history_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-history', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
