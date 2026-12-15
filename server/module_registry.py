@@ -49,6 +49,9 @@ class ModuleManifest:
     # Required dashboard-only migration: HTTP implementation remains in the
     # existing registrar outside this local router composition group.
     dashboard_only: bool = False
+    # Root-page companion slots: (static URL, source path). Existing HTTP
+    # registrars can remain outside the owning module's local router group.
+    companion_scripts: tuple[tuple[str, str], ...] = ()
 
 
 MANIFESTS = (
@@ -62,6 +65,13 @@ MANIFESTS = (
         dashboard_card_id="owgEventLogCard", dashboard_panel_id="panel-evidence",
         dashboard_script_url="/event-log-workspace.js",
         # Process intelligence has a separate manifest and authorization boundary.
+        companion_scripts=(
+            ("/prediction-triage-policy.js", "dashboard/prediction_triage_policy.js"),
+            ("/event-log-linked-attributes.js", "dashboard/event_log_linked_attributes.js"),
+            ("/event-log-quality-trends.js", "dashboard/event_log_quality_trends.js"),
+            ("/event-log-case-mix.js", "dashboard/event_log_case_mix.js"),
+            ("/prediction-calibration.js", "dashboard/prediction_calibration.js"),
+        ),
     ),
     ModuleManifest(
         "event-log-model-review", "Process model verification and conversion",
@@ -90,6 +100,9 @@ MANIFESTS = (
         dashboard_script_url="/event-log-simulation.js",
         dashboard_extension_of="event-log",
         local_disable_supported=True,
+        companion_scripts=(
+            ("/simulation-report-compare.js", "dashboard/simulation_report_compare.js"),
+        ),
     ),
     ModuleManifest(
         "event-log-object-review", "Object-centric process review",
@@ -302,6 +315,11 @@ MANIFESTS = (
         dashboard_card_id="owgProcessCatalog", dashboard_panel_id="panel-evidence",
         dashboard_script_url="/process-catalog.js",
         dashboard_only=True,
+        companion_scripts=(
+            ("/process-graph.js", "gateway/process_graph.js"),
+            ("/process-rule-editor.js", "gateway/process_rule_editor.js"),
+            ("/process-decision-editor.js", "gateway/process_decision_editor.js"),
+        ),
     ),
     ModuleManifest(
         "workflow-groupings", "Reviewed workflow groupings dashboard",
@@ -342,6 +360,14 @@ MANIFESTS = (
         dashboard_card_id="owgProcessCSV", dashboard_panel_id="panel-evidence",
         dashboard_script_url="/process-mining.js",
         dashboard_only=True,
+        companion_scripts=(
+            ("/process-csv-mapping.js", "dashboard/process_csv_mapping.js"),
+            ("/process-case-join.js", "dashboard/process_case_join.js"),
+            ("/process-designer.js", "dashboard/process_designer.js"),
+            ("/process-decisions.js", "dashboard/process_decisions.js"),
+            ("/agent-starter.js", "dashboard/agent_starter.js"),
+            ("/opportunity-review.js", "dashboard/opportunity_review.js"),
+        ),
     ),
 )
 
@@ -416,7 +442,7 @@ def dashboard_inventory(disabled: frozenset[str] = frozenset()) -> dict[str, dic
 # Static slots retain their legacy script as a fallback for direct-file fixtures.
 # The served dashboard derives its actual enabled script tags from manifests.
 _SCRIPT_SLOT = re.compile(
-    r'<!-- owg-module:([a-z0-9-]+) -->\s*'
+    r'<!-- owg-module:([a-z0-9-]+(?::[a-z0-9-]+)?) -->\s*'
     r'<script src="([^"]+)"></script>\s*<!-- /owg-module -->'
 )
 
@@ -456,17 +482,26 @@ def dashboard_scripts_html(html: str, disabled: frozenset[str] = frozenset()) ->
 
     Reject drift rather than silently loading a missing, duplicated or unknown
     module. Only static, first-party manifest paths are emitted. This does not
-    alter or reorder the uninventoried legacy shell scripts.
+    alter or reorder the core bootstrap or inline shell scripts.
     """
-    scripts = {item.key: item.dashboard_script_url for item in MANIFESTS if item.dashboard_script_url}
+    scripts: dict[str, tuple[str, str]] = {}
+    for item in MANIFESTS:
+        if item.dashboard_script_url:
+            scripts[item.key] = (item.key, item.dashboard_script_url)
+        for url, _ in item.companion_scripts:
+            slot = f"{item.key}:{url[1:-3]}"
+            if slot in scripts:
+                raise ValueError("duplicate dashboard companion slot")
+            scripts[slot] = (item.key, url)
     seen: set[str] = set()
 
     def render(match: re.Match[str]) -> str:
-        key, fallback = match.groups()
-        if key in seen or key not in scripts or fallback != scripts[key]:
+        slot, fallback = match.groups()
+        if slot in seen or slot not in scripts or fallback != scripts[slot][1]:
             raise ValueError("invalid or duplicate dashboard module slot")
-        seen.add(key)
-        return "" if key in disabled else f'<script src="{scripts[key]}"></script>'
+        seen.add(slot)
+        key, url = scripts[slot]
+        return "" if key in disabled else f'<script src="{url}"></script>'
 
     rendered = _SCRIPT_SLOT.sub(render, html)
     if seen != set(scripts) or "<!-- owg-module:" in rendered or "<!-- /owg-module -->" in rendered:
@@ -474,10 +509,16 @@ def dashboard_scripts_html(html: str, disabled: frozenset[str] = frozenset()) ->
     inventory = _DashboardScriptInventory()
     inventory.feed(rendered)
     inventory.close()
-    for key, url in scripts.items():
+    for key, url in scripts.values():
         expected = 0 if key in disabled else 1
         if inventory.paths[url] != expected:
             raise ValueError("dashboard module script loaded outside its slot")
+    # The registry bootstrap is the only external script in this template
+    # without a feature slot. Inline shell scripts are intentionally separate.
+    expected_paths = {url for key, url in scripts.values() if key not in disabled}
+    expected_paths.add("/dashboard-module-registry.js")
+    if set(inventory.paths) != expected_paths or inventory.paths["/dashboard-module-registry.js"] != 1:
+        raise ValueError("unowned or duplicate dashboard script")
     return rendered
 
 
@@ -524,6 +565,14 @@ class ModuleRegistry:
                     if not path.startswith("/") or path.startswith("/v1/") or any(c in path for c in "{}?#") or path in scripts:
                         raise ValueError("invalid or duplicate auxiliary static route")
                     scripts.add(path)
+            for url, asset in item.companion_scripts:
+                if (not item.dashboard_script_url
+                        or not re.fullmatch(r"/[a-z0-9-]+\.js", url)
+                        or asset not in tuple(prefix + url[1:-3].replace("-", "_") + ".js"
+                                              for prefix in ("dashboard/", "gateway/"))
+                        or url in scripts or url == "/dashboard-module-registry.js"):
+                    raise ValueError("invalid or duplicate dashboard companion")
+                scripts.add(url)
             if (item.local_disable_supported and item.dashboard_assets and not all(card_fields)
                     and item.dashboard_extension_of is None):
                 raise ValueError("disableable dashboard module has no complete mount")
@@ -610,7 +659,8 @@ class ModuleRegistry:
         expected = {route for route, key in self._route_owners.items() if key not in disabled}
         for key, manifest in self._manifests.items():
             if key not in disabled:
-                for path in (manifest.dashboard_script_url, *manifest.auxiliary_static_routes):
+                for path in (manifest.dashboard_script_url, *manifest.auxiliary_static_routes,
+                             *(url for url, _ in manifest.companion_scripts)):
                     if path is not None:
                         expected.add(("GET", path))
         present = {
@@ -669,6 +719,9 @@ def render_index() -> str:
                       "- Routers: " + (", ".join(item.router_modules) or "existing registrar; dashboard-only inventory"),
                       "- Dashboard assets: " + (links(item.dashboard_assets) or "not inventoried"),
                       "- Dashboard script: " + (item.dashboard_script_url or "not inventoried"),
+                      *(["- Dashboard companions: " + ", ".join(
+                          f"{url} ({links((asset,))})" for url, asset in item.companion_scripts)]
+                        if item.companion_scripts else []),
                       "- Auxiliary static routes: " + (", ".join(item.auxiliary_static_routes) or "none inventoried"),
                       "- Dashboard mount: " + (f"{item.dashboard_panel_id}/{item.dashboard_card_id}" if item.dashboard_card_id
                                                 else f"extension of {item.dashboard_extension_of}" if item.dashboard_extension_of
