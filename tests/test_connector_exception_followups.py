@@ -158,3 +158,105 @@ def test_expired_packet_is_inaccessible(prepared):
         f.inventory("customer",d["queue_id"])
     f.queues.purge_expired()
     assert f.queues.inventory("customer")["queues"]==[]
+
+
+def test_restoring_disposition_does_not_revalidate_old_packet(prepared):
+    followups, queue, item = ready(prepared)
+    created = request(followups, queue, item)
+    packet = created["packet"]
+    changed = update(followups.queues, created["queue"], item, "deferred", "timestamp_uncertainty")
+    restored = update(followups.queues, changed["queue"], changed["items"][0],
+                      "reviewed", "source_gap_suspected")
+    queue = restored["queue"]
+    assert restored["items"][0]["revision"] > item["revision"]
+    assert not followups.inventory("customer", queue["queue_id"])["packets"][0]["item_pins_current"]
+    with pytest.raises(JobError, match="followup_item_pins_changed"):
+        status(followups, queue, packet, "in_progress")
+    with pytest.raises(JobError, match="followup_item_pins_changed"):
+        export(followups, queue, packet)
+
+
+def test_unknown_item_rejects_entire_request_and_export_requires_consent(prepared):
+    followups, queue, item = ready(prepared)
+    spec = approved(followups, queue, item).model_dump()
+    spec["items"].append({"item_id": "f" * 64, "expected_revision": 1})
+    with pytest.raises(JobError, match="unknown_exception_item"):
+        followups.create("customer", queue["queue_id"], Create.model_validate(spec), "owner")
+    inventory = followups.inventory("customer", queue["queue_id"])
+    assert inventory["queue"] == queue
+    assert inventory["packets"] == []
+    assert items(followups.queues, queue) == [item]
+    created = request(followups, queue, item)
+    with pytest.raises(JobError, match="explicit_followup_export_required"):
+        export(followups, created["queue"], created["packet"], confirm_export=False)
+
+
+def test_deadline_is_reviewed_and_overdue_is_only_an_observation(prepared):
+    followups, queue, item = ready(prepared)
+    queue_id = queue["queue_id"]
+    spec = {**selection(queue, item), "due_hours": 1}
+    plan = followups.preview("customer", queue_id, Preview.model_validate(spec))
+    approved_spec = Create.model_validate({
+        **spec, "expected_plan_sha256": plan["plan_sha256"],
+        "confirm_followup_request": True, "confirm_no_execution_authority": True,
+    })
+    with pytest.raises(JobError, match="followup_plan_changed"):
+        followups.create("customer", queue_id, approved_spec.model_copy(update={"due_hours": None}), "owner")
+    created = followups.create("customer", queue_id, approved_spec, "owner")
+    queue, packet = created["queue"], created["packet"]
+    assert packet["due_at"] == packet["created_at"] + 3600
+    before = export(followups, queue, packet)
+    followups.jobs.clock = lambda: packet["due_at"]
+    assert not followups.inventory("customer", queue_id)["packets"][0]["overdue"]
+    followups.jobs.clock = lambda: packet["due_at"] + 1
+    observed = followups.inventory("customer", queue_id)
+    assert observed["packets"] == [{**packet, "overdue": True}]
+    assert followups.worklist("customer", queue_id)["counts"]["overdue"] == 1
+    assert observed["queue"] == queue
+    assert not observed["execution_authorized"]
+    assert export(followups, queue, packet) == before
+    status(followups, queue, packet, "cancelled")
+    assert not followups.inventory("customer", queue_id)["packets"][0]["overdue"]
+
+
+def test_deadline_rechecked_at_creation_against_publication_expiry(prepared):
+    followups, queue, item = ready(prepared)
+    spec = {**selection(queue, item), "due_hours": 1}
+    plan = followups.preview("customer", queue["queue_id"], Preview.model_validate(spec))
+    followups.jobs.clock = lambda: queue["expires_at"] - 3600
+    with pytest.raises(JobError, match="followup_due_after_publication_expiry"):
+        followups.create("customer", queue["queue_id"], Create.model_validate({
+            **spec, "expected_plan_sha256": plan["plan_sha256"],
+            "confirm_followup_request": True, "confirm_no_execution_authority": True,
+        }), "owner")
+    assert not followups.inventory("customer", queue["queue_id"])["packets"]
+
+
+def test_worklist_requires_separate_consent_and_omits_case_identifiers(prepared):
+    from gateway.connector_exception_followups import WorklistExport
+    from shared.connector_event_snapshot import digest
+
+    followups, queue, item = ready(prepared)
+    queue_id = queue["queue_id"]
+    summary = followups.worklist("customer", queue_id)
+    assert "items" not in summary
+    assert summary["counts"]["suggested_unplanned"] == 1
+    consent = WorklistExport(expected_queue_revision=queue["revision"], confirm_followup_export=True)
+    created = request(followups, queue, item)
+    with pytest.raises(JobError, match="exception_queue_revision_changed"):
+        followups.worklist("customer", queue_id, consent, "owner")
+    queue = created["queue"]
+    with pytest.raises(JobError, match="explicit_followup_export_required"):
+        followups.worklist("customer", queue_id, WorklistExport(
+            expected_queue_revision=queue["revision"], confirm_followup_export=False), "owner")
+    consent = WorklistExport(expected_queue_revision=queue["revision"], confirm_followup_export=True)
+    result = followups.worklist("customer", queue_id, consent, "owner")
+    assert result.pop("export_sha256") == digest(result)
+    assert result["counts"]["requested"] == 1
+    assert result["counts"]["suggested_unplanned"] == 0
+    assert not result["source_actions_executed"]
+    assert item["linked_case_id"] not in json.dumps(result)
+    assert result["items"] == [{"item_id": item["item_id"], "requested_action": "inspect_source_coverage",
+                                "state": "requested", "due_at": None, "stale": False, "overdue": False}]
+    with pytest.raises(JobError):
+        followups.worklist("another", queue_id)

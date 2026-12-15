@@ -300,6 +300,10 @@ def test_operations_export_excludes_source_catalog(local_source):
     row=next(x for x in report["profiles"] if x["target_id"]==p["profile_id"])
     assert row["provider"]=="sql" and row["provider_live_health"]=="unknown"
     assert row["counts"]=={"schema_pin_observed":False,
+                           "historical_intent_active":False,
+                           "historical_intent_expired":False,
+                           "historical_receipts_observed":0,
+                           "latest_historical_outcome":None,
                            "integrity_hold":False,
                            "routine_intent_requires_reconciliation":False}
     assert not report["provider_reads_performed"]

@@ -8,6 +8,8 @@ In Enterprise connectors, expand Historical window reconciliation for an enabled
 
 The admitted historical read uses the normal adapter's fixed scope, existing source keys, provider budgets, rate-limit behavior and retention path. It may recover late events or deduplicate evidence previously retained. An empty successful window is also a valid committed request. Conflicting event payloads fail rather than overwrite existing evidence.
 
+The operations report shows whether a historical window is running or its lease needs reconciliation. It counts retained historical receipts and flags a failed or uncertain latest outcome for review. The report reads local state and excludes historical request IDs and receipt payloads.
+
 ## Integrated retention contract
 
 All 16 currently registered adapters are wired to historical reconciliation through their ordinary extractor and provider cutoff contract. Live acceptance of the expanded set is outstanding. The historical attempt shares the profile lease with ordinary ingestion. An expired historical intent requires explicit reconciliation and cannot be silently replaced by an advancing run. Revision changes and reviewed integrity holds invalidate historical intents; the recorded outcome remains uncertain rather than claiming remote cancellation.
