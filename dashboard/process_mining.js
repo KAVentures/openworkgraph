@@ -955,5 +955,8 @@
   function withdrawSharedCaseImport(){if(mappedCaseLinks||analyzedCaseLinks)invalidateMappedPreview();}
   window.owgProcessMining={setReference,showSourcePreview,useSharedCaseImport,withdrawSharedCaseImport,
     analyzeSharedCaseImport:()=>mappedCaseLinks?analyze():undefined};
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);else install();
+  const build=install;
+  if(globalThis.window?.owgDashboardModules?.register)window.owgDashboardModules.register('process-mining',build);
+  else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build,{once:true});
+  else build();
 })();
