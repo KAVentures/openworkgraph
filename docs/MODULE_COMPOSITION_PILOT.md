@@ -720,3 +720,17 @@ still installs AI-context redaction last. These four mandatory groups add
 103 exact route pairs, for 305 across 21 mandatory groups.
 An explicit legacy app attribute is lazy for compatibility; normal module
 imports no longer mutate the application or its startup lifecycle.
+
+
+### Final mandatory boundary and validation
+
+AI-context settings and redaction middleware now have an explicit idempotent
+installer that takes the existing secure application's authentication guard.
+The composition root still installs this middleware last. The two settings
+routes join the mandatory inventory (307 method/path pairs across 22 groups).
+After all optional and mandatory routes are included, the secure application
+checks that each mandatory template occurs exactly once. This detects a
+later registrar that accidentally shadows a previously checked core route.
+No authorization, redaction level, sharing setting, retention or counter
+policy is widened. The inventory still does not cover every direct core
+handler or semantic overlap of different path templates.

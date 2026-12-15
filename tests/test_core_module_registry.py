@@ -7,7 +7,8 @@ from fastapi import APIRouter, FastAPI
 
 from server.core_module_registry import (
     AGENT_MODULES, SOURCE_MODULES, DECLARATION_MODULES, CORE_MODULES,
-    EVIDENCE_MODULES, DISCOVERY_MODULES, evidence_router_modules, discovery_router_modules,
+    EVIDENCE_MODULES, DISCOVERY_MODULES, AI_CONTEXT_MODULES,
+    evidence_router_modules, discovery_router_modules, assert_core_routes_present,
     CoreRouterManifest, agent_router_modules, source_router_modules, declaration_router_modules,
     include_core_routers,
     route_counts, validate_core_manifests,
@@ -89,7 +90,7 @@ def test_source_and_declaration_slices_preserve_combined_route_order_and_invento
     expected.update(route for module in DECLARATION_MODULES for route in module.routes)
     assert route_counts(app.routes) == framework + expected
     validate_core_manifests(CORE_MODULES)
-    assert len(CORE_MODULES) == 21
+    assert len(CORE_MODULES) == 22
 
 
 def test_core_declarations_preserve_recovery_and_connector_callback_routes():
@@ -120,4 +121,44 @@ def test_evidence_and_discovery_routers_preserve_order_and_mandatory_lifecycle()
     include_core_routers(app, DISCOVERY_MODULES, discovery_router_modules())
     expected.update(route for module in DISCOVERY_MODULES for route in module.routes)
     assert route_counts(app.routes) == framework + expected
-    assert len({route for module in CORE_MODULES for route in module.routes}) == 305
+    assert len({route for module in CORE_MODULES for route in module.routes}) == 307
+
+
+def test_ai_context_install_is_idempotent_and_preserves_explicit_auth_fence():
+    from fastapi.testclient import TestClient
+    from server.ai_context_routes import install_ai_context
+    from server import overview_policy
+
+    app = FastAPI()
+    seen = []
+
+    def authenticate(request):
+        seen.append(request.method)
+        return False
+
+    install_ai_context(app, authenticate)
+    middleware = tuple(app.user_middleware)
+    install_ai_context(app, authenticate)
+    assert tuple(app.user_middleware) == middleware
+    assert_core_routes_present(app, AI_CONTEXT_MODULES)
+    with TestClient(app) as client:
+        response = client.get("/v1/ai-context", headers={
+            "X-OpenWorkGraph-Context": "ai", overview_policy.HEADER: "begin",
+        })
+        assert response.status_code == 403
+        assert seen == ["GET"]
+        response = client.post("/v1/ai-context", json={"detail": "full"},
+                               headers={"X-OpenWorkGraph-Context": "ai"})
+        assert response.status_code == 403
+
+
+def test_final_core_check_catches_later_shadowing_or_missing_routes():
+    module = CoreRouterManifest("fixture", "server.fixture", (("GET", "/fixture"),))
+    app = FastAPI()
+    with pytest.raises(ValueError, match="missing or duplicate"):
+        assert_core_routes_present(app, (module,))
+    include_core_routers(app, (module,), ((module.key, _router(*module.routes)),))
+    assert_core_routes_present(app, (module,))
+    app.include_router(_router(*module.routes))
+    with pytest.raises(ValueError, match="missing or duplicate"):
+        assert_core_routes_present(app, (module,))

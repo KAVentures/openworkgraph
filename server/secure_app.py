@@ -868,11 +868,14 @@ from .core_module_registry import DISCOVERY_MODULES, discovery_router_modules  #
 from .discovery_routes import install_discovery_lifecycle  # noqa: E402
 install_discovery_lifecycle(app)
 include_core_routers(app, DISCOVERY_MODULES, discovery_router_modules())
-from . import ai_context_routes as _ai_context_routes  # noqa: E402,F401
+from .ai_context_routes import install_ai_context  # noqa: E402
+install_ai_context(app, _api_authenticated)
 
 # Catch accidental direct registration of an inventoried disabled route.
 # Default startup is unaffected; permissions remain in the existing guards.
 _module_registry.assert_disabled_routes_absent(app.routes, _disabled_local_modules)
 _module_registry.assert_enabled_routes_present(app.routes, _disabled_local_modules)
+from .core_module_registry import assert_core_routes_present  # noqa: E402
+assert_core_routes_present(app)
 
 __all__ = ["app"]

@@ -378,7 +378,14 @@ DISCOVERY_MODULES = (
         ("GET", "/discovery-mode.js"),
     )),
 )
-CORE_MODULES = AGENT_MODULES + EVIDENCE_MODULES + SOURCE_MODULES + DECLARATION_MODULES + DISCOVERY_MODULES
+AI_CONTEXT_MODULES = (
+    CoreRouterManifest("ai-context-settings", "server.ai_context_routes", (
+        ("GET", "/v1/ai-context"),
+        ("POST", "/v1/ai-context"),
+    )),
+)
+CORE_MODULES = (AGENT_MODULES + EVIDENCE_MODULES + SOURCE_MODULES + DECLARATION_MODULES
+                + DISCOVERY_MODULES + AI_CONTEXT_MODULES)
 
 
 def route_counts(routes: Any) -> Counter[tuple[str, str]]:
@@ -412,6 +419,15 @@ def include_core_routers(app: Any, manifests: tuple[CoreRouterManifest, ...], ro
             raise ValueError("mandatory local route already registered: " + manifest.key)
     for _, router in items:
         app.include_router(router)
+
+
+def assert_core_routes_present(app: Any, manifests: tuple[CoreRouterManifest, ...] = CORE_MODULES) -> None:
+    """Catch missing or shadowed mandatory routes after all layers are mounted."""
+    validate_core_manifests(manifests)
+    actual = route_counts(app.routes)
+    for manifest in manifests:
+        if any(actual[route] != 1 for route in manifest.routes):
+            raise ValueError("missing or duplicate mandatory local route: " + manifest.key)
 
 
 def agent_router_modules():

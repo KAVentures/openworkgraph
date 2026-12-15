@@ -13,13 +13,12 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import Request
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
 from . import ai_context
 from .contextual_redaction import lexicon_stats
 from .contextual_redaction_extensions import install as install_redaction_extensions
-from .secure_app import app, _api_authenticated
 from . import overview_policy
 
 
@@ -39,7 +38,16 @@ def _overview_rejected() -> JSONResponse:
     )
 
 
-async def _ai_context_middleware(request: Request, call_next):
+def _api_authenticated(request: Request) -> bool:
+    # Compatibility for callers invoking the middleware directly. The
+    # production installer supplies its exact existing authentication guard.
+    from .secure_app import _api_authenticated as authenticate
+    return authenticate(request)
+
+
+async def _ai_context_middleware(request: Request, call_next, *, authenticate=None):
+    if authenticate is None:
+        authenticate = _api_authenticated
     if not _is_ai_request(request) or not request.url.path.startswith("/v1/"):
         return await call_next(request)
 
@@ -49,7 +57,7 @@ async def _ai_context_middleware(request: Request, call_next):
     if expected is not None:
         # The opt-in fence is read-only and available only to an already
         # authenticated local caller. It is not a replacement for route auth.
-        if request.method != "GET" or not _api_authenticated(request):
+        if request.method != "GET" or not authenticate(request):
             return _overview_rejected()
         client = request.headers.get(overview_policy.CLIENT_HEADER, "")
         try:
@@ -161,12 +169,34 @@ async def update_ai_context(request: Request) -> Response:
     return JSONResponse({**result, "lexicon": lexicon_stats()}, headers={"Cache-Control": "no-store"})
 
 
-def _install() -> None:
-    app.add_api_route("/v1/ai-context", get_ai_context, methods=["GET"])
-    app.add_api_route("/v1/ai-context", update_ai_context, methods=["POST"])
-    app.middleware("http")(_ai_context_middleware)
+router = APIRouter()
+router.add_api_route("/v1/ai-context", get_ai_context, methods=["GET"])
+router.add_api_route("/v1/ai-context", update_ai_context, methods=["POST"])
 
 
-if not getattr(app.state, "owg_ai_context_installed", False):
-    _install()
+def install_ai_context(app, authenticate) -> None:
+    """Install the mandatory AI boundary last, exactly once per application."""
+    if getattr(app.state, "owg_ai_context_installed", False):
+        return
+    from .core_module_registry import AI_CONTEXT_MODULES, include_core_routers
+
+    include_core_routers(app, AI_CONTEXT_MODULES, (("ai-context-settings", router),))
+
+    async def middleware(request: Request, call_next):
+        return await _ai_context_middleware(request, call_next, authenticate=authenticate)
+
+    app.middleware("http")(middleware)
     app.state.owg_ai_context_installed = True
+
+
+def _install() -> None:
+    """Legacy explicit installation entry point."""
+    from .secure_app import app, _api_authenticated as authenticate
+    install_ai_context(app, authenticate)
+
+
+def __getattr__(name):
+    if name == "app":
+        from .secure_app import app
+        return app
+    raise AttributeError(name)
