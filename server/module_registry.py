@@ -242,6 +242,17 @@ MANIFESTS = (
         ("docs/AGENT_PROCUREMENT_HTTP.md",),
         ("tests/test_agent_procurement_routes.py", "tests/test_agent_procurement_workforce_exchange.py"),
     ),
+    ModuleManifest(
+        "review-choice", "Human handoff review and revocation",
+        ("server.review_choice_routes",),
+        ("dashboard/review_choice_workbench.js",),
+        ("docs/AUTOMATION_PIPELINE.md",),
+        ("tests/test_review_choice_workbench.py",),
+        dashboard_card_id="owgReviewChoiceWorkbench", dashboard_panel_id="panel-evidence",
+        dashboard_script_url="/review-choice-workbench.js",
+        requires_enabled=("automation-pipeline",),
+        # Recovery and withdrawal of saved approvals must remain reachable.
+    ),
 )
 
 MODULE_KEYS = frozenset(manifest.key for manifest in MANIFESTS)
