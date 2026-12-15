@@ -37,6 +37,7 @@ def create_human_enterprise_app(
     disabled = (parse_disabled_human_modules(os.getenv("OWG_GATEWAY_DISABLED_HUMAN_MODULES", ""))
                 if disabled_modules is None else validate_disabled_human_modules(disabled_modules))
     comparison_enabled = "analysis-revision-comparison" not in disabled
+    query_authoring_enabled = "analysis-case-query-authoring" not in disabled
     settings = settings or GatewaySettings.from_env()
     hardening = hardening or HardeningSettings.from_env()
     human_access = human_access or HumanAccessSettings.from_env()
@@ -88,7 +89,8 @@ def create_human_enterprise_app(
     analysis_signin, analysis_human = build_analysis_signin_router(app,analysis_sessions,human_access,app.state.human_principal_dependency)
     registry.include(app, "analysis-signin", analysis_signin)
     registry.include(app, "analysis-publications", build_router(
-        analysis_store, analysis_human, comparison_enabled=comparison_enabled))
+        analysis_store, analysis_human, comparison_enabled=comparison_enabled,
+        query_authoring_enabled=query_authoring_enabled))
     if comparison_enabled:
         from .analysis_revision_comparison_routes import build_router as build_comparison_router
         registry.include(app, "analysis-revision-comparison", build_comparison_router(analysis_store, analysis_human))
@@ -98,9 +100,12 @@ def create_human_enterprise_app(
     app.state.analysis_case_data = CaseData(analysis_store)
     registry.include(app, "analysis-case-data", build_case_router(app.state.analysis_case_data, analysis_human))
     from .analysis_case_queries import CaseQueries
-    from .analysis_case_query_routes import build_router as build_query_router
+    from .analysis_case_query_routes import build_routers as build_query_routers
     app.state.analysis_case_queries = CaseQueries(app.state.analysis_case_data)
-    registry.include(app, "analysis-case-queries", build_query_router(app.state.analysis_case_queries, analysis_human))
+    retained_queries, authoring_queries = build_query_routers(app.state.analysis_case_queries, analysis_human)
+    registry.include(app, "analysis-case-queries", retained_queries)
+    if query_authoring_enabled:
+        registry.include(app, "analysis-case-query-authoring", authoring_queries)
 
     previous_health = _take_get_endpoint(app, "/health")
     previous_capabilities = _take_get_endpoint(app, "/v1/capabilities")
@@ -119,6 +124,7 @@ def create_human_enterprise_app(
         payload["human_access"] = {
             "shared_analyses": {
                 "revision_comparison_enabled": comparison_enabled,
+                "case_query_authoring_enabled": query_authoring_enabled,
                 "explicit_group_scopes_required": True,
                 "explicit_view_membership_required": True,
                 "minimized_numeric_snapshots_only": True,

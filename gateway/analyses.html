@@ -78,9 +78,11 @@ body{font:16px/1.5 system-ui,sans-serif;max-width:1050px;margin:auto;padding:20p
 (()=>{'use strict';
 const $=id=>document.getElementById(id),base='/v1/human/analyses';
 // A direct-file fixture has no rendered configuration. Production supplies a boolean.
-const comparisonEnabled=(()=>{const raw=$('analysisPortalConfig')?.textContent;
- if(!raw||raw==='__'+'CONFIG__')return true;
- try{return JSON.parse(raw).revision_comparison_enabled===true;}catch(_){return false;}})();
+const portalConfig=(()=>{const raw=$('analysisPortalConfig')?.textContent;
+ if(!raw||raw==='__'+'CONFIG__')return {revision_comparison_enabled:true,case_query_authoring_enabled:true};
+ try{return JSON.parse(raw)||{};}catch(_){return {};}})();
+const comparisonEnabled=portalConfig.revision_comparison_enabled===true;
+const queryAuthoringEnabled=portalConfig.case_query_authoring_enabled===true;
 let identityScopes=[],identityActor='';
 let credential='',credentialScheme='Bearer',epoch=0,selected=null,snapshot=null,pairedCase=null,caseDataset=null,canPublish=false,next=null,fileAttempt=0,pairedCaseFileAttempt=0,viewAttempt=0,listAttempt=0;
 let portfolio=[],portfolioBaseline=0,portfolioTurn=0,portfolioReport=null;
@@ -121,7 +123,7 @@ async function api(path,options={}){
 }
 async function run(operation){const attempt=epoch;try{await operation();}catch(e){if(attempt===epoch)$('status').textContent=e.message;}}
 const post=(path,value)=>api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
-const caseUI=window.owgAnalysisCases.create({root:$('caseWorkspace'),api:(path,options={})=>api(path,{...options,preserveSelectionOnDenied:true}),post:(path,value)=>api(path,{method:'POST',preserveSelectionOnDenied:true,headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})});
+const caseUI=window.owgAnalysisCases.create({root:$('caseWorkspace'),queryAuthoringEnabled,api:(path,options={})=>api(path,{...options,preserveSelectionOnDenied:true}),post:(path,value)=>api(path,{method:'POST',preserveSelectionOnDenied:true,headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})});
 async function inventory(after=''){
  if(!after)listAttempt++;const attempt=listAttempt;
  const r=await api(base+'?limit=20&after='+encodeURIComponent(after));if(attempt!==listAttempt)return;canPublish=r.can_publish;next=r.next_after;

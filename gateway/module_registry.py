@@ -152,14 +152,16 @@ GATEWAY_MODULES = (
     ), ("analysis-publications",)),
     GatewayModule("analysis-case-queries", "gateway/analysis_case_query_routes.py", (
         ("GET", "/analysis-case-queries-client.js"),
-        ("POST", "/v1/human/analyses/{view_id}/case-data/query"),
         ("GET", "/v1/human/analyses/{view_id}/case-data/queries"),
-        ("POST", "/v1/human/analyses/{view_id}/case-data/queries"),
         ("GET", "/v1/human/analyses/{view_id}/case-data/queries/{query_id}"),
-        ("POST", "/v1/human/analyses/{view_id}/case-data/queries/{query_id}"),
         ("GET", "/v1/human/analyses/{view_id}/case-data/queries/{query_id}/export"),
         ("POST", "/v1/human/analyses/{view_id}/case-data/queries/{query_id}/delete"),
     ), ("analysis-case-data",)),
+    GatewayModule("analysis-case-query-authoring", "gateway/analysis_case_query_routes.py", (
+        ("POST", "/v1/human/analyses/{view_id}/case-data/query"),
+        ("POST", "/v1/human/analyses/{view_id}/case-data/queries"),
+        ("POST", "/v1/human/analyses/{view_id}/case-data/queries/{query_id}"),
+    ), ("analysis-case-queries",), startup_disable_supported=True),
 )
 
 

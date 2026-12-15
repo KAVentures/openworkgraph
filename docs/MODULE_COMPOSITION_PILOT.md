@@ -590,3 +590,18 @@ comparison state needs recovery. No database rows are removed by this
 setting. Restart/reload to apply it. This is a startup composition
 control, not an additional user permission mechanism. Other Gateway
 modules remain mandatory until their complete surfaces are isolated.
+
+
+### Case query authoring versus saved-query recovery
+
+A second optional human Gateway module, `analysis-case-query-authoring`,
+can be listed in `OWG_GATEWAY_DISABLED_HUMAN_MODULES` alone or alongside
+revision comparison. It owns ad-hoc evaluation, creation and update of
+saved definitions (three POST routes). The mandatory saved-query module
+retains inventory, detail, export, owner deletion and its browser client.
+The shared analyses portal exposes a read/recovery-only form when disabled;
+new authoring controls are disabled/hidden and their callbacks guarded.
+Existing case permissions, integrity checks, audit records, deletion and
+retention are preserved. No schema or data changes are made. Default-on
+behavior remains; the older complete router builder is retained for
+standalone integrations and tests.

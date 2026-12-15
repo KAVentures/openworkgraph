@@ -20,7 +20,7 @@ def test_gateway_manifest_inventory_and_composition():
     root = Path(__file__).resolve().parents[1]
     app = FastAPI()
     registry = GatewayRegistry()
-    assert len(GATEWAY_MODULES) == 9
+    assert len(GATEWAY_MODULES) == 10
     for module in GATEWAY_MODULES:
         assert (root / module.source).is_file()
         registry.include(app, module.key, _router(*module.routes))
@@ -164,3 +164,40 @@ def test_real_human_gateway_can_disable_comparison_without_disabling_publication
         assert client.get("/v1/human/analyses/00000000-0000-0000-0000-000000000001/compare").status_code == 404
         assert client.post("/v1/human/analysis-portfolio/compare", json={}).status_code == 404
         assert client.get("/v1/human/analyses").status_code in {401, 503}
+
+
+def test_gateway_query_authoring_can_be_disabled_without_losing_saved_query_recovery():
+    from gateway.module_registry import parse_disabled_human_modules
+    from gateway.route_inventory import expected_route_owners
+
+    disabled = parse_disabled_human_modules("analysis-case-query-authoring,analysis-revision-comparison")
+    full = expected_route_owners("human")
+    reduced = expected_route_owners("human", disabled=disabled)
+    assert len(full) - len(reduced) == 7
+    assert reduced == {route: owner for route, owner in full.items() if owner not in disabled}
+    base = "/v1/human/analyses/{view_id}/case-data"
+    for method, suffix in (("GET", "/queries"), ("GET", "/queries/{query_id}"),
+                           ("GET", "/queries/{query_id}/export"), ("POST", "/queries/{query_id}/delete")):
+        assert reduced[(method, base + suffix)] == "analysis-case-queries"
+    with pytest.raises(ValueError, match="unsupported"):
+        parse_disabled_human_modules("analysis-case-queries")
+
+
+def test_real_gateway_query_authoring_disabled_routes_and_portal(tmp_path):
+    from fastapi.testclient import TestClient
+    from gateway.human_enterprise_app import create_human_enterprise_app
+    from gateway.settings import GatewaySettings
+
+    settings = GatewaySettings(database_url="sqlite:///" + str(tmp_path / "gateway.db"),
+                               admin_token="test-admin", enrollment_token="test-enroll")
+    app = create_human_enterprise_app(settings=settings,
+        disabled_modules=frozenset({"analysis-case-query-authoring"}))
+    assert "analysis-case-query-authoring" not in app.state.gateway_module_registry.mounted
+    assert "analysis-case-queries" in app.state.gateway_module_registry.mounted
+    with TestClient(app) as client:
+        assert client.get("/v1/capabilities").json()["human_access"]["shared_analyses"]["case_query_authoring_enabled"] is False
+        assert '"case_query_authoring_enabled": false' in client.get("/analyses").text
+        base = "/v1/human/analyses/00000000-0000-0000-0000-000000000001/case-data"
+        assert client.post(base + "/query", json={}).status_code in {404, 405}
+        assert client.post(base + "/queries", json={}).status_code == 405
+        assert client.get(base + "/queries", params={"parent_revision": 1}).status_code in {401, 503}
