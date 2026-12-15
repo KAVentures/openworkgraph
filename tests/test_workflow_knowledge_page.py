@@ -25,6 +25,16 @@ def test_paginated_latest_knowledge_and_legacy_exact_read(tmp_path, monkeypatch)
     assert ids==[f'process_{i:03d}' for i in range(105)]
     exact=routes.get_workflow_knowledge(workflow_id='process_001')
     assert exact==store.list('local','process_001',50)
+    monkeypatch.setattr(routes, '_local_freshness', lambda record: {'revision': record['revision']})
+    detailed = routes.get_workflow_knowledge(workflow_id='process_001',
+        include_changes=True, include_freshness=True)
+    assert detailed['workflows'] == exact['workflows']
+    assert detailed['changes']['revision_changes'][0]['to_revision'] == 2
+    assert detailed['freshness'] == {'revision': 2}
+    for flags in [{'include_changes': True}, {'include_freshness': True}]:
+        with pytest.raises(HTTPException) as exc:
+            routes.get_workflow_knowledge(after='', **flags)
+        assert exc.value.status_code == 422
     for args in [{'after':'bad/id'},{'after':'','limit':101},{'after':'','workflow_id':'process_001'}]:
         with pytest.raises(HTTPException) as exc:
             routes.get_workflow_knowledge(**args)

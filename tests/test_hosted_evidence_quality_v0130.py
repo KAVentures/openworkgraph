@@ -166,14 +166,14 @@ def test_hosted_legacy_execution_ids_resolve_without_cross_actor_reads(monkeypat
     calls = []
     def fake_load(_db, *, organization_id, actor_id, **_kwargs):
         assert (organization_id, actor_id) == ("tenant-a", "actor-a")
-        return events
+        return events, {"source_limit_reached": False}
     def fake_build(**kwargs):
         assert kwargs["_raw_events"] is events
         calls.append((kwargs["partition_host_switches"], kwargs["partition_idle_gaps"]))
         if kwargs["partition_host_switches"] or kwargs["partition_idle_gaps"]:
             raise WorkflowEvidenceError("One or more selected executions are unavailable in this bounded permitted evidence window.")
         return {"provenance": {}, "selector": {"selected_execution_count": 1}}
-    monkeypatch.setattr(gateway_module, "load_gateway_evidence", fake_load)
+    monkeypatch.setattr(gateway_module, "load_gateway_evidence_window", fake_load)
     monkeypatch.setattr(gateway_module, "build_workflow_evidence", fake_build)
     output = gateway_module.workflow_evidence(
         object(), organization_id="tenant-a", actor_id="actor-a",
@@ -183,3 +183,4 @@ def test_hosted_legacy_execution_ids_resolve_without_cross_actor_reads(monkeypat
     assert output["provenance"]["execution_partition_mode"] == "unsplit"
     assert output["provenance"]["legacy_unsplit_execution_reference_used"] is True
     assert output["gateway_projection"] is True
+    assert output["provenance"]["gateway_source_coverage"]["source_limit_reached"] is False

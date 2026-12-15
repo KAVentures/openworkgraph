@@ -3,6 +3,7 @@ from __future__ import annotations
 """v0.118: Basic/Advanced dashboard, never-record lists, remembered AI access."""
 
 import json
+import pytest
 import os
 import subprocess
 import sys
@@ -193,7 +194,24 @@ def test_live_never_record_reloads_before_collector_local_persistence(tmp_path, 
     # snapshots both refresh exclusions before deriving public window state.
     source = _read("collector/main.py")
     assert "refresh_live_exclusions(config_path, cfg, live_exclusion_state)" in source
-    assert "_live_public_window(config_path, cfg, live_exclusion_state)" in source
+    # Interaction capture now uses a lightweight, non-enriching snapshot
+    # instead of the full foreground lookup. Require exclusion refresh to
+    # precede that snapshot and verify that the snapshot itself stays private.
+    import ast
+    tree = ast.parse(source)
+    callback = next(node for node in ast.walk(tree)
+                    if isinstance(node, ast.FunctionDef) and node.name == "snapshot_context")
+    calls = sorted((node.lineno, node.col_offset, node.func.id)
+                   for node in ast.walk(callback) if isinstance(node, ast.Call)
+                   and isinstance(node.func, ast.Name))
+    names = [name for _, _, name in calls]
+    assert names.index("refresh_live_exclusions") < names.index("_interaction_snapshot")
+    monkeypatch.setattr(collector, "capture_business_context",
+                        lambda *_: pytest.fail("Interaction snapshot must not perform native lookup"))
+    state = collector._interaction_snapshot(SimpleNamespace(app="Signal", title="Secret medical chat"), cfg)
+    assert state["excluded"] and state["window_title"] == ""
+    assert state["business_context"] == {}
+    assert "_foreground_guard" not in state
 
 
 def test_managed_config_prefers_machine_policy_with_per_user_fallback():
