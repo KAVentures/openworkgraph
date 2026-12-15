@@ -50,5 +50,11 @@
   function enabled(key) {
     return !inventoryProvided || Object.prototype.hasOwnProperty.call(declared, key);
   }
-  window.owgDashboardModules = Object.freeze({register, enabled});
+  // Subfeatures may have their own route group but share a parent card.
+  // A server inventory is authoritative; unknown keys cannot mount.
+  function featureEnabled(key) {
+    if (!Object.prototype.hasOwnProperty.call(config, 'features')) return true;
+    return Object.prototype.hasOwnProperty.call(config.features || {}, key) && config.features[key] === true;
+  }
+  window.owgDashboardModules = Object.freeze({register, enabled, featureEnabled});
 })();

@@ -365,3 +365,16 @@ package route, static script and card are omitted; the saved catalog
 no longer offers its screenshot-package action. Standard saved process
 exports and deletion are retained. The export route rechecks the owner
 session before returning a generated archive.
+
+## Shared-card feature switches
+
+The server now supplies a fixed boolean inventory for all declared
+features, independently of dashboard-card mounts. The dashboard registry
+exposes `featureEnabled(key)` for shared-card sections. The local
+Event Log simulation workbench and its six analysis routes can be
+disabled using `OWG_DISABLED_LOCAL_MODULES=event-log-simulation`.
+Retained log management, model review and other analysis remain enabled.
+This does not disable every simulation-like operation elsewhere in OWG,
+nor is feature availability an evidence-access grant. The existing
+report comparison script has no simulation anchor when the section is
+not mounted. Direct-file fixtures retain default enabled behavior.

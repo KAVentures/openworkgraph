@@ -78,7 +78,7 @@ MANIFESTS = (
         ("docs/EVENT_LOG_WORKSPACE.md",),
         ("tests/test_event_log_simulation.py", "tests/test_event_log_simulation_routes.py"),
         requires_enabled=("event-log",),
-        # Shared simulation workbench controls remain enabled.
+        local_disable_supported=True,
     ),
     ModuleManifest(
         "event-log-object-review", "Object-centric process review",
@@ -274,6 +274,14 @@ def disabled_dashboard_scripts(disabled: frozenset[str]) -> tuple[str, ...]:
     if not disabled <= supported.keys():
         raise ValueError("unsupported local module disable setting")
     return tuple(url for key, url in supported.items() if key in disabled and url is not None)
+
+
+def feature_inventory(disabled: frozenset[str] = frozenset()) -> dict[str, bool]:
+    """Static feature availability, including modules without a root card.
+
+    This is not permission to access records or to execute an automation.
+    """
+    return {item.key: item.key not in disabled for item in MANIFESTS}
 
 
 def dashboard_inventory(disabled: frozenset[str] = frozenset()) -> dict[str, dict[str, str]]:

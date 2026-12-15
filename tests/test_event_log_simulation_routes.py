@@ -73,3 +73,44 @@ def test_strict_simulation_requests_reject_duplicate_keys(monkeypatch):
         for path in ("simulation/portfolio", "simulation/capacity-grid", "simulation/temporal-sensitivity"):
             response = client.post(BASE + "synthetic-log/" + path, headers=owner, content=b'{"x":1,"x":2}')
             assert response.status_code == 422, (path, response.text)
+
+
+def test_disabled_simulation_omits_analysis_but_preserves_event_log(tmp_path):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(tmp_path / "data"),
+               WORKFLOW_OBSERVER_AUTH_DIR=str(tmp_path / "auth"),
+               WORKFLOW_OBSERVER_CONFIG=str(tmp_path / "config.json"),
+               OWG_DISABLED_LOCAL_MODULES="event-log-simulation")
+    code = r'''
+from fastapi.testclient import TestClient
+from server.secure_app import app, _module_registry, _disabled_local_modules
+from server import local_auth
+from tests.test_event_log_simulation_routes import CASES
+_module_registry.assert_disabled_routes_absent(app.routes, _disabled_local_modules)
+with TestClient(app) as client:
+    owner = {"Authorization": "OWG-Session " + local_auth.create_dashboard_session()}
+    for method, suffix, _, _ in CASES:
+        response = client.request(method, "/v1/event-logs/synthetic-log/" + suffix, headers=owner)
+        assert response.status_code in (404, 405), (suffix, response.status_code)
+    assert client.get("/v1/event-logs", headers=owner).status_code == 200
+    assert client.get("/event-log-workspace.js").status_code == 200
+    html = client.get("/").text
+    assert '"event-log-simulation": false' in html
+    assert '"event-log": true' in html
+    assert '<script src="/event-log-workspace.js"></script>' in html
+'''
+    result = subprocess.run([sys.executable, "-c", code],
+                            cwd=Path(__file__).resolve().parents[1], env=env,
+                            text=True, capture_output=True, timeout=120)
+    assert result.returncode == 0, result.stderr + result.stdout
+
+
+def test_simulation_workbench_mount_is_feature_gated():
+    from pathlib import Path
+    script = (Path(__file__).resolve().parents[1] / "dashboard/event_log_workspace.js").read_text(encoding="utf-8")
+    assert script.count("results.appendChild(simulationSection());") == 1
+    assert "featureEnabled?.('event-log-simulation')!==false" in script

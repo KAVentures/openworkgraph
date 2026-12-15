@@ -9,7 +9,7 @@ function registry(config,readyState='complete'){
   const window={__owgDashboardModuleConfig:config};
   const document={readyState,addEventListener:(name,fn)=>{if(name==='DOMContentLoaded')callbacks.push(fn);}};
   vm.runInNewContext(source,{window,document});
-  return {register:window.owgDashboardModules.register,callbacks};
+  return {...window.owgDashboardModules,callbacks};
 }
 
 test('explicit inventory refuses stale disabled cards and duplicate mounts',()=>{
@@ -35,4 +35,19 @@ test('empty explicit inventory mounts nothing',()=>{
   let count=0;
   registry({modules:{}}).register('focus-report',()=>count++);
   assert.equal(count,0);
+});
+
+
+test('feature availability is independent of root-card registration',()=>{
+  const {enabled,featureEnabled}=registry({
+    modules:{'event-log':{card:'x',panel:'y'}},
+    features:{'event-log':true,'event-log-simulation':false,'event-log-model-review':true}
+  });
+  assert.equal(enabled('event-log'),true);
+  assert.equal(enabled('event-log-model-review'),false);
+  assert.equal(featureEnabled('event-log-model-review'),true);
+  assert.equal(featureEnabled('event-log-simulation'),false);
+  assert.equal(featureEnabled('unknown'),false);
+  assert.equal(registry(undefined).featureEnabled('event-log-simulation'),true);
+  assert.equal(registry({features:{}}).featureEnabled('event-log'),false);
 });

@@ -1610,7 +1610,9 @@
     results.appendChild(impactSection(names,inspection));
     results.appendChild(stuckSection(inspection));
     results.appendChild(savedGraphSection(names,inspection));
-    results.appendChild(simulationSection());
+    if(window.owgDashboardModules?.featureEnabled?.('event-log-simulation')!==false){
+      results.appendChild(simulationSection());
+    }
     results.appendChild(conformanceSection((variants.variants||[])[0]));
     results.appendChild(clusterSection(inspection));
     results.appendChild(caseTagSection(names));

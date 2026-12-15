@@ -54,7 +54,7 @@ Regenerate: `python -m server.module_registry --write`.
 - Dashboard script: not inventoried
 - Auxiliary static routes: none inventoried
 - Dashboard mount: not inventoried
-- Local startup disable: not yet supported
+- Local startup disable: supported
 - Requires enabled modules: event-log
 - Documentation: [docs/EVENT_LOG_WORKSPACE.md](../docs/EVENT_LOG_WORKSPACE.md)
 - Tests: [tests/test_event_log_simulation.py](../tests/test_event_log_simulation.py), [tests/test_event_log_simulation_routes.py](../tests/test_event_log_simulation_routes.py)

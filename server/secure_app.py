@@ -368,12 +368,13 @@ def _connection_override_script() -> str:
 def _dashboard_html() -> str:
     html = DASHBOARD.read_text(encoding="utf-8")
     # Omit the inventoried module script as well as its API routes at startup.
-    from .module_registry import dashboard_inventory, dashboard_scripts_html
+    from .module_registry import dashboard_inventory, dashboard_scripts_html, feature_inventory
     from .procurement_surface_policy import dashboard_policy as procurement_dashboard_policy
     html = dashboard_scripts_html(html, _disabled_local_modules)
     module_config = json.dumps({
         "pipelineAnalysisEnabled": "pipeline-analysis" not in _disabled_local_modules,
         "modules": dashboard_inventory(_disabled_local_modules),
+        "features": feature_inventory(_disabled_local_modules),
         "procurement": procurement_dashboard_policy(),
         "usageEnabled": _module_usage.configured_db() is not None,
         "offlineVoicePilot": os.environ.get("OWG_OFFLINE_VOICE_PILOT") == "1"
@@ -836,7 +837,9 @@ app.include_router(_module_registry.claim("event-log-model-review", "server.even
 from .event_log_file_preparation_routes import router as _event_log_file_preparation_router  # noqa: E402
 app.include_router(_module_registry.claim("event-log-file-preparation", "server.event_log_file_preparation_routes", _event_log_file_preparation_router))
 from .event_log_simulation_routes import router as _event_log_simulation_router  # noqa: E402
-app.include_router(_module_registry.claim("event-log-simulation", "server.event_log_simulation_routes", _event_log_simulation_router))
+_simulation_validated = _module_registry.claim("event-log-simulation", "server.event_log_simulation_routes", _event_log_simulation_router)
+if "event-log-simulation" not in _disabled_local_modules:
+    app.include_router(_simulation_validated)
 from .event_log_object_review_routes import router as _event_log_object_review_router  # noqa: E402
 app.include_router(_module_registry.claim("event-log-object-review", "server.event_log_object_review_routes", _event_log_object_review_router))
 from .event_log_cost_review_routes import router as _event_log_cost_review_router  # noqa: E402
