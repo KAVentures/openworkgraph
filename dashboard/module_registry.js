@@ -10,6 +10,34 @@
   const reported = new Set();
   const extensions = new Set();
   const bodyExtensions = new Set();
+  // Explicit versioned interfaces for first-party process workbench helpers.
+  // This is a compatibility boundary, not a sandbox or permission grant.
+  const contractSpecs = new Map([
+    ['process-designer-v1', ['process-mining', ['open','reset','hasDraft','reviewedDraft']]],
+    ['process-design-model-v1', ['process-mining', ['validateRules']]],
+    ['decision-ledger-v1', ['process-mining', ['render']]],
+    ['agent-starter-v1', ['process-mining', ['prepare']]],
+    ['process-mining-v1', ['process-mining', ['setReference','showSourcePreview','useSharedCaseImport','withdrawSharedCaseImport','analyzeSharedCaseImport']]],
+    ['process-catalog-v1', ['process-catalog', ['saveDesigner','draftObserved','draftDiscovered','openSaved']]]
+  ]);
+  const contracts = new Map();
+
+  function publishContract(owner, name, api) {
+    const spec = contractSpecs.get(name);
+    if (!spec || spec[0] !== owner || !featureEnabled(owner)
+        || contracts.has(name) || !api || typeof api !== 'object') return false;
+    const methods = spec[1];
+    if (!methods.every(method => Object.prototype.hasOwnProperty.call(api, method)
+                                 && typeof api[method] === 'function')) return false;
+    // Do not expose mutable state or undeclared methods through this interface.
+    contracts.set(name, Object.freeze(Object.fromEntries(methods.map(method => [method, api[method]]))));
+    return true;
+  }
+
+  function resolveContract(name) {
+    const spec = contractSpecs.get(name);
+    return spec && featureEnabled(spec[0]) ? contracts.get(name) : undefined;
+  }
   let bodyObserver;
 
   function onReady(build) {
@@ -91,5 +119,5 @@
     if (!Object.prototype.hasOwnProperty.call(config, 'features')) return true;
     return Object.prototype.hasOwnProperty.call(config.features || {}, key) && config.features[key] === true;
   }
-  window.owgDashboardModules = Object.freeze({register, registerExtension, enabled, featureEnabled});
+  window.owgDashboardModules = Object.freeze({register, registerExtension, enabled, featureEnabled, publishContract, resolveContract});
 })();
