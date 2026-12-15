@@ -414,12 +414,13 @@ def parse_disabled_modules(value: str) -> frozenset[str]:
 
 
 def disabled_dashboard_scripts(disabled: frozenset[str]) -> tuple[str, ...]:
-    """Static asset URLs to omit; never construct a path from user input."""
-    supported = {item.key: item.dashboard_script_url for item in MANIFESTS
-                 if item.local_disable_supported}
-    if not disabled <= supported.keys():
+    """Root-page script URLs to omit, not a list of HTTP routes to unmount."""
+    supported = {item.key for item in MANIFESTS if item.local_disable_supported}
+    if not disabled <= supported:
         raise ValueError("unsupported local module disable setting")
-    return tuple(url for key, url in supported.items() if key in disabled and url is not None)
+    return tuple(url for item in MANIFESTS if item.key in disabled
+                 for url in (item.dashboard_script_url, *(url for url, _ in item.companion_scripts))
+                 if url is not None)
 
 
 def feature_inventory(disabled: frozenset[str] = frozenset()) -> dict[str, bool]:
