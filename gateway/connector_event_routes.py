@@ -4,15 +4,12 @@ from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 from .admin_accounts import current_admin
 from .connector_job_routes import bearer, parse, reply
-from .connector_event_publications import Publications, Approve, Upload, Remove, Bundle, bundle_csv
+from .connector_event_publications import Approve, Upload, Remove, Bundle, bundle_csv
 from shared.connector_event_snapshot import MAX_BYTES
-from .analysis_publication_routes import retention_hooks
 
 
-def connector_event_router(app, jobs, admin):
-    store=Publications(jobs)
-    start,stop=retention_hooks(store)
-    app.state.connector_event_publications=store
+def build_connector_event_router(store,admin,reviewed,saved):
+    """Construct the owner-only event router; application wiring stays in the factory."""
     router=APIRouter()
     base="/v1/admin/connector-events"
 
@@ -67,9 +64,7 @@ def connector_event_router(app, jobs, admin):
         from .html_pages import render_page
         return render_page("connector_events.html")
 
-    from .connector_case_review import ReviewedCases, Catalog, Plan, Export, linked_csv, MAX_REQUEST
-    reviewed=ReviewedCases(store)
-    app.state.connector_case_review=reviewed
+    from .connector_case_review import Catalog, Plan, Export, linked_csv, MAX_REQUEST
 
     @router.post(base+"/{organization_id}/case-catalog")
     async def case_catalog(organization_id:str,request:Request,authorization:str|None=Header(default=None)):
@@ -103,10 +98,7 @@ def connector_event_router(app, jobs, admin):
         return render_page("connector_case_review.html")
 
     from .connector_crosswalk_proposals import Propose, propose, MAX_REQUEST as CROSSWALK_MAX
-    from .connector_review_plans import SavedPlans, Save, Delete
-    saved=SavedPlans(reviewed)
-    saved_start,saved_stop=retention_hooks(saved)
-    app.state.connector_review_plans=saved
+    from .connector_review_plans import Save, Delete
 
     @router.post(base+"/{organization_id}/crosswalk-proposals")
     async def crosswalk_proposals(organization_id:str,request:Request,authorization:str|None=Header(default=None)):
@@ -133,16 +125,15 @@ def connector_event_router(app, jobs, admin):
         principal=owner(authorization,True)
         return await reply(saved.delete,organization_id,plan_id,await parse(request,Delete),principal)
 
-    # Register the literal saved-reviews deletion route before the generic
-    # publication deletion path, which otherwise captures the same URL.
-    @router.post(base+"/{organization_id}/{job_id}/{grant_id}/delete")
-    async def delete(organization_id:str,job_id:str,grant_id:str,request:Request,authorization:str|None=Header(default=None)):
-        principal=owner(authorization,True)
-        return await reply(store.remove,organization_id,job_id,await parse(request,Remove),principal,grant_id)
-
     @router.get("/admin/connector-crosswalks",include_in_schema=False)
     def crosswalk_page():
         from .html_pages import render_page
         return render_page("connector_crosswalks.html")
 
-    return router, ((start, stop), (saved_start, saved_stop))
+    # Register the specific saved-review deletion before the generic grant path.
+    @router.post(base+"/{organization_id}/{job_id}/{grant_id}/delete")
+    async def delete(organization_id:str,job_id:str,grant_id:str,request:Request,authorization:str|None=Header(default=None)):
+        principal=owner(authorization,True)
+        return await reply(store.remove,organization_id,job_id,await parse(request,Remove),principal,grant_id)
+
+    return router

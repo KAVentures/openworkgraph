@@ -50,7 +50,8 @@ async def reply(fn,*args):
     return JSONResponse(result,headers={"Cache-Control":"no-store"})
 
 
-def connector_job_router(jobs, settings):
+def build_connector_jobs_router(jobs,settings):
+    """Build the job router without mutating an application or its lifespan."""
     router=APIRouter()
     def admin(raw,writing=False):
         if not env_token_matches(bearer(raw),settings.admin_token):
@@ -121,4 +122,4 @@ def connector_job_router(jobs, settings):
         from .html_pages import render_page
         return render_page("connector_jobs.html")
 
-    return router, admin
+    return router,admin

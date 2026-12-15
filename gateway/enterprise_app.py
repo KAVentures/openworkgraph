@@ -63,19 +63,30 @@ def create_enterprise_app(
     install_organization_admin(app, db=db, settings=settings)
     install_identity(app, db=db, settings=settings)
     install_identity_security_hardening()
-    from .connector_event_routes import connector_event_router
-    from .connector_job_routes import connector_job_router
     from .connector_jobs import Jobs
+    from .connector_job_routes import build_connector_jobs_router
+    from .connector_event_publications import Publications
+    from .connector_event_routes import build_connector_event_router
+    from .analysis_publication_routes import retention_hooks
 
     jobs = Jobs(db)
+    extend_lifespan(app,startup=jobs.initialize)
     app.state.connector_jobs = jobs
-    extend_lifespan(app, startup=jobs.initialize)
-    job_router, connector_admin = connector_job_router(jobs, settings)
+    job_router, admin = build_connector_jobs_router(jobs,settings)
     app.include_router(job_router)
-    event_router, retention_hooks = connector_event_router(app, jobs, connector_admin)
-    for start, stop in retention_hooks:
-        extend_lifespan(app, startup=start, shutdown=stop)
-    app.include_router(event_router)
+    publications = Publications(jobs)
+    start, stop = retention_hooks(publications)
+    extend_lifespan(app,startup=start,shutdown=stop)
+    app.state.connector_event_publications = publications
+    from .connector_case_review import ReviewedCases
+    reviewed = ReviewedCases(publications)
+    app.state.connector_case_review = reviewed
+    from .connector_review_plans import SavedPlans
+    saved = SavedPlans(reviewed)
+    saved_start, saved_stop = retention_hooks(saved)
+    extend_lifespan(app,startup=saved_start,shutdown=saved_stop)
+    app.state.connector_review_plans = saved
+    app.include_router(build_connector_event_router(publications,admin,reviewed,saved))
 
     core_health = _take_get_endpoint(app, "/health")
     core_capabilities = _take_get_endpoint(app, "/v1/capabilities")
