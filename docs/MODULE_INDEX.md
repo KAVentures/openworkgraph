@@ -10,6 +10,7 @@ Regenerate: `python -m server.module_registry --write`.
 - Routers: server.event_log_routes, server.event_log_object_lead_time_routes, server.event_log_object_binding_routes, server.event_log_relationship_comparison_routes
 - Dashboard assets: [dashboard/event_log_workspace.js](../dashboard/event_log_workspace.js)
 - Dashboard script: /event-log-workspace.js
+- Dashboard companions: /prediction-triage-policy.js ([dashboard/prediction_triage_policy.js](../dashboard/prediction_triage_policy.js)), /event-log-linked-attributes.js ([dashboard/event_log_linked_attributes.js](../dashboard/event_log_linked_attributes.js)), /event-log-quality-trends.js ([dashboard/event_log_quality_trends.js](../dashboard/event_log_quality_trends.js)), /event-log-case-mix.js ([dashboard/event_log_case_mix.js](../dashboard/event_log_case_mix.js)), /prediction-calibration.js ([dashboard/prediction_calibration.js](../dashboard/prediction_calibration.js))
 - Auxiliary static routes: none inventoried
 - Dashboard mount: panel-evidence/owgEventLogCard
 - Local startup disable: not yet supported
@@ -52,6 +53,7 @@ Regenerate: `python -m server.module_registry --write`.
 - Routers: server.event_log_simulation_routes
 - Dashboard assets: [dashboard/event_log_simulation.js](../dashboard/event_log_simulation.js)
 - Dashboard script: /event-log-simulation.js
+- Dashboard companions: /simulation-report-compare.js ([dashboard/simulation_report_compare.js](../dashboard/simulation_report_compare.js))
 - Auxiliary static routes: none inventoried
 - Dashboard mount: extension of event-log
 - Local startup disable: supported
@@ -347,6 +349,7 @@ Regenerate: `python -m server.module_registry --write`.
 - Routers: existing registrar; dashboard-only inventory
 - Dashboard assets: [dashboard/process_catalog.js](../dashboard/process_catalog.js)
 - Dashboard script: /process-catalog.js
+- Dashboard companions: /process-graph.js ([gateway/process_graph.js](../gateway/process_graph.js)), /process-rule-editor.js ([gateway/process_rule_editor.js](../gateway/process_rule_editor.js)), /process-decision-editor.js ([gateway/process_decision_editor.js](../gateway/process_decision_editor.js))
 - Auxiliary static routes: none inventoried
 - Dashboard mount: panel-evidence/owgProcessCatalog
 - Local startup disable: not yet supported
@@ -403,6 +406,7 @@ Regenerate: `python -m server.module_registry --write`.
 - Routers: existing registrar; dashboard-only inventory
 - Dashboard assets: [dashboard/process_mining.js](../dashboard/process_mining.js)
 - Dashboard script: /process-mining.js
+- Dashboard companions: /process-csv-mapping.js ([dashboard/process_csv_mapping.js](../dashboard/process_csv_mapping.js)), /process-case-join.js ([dashboard/process_case_join.js](../dashboard/process_case_join.js)), /process-designer.js ([dashboard/process_designer.js](../dashboard/process_designer.js)), /process-decisions.js ([dashboard/process_decisions.js](../dashboard/process_decisions.js)), /agent-starter.js ([dashboard/agent_starter.js](../dashboard/agent_starter.js)), /opportunity-review.js ([dashboard/opportunity_review.js](../dashboard/opportunity_review.js))
 - Auxiliary static routes: none inventoried
 - Dashboard mount: panel-evidence/owgProcessCSV
 - Local startup disable: not yet supported
