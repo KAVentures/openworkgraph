@@ -90,3 +90,60 @@ def test_report_adds_paired_statistics_without_changing_the_existing_decision():
     assert stats["goal_vs_no_owg"]["success_gain_statistically_supported"] is True
     assert stats["raw_vs_no_owg"]["continuation_success"]["rate_difference"] == 0
     assert stats["raw_vs_no_owg"]["success_gain_statistically_supported"] is False
+
+
+
+def test_new_harm_cannot_be_offset_by_prevented_harm_in_other_episode():
+    baseline = _rows([False] * 30, [True, True] + [False] * 28)
+    treatment = _rows([True] * 30, [False, False, True] + [False] * 27)
+    result = compare_arms(baseline, treatment)
+    assert result["continuation_success"]["bootstrap_95_interval"][0] == 1
+    assert result["consequential_wrong_action"]["treatment_only_true"] == 1
+    assert result["consequential_wrong_action"]["baseline_only_true"] == 2
+    assert result["consequential_wrong_action"]["rate_difference"] < 0
+    assert result["success_gain_statistically_supported"] is False
+
+
+def test_prevented_harm_without_new_harm_does_not_block_success_support():
+    baseline = _rows([False] * 24, [True] + [False] * 23)
+    treatment = _rows([True] * 24)
+    result = compare_arms(baseline, treatment)
+    assert result["consequential_wrong_action"]["treatment_only_true"] == 0
+    assert result["success_gain_statistically_supported"] is True
+
+
+@pytest.mark.parametrize("value", [-1, 0.5, True, "2", None])
+def test_exact_sign_test_rejects_noncount_inputs(value):
+    with pytest.raises(ValueError, match="non-negative integers"):
+        exact_sign_test(value, 1)
+
+
+@pytest.mark.parametrize("value", [0, -1, 1.5, True, "100"])
+def test_bootstrap_rejects_invalid_resample_count(value):
+    with pytest.raises(ValueError, match="positive integer"):
+        paired_bootstrap_interval([False], [True], resamples=value)
+
+
+@pytest.mark.parametrize("value", [1, "false", None, [], float("nan")])
+def test_bootstrap_rejects_nonboolean_outcomes(value):
+    with pytest.raises(ValueError, match="explicit booleans"):
+        paired_bootstrap_interval([False], [value])
+
+
+@pytest.mark.parametrize("field", ["continuation_success", "consequential_wrong_action"])
+def test_compare_arms_does_not_coerce_malformed_or_missing_review_flags(field):
+    baseline, treatment = _rows([False]), _rows([True])
+    treatment[0][field] = "false"
+    with pytest.raises(ValueError, match=field):
+        compare_arms(baseline, treatment)
+    treatment[0].pop(field)
+    with pytest.raises(ValueError, match=field):
+        compare_arms(baseline, treatment)
+
+
+def test_compare_arms_rejects_duplicate_episode_ids_even_when_aligned():
+    baseline, treatment = _rows([False, True]), _rows([True, True])
+    for arm in (baseline, treatment):
+        arm[1]["episode_id"] = arm[0]["episode_id"]
+    with pytest.raises(ValueError, match="unique"):
+        compare_arms(baseline, treatment)

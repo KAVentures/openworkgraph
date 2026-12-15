@@ -75,9 +75,9 @@ def test_exact_rendering_across_formats_and_original_enrollment(approved):
             assert collector.decode(other['messages'][1]['content'].encode()) == plain['user_message']
             assert plain['user_message'] == {
                 'approved_task': case['task'],
-                'untrusted_context': (contexts / cid / (arm + '.context')).read_text(),
+                'untrusted_context': (contexts / cid / (arm + '.context')).read_bytes().decode('utf-8'),
             }
-            assert plain['system_instruction'] == requests.PREFIX + instruction.read_text()
+            assert plain['system_instruction'] == requests.PREFIX + instruction.read_bytes().decode('utf-8')
             assert case['rubric'].encode() not in raw
             assert (sources / cid / 'source.bin').read_bytes() not in raw
             assert collector.request_settings(other_raw, other['model']) == ab.digest(spec['members'][1]['settings'])

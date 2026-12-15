@@ -450,7 +450,7 @@ def upsert_detail(
 ) -> bool:
     if not facts or not ref.startswith("awd:") or not session.startswith("as:") or source not in _ALLOWED_SOURCES:
         return False
-    from shared.conversation_deletion import is_deleted
+    from shared.conversation_deletion import is_deleted, read_state as read_deleted_conversations
     if is_deleted(observed_at):
         return False  # the user deleted conversation records from this time
     encoded = json.dumps(facts, ensure_ascii=False, sort_keys=True)
@@ -474,7 +474,16 @@ def upsert_detail(
     )
 
     with connect() as conn:
-        row = conn.execute("SELECT facts_json FROM agent_working_detail WHERE detail_ref = ?", (ref,)).fetchone()
+        conn.execute("BEGIN IMMEDIATE")
+        deleted = read_deleted_conversations()
+        if is_deleted(observed_at, state=deleted):
+            return False
+        row = conn.execute("SELECT facts_json, observed_at FROM agent_working_detail WHERE detail_ref = ?", (ref,)).fetchone()
+        # If a previous partial purge left a tombstoned detail, never merge
+        # its facts into an otherwise permissible new observation.
+        if row and is_deleted(row[1], state=deleted):
+            conn.execute("DELETE FROM agent_working_detail WHERE detail_ref = ?", (ref,))
+            row = None
         if row:
             try:
                 old = json.loads(row[0])
