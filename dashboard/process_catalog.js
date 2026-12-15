@@ -4001,5 +4001,8 @@
   }
   window.owgProcessCatalog={saveDesigner,draftObserved,draftDiscovered,openSaved:ref=>load(ref.workflow_id,ref.revision,ref.content_sha256)};
   window.__owgProcessCatalogModel={linearModel,designPathDifferences,revisionDifferences,matchingRediscovery};
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);else install();
+  const build=install;
+  if(globalThis.window?.owgDashboardModules?.register)window.owgDashboardModules.register('process-catalog',build);
+  else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build,{once:true});
+  else build();
 })();
