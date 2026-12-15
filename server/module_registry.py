@@ -35,7 +35,7 @@ class ModuleManifest:
     local_disable_supported: bool = False
     # Public static script URL (distinct from its source-tree file path).
     dashboard_script_url: str | None = None
-    # Additional static routes owned by the primary router, not root-page scripts.
+    # Additional or standalone static routes, not root-page scripts.
     auxiliary_static_routes: tuple[str, ...] = ()
     # Other local HTTP surfaces required by this enabled feature.
     requires_enabled: tuple[str, ...] = ()
@@ -78,6 +78,16 @@ MANIFESTS = (
         ("tests/test_event_log_simulation.py", "tests/test_event_log_simulation_routes.py"),
         requires_enabled=("event-log",),
         # Shared simulation workbench controls remain enabled.
+    ),
+    ModuleManifest(
+        "event-log-object-review", "Object-centric process review",
+        ("server.event_log_object_review_routes",),
+        ("dashboard/synchronized_object_replay.html", "dashboard/synchronized_object_replay.js"),
+        ("docs/EVENT_LOG_WORKSPACE.md",),
+        ("tests/test_event_log_object_process_model.py", "tests/test_event_log_object_review_routes.py"),
+        auxiliary_static_routes=("/synchronized-object-replay", "/synchronized-object-replay.js"),
+        requires_enabled=("event-log",),
+        # Shared object review controls remain in the event-log workspace.
     ),
     ModuleManifest(
         "focus-report", "Focus report",
@@ -274,8 +284,8 @@ class ModuleRegistry:
                 mounts.add(item.dashboard_card_id)
                 scripts.add(item.dashboard_script_url)
             if item.auxiliary_static_routes:
-                if len(item.router_modules) != 1 or not item.dashboard_script_url:
-                    raise ValueError("auxiliary static routes need one explicit primary router")
+                if len(item.router_modules) != 1 or not item.dashboard_assets:
+                    raise ValueError("auxiliary static routes need one explicit router and inventoried assets")
                 for path in item.auxiliary_static_routes:
                     if not path.startswith("/") or path.startswith("/v1/") or any(c in path for c in "{}?#") or path in scripts:
                         raise ValueError("invalid or duplicate auxiliary static route")
@@ -309,11 +319,11 @@ class ModuleRegistry:
             if isinstance(path, str) and path.startswith("/v1/"):
                 for method in getattr(route, "methods", ()) or ():
                     routes.add((method, path))
-        if self._manifests[module_key].dashboard_script_url and len(self._manifests[module_key].router_modules) == 1:
-            manifest = self._manifests[module_key]
-            # Validate every explicitly inventoried static endpoint, not
-            # merely the script loaded by the primary dashboard.
-            for expected_script in (manifest.dashboard_script_url, *manifest.auxiliary_static_routes):
+        manifest = self._manifests[module_key]
+        if len(manifest.router_modules) == 1:
+            # Validate standalone assets as well as root dashboard scripts.
+            static_paths = ((manifest.dashboard_script_url,) if manifest.dashboard_script_url else ())
+            for expected_script in (*static_paths, *manifest.auxiliary_static_routes):
                 if not any(getattr(route, "path", "") == expected_script
                            and "GET" in (getattr(route, "methods", ()) or ())
                            for route in effective_routes):

@@ -60,6 +60,20 @@ Regenerate: `python -m server.module_registry --write`.
 - Tests: [tests/test_event_log_simulation.py](../tests/test_event_log_simulation.py), [tests/test_event_log_simulation_routes.py](../tests/test_event_log_simulation_routes.py)
 - MCP tools: none owned in this slice
 
+## Object-centric process review
+
+- Key: `event-log-object-review`
+- Routers: server.event_log_object_review_routes
+- Dashboard assets: [dashboard/synchronized_object_replay.html](../dashboard/synchronized_object_replay.html), [dashboard/synchronized_object_replay.js](../dashboard/synchronized_object_replay.js)
+- Dashboard script: not inventoried
+- Auxiliary static routes: /synchronized-object-replay, /synchronized-object-replay.js
+- Dashboard mount: not inventoried
+- Local startup disable: not yet supported
+- Requires enabled modules: event-log
+- Documentation: [docs/EVENT_LOG_WORKSPACE.md](../docs/EVENT_LOG_WORKSPACE.md)
+- Tests: [tests/test_event_log_object_process_model.py](../tests/test_event_log_object_process_model.py), [tests/test_event_log_object_review_routes.py](../tests/test_event_log_object_review_routes.py)
+- MCP tools: none owned in this slice
+
 ## Focus report
 
 - Key: `focus-report`

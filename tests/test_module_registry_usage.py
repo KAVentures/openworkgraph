@@ -128,8 +128,9 @@ def test_registered_router_composition_with_real_fastapi_routes():
             router = APIRouter()
             path = f"/v1/{item.key}/{index}/{{case_id}}"
             router.add_api_route(path, lambda: {"ok": True}, methods=["GET"])
-            if item.dashboard_script_url and len(item.router_modules) == 1:
-                router.add_api_route(item.dashboard_script_url, lambda: "script", methods=["GET"])
+            if len(item.router_modules) == 1:
+                if item.dashboard_script_url:
+                    router.add_api_route(item.dashboard_script_url, lambda: "script", methods=["GET"])
                 for asset in item.auxiliary_static_routes:
                     router.add_api_route(asset, lambda: "asset", methods=["GET"])
             app.include_router(registry.claim(item.key, name, router))
@@ -337,3 +338,16 @@ def test_declared_dependencies_refuse_unknown_cycles_and_disabled_prerequisites(
     assert parse_disabled_modules("automation-monitoring") == {monitoring.key}
     with pytest.raises(ValueError, match="unsupported"):
         parse_disabled_modules("automation-report-channels")
+
+
+def test_standalone_assets_do_not_require_a_dashboard_card():
+    from dataclasses import replace
+    review = next(item for item in MANIFESTS if item.key == "event-log-object-review")
+    assert review.dashboard_card_id is None and review.dashboard_script_url is None
+    registry = ModuleRegistry((review,))
+    with pytest.raises(ValueError, match="script route is missing"):
+        registry.claim(review.key, review.router_modules[0], _router(review.auxiliary_static_routes[0]))
+    registry.claim(review.key, review.router_modules[0], _router(*review.auxiliary_static_routes))
+    registry.assert_complete()
+    with pytest.raises(ValueError, match="auxiliary static"):
+        ModuleRegistry((replace(review, dashboard_assets=()),))

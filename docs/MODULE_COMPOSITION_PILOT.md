@@ -313,3 +313,16 @@ cancel running calculations or make authorization transactional with
 HTTP transport. The shared dashboard remains enabled, and this surface
 is not yet independently disableable. Tests cover exact ownership, strict
 JSON validation and authorization before and after synthetic computations.
+
+## Object-centric review boundary
+
+Ten review and evidence-export API endpoints and two standalone replay
+assets now belong to `event-log-object-review`. Retained rule-set
+management remains in the event-log workspace. All JSON results recheck
+the dashboard session before release; the existing temporary CSV cleanup
+on successful transmission or failed session checks is preserved.
+The registry now validates auxiliary-only standalone assets without
+requiring an invented dashboard card. The replay page's security headers
+are unchanged. Tests cover ownership, authorization, session revocation
+and temporary export cleanup. This module depends on retained event logs
+and is not independently disableable until shared UI isolation is ready.
