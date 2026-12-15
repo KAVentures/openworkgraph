@@ -93,4 +93,5 @@
     host.appendChild(section);
   }
   window.owgDecisionLedger={render};
+  window.owgDashboardModules?.publishContract?.('process-mining','decision-ledger-v1',window.owgDecisionLedger);
 })();
