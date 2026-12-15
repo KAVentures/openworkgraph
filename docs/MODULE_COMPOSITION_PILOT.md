@@ -439,3 +439,17 @@ the extension performs no requests or mounts at script load. The
 existing scenario UI and pure helper test exports are preserved. Legacy
 comparison/report helpers remain separate and available; there is no
 claim that the entire shared Event Log script is decomposed.
+
+
+## Dashboard companion lifecycle
+
+Six event-log companion scripts now register once through the dashboard
+lifecycle registry under an existing feature. The simulation comparison
+companion does not start when the simulation feature is disabled. Four
+body-observing companions share a single MutationObserver, retaining their
+individual render functions and initial DOM-ready order. The other two
+retain their more specific observer scopes. Standalone fixtures keep the
+previous startup fallback. An exception in one shared observer callback
+is reported without preventing the remaining callbacks from running.
+This is lifecycle coordination, not independent static route ownership,
+a new permission boundary, or a full removal of DOM coupling.
