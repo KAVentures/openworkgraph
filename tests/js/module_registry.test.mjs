@@ -5,11 +5,15 @@ import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../../dashboard/module_registry.js',import.meta.url),'utf8');
 
 function registry(config,readyState='complete'){
-  const callbacks=[];
+  const callbacks=[],observers=[],errors=[];
   const window={__owgDashboardModuleConfig:config};
-  const document={readyState,addEventListener:(name,fn)=>{if(name==='DOMContentLoaded')callbacks.push(fn);}};
-  vm.runInNewContext(source,{window,document});
-  return {...window.owgDashboardModules,callbacks};
+  const document={body:{},readyState,addEventListener:(name,fn)=>{if(name==='DOMContentLoaded')callbacks.push(fn);}};
+  class MutationObserver {
+    constructor(render){observers.push({render});this.entry=observers.at(-1);}
+    observe(target,options){this.entry.target=target;this.entry.options=options;}
+  }
+  vm.runInNewContext(source,{window,document,MutationObserver,reportError:error=>errors.push(error)});
+  return {...window.owgDashboardModules,callbacks,observers,errors};
 }
 
 test('explicit inventory refuses stale disabled cards and duplicate mounts',()=>{
@@ -50,4 +54,38 @@ test('feature availability is independent of root-card registration',()=>{
   assert.equal(featureEnabled('unknown'),false);
   assert.equal(registry(undefined).featureEnabled('event-log-simulation'),true);
   assert.equal(registry({features:{}}).featureEnabled('event-log'),false);
+});
+
+
+test('extensions respect feature policy and start only once in registration order',()=>{
+  const values=[];
+  const {register,registerExtension,callbacks}=registry({
+    modules:{'event-log':{card:'x',panel:'y'}},
+    features:{'event-log':true,'event-log-simulation':false}
+  },'loading');
+  register('event-log',()=>values.push('card'));
+  registerExtension('event-log','quality',()=>values.push('quality'));
+  registerExtension('event-log','quality',()=>values.push('duplicate'));
+  registerExtension('event-log-simulation','simulation',()=>values.push('disabled'));
+  registerExtension('unknown','unowned',()=>values.push('unknown'));
+  registerExtension('event-log','bad key',()=>values.push('invalid'));
+  assert.deepEqual(values,[]);
+  callbacks.forEach(fn=>fn());
+  assert.deepEqual(values,['card','quality']);
+});
+
+test('body-observing companions share one observer and isolate callback failures',()=>{
+  const calls=[];
+  const {registerExtension,observers,errors}=registry(undefined);
+  let fail=false;
+  registerExtension('event-log','one',()=>{calls.push('one');if(fail)throw Error('test failure');},true);
+  registerExtension('event-log','two',()=>calls.push('two'),true);
+  registerExtension('event-log','three',()=>calls.push('three'));
+  assert.equal(observers.length,1);
+  assert.deepEqual(calls,['one','two','three']);
+  fail=true;
+  observers[0].render();
+  assert.deepEqual(calls,['one','two','three','one','two']);
+  assert.equal(errors.length,1);
+  assert.equal(errors[0].message,'test failure');
 });
