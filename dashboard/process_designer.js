@@ -290,4 +290,6 @@
     }
   };
   window.__owgProcessDesignModel={validStep,diff,packet,validateRules};
+  window.owgDashboardModules?.publishContract?.('process-mining','process-designer-v1',window.owgProcessDesigner);
+  window.owgDashboardModules?.publishContract?.('process-mining','process-design-model-v1',window.__owgProcessDesignModel);
 })();
