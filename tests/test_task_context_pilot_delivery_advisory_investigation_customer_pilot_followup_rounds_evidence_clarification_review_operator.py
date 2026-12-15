@@ -2880,6 +2880,80 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
     assert changed_guard['matching_pending_job_count'] == 0
     with pytest.raises(ValueError):
         guardop.package_preview(*changed_guard_args, guarded_path, guarded_pin, latest=latest, confirmed=True)
+    # A different retained declaration changes the exact reviewed claim
+    # row. Reauthor its prior link explicitly, then verify the ordinary
+    # replacement trace package against the existing authoritative route.
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_reauthor as reauthor
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_reauthor_operator as reauthorop
+    first_value = json.loads((target / 'private-intake-01.json').read_bytes())
+    first_blank = json.loads((target / 'blank-review-01.json').read_bytes())
+    first_claim = first_blank['claims'][0]
+    changed_decision = change(first_claim, review.STATES[2], reason_pin,
+                              (review.CITATION_STATES[2],) * len(first_claim['citations']))
+    changed_declaration = review.apply_decisions(first_value, first_value[intake.PIN], first_blank,
+                                                  review.digest(first_blank), [changed_decision])
+    changed_declaration_path, changed_declaration_pin = save(tmp_path / 'replacement-human-review.json',
+                                                              changed_declaration)
+    changed_notes = humanop.reason_index(changed_declaration, changed_declaration_pin,
+                                          [(reason_pin, reason_path)])
+    changed_notes_path, changed_notes_pin = save(tmp_path / 'replacement-human-notes.json', changed_notes)
+    changed_report = review.project(first_value, first_value[intake.PIN], changed_declaration,
+                                    changed_declaration_pin, {reason_pin: raw})
+    replacement_bindings = [(1, changed_declaration_path, changed_declaration_pin, changed_notes_path,
+                             changed_notes_pin, changed_report[review.PIN]), human_bindings[1]]
+    replacement_progress = progressop.preview(*progress_args, replacement_bindings, confirmed=True)
+    replacement_history = sourcehistoryop.specification(receipt[op.PIN], [
+        (current[progress.PIN], human_bindings), (replacement_progress[progress.PIN], replacement_bindings)])
+    replacement_index, replacement_index_pin = save(tmp_path / 'replacement-history.json', replacement_history)
+    replacement_history_args = (*progress_args, replacement_index, replacement_index_pin)
+    replacement_wrapper = sourcehistoryop.preview(*replacement_history_args, confirmed=True)
+    reauthor_args = (replacement_history_args, replacement_wrapper[sourcehistoryop.PIN],
+                     trace_spec_path, trace_spec_pin, trace_target, trace_receipt[batchop.PIN], trace_maximum)
+    reauthor_status = reauthorop.preview(*reauthor_args, confirmed=True)
+    assert reauthor_status['reauthor_candidate_count'] == 1
+    assert reauthor_status['jobs'][0]['prior_associations'][0]['state'] == reauthor.PRIOR_STATES[1]
+    reauthor_choice = _reauthor_choices(reauthor_status['jobs'][0])
+    decision_value = reauthorop.choices_value(reauthor_status[reauthor.PIN], [reauthor_choice])
+    decision_path, decision_pin = save(tmp_path / 'replacement-explicit-choices.json', decision_value)
+    selected_args = (*reauthor_args, reauthor_status[reauthor.PIN], decision_path, decision_pin)
+    reauthor_spec, reauthor_preview = reauthorop.selection_preview(*selected_args, confirmed=True)
+    reauthor_path = tmp_path / 'replacement-selection.json'
+    reauthor_pin = reauthor_preview['selection_bytes_sha256']
+    assert reauthorop.selection_retain(*selected_args, target=reauthor_path, expected=reauthor_pin,
+                                       confirmed=True) == reauthor_preview
+    assert reauthor_path.read_bytes() == reauthor.canonical(reauthor_spec)
+    replacement_root = tmp_path / 'replacement-trace-package'
+    package_args = (*reauthor_args, reauthor_path, reauthor_pin)
+    package_options = {'target': replacement_root, 'maximum': reauthorop.MAX_PACKAGE_BYTES,
+                       'trace_maximum': trace_maximum, 'confirmed': True}
+    replacement_receipt = reauthorop.package_preview(*package_args, **package_options)
+    assert replacement_receipt['selected_job_count'] == 1
+    assert replacement_receipt['replacement_association_count'] == 1
+    assert not replacement_receipt['prior_trace_modified']
+    assert reauthorop.package_retain(*package_args, expected=replacement_receipt[reauthorop.PIN],
+                                     **package_options) == replacement_receipt
+    assert reauthorop.package_retain(*package_args, expected=replacement_receipt[reauthorop.PIN],
+                                     verify=True, **package_options) == replacement_receipt
+    replacement_child = replacement_root / reauthorop.TRACE_DIR
+    standard_spec = replacement_child / batchop.SELECTION
+    # The standard verifier requires an independent selection file, not
+    # one nested within the retained trace package it is verifying.
+    standard_value = json.loads(standard_spec.read_bytes())
+    standard_path, standard_pin = save(tmp_path / 'replacement-standard-selection.json', standard_value)
+    standard_args = (*progress_args, replacement_bindings)
+    standard = batchop.package_retain(standard_args, replacement_progress[progress.PIN], standard_path, standard_pin,
+                                       target=replacement_child, maximum=trace_maximum,
+                                       output_pin=replacement_receipt['replacement_trace_package_sha256'],
+                                       verify=True, confirmed=True)
+    assert standard[batchop.PIN] == replacement_receipt['replacement_trace_package_sha256']
+    assert standard['jobs'][0]['clarification_review_sha256'] == changed_report[review.PIN]
+    assert standard['jobs'][0]['trace_sha256'] != trace_receipt['jobs'][0]['trace_sha256']
+    replacement_status = reconcileop.preview(
+        (standard_args, replacement_progress[progress.PIN], standard_path, standard_pin,
+         replacement_child, standard[batchop.PIN], trace_maximum), args[1], confirmed=True)
+    assert replacement_status['pending_traced_job_count'] == 1
+    assert replacement_status['jobs'][0]['job_ordinal'] == 1
+    assert replacement_status['jobs'][0]['clarification_review_sha256'] == changed_report[review.PIN]
     available = reconcileop.candidates(reconcile_args, args[1], confirmed=True)
     choices = [(row['job_ordinal'], row['status_row_sha256']) for row in reversed(available['jobs'])]
     append_spec, append_preview = reconcileop.selection_preview(
@@ -4125,5 +4199,242 @@ def test_trace_review_guard_selection_refuses_stale_or_rewritten_original_spec(e
 def test_trace_review_guard_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-guard', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def trace_reauthor_material(exact_source_history_material, partial_and_zero_claim_review_package, handoff_review_queue_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_batch as batch
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_reauthor as reauthor
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_drilldown_operator as questionop
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+
+    prepared, _, _ = partial_and_zero_claim_review_package
+    requested = handoff_review_queue_material[0][5]
+    snapshots = []
+    for value, pin, contexts in exact_source_history_material[0]:
+        actual = {}
+        for ordinal, context in contexts.items():
+            selection = prepared[ordinal - 1][1]
+            actual[ordinal] = (*context[:2], requested, requested[questionop.PIN],
+                               selection, batch.digest(selection), *context[6:])
+        snapshots.append((value, pin, actual))
+    old, old_pin, old_contexts = snapshots[1]
+    options = batch.candidates(old, old_pin, old_contexts)
+    first, second = options['jobs']
+    pairs = reauthor._candidate_rows(first['candidate_population'])
+    assert len(pairs) >= 2
+    link = reauthor._candidate_link(pairs[0], trace.LINK_STATES[0])
+    old_spec = batch.specification(old, old_pin, old_contexts, [
+        (1, first['progress_row_sha256'], first['candidate_population_sha256'], [link]),
+        (2, second['progress_row_sha256'], second['candidate_population_sha256'], []),
+    ])
+    old_spec_pin = batch.digest(old_spec)
+    old_batch, _ = batch.project(old, old_pin, old_contexts, old_spec, old_spec_pin)
+    return (old, old_pin, old_spec, old_spec_pin, old_batch, old_batch[batch.PIN]), snapshots
+
+
+def _reauthor_choices(row, *, decision='retain_declared_state', add=False):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_reauthor as reauthor
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+
+    prior = row['prior_associations'][0]
+    state = prior['original_declared_association_state']
+    if decision == 'drop':
+        pin, state = None, None
+    else:
+        pin = prior['current_candidate_row_sha256']
+        if decision == 'replace_declared_state':
+            state = next(value for value in trace.LINK_STATES if value != state)
+    decisions = [{'prior_association_row_sha256': reauthor.digest(prior), 'decision': decision,
+                  'candidate_row_sha256': pin, 'declared_association_state': state}]
+    additions = []
+    if add:
+        candidate = next(item for item in row['current_candidates']
+                         if reauthor._pair(item) != reauthor._pair(prior))
+        additions.append({'question_sha256': candidate['question_sha256'],
+                          'claim_sha256': candidate['claim_sha256'],
+                          'candidate_row_sha256': reauthor.digest(candidate),
+                          'declared_association_state': trace.LINK_STATES[2]})
+    return (row['job_ordinal'], reauthor.digest(row), decisions, additions)
+
+
+def test_trace_reauthor_reproduces_candidates_and_requires_explicit_prior_decisions(trace_reauthor_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_reauthor as reauthor
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_batch as batch
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+
+    original, snapshots = trace_reauthor_material
+    latest, latest_pin, contexts = snapshots[2]
+    status = reauthor.project(*original, latest, latest_pin, contexts)
+    first, second = status['jobs']
+    assert first['state'] == reauthor.JOB_STATES[2]
+    assert second['state'] == reauthor.JOB_STATES[0]
+    assert status['reauthor_candidate_count'] == 1
+    assert first['original_association_count'] == 1
+    assert first['prior_associations'][0]['state'] == reauthor.PRIOR_STATES[1]
+    assert first['current_candidates_not_previously_associated_count'] >= 1
+    before = deepcopy(status)
+    for decision, add, count in (('drop', False, 0), ('retain_declared_state', False, 1),
+                                 ('replace_declared_state', True, 2), ('drop', True, 1)):
+        choice = _reauthor_choices(first, decision=decision, add=add)
+        spec, choices = reauthor.specification(status, status[reauthor.PIN], [choice])
+        assert reauthor.validate_specification(status, status[reauthor.PIN], spec, reauthor.digest(spec)) == choices
+        result, batch_spec, batch_report, products = reauthor.reauthor(
+            status, status[reauthor.PIN], latest, latest_pin, contexts, spec, reauthor.digest(spec))
+        assert result['replacement_association_count'] == count
+        assert result['selected_job_count'] == 1
+        assert result['original_traced_jobs_not_selected_count'] == 1
+        assert result['prior_decision_counts'][decision] == 1
+        assert batch_report[batch.PIN] == result['replacement_trace_batch_sha256']
+        assert batch_spec == batch.specification(latest, latest_pin, contexts, choices)
+        assert len(products) == 1 and products[0][0] == 1
+        assert products[0][2] == trace.project(*contexts[1], products[0][1], batch.digest(products[0][1]))
+        assert all(result[field] is False for field in reauthor.FALSE_FIELDS)
+    assert status == before
+
+
+def test_trace_reauthor_preserves_missing_and_unreviewed_candidate_distinction(trace_reauthor_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_reauthor as reauthor
+
+    original, snapshots = trace_reauthor_material
+    missing = reauthor.project(*original, *snapshots[5])
+    assert missing['jobs'][0]['state'] == reauthor.JOB_STATES[1]
+    assert missing['jobs'][0]['prior_associations'][0]['state'] == reauthor.PRIOR_STATES[3]
+    assert missing['reauthor_candidate_count'] == 0
+    unreviewed = reauthor.project(*original, *snapshots[4])
+    row = unreviewed['jobs'][0]
+    assert row['state'] == reauthor.JOB_STATES[2]
+    assert row['prior_associations'][0]['state'] == reauthor.PRIOR_STATES[2]
+    assert row['current_candidate_count'] == 0
+    with pytest.raises(ValueError):
+        reauthor.specification(unreviewed, unreviewed[reauthor.PIN], [_reauthor_choices(row)])
+    spec, choices = reauthor.specification(unreviewed, unreviewed[reauthor.PIN],
+                                           [_reauthor_choices(row, decision='drop')])
+    assert choices[0][-1] == []
+    result, _, _, _ = reauthor.reauthor(unreviewed, unreviewed[reauthor.PIN], *snapshots[4],
+                                       spec, reauthor.digest(spec))
+    assert result['replacement_association_count'] == 0
+    unchanged = reauthor.project(*original, *snapshots[1])
+    assert unchanged['jobs'][0]['prior_associations'][0]['state'] == reauthor.PRIOR_STATES[0]
+    assert unchanged['reauthor_candidate_count'] == 0
+
+
+@pytest.mark.parametrize('bad', [
+    'missing_prior', 'wrong_prior_pin', 'wrong_candidate_pin', 'drop_with_candidate',
+    'retain_changed_state', 'replace_same_state', 'unknown_decision', 'duplicate_addition',
+    'prior_as_addition', 'wrong_addition_pin', 'missing_additions', 'wrong_row_pin',
+    'wrong_job', 'unchanged_job', 'duplicate_prior',
+])
+def test_trace_reauthor_refuses_stale_implicit_and_invalid_resolutions(trace_reauthor_material, bad):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_reauthor as reauthor
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+
+    original, snapshots = trace_reauthor_material
+    status = reauthor.project(*original, *snapshots[2])
+    first, second = status['jobs']
+    choice = list(_reauthor_choices(first, add=True))
+    prior, additions = choice[2:]
+    if bad == 'missing_prior':
+        prior.clear()
+    elif bad == 'wrong_prior_pin':
+        prior[0]['prior_association_row_sha256'] = '0' * 64
+    elif bad == 'wrong_candidate_pin':
+        prior[0]['candidate_row_sha256'] = '0' * 64
+    elif bad == 'drop_with_candidate':
+        prior[0]['decision'] = 'drop'
+    elif bad == 'retain_changed_state':
+        prior[0]['declared_association_state'] = trace.LINK_STATES[1]
+    elif bad == 'replace_same_state':
+        prior[0]['decision'] = 'replace_declared_state'
+    elif bad == 'unknown_decision':
+        prior[0]['decision'] = 'automatic'
+    elif bad == 'duplicate_addition':
+        additions.append(deepcopy(additions[0]))
+    elif bad == 'prior_as_addition':
+        original_link = first['prior_associations'][0]
+        additions[0].update(question_sha256=original_link['question_sha256'],
+                            claim_sha256=original_link['claim_sha256'],
+                            candidate_row_sha256=original_link['current_candidate_row_sha256'])
+    elif bad == 'wrong_addition_pin':
+        additions[0]['candidate_row_sha256'] = '0' * 64
+    elif bad == 'missing_additions':
+        choice[3] = None
+    elif bad == 'wrong_row_pin':
+        choice[1] = '0' * 64
+    elif bad == 'wrong_job':
+        choice[0] = 3
+    elif bad == 'unchanged_job':
+        choice = [2, reauthor.digest(second), [], []]
+    elif bad == 'duplicate_prior':
+        prior.append(deepcopy(prior[0]))
+    with pytest.raises(ValueError):
+        reauthor.specification(status, status[reauthor.PIN], [choice])
+
+
+@pytest.mark.parametrize('bad', ['old_spec_pin', 'old_batch_pin', 'old_batch_job_count',
+                                   'old_review_identity', 'old_association_count', 'old_spec_progress',
+                                   'last_progress_pin', 'missing_last_context', 'foreign_last_context'])
+def test_trace_reauthor_refuses_inexact_original_or_latest_context(trace_reauthor_material, bad):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_reauthor as reauthor
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_batch as batch
+
+    original, snapshots = trace_reauthor_material
+    original = list(deepcopy(original))
+    latest = list(deepcopy(snapshots[2]))
+    if bad == 'old_spec_pin':
+        original[3] = '0' * 64
+    elif bad == 'old_batch_pin':
+        original[5] = '0' * 64
+    elif bad == 'old_batch_job_count':
+        original[4]['selected_trace_job_count'] = 1
+    elif bad == 'old_review_identity':
+        original[4]['jobs'][0]['clarification_review_sha256'] = '0' * 64
+    elif bad == 'old_association_count':
+        original[4]['jobs'][0]['explicit_association_count'] = 0
+    elif bad == 'old_spec_progress':
+        original[2]['review_progress_sha256'] = '0' * 64
+        original[3] = reauthor.digest(original[2])
+        original[4]['specification_bytes_sha256'] = original[3]
+    elif bad == 'last_progress_pin':
+        latest[1] = '0' * 64
+    elif bad == 'missing_last_context':
+        del latest[2][1]
+    elif bad == 'foreign_last_context':
+        latest[2][1] = latest[2][2]
+    if bad in ('old_batch_job_count', 'old_review_identity', 'old_association_count', 'old_spec_progress'):
+        reseal(original[4], batch.PIN)
+        original[5] = original[4][batch.PIN]
+    with pytest.raises(ValueError):
+        reauthor.project(*original, *latest)
+
+
+def test_trace_reauthor_decision_file_and_stale_selection(trace_reauthor_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_reauthor as reauthor
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_reauthor_operator as reauthorop
+
+    original, snapshots = trace_reauthor_material
+    status = reauthor.project(*original, *snapshots[2])
+    choice = _reauthor_choices(status['jobs'][0], add=True)
+    value = reauthorop.choices_value(status[reauthor.PIN], [choice])
+    pin = reauthor.digest(value)
+    assert reauthorop._choices(value, pin, status[reauthor.PIN]) == [choice]
+    for wrong in ('0' * 64, None):
+        with pytest.raises(ValueError):
+            reauthorop._choices(value, wrong, status[reauthor.PIN])
+    spec, _ = reauthor.specification(status, status[reauthor.PIN], [choice])
+    altered = deepcopy(spec)
+    altered['selected_jobs'][0]['replacement_association_count'] += 1
+    with pytest.raises(ValueError):
+        reauthor.validate_specification(status, status[reauthor.PIN], altered, reauthor.digest(altered))
+    later = reauthor.project(*original, *snapshots[3])
+    with pytest.raises(ValueError):
+        reauthor.validate_specification(later, later[reauthor.PIN], spec, reauthor.digest(spec))
+
+
+def test_trace_reauthor_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-reauthor', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
