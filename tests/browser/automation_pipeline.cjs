@@ -55,6 +55,7 @@ const path=require('node:path');
    await page.locator('#owgBudgetFrontierResult').getByRole('heading',{name:'Budget checkpoint sensitivity'}).waitFor();
    const [frontierDownload]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Download scenario report'}).click()]);
    const frontierReport=JSON.parse(await fs.readFile(await frontierDownload.path(),'utf8'));
+   assert.equal(frontierReport.cost_end,'low');
    assert.equal(frontierReport.frontier_review.maximum_priority_at_current_budget,50);
    assert.equal(Number(frontierReport.frontier_review.priority_targets[2].least_cost_portfolio.additional_budget_required),10);
    assert.equal(frontierReport.frontier_review.preference_review.minimax_regret_portfolio.selected_idea_ids[0],frontierIds[0]);
@@ -266,6 +267,7 @@ const path=require('node:path');
    await page.locator('#owgPipelineStatus').filter({hasText:'Moved to Approved.'}).waitFor();
    const history=await page.locator('#owgPipelineDetail ol').textContent();
    assert.match(history,/Idea.*Assessing.*On hold.*Assessing.*Approved.*Owner agreed/s);
+   assert.match(history,/Approved without a shadow evaluation\./);
    assert.match(await page.locator('#owgPipelineCard').textContent(),/nothing is run, built or sent/);
 
    const [csv]=await Promise.all([page.waitForEvent('download'),page.locator('#owgPipelineCsv').click()]);
@@ -355,6 +357,12 @@ const path=require('node:path');
    await page.getByRole('button',{name:'Add saved revision to automation pipeline',exact:true}).click();
    await page.locator('#owgPipelineDetail h3').filter({hasText:'Saved renewal review'}).waitFor();
    await page.locator('#owgPipelineProcessStatus').filter({hasText:'Current saved revision'}).waitFor();
+   // A process-linked idea offers a shadow evaluation upload; nothing is attached yet.
+   const shadow=page.locator('#owgPipelineShadow');
+   assert.match(await shadow.textContent(),/No shadow evaluation yet/);
+   assert.equal(await shadow.locator('#owgPipelineShadowFile').getAttribute('accept'),'application/json,.json');
+   await shadow.locator('#owgPipelineShadowAttach').click();
+   await page.locator('#owgPipelineStatus').filter({hasText:'Choose a shadow evaluation report first.'}).waitFor();
    assert.match(await page.locator('#owgPipelineDetail').textContent(),/Review the selected renewal/);
    assert.doesNotMatch(await page.locator('#owgPipelineDetail').textContent(),/UNSAVED/);
    const linked=(await page.evaluate(async()=> (await fetch('/v1/automation-pipeline')).json())).ideas[0];
@@ -370,6 +378,12 @@ const path=require('node:path');
    page.on('request',request=>{if(request.method()!=='GET'&&
      /(agent-project|source-check-export|project-reports)/.test(request.url()))guidedWrites++;});
    await page.locator('#owgPipelineJourney').click();
+   const journeyStages=page.locator('#owgPipelineJourneyStages');
+   await journeyStages.waitFor();
+   assert.equal(await journeyStages.locator('li').count(),8,'eight ordered journey stages');
+   assert.equal(await journeyStages.locator('li[aria-current="step"]').count()<=1,true,'at most one next step');
+   assert.match(await page.locator('#owgPipelineJourneyBaseline').textContent(),/Automation \(reported, not verified\).*not a measured saving/s);
+   assert.match(await page.locator('#owgPipelineJourneyTimeline').textContent(),/approval not yet · first project not yet .*not implementation effort/);
    const guide=page.locator('#owgPipelineJourneyGuide');
    const pilotReadiness=page.locator('#owgPipelinePilotReadiness');
    await pilotReadiness.waitFor();
@@ -423,6 +437,10 @@ const path=require('node:path');
    const linkedBeforeExport=await page.evaluate(async id=>(await fetch('/v1/automation-pipeline/'+id)).json(),linked.idea_id);
    await page.locator('#owgPipelineJourney').click();
    await guide.locator('#owgPipelineJourneyExport').waitFor();
+   // Approved without shadow evidence: the guide points at the upload, and following it writes nothing.
+   await guide.locator('#owgPipelineJourneyShadow').click();
+   assert.equal(await page.evaluate(()=>document.activeElement?.id),'owgPipelineShadowFile');
+   assert.equal(guidedWrites,0);
    assert(await guide.locator('#owgPipelineJourneyExport').isEnabled());
    await guide.locator('#owgPipelineJourneyExport').click();
    assert.equal(await page.evaluate(()=>document.activeElement?.id),'owgPipelineProjectDownload');
@@ -1063,6 +1081,8 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    await resumed.locator('#owgPipelineProcessStatus').filter({hasText:'Current saved revision'}).waitFor();
    await resumed.locator('#owgPipelineJourney').click();
    await resumed.locator('#owgPipelineJourneyGuide').waitFor();
+   assert.match(await resumed.locator('#owgPipelineJourneyStages').textContent(),/✓ Runs reported for a matching specification — 1 reported run\(s\)/);
+   assert.equal(await resumed.locator('#owgPipelineJourneyImportRuns').count(),0,'no run-import prompt once a run is reported');
    await resumed.locator('#owgPipelineJourneyProject').selectOption(manifest.project_id);
    await resumed.locator('#owgPipelineJourneyArtifact').getByText(/Matching reported specification/).waitFor();
    const [resumedDownload]=await Promise.all([resumed.waitForEvent('download'),
@@ -1782,10 +1802,106 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    assert(await page.locator('#owgPipelinePortfolioCombinedDownload').isDisabled());
    assert.equal(pagedReviewWrites,0,'combined export and invalidation must not write');
 
+   // AI proposal -> idea: the server re-runs the citation review on the uploaded files.
+   const fixture=spawnSync(python,['-c',[
+     'import json,sys; sys.path.insert(0,"tests")',
+     'from test_external_ai_proposal import evidence, proposal',
+     'b=evidence()',
+     'b["executions"]=[{"execution_id":r,"family_key":"family:demo","started_at":"2026-01-0%dT09:00:00Z"%(i+1),"ended_at":"2026-01-0%dT09:10:00Z"%(i+1),"steps":["mail","crm"]} for i,r in enumerate(["run-a","run-b"])]',
+     'print(json.dumps({"evidence":b,"proposal":proposal(b)}))'].join('\n')],{encoding:'utf8'});
+   assert.equal(fixture.status,0,fixture.stderr);
+   const {evidence:proposalEvidence,proposal:aiProposal}=JSON.parse(fixture.stdout);
+   const jsonFile=(name,value)=>({name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
+   await page.locator('#owgPipelineProposalSection summary').click();
+   await page.locator('#owgPipelineProposalTitle').fill('Proposal idea');
+   await page.locator('#owgPipelineProposalEvidence').setInputFiles(jsonFile('WORKFLOW_EVIDENCE.json',proposalEvidence));
+   await page.locator('#owgPipelineProposalFile').setInputFiles(jsonFile('proposal.json',{...aiProposal,evidence_sha256:'0'.repeat(64)}));
+   await page.locator('#owgPipelineProposalAdd').click();
+   await page.locator('#owgPipelineProposalStatus').filter({hasText:'proposal review refused'}).waitFor();
+   await page.locator('#owgPipelineProposalFile').setInputFiles(jsonFile('proposal.json',aiProposal));
+   await page.locator('#owgPipelineProposalAdd').click();
+   await page.locator('#owgPipelineProposalStatus').filter({hasText:'Idea added.'}).waitFor();
+   const proposalReview=page.locator('#owgPipelineProposalReview');
+   await proposalReview.waitFor();
+   assert.match(await proposalReview.textContent(),/Citation check passed: 1 cited events/);
+   assert.match(await proposalReview.textContent(),/Claims, policy and approvals are not verified/);
+   // Drift check reads later local evidence only; it changes neither the review nor the idea.
+   const beforeDrift=await page.evaluate(async()=>(await (await fetch('/v1/automation-pipeline')).json()).ideas.map(i=>i.revision));
+   await proposalReview.locator('#owgPipelineDriftCheck').click();
+   await proposalReview.locator('#owgPipelineDriftResult').filter({hasText:'related run(s) observed since the reviewed evidence'}).waitFor();
+   assert.match(await proposalReview.locator('#owgPipelineDriftResult').textContent(),/No drift does not prove the process is unchanged/);
+   await page.route('**/evidence-drift',route=>route.fulfill({json:{related_runs:3,runs_with_new_step_sequence:1,new_step_sequence_count:1,
+     new_step_sequence_execution_ids:['execution:'+'d'.repeat(16)],source_limit_reached:false}}));
+   await proposalReview.locator('#owgPipelineDriftCheck').click();
+   await proposalReview.locator('#owgPipelineDriftIds').filter({hasText:'execution:'+'d'.repeat(16)}).waitFor();
+   assert.match(await proposalReview.locator('#owgPipelineDriftResult').textContent(),/Consider re-reviewing the proposal/);
+   await page.unroute('**/evidence-drift');
+   await page.locator('#owgPipelineDriftAll').click();
+   await page.locator('#owgPipelineDriftAllResult').filter({hasText:'Proposal idea: '}).waitFor();
+   assert.match(await page.locator('#owgPipelineDriftAllResult').textContent(),/no drift does not prove the process is unchanged/);
+   await page.locator('#owgPipelineDriftAllResult').getByRole('button',{name:'Open idea Proposal idea'}).click();
+   await page.locator('#owgPipelineDetail h3').filter({hasText:'Proposal idea'}).waitFor();
+   assert.deepEqual(await page.evaluate(async()=>(await (await fetch('/v1/automation-pipeline')).json()).ideas.map(i=>i.revision)),beforeDrift);
+   // A revised proposal becomes a new idea linked to this one; this idea's decision is left alone.
+   await proposalReview.locator('#owgPipelineProposalRevise').click();
+   assert.equal(await page.evaluate(()=>document.activeElement?.id),'owgPipelineProposalTitle');
+   assert.match(await page.locator('#owgPipelineProposalRevises').textContent(),/Revises “Proposal idea”/);
+   await page.locator('#owgPipelineProposalTitle').fill('Proposal idea v2');
+   await page.locator('#owgPipelineProposalEvidence').setInputFiles(jsonFile('WORKFLOW_EVIDENCE.json',proposalEvidence));
+   await page.locator('#owgPipelineProposalFile').setInputFiles(jsonFile('proposal.json',aiProposal));
+   await page.locator('#owgPipelineProposalAdd').click();
+   await page.locator('#owgPipelineProposalStatus').filter({hasText:'Idea added.'}).waitFor();
+   await page.locator('#owgPipelineDetail h3').filter({hasText:'Proposal idea v2'}).waitFor();
+   assert.match(await page.locator('#owgPipelineProposalReview').textContent(),/Revises an earlier idea/);
+   assert(await page.locator('#owgPipelineProposalRevises').isHidden());
+   const revised=(await page.evaluate(async()=>(await fetch('/v1/automation-pipeline')).json())).ideas;
+   const earlierIdea=revised.find(i=>i.title==='Proposal idea'),laterIdea=revised.find(i=>i.title==='Proposal idea v2');
+   assert.equal(earlierIdea.superseded_by,laterIdea.idea_id);assert.equal(laterIdea.supersedes.idea_id,earlierIdea.idea_id);
+
+   // Planning: a cost range and an hourly cost of the human work feed the ranking.
+   await page.locator('#owgPipelinePlanning').waitFor();
+   await page.locator('#owgPlanBudget').fill('1000');
+   await page.locator('#owgPlanBudgetHigh').fill('3000');
+   await page.locator('#owgPlanCurrency').fill('eur');
+   await page.locator('#owgPlanHourly').fill('50');
+   await page.locator('#owgPlanRiskAdd').click();
+   await page.locator('#owgPlanRisk_0_description').fill('Wrong refund amount');
+   await page.locator('#owgPlanRisk_0_impact').selectOption('high');
+   await page.locator('#owgPlanSave').click();
+   await page.locator('#owgPlanStatus').filter({hasText:'Planning saved.'}).waitFor();
+
+   // A proposal idea links once to a saved process; it can then take a shadow evaluation.
+   await page.locator('#owgPipelineProcessLinkLoad').click();
+   await page.locator('#owgPipelineProcessLinkPick').waitFor();
+   await page.locator('#owgPipelineProcessLinkSave').click();
+   await page.locator('#owgPipelineShadow').waitFor();
+   assert.equal(await page.locator('#owgPipelineProcessLink').count(),0);
+
+   // Implementation ranking: provenance columns, unknowns and CSV export (#1663).
+   await page.locator('#owgPipelineRanking').click();
+   await page.locator('#owgPipelineRankingTable').waitFor();
+   const plannedRow=page.locator('#owgPipelineRankingTable tbody tr').filter({hasText:'Cost 1,000–3,000 EUR'});
+   await plannedRow.waitFor();
+   assert.match(await plannedRow.textContent(),/50 EUR per hour/);
+   assert.match(await plannedRow.textContent(),/1 risk\(s\): Wrong refund amount \(high impact\).*1 high-impact risk without a mitigation/s);
+   const rankingHeaders=await page.locator('#owgPipelineRankingTable thead th').allTextContents();
+   for(const h of ['Weighted hours (calculated)','Cost, value and payback (calculated)','Your assumptions','Observed evidence','Shadow evaluation','AI-authored','Unknowns'])
+     assert(rankingHeaders.includes(h),'ranking column '+h);
+   assert((await page.locator('#owgPipelineRankingTable tbody tr').count())>0);
+   const [rankingCsv]=await Promise.all([page.waitForEvent('download'),page.locator('#owgPipelineRankingCsv').click()]);
+   assert.equal(rankingCsv.suggestedFilename(),'implementation-ranking.csv');
+   assert.match(await fs.readFile(await rankingCsv.path(),'utf8'),/^rank,idea_id,title,state,team,owner,calculated_priority_hours_ease_weighted,/);
+   await page.locator('#owgPipelineRankingOrder').selectOption('payback');
+   const [byPayback]=await Promise.all([page.waitForResponse(r=>r.url().includes('/ranking?order=payback')&&r.ok()),page.locator('#owgPipelineRanking').click()]);
+   assert.equal((await byPayback.json()).order,'payback');
+   await page.locator('#owgPipelineRankingResult').getByText(/upper payback months, ascending/).waitFor();
+   const rankingAxe=await page.evaluate(async source=>{if(!window.axe)eval(source);return window.axe.run('#owgPipelineRankingResult');},axeSource);
+   assert.deepEqual(rankingAxe.violations.map(v=>v.id),[]);
+
    await page.setViewportSize({width:390,height:844});
    assert.equal(await page.evaluate(()=>document.body.scrollWidth>window.innerWidth),false,'no horizontal overflow at phone width');
    assert.deepEqual(errors,[]);
-   console.log('Automation pipeline acceptance passed: idea → assessment gate → stale-edit refusal → approval → reassessment clears approval → fresh review → implemented, assessment snapshots, CSV export, filters, catalog pin → exact revision reopen → tracked project ZIP/hash/manifest and repeat export → explicit source-check download with unknown source state, digest-only history and held-response guard → exact reported-spec association with unknown outcomes → combined read-only journey with digests and missing evidence, source/report drift and deletion → changed/deleted source refusal, deletion, WCAG and mobile.');
+   console.log('Automation pipeline acceptance passed: idea → assessment gate → stale-edit refusal → approval → reassessment clears approval → fresh review → implemented, assessment snapshots, CSV export, filters, catalog pin → exact revision reopen → tracked project ZIP/hash/manifest and repeat export → explicit source-check download with unknown source state, digest-only history and held-response guard → exact reported-spec association with unknown outcomes → combined read-only journey with digests and missing evidence, source/report drift and deletion → changed/deleted source refusal, deletion, AI proposal upload with citation re-check, implementation ranking with CSV, WCAG and mobile.');
  }finally{
    if(browser)await browser.close();server.kill('SIGTERM');
    await Promise.race([new Promise(resolve=>server.once('exit',resolve)),new Promise(resolve=>setTimeout(resolve,5000))]);

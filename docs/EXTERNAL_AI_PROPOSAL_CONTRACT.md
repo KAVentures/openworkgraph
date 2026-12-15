@@ -26,6 +26,9 @@ authorized external AI the request and original evidence export. Ask it to
 return a JSON object following proposal_shape with each section populated
 by one to twenty entries. Each entry has kind, text and citations. Each
 citation is an exact execution_id and event_ref pair from that excerpt.
+`runs_without_record_reference` lists the excerpted runs whose events carry no
+exact record reference; the instructions ask the AI to record their case or
+record as unknown rather than infer it.
 
 The goal, actors, trigger, inputs, outputs, variants, exceptions, policy,
 unknowns, current tools, redesign and human approval sections are required.

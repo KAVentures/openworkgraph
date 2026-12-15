@@ -45,6 +45,11 @@ def test_connected_read_is_minimized_read_only_and_does_not_infer_outcomes(prepa
                 'artifact_execution_verified', 'reported_run_case_identity_verified',
                 'business_outcomes_verified', 'execution_authorized', 'snapshot_is_atomic_across_stores'):
         assert result[key] is False
+    stages = {s['key']: s['done'] for s in result['stages']}
+    assert stages == {'evidence': True, 'assessment': bool(pipeline.get(idea['idea_id'])['assessment']),
+                      'shadow': False, 'approval': idea['state'] in {'approved', 'implemented'},
+                      'project': True, 'deployment': True, 'runs': True, 'outcome': True}
+    assert result['next_stage'] == next(k for k, done in stages.items() if not done)
     serialized = json.dumps(result)
     for private in ('PRIVATE_UNRELATED_REPORT', unrelated['deployment']['deployment_id'], 'CLIENT_ASSERTION',
                     'provider_reported_state', 'operation_verified', 'resource_ref'):
@@ -145,3 +150,124 @@ with TestClient(app) as c:
     r = subprocess.run([sys.executable, '-c', code], cwd=Path(__file__).resolve().parents[1],
                        env=env, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_stages_for_a_bare_manual_idea_start_at_evidence():
+    stages = journey.journey_stages({'state': 'idea', 'assessment': None, 'source': {'kind': 'manual'}}, [])
+    assert [s['key'] for s in stages] == ['evidence', 'assessment', 'shadow', 'approval', 'project',
+                                          'deployment', 'runs', 'outcome']
+    assert not any(s['done'] for s in stages)
+    assert stages[2]['detail'] == 'Needs an idea linked to a saved process'
+
+
+def test_baseline_comparison_sets_reported_runs_beside_the_human_baseline(prepared):
+    _, _, idea, artifact, spec = prepared
+    empty = journey.journey(idea['idea_id'])['baseline_comparison']
+    assert empty['automation']['reported_run_count'] == 0
+    assert 'no reported runs for a matching specification' in empty['unknowns']
+    dep = deployment(spec)
+    more = report(monitoring.spec_digest(spec))
+    more['runs'] = [dict(more['runs'][0], run_id=f'run_{n}', status=status,
+                         finished_at=f'2024-03-01T10:{minutes:02d}:00Z')
+                    for n, (status, minutes) in enumerate([('succeeded', 3), ('handed_to_human', 9), ('failed', 2)])]
+    monitoring.import_report(more, dep)
+    legacy = report()  # an unhashed run is never counted for this specification
+    legacy['runs'][0].update(run_id='unhashed', finished_at='2024-03-01T12:00:00Z')
+    monitoring.import_report(legacy, dep)
+    current = pipeline.get(idea['idea_id'])
+    links.link(idea['idea_id'], body(current, artifact, dep))
+    result = journey.journey(idea['idea_id'])['baseline_comparison']
+    automation = result['automation']
+    assert automation['reported_run_count'] == 4
+    assert automation['status_counts']['handed_to_human'] == 1
+    assert automation['succeeded_share'] == 0.5 and automation['handed_to_human_share'] == 0.25
+    assert automation['median_reported_minutes_per_run'] == 2.5  # 1, 2, 3 and 9 minutes
+    assert automation['first_reported_run_started_at'].startswith('2024-03-01')
+    timeline = journey.journey(idea['idea_id'])['timeline']
+    assert timeline['first_project_exported_at'] and timeline['first_reported_run_started_at'].startswith('2024-03-01')
+    assert timeline['hours_to_first_reported_run'] is None  # reported before the idea existed: never a negative time
+    entered = (current['assessment'] or {}).get('minutes_per_case')
+    assert result['human']['entered_minutes_per_case'] == entered
+    if entered is None:
+        assert result['reported_minus_human_minutes'] is None and result['human_reference'] is None
+    else:
+        assert result['human_reference'] == 'entered'
+        assert result['reported_minus_human_minutes'] == round(2.5 - entered, 1)
+    assert 'runs handed to a human still take human time that is not reported here' in result['unknowns']
+    for key in ('same_cases_compared', 'durations_measured_by_owg', 'savings_claimed'):
+        assert result[key] is False
+
+
+def test_baseline_comparison_prefers_the_observed_human_median():
+    idea = {'proposal_review': {'observed_human_baseline': {'median_minutes_per_run': 12.0, 'human_run_count': 5}},
+            'assessment': {'minutes_per_case': 30}}
+    result = journey.baseline_comparison(idea, [])
+    assert result['human_reference'] == 'observed'
+    assert result['human'] == {'observed_median_minutes_per_run': 12.0, 'observed_human_run_count': 5,
+                               'entered_minutes_per_case': 30}
+
+
+def test_runs_stage_is_next_when_a_linked_report_has_no_matching_runs():
+    idea = {'state': 'approved', 'assessment': {'x': 1}, 'process_reference': {'workflow_id': 'w'},
+            'shadow_evaluation': {'matching_case_count': 1, 'case_count': 1}}
+    linked = {'status': 'matching_reported_specification', 'runs_reporting_specification_count': 0}
+    project = {'reported_specifications': [linked], 'source_check_exports': {'count': 0}}
+    stages = {s['key']: s for s in journey.journey_stages(idea, [project])}
+    assert stages['deployment']['done'] and not stages['runs']['done']
+    linked['runs_reporting_specification_count'] = 3
+    stages = {s['key']: s for s in journey.journey_stages(idea, [project])}
+    assert stages['runs']['done'] and stages['runs']['detail'].startswith('3 reported run(s)')
+    linked['status'] = 'specification_mismatch'  # runs for another specification never count
+    assert not {s['key']: s for s in journey.journey_stages(idea, [project])}['runs']['done']
+
+
+def test_baseline_comparison_counts_runs_on_a_spec_other_than_the_approved_one(monkeypatch):
+    summary = lambda ids, spec: {'run_count': 2 if spec == 'b' * 64 else 5, 'status_counts': {'succeeded': 1},
+                                 'finished_with_duration_count': 0, 'median_duration_seconds': None}
+    monkeypatch.setattr(journey.monitoring, 'reported_run_summary', summary)
+    linked = [{'deployment_id': 'd1', 'status': 'matching_reported_specification'}]
+    projects = [{'spec_sha256': 'a' * 64, 'reported_specifications': linked},
+                {'spec_sha256': 'b' * 64, 'reported_specifications': linked}]
+    approved = {'state': 'implemented',
+                'history': [{'state': 'approved', 'shadow_evaluation_at_approval': {'spec_sha256': 'a' * 64}}]}
+    result = journey.baseline_comparison(approved, projects)
+    assert result['approved_spec_sha256'] == 'a' * 64 and result['runs_on_unapproved_spec'] == 2
+    assert '2 reported run(s) declared a specification other than the one approved' in result['unknowns']
+    # Approved without shadow evidence: no pinned spec, so nothing is called unapproved.
+    unpinned = journey.baseline_comparison({'state': 'approved', 'history': [{'state': 'approved'}]}, projects)
+    assert unpinned['approved_spec_sha256'] is None and unpinned['runs_on_unapproved_spec'] == 0
+    # A withdrawn approval (moved back to assessing) pins nothing.
+    withdrawn = journey.baseline_comparison(dict(approved, state='assessing'), projects)
+    assert withdrawn['approved_spec_sha256'] is None
+
+
+def test_runs_stage_detail_notes_runs_on_an_unapproved_spec(prepared, monkeypatch):
+    _, _, idea, _, _ = prepared
+    real = journey.baseline_comparison
+    monkeypatch.setattr(journey, 'baseline_comparison',
+                        lambda i, p: dict(real(i, p), runs_on_unapproved_spec=2))
+    stage = next(s for s in journey.journey(idea['idea_id'])['stages'] if s['key'] == 'runs')
+    assert stage['detail'].endswith('; 2 declared a specification other than the one approved')
+
+
+
+def test_evidence_stage_notes_a_newer_revision(prepared, monkeypatch):
+    _, _, idea, _, _ = prepared
+    real = journey.pipeline._public
+    monkeypatch.setattr(journey.pipeline, '_public', lambda row: dict(real(row), superseded_by='idea_' + '1' * 16))
+    stage = next(s for s in journey.journey(idea['idea_id'])['stages'] if s['key'] == 'evidence')
+    assert stage['detail'].endswith('; a newer AI proposal revises this idea')
+
+
+def test_timeline_reports_elapsed_hours_and_never_effort():
+    idea = {'created_at': '2026-11-01T08:00:00Z',
+            'history': [{'state': 'idea', 'at': '2026-11-01T08:00:00Z'},
+                        {'state': 'approved', 'at': '2026-11-02T08:00:00Z'},
+                        {'state': 'approved', 'at': '2026-11-09T08:00:00Z'}]}
+    result = journey.timeline(idea, '2026-11-03T20:00:00Z', '2026-11-04T08:00:00')  # a naive run time reads as UTC
+    assert (result['hours_to_first_approval'], result['hours_to_first_project'],
+            result['hours_to_first_reported_run']) == (24.0, 60.0, 72.0)
+    assert result['first_approved_at'] == '2026-11-02T08:00:00Z'
+    assert result['elapsed_time_is_implementation_effort'] is False
+    empty = journey.timeline({'created_at': '2026-11-01T08:00:00Z', 'history': []}, None, None)
+    assert empty['hours_to_first_project'] is None and empty['first_approved_at'] is None
