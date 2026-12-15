@@ -10,6 +10,7 @@ from typing import Any
 _LOCK = threading.RLock()
 _ENABLED = True
 _LOADED = False
+_REVISION = 0
 # New installs default AI access ON at the separate Redacted context level.
 # Explicit user choices are still remembered across restarts, and the optional
 # reset-on-restart privacy setting still forces access OFF for that launch.
@@ -70,11 +71,20 @@ def ai_access_enabled() -> bool:
         return bool(_ENABLED)
 
 
-def set_ai_access(enabled: bool) -> bool:
-    """Turn AI access on or off. Remembered across restarts unless reset_on_restart is set."""
-    global _ENABLED
+def ai_access_snapshot() -> tuple[bool, int]:
+    """Capture the global switch and its in-process transition revision."""
     with _LOCK:
         _load_unlocked()
+        return bool(_ENABLED), _REVISION
+
+
+def set_ai_access(enabled: bool) -> bool:
+    """Turn AI access on or off. Remembered across restarts unless reset_on_restart is set."""
+    global _ENABLED, _REVISION
+    with _LOCK:
+        _load_unlocked()
+        if _ENABLED != bool(enabled):
+            _REVISION += 1
         _ENABLED = bool(enabled)
         _save_unlocked()
         return _ENABLED
@@ -119,8 +129,9 @@ def recent_mcp_activity(limit: int = 50) -> list[dict[str, Any]]:
 
 
 def reset_for_tests() -> None:
-    global _ENABLED, _LOADED, _RESET_ON_RESTART
+    global _ENABLED, _LOADED, _RESET_ON_RESTART, _REVISION
     with _LOCK:
+        _REVISION += 1
         _ENABLED = False
         _RESET_ON_RESTART = False
         _LOADED = True

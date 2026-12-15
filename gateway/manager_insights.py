@@ -24,6 +24,11 @@ _APP_NAMES = {
     "google sheets": "Sheets", "google docs": "Docs",
     "google drive": "Drive", "salesforce": "Salesforce",
     "notion": "Notion", "figma": "Figma", "cursor": "Cursor",
+    "hubspot": "HubSpot", "zendesk": "Zendesk", "servicenow": "ServiceNow", "asana": "Asana",
+    "sharepoint": "SharePoint", "onedrive": "OneDrive", "confluence": "Confluence",
+    "trello": "Trello", "freshdesk": "Freshdesk", "pipedrive": "Pipedrive",
+    "gitlab": "GitLab", "azure devops": "Azure DevOps", "azure_devops": "Azure DevOps",
+    "clickup": "ClickUp", "monday": "monday.com", "monday.com": "monday.com",
     "vscode": "VS Code", "visual studio code": "VS Code",
     "chatgpt": "ChatGPT", "claude": "Claude",
     "browser": "Browser", "chrome": "Browser", "google chrome": "Browser",
@@ -64,6 +69,20 @@ _TRUSTED_SITES = (
     ("outlook.office365.com", "Outlook"),
     ("outlook.live.com", "Outlook"),
     ("fortnox.se", "Fortnox"),
+    ("hubspot.com", "HubSpot"),
+    ("service-now.com", "ServiceNow"),
+    ("asana.com", "Asana"),
+    ("teams.microsoft.com", "Microsoft Teams"),
+    ("teams.cloud.microsoft", "Microsoft Teams"),
+    ("sharepoint.com", "SharePoint"),
+    ("onedrive.live.com", "OneDrive"),
+    ("trello.com", "Trello"),
+    ("freshdesk.com", "Freshdesk"),
+    ("pipedrive.com", "Pipedrive"),
+    ("gitlab.com", "GitLab"),
+    ("dev.azure.com", "Azure DevOps"),
+    ("app.clickup.com", "ClickUp"),
+    ("monday.com", "monday.com"),
     ("github.com", "GitHub"),
     ("atlassian.net", "Jira"),
     ("jira.com", "Jira"),
@@ -107,6 +126,9 @@ def _surface(
         or page.get("hostname") or ""
     ).strip().lower().rstrip(".")
     if re.fullmatch(r"[a-z0-9.-]{1,253}", hostname):
+        pathname = str(page.get("pathname") or row.get("page_path") or "")
+        if hostname.endswith(".atlassian.net") and (pathname == "/wiki" or pathname.startswith("/wiki/")):
+            return "Confluence"  # same host as Jira; the /wiki route is Confluence
         for domain, name in _TRUSTED_SITES:
             if hostname == domain or hostname.endswith("." + domain):
                 return name

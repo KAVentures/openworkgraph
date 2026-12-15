@@ -24,6 +24,7 @@ from urllib.request import url2pathname
 
 from shared.core.browser_utils import is_browser_app
 from shared.core.resource_references import resource_reference_from_url
+from shared.work_text_context import cut_at_word
 from server.local_reference_lookup import remember_file_reference
 
 _CACHE_LOCK = threading.RLock()
@@ -56,7 +57,7 @@ def _mac_ax_document(expected_app: str, expected_title: str) -> str:
             if status != 0 or window is None:
                 return None, ""
             status, value = AX.AXUIElementCopyAttributeValue(window, "AXTitle", None)
-            title = str(value).strip()[:240] if status == 0 and value is not None else ""
+            title = cut_at_word(str(value).strip(), 240) if status == 0 and value is not None else ""
             return window, title
 
         window, title = focused_title()
@@ -211,7 +212,7 @@ def _windows_outlook_selection() -> dict[str, Any] | None:
         if selection.Count < 1:
             return None
         item = selection.Item(1)
-        subject = str(item.Subject or "").strip()[:300]
+        subject = cut_at_word(str(item.Subject or "").strip(), 300)
         sent = str(item.SentOn or "").strip()[:120]
         if not subject:
             return None
