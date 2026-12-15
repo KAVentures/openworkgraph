@@ -4000,6 +4000,7 @@
     panel.appendChild(host);
   }
   window.owgProcessCatalog={saveDesigner,draftObserved,draftDiscovered,openSaved:ref=>load(ref.workflow_id,ref.revision,ref.content_sha256)};
+  window.owgDashboardModules?.publishContract?.('process-catalog','process-catalog-v1',window.owgProcessCatalog);
   window.__owgProcessCatalogModel={linearModel,designPathDifferences,revisionDifferences,matchingRediscovery};
   const build=install;
   if(globalThis.window?.owgDashboardModules?.register)window.owgDashboardModules.register('process-catalog',build);
