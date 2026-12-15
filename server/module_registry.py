@@ -99,13 +99,25 @@ MANIFESTS = (
         # Shared object review controls remain in the event-log workspace.
     ),
     ModuleManifest(
-        "event-log-cost-review", "Event log cost model and analysis",
+        "event-log-cost-review", "Event log cost model management",
         ("server.event_log_cost_review_routes",),
+        ("dashboard/event_log_cost_review.js",),
+        ("docs/EVENT_LOG_WORKSPACE.md",),
+        ("tests/test_event_log_cost_models.py", "tests/test_event_log_cost_review_routes.py",
+         "tests/js/event_log_cost_review_module.test.mjs"),
+        requires_enabled=("event-log",),
+        dashboard_script_url="/event-log-cost-review.js",
+        dashboard_extension_of="event-log",
+        # Retained pricing-model management remains available.
+    ),
+    ModuleManifest(
+        "event-log-cost-analysis", "Optional event log cost analysis",
+        ("server.event_log_cost_analysis_routes",),
         (),
         ("docs/EVENT_LOG_WORKSPACE.md",),
-        ("tests/test_event_log_cost_models.py", "tests/test_event_log_cost_review_routes.py"),
-        requires_enabled=("event-log",),
-        # Retained pricing-model management remains available.
+        ("tests/test_event_log_cost_review_routes.py",),
+        requires_enabled=("event-log-cost-review",),
+        local_disable_supported=True,
     ),
     ModuleManifest(
         "focus-report", "Focus report",
