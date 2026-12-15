@@ -668,3 +668,15 @@ join consumer declarations to manifest-owned source assets, reject direct
 unscoped resolutions from those assets and require exact coverage. The
 older resolveContract method remains for fixture/diagnostic compatibility;
 this is an architectural boundary, not a browser security sandbox.
+
+
+## Connector route deduplication
+
+The mandatory enterprise connector registrar contained a trailing block of
+19 duplicate decorators and handler definitions. Each repeated body was
+identical to its earlier definition; the first registration already won
+HTTP route selection. The duplicate suffix is removed, preserving the
+67 distinct method/path pairs and their order. The JSON reader now comes
+from its neutral shared HTTP helper instead of importing the event-log
+feature's private alias. Source and runtime regression tests prevent a
+return of the duplicate registrations.
