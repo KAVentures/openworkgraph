@@ -10010,3 +10010,13 @@ def test_shared_by_hides_the_sharer_and_keeps_the_item():
     for title in ("Shared with you by Marketing Team", "Kosten geteilt von Projekt Alpha"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_life_events_hide_the_person():
+    for title in ("Ylvi Brennecke's housewarming", "Quirin Habermehl wedding reception", "Ylvi Brennecke's baby shower",
+                  "Taufe Ylvi Brennecke", "Retirement of Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Retirement of Legacy Systems", "Summer Wedding", "Taufe - Checkliste", "Planning Graduation"):
+        for out in _both(title):
+            assert out == title, out
