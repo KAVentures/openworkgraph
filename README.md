@@ -71,6 +71,16 @@ Install it, open **OpenWorkGraph** from Applications, and approve Accessibility/
 
 Install it and open **OpenWorkGraph** from the Start menu. Start at sign-in is enabled by default and can be disabled during Setup.
 
+### Linux
+
+From a release that ships it (the script is pinned to that release's source archive):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/KAVentures/openworkgraph/v<version>/platform/distribution/installers/install_linux.sh | bash
+```
+
+It installs into `~/.local/share/openworkgraph`, downloads a private Python runtime with uv, adds an application-menu entry and starts OpenWorkGraph. Re-running it upgrades in place and keeps your data and settings. See **[Linux installation](docs/LINUX_INSTALL.md)** for upgrade, uninstall and capture support.
+
 Both desktop installers include a private Python runtime. Normal users do not need system Python, Terminal, PowerShell, or a ZIP.
 
 Advanced release-matched bootstrap remains available for troubleshooting:
