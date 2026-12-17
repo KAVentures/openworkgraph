@@ -10138,3 +10138,12 @@ def test_property_viewings_hide_the_person():
     for title in ("House viewing - Oak Street", "Apartment viewing checklist", "Property viewing Saturday Morning"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_vet_and_pet_insurance_hide_the_owner():
+    for title in ("Vet appointment - Quirin Habermehl", "Pet insurance - Ylvi Brennecke", "Veterinärbesök Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Vet appointment - Bella vaccination", "Pet insurance - Quote Comparison", "Veterinär Akuten Stockholm"):
+        for out in _both(title):
+            assert out == title, out
