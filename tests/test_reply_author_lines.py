@@ -9979,3 +9979,13 @@ def test_coffee_chats_and_at_sign_visits_hide_the_person():
     for title in ("Coffee chat - Q4 planning",):
         for out in _both(title):
             assert out == title, out
+
+
+def test_contact_cards_and_payslip_months_hide_the_person():
+    for title in ("Quirin Habermehl.vcf", "Ylvi Brennecke.vcf - Downloads", "Payslip_Ylvi_Brennecke_Nov.pdf",
+                  "Payslip_Ylvi_Brennecke_November.pdf"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Contacts Export.vcf", "My Contacts.vcf", "Payslip_Template_Nov.pdf"):
+        for out in _both(title):
+            assert out == title, out

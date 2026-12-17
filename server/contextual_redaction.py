@@ -1016,12 +1016,16 @@ _PATH_PERSON_SEGMENT_RE = re.compile(
     r"(?<=[/\\])(?P<name>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})"
     r"(?=[/\\]|\s[-–]\s[^/\\\n]{1,40}(?:[/\\]|$))"
 )
+# A contact card is named after the person it describes: "Quirin Habermehl.vcf", "Ylvi_Brennecke.vcf".
+_VCARD_NAME_RE = re.compile(
+    r"(?<![\w.])(?P<name>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})(?=\.(?i:vcf)(?![\w]))"
+)
 _CHANNEL_SLUG_RE = re.compile(r"(?<![\w#&])#(?P<slug>[a-z][a-z0-9_-]{2,80})(?![\w-])")
 # File names carry a given name and surname anywhere in the stem:
 # "Scan_Erik_Johansson_ID.pdf", "headshot_anna_lindqvist.png", "AnnaLindqvist_Resume.docx".
 _FILE_STEM_RE = re.compile(
     r"(?<![\w/\\.-])(?P<stem>[A-Za-zÀ-ÖØ-öø-ÿ0-9][A-Za-zÀ-ÖØ-öø-ÿ0-9_.-]{3,160})"
-    r"(?P<ext>\.(?i:pdf|docx?|xlsx?|pptx?|png|jpe?g|heic|gif|tiff?|txt|csv|odt|ods|rtf|pages|key|numbers|zip|mov|mp4|m4a|wav))(?![\w])"
+    r"(?P<ext>\.(?i:pdf|docx?|xlsx?|pptx?|png|jpe?g|heic|gif|tiff?|txt|csv|odt|ods|rtf|pages|key|numbers|zip|mov|mp4|m4a|wav|vcf))(?![\w])"
 )
 # A handle that is a given name and surname run together: "@annalindqvist".
 _CONCAT_HANDLE_RE = re.compile(r"(?<![\w@.])@(?P<h>[a-zà-öø-ÿ]{7,30})(?![\w.@-])")
@@ -1336,7 +1340,7 @@ _HR_FILE_PARTICLE = r"(?:von|van|de|del|della|da|di|du|zu|af|ter|dos|das)"
 _HR_DOC_FILE_RE = re.compile(
     r"(?i:(?<![A-Za-z])(?:" + _HR_DOCS_GROUPED + r"))[_-](?:(?:19|20)\d{2}(?:[_-]\d{2})?[_-]|[vV]\d{1,2}[_-]|(?i:" + _HR_MONTHS + r")[_-])?"
     r"(?P<name>" + _HR_FILE_WORD + r"(?P<j>[_-])(?:" + _HR_FILE_PARTICLE + r"(?:(?P=j)(?:der|den|la|le|los|las))?(?P=j))?"
-    r"(?:" + _HR_FILE_WORD + r"|" + _HR_FILE_UPPER + r")(?:(?P=j)" + _HR_FILE_WORD + r")?)"
+    r"(?:" + _HR_FILE_WORD + r"|" + _HR_FILE_UPPER + r")(?:(?P=j)(?!(?i:" + _HR_MONTHS + r"|jan|feb|mar|apr|jun|jul|aug|sept?|oct|okt|nov|dec|dez)(?:[_.\- ]|$))" + _HR_FILE_WORD + r")?)"
     r"(?=[_.\- ]|$)"
     r"|(?<![\w-])(?P<name2>(?:" + _HR_FILE_WORD + r"|" + _HR_FILE_UPPER + r")(?P<k>[_-])" + _HR_FILE_WORD + r"(?:(?P=k)" + _HR_FILE_WORD + r")?)"
     r"(?=(?P=k)(?i:" + _HR_DOCS_GROUPED + r")(?:[_.\-]|$))"
@@ -2456,6 +2460,8 @@ class Detector:
         if "_" in out or "-" in out:
             out = _HR_DOC_FILE_RE.sub(hr_file_name, out)
         out = _HR_DOC_NAME_RE.sub(hr_name, out)
+        if ".vcf" in out.casefold():
+            out = _VCARD_NAME_RE.sub(hr_name, out)
         def hr_application(m: re.Match[str]) -> str:
             # "Application Load Balancer", "Application Express - Oracle Apex": the English word also names
             # software, so after it the name needs a known given name; "Bewerbung" and "ansökan" do not.
