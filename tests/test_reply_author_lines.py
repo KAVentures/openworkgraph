@@ -10081,3 +10081,12 @@ def test_service_topics_after_a_person_label_stay_readable():
             assert out == title, out
     for out in _both("Tutor - Ylvi Brennecke"):
         assert "Brennecke" not in out, out
+
+
+def test_bracketed_absence_hides_the_person():
+    for title in ("Quirin Habermehl (OOO until Monday)", "Ylvi Brennecke (ledig v. 32)"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Team Calendar (OOO)", "Project Phoenix (OOO)", "Release Notes (on leave policy)"):
+        for out in _both(title):
+            assert out == title, out
