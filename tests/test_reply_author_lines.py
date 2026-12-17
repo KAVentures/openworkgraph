@@ -10157,3 +10157,13 @@ def test_expenses_hide_the_employee():
     for title in ("Expenses Travel Berlin", "Expenses Office Supplies", "Expenses Google Ads", "Expenses Q3 Summary"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_court_bookings_and_tee_times_hide_the_partner():
+    for title in ("Tennis court booking - Quirin Habermehl", "Golf tee time with Ylvi Brennecke",
+                  "Padel court booking Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Tennis court booking - Court 3", "Tee time with Team", "Tennis court booking Saturday Morning"):
+        for out in _both(title):
+            assert out == title, out
