@@ -9960,3 +9960,13 @@ def test_mentors_barbers_and_teacher_meetings_hide_the_name():
                   "Barber - Price List"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_invoices_and_visa_sponsorship_hide_the_person():
+    for title in ("Invoice from Ylvi Brennecke", "Visa sponsorship for Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Visa sponsorship for Software Engineers", "Tutor - Software Engineers",
+                  "Invoice from Amazon Web Services", "Senior Engineers Sync"):
+        for out in _both(title):
+            assert out == title, out
