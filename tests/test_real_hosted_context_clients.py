@@ -120,6 +120,16 @@ def test_proxy_preserves_catalog_and_pages_actual_canonical_rows(gateway):
                 async with ClientSession(r, w) as direct:
                     init = await direct.initialize()
                     catalog = await direct.list_tools()
+                    trace = await direct.call_tool("get_workflow_trace", {
+                        "since": "2026-10-09T10:00:00Z", "until": "2026-10-09T10:11:00Z",
+                        "limit": 20,
+                    })
+                    assert not trace.is_error
+                    rows = json.loads(trace.content[0].text)["rows"]
+                    projection = [[row["observed_at"][11:19], row["window_title"], row["event_id"]]
+                                  for row in rows]
+                    frozen = ROOT / "evals/hosted_context/results/local/trace.json"
+                    assert projection == json.loads(frozen.read_text())
         params = StdioServerParameters(command=sys.executable, cwd=str(ROOT), args=[
             "-m", "evals.hosted_context.proxy", "--connection", str(state / "connection.json"),
             "--person", "populated", "--calls", str(temp / "calls.jsonl"),
