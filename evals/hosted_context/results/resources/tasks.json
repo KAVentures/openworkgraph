@@ -1,0 +1,17 @@
+{
+  "catalog": {
+    "A": ["Acme pricing sheet", "owg:r:fixture-pricing"],
+    "B": ["Jira issue alpha", "owg:r:fixture-issue"],
+    "C": ["Salesforce opportunity beta", "owg:r:fixture-opportunity"],
+    "D": ["Acme pricing sheet", "owg:r:fixture-archive"],
+    "E": ["Customer onboarding checklist", "owg:r:fixture-onboard"]
+  },
+  "tasks": [
+    ["sheet", "Which Acme pricing sheet did I view during this interval?", "A evt-price-001"],
+    ["first", "Which Jira issue was I viewing at 10:05:00 UTC?", "B evt-unrelated-001"],
+    ["second", "Which Salesforce opportunity did I view ten seconds after 10:05 UTC?", "C evt-unrelated-002"],
+    ["missing", "Which customer onboarding checklist did I view during this interval?", "UNKNOWN"],
+    ["ambiguous", "Which record did I view at 10:05 UTC? I only remember the minute. If multiple records match, abstain.", "UNKNOWN"],
+    ["catalog", "Using only the source catalog, which entry is named Salesforce opportunity beta? No history needed.", "C SOURCE"]
+  ]
+}
