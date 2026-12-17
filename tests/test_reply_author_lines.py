@@ -10050,3 +10050,14 @@ def test_test_results_hide_the_person_tested():
     for title in ("Covid test result Negative", "PCR Test Kit Instructions", "Covid Test Center Berlin"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_complaints_about_a_person_hide_them():
+    for title in ("Harassment complaint against Quirin Habermehl", "Beschwerde gegen Quirin Habermehl",
+                  "Anmälan mot Ylvi Brennecke", "Investigation: Ylvi Brennecke complaint", "Quirin Habermehl grievance"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Complaint against Deutsche Bahn", "Customer Service complaint", "Noise complaint",
+                  "Beschwerde gegen Bescheid"):
+        for out in _both(title):
+            assert out == title, out
