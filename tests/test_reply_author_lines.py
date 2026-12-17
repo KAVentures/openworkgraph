@@ -10147,3 +10147,13 @@ def test_vet_and_pet_insurance_hide_the_owner():
     for title in ("Vet appointment - Bella vaccination", "Pet insurance - Quote Comparison", "Veterinär Akuten Stockholm"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_expenses_hide_the_employee():
+    for title in ("Expenses - Ylvi Brennecke", "Expenses Ylvi Brennecke Q3", "Expense claim Quirin Habermehl",
+                  "Spesenabrechnung Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Expenses Travel Berlin", "Expenses Office Supplies", "Expenses Google Ads", "Expenses Q3 Summary"):
+        for out in _both(title):
+            assert out == title, out
