@@ -10090,3 +10090,12 @@ def test_bracketed_absence_hides_the_person():
     for title in ("Team Calendar (OOO)", "Project Phoenix (OOO)", "Release Notes (on leave policy)"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_reminders_and_german_todos_hide_the_person():
+    for title in ("Remind Ylvi Brennecke about invoice", "Quirin Habermehl zurückrufen", "Erinnerung: Ylvi Brennecke anrufen"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Remind Sales Team", "Remind Me Later", "Kunden anrufen", "Paket abholen", "Neue Kunden kontaktieren"):
+        for out in _both(title):
+            assert out == title, out

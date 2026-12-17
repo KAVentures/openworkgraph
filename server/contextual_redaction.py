@@ -248,7 +248,7 @@ STRONG_CUES = (
     # Turkish, Hungarian and Finnish put no preposition before the person: "Toplantı - Quirin Habermehl", "Palaveri Quirin Habermehl".
     r"toplantı(?:\s*-)?|görüşme(?:\s*-)?|megbeszélés|találkozó|tapaaminen|palaveri|"
     r"(?:last\s+)?edited\s+by|created\s+by|modified\s+by|owned\s+by|approved\s+by|signed\s+by|uploaded\s+by|"
-    r"reviewed\s+by|shared\s+(?:with\s+(?:you|me)\s+)?by|delade?\s+av|geteilt\s+von|posted\s+by|submitted\s+by|requested\s+by|authored\s+by|"
+    r"remind\s+|reviewed\s+by|shared\s+(?:with\s+(?:you|me)\s+)?by|delade?\s+av|geteilt\s+von|posted\s+by|submitted\s+by|requested\s+by|authored\s+by|"
     r"talk\s+to|speak\s+(?:to|with)|prata\s+med|snacka\s+med|sprich\s+mit|prepared\s+by|written\s+by|drafted\s+by|compiled\s+by|author\s*:|authors\s*:|författare\s*:|"
     r"verfasser(?:in)?\s*:|autor(?:in)?\s*:|auteur\s*:|erstellt\s+von|verfasst\s+von|skriven\s+av|"
     r"upprättad\s+av|framtagen\s+av|rédigé\s+par|"
@@ -1334,7 +1334,7 @@ _HR_DOC_NAME_RE = re.compile(
     r"|\s+(?i:cv|resume|résumé|lebenslauf|ansökan|bewerbung|application|candidature|candidatura)(?:\s+\d{4})?\s*$"
     # A life event after the name ends the title: "Quirin Habermehl birthday", "Ylvi Brennecke 40th birthday", "Quirin Habermehl farewell lunch".
     r"|\s+(?i:(?:\d{1,3}(?:st|nd|rd|th|\.)?\s+)?(?:birthday|födelsedag)(?:\s+(?:party|dinner|lunch|gift|card|kalas|fika))?|"
-    r"farewell(?:\s+(?:party|lunch|drinks|card|gift|fika))?|retirement(?:\s+party)?|avtackning|leaving\s+(?:party|drinks|do)|housewarming(?:\s+party)?|wedding(?:\s+(?:party|reception|shower))?|(?:baby|bridal)\s+shower|christening|baptism|graduation(?:\s+party)?|complaint|grievance)\s*$"
+    r"farewell(?:\s+(?:party|lunch|drinks|card|gift|fika))?|retirement(?:\s+party)?|avtackning|leaving\s+(?:party|drinks|do)|housewarming(?:\s+party)?|wedding(?:\s+(?:party|reception|shower))?|(?:baby|bridal)\s+shower|christening|baptism|graduation(?:\s+party)?|complaint|grievance|(?:zurück)?rufen|anrufen|abholen|treffen|fragen|anschreiben|kontaktieren|erinnern|einladen)\s*$"
     # A saved file named with spaces: "Quirin Habermehl CV.pdf", "Ylvi Brennecke Resume 2026.docx".
     r"|\s+(?i:cv|resume|résumé|lebenslauf|cover\s+letter|payslip|contract|passport)(?:\s+\d{4})?\.(?i:pdf|docx?|odt|pages|jpe?g|png))"
 )
