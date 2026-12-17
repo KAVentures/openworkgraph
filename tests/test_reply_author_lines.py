@@ -10119,3 +10119,13 @@ def test_portuguese_polish_and_nordic_events_hide_the_person():
     for title in ("Aniversário da Empresa", "Almoço com Clientes", "Urodziny Firmy", "Bursdag Mamma"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_thank_you_cards_hide_the_recipient():
+    for title in ("Thank you note - Ylvi Brennecke", "Tackkort till Ylvi Brennecke", "Dankeskarte Quirin Habermehl",
+                  "Dankesbrief an Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Thank you note template", "Dankeskarte - Vorlage", "Dankeskarte Hochzeit Text", "Tackkort Bröllop"):
+        for out in _both(title):
+            assert out == title, out
