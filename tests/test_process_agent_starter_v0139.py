@@ -154,6 +154,9 @@ packet={
  "to_be":{"proposed_path":["Receive","Close"],"proposed_not_deployed":True}
 }
 with TestClient(app) as client:
+    script = client.get("/agent-starter.js")
+    assert script.status_code == 200 and script.headers["content-type"].startswith("application/javascript")
+    assert "async function prepare(packet)" in script.text
     payload=json.dumps(packet).encode()
     assert client.post("/v1/process-design/starter",content=payload,
         headers={"Content-Type":"application/json"}).status_code==401
@@ -187,15 +190,17 @@ def test_local_client_requires_explicit_review_and_click():
     script = (ROOT / "dashboard/agent_starter.js").read_text(encoding="utf-8")
     html = (ROOT / "dashboard/index.html").read_text(encoding="utf-8")
     ci = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-    routes = (ROOT / "server/workflow_evidence_routes.py").read_text(encoding="utf-8")
     assert '<script src="/agent-starter.js"></script>' in html
-    assert '@app.get("/agent-starter.js")' in routes
     assert 'node --check dashboard/agent_starter.js' in ci
     assert 'async function prepare(packet)' in script
     assert "window.owgAgentStarter={prepare}" in script
     designer = (ROOT / "dashboard/process_designer.js").read_text(encoding="utf-8")
     assert "Download agent starter ZIP" in designer
-    assert "window.owgAgentStarter.prepare(output)" in designer
+    assert "'agent-starter-v1'" in designer
+    assert "const starter=agentStarter();" in designer
+    assert "if(!starter?.prepare)throw" in designer
+    assert "await starter.prepare(output)" in designer
+    assert "window.owgAgentStarter.prepare(output)" not in designer
     assert "packet(state.report,state.variant,state.target,state.goal,state.reviewed,state.rules)" in designer
     assert "'/v1/process-design/starter'" in script
     assert "method:'POST'" in script
