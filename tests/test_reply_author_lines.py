@@ -10099,3 +10099,13 @@ def test_reminders_and_german_todos_hide_the_person():
     for title in ("Remind Sales Team", "Remind Me Later", "Kunden anrufen", "Paket abholen", "Neue Kunden kontaktieren"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_romance_and_dutch_birthdays_and_weddings_hide_the_person():
+    for title in ("Compleanno di Ylvi Brennecke", "Verjaardag Quirin Habermehl", "Mariage de Ylvi Brennecke",
+                  "Boda de Quirin Habermehl", "Matrimonio di Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Anniversaire de mariage", "Compleanno di Roma", "Boda de Ensueño", "Verjaardag Opa"):
+        for out in _both(title):
+            assert out == title, out
