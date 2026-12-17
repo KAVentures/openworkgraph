@@ -10176,3 +10176,13 @@ def test_next_of_kin_hides_the_person():
     for title in ("Next of kin form", "Next of Kin Policy Update", "Nödkontakt - Blankett"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_rent_and_deposits_hide_the_tenant():
+    for title in ("Rent from Quirin Habermehl", "Miete von Ylvi Brennecke", "Hyra från Quirin Habermehl",
+                  "Deposit - Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Deposit - Room 4", "Miete von Wohnung 3", "Deposit Insurance Scheme", "Rent from Airbnb Guests"):
+        for out in _both(title):
+            assert out == title, out
