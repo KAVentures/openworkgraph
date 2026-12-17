@@ -827,7 +827,8 @@ app.include_router(_agent_router)
 # Register authenticated workflow-evidence/record-graph routes for the
 # production secure API as well as unit-test imports. This must run before
 # the AI-context middleware import that transforms all MCP-visible JSON.
-from . import workflow_evidence_routes as _workflow_evidence_routes  # noqa: E402,F401
+from .workflow_evidence_routes import router as _workflow_evidence_router  # noqa: E402
+app.include_router(_workflow_evidence_router)
 from .local_source_routes import router as _local_source_router  # noqa: E402
 app.include_router(_local_source_router)
 # Explicit local human-reviewed Open Work declarations; no MCP/AI bearer rights.
