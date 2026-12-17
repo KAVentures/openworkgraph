@@ -9970,3 +9970,12 @@ def test_invoices_and_visa_sponsorship_hide_the_person():
                   "Invoice from Amazon Web Services", "Senior Engineers Sync"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_coffee_chats_and_at_sign_visits_hide_the_person():
+    for title in ("Coffee chat - Quirin Habermehl", "Dinner @ Ylvi Brennecke's", "Party @ Quirin Habermehl's - Saturday"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Coffee chat - Q4 planning",):
+        for out in _both(title):
+            assert out == title, out
