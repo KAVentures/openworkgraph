@@ -48,6 +48,57 @@ def probe(*, model: str, port: int = 11434, timeout: int = 30,
             "execution_authorized": False}
 
 
+def discover(*, port: int, timeout: int) -> list[str]:
+    """Read only model IDs. A catalog never establishes inference readiness."""
+    adapter._bounded_integer(port, 1, 65535, "port")
+    adapter._bounded_integer(timeout, 1, 300, "timeout")
+    reply, _, _ = adapter._local_request(None, port=port, timeout=timeout)
+    items = reply.get("data") if isinstance(reply, dict) else None
+    adapter._check(isinstance(items, list) and len(items) <= 1024, "invalid catalog")
+    models = set()
+    for item in items:
+        model = item.get("id") if isinstance(item, dict) else None
+        if isinstance(model, str) and adapter.MODEL.fullmatch(model):
+            models.add(model)
+    if items and not models:
+        raise ValueError("no compatible model identifiers")
+    return sorted(models)
+
+
+def setup(argv=None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="owg_connect.py local-model",
+        description="List compatible loopback model IDs or explicitly test one with synthetic data.")
+    parser.add_argument("--runtime", required=True, choices=["ollama", "llama.cpp"])
+    parser.add_argument("--port", type=int, help="Override the local server port")
+    parser.add_argument("--timeout", type=int, default=30)
+    parser.add_argument("--model", help="Exact ID from the local catalog")
+    parser.add_argument("--confirm-synthetic-probe", action="store_true")
+    args = parser.parse_args(argv)
+    if (args.model is not None) != args.confirm_synthetic_probe:
+        parser.error("--model and --confirm-synthetic-probe must be supplied together")
+    port = args.port if args.port is not None else (11434 if args.runtime == "ollama" else 8080)
+    result = {"runtime": args.runtime, "port": port, "captured_evidence_sent": False,
+              "access_changed": False, "execution_authorized": False}
+    stage = "catalog"
+    try:
+        models = discover(port=port, timeout=args.timeout)
+        result.update(models=models, status="catalog_available" if models else "no_models")
+        if args.model is not None:
+            if args.model not in models:
+                result["status"] = "model_unavailable"
+            else:
+                stage = "probe"
+                result.update(probe(model=args.model, port=port, timeout=args.timeout,
+                                    confirm_synthetic_probe=args.confirm_synthetic_probe))
+    except (OSError, http.client.HTTPException):
+        result["status"] = stage + "_unreachable"
+    except (ValueError, RecursionError):
+        result["status"] = stage + "_incompatible"
+    print(json.dumps(result, sort_keys=True, allow_nan=False))
+    return 0 if result["status"] in {"catalog_available", "synthetic_completion_passed"} else 2
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True)
