@@ -75,11 +75,19 @@ def _usage(reply):
 
 def _post_completion(raw, *, port, timeout):
     """Bounded loopback transport shared by the synthetic readiness probe."""
+    return _local_request(raw, port=port, timeout=timeout)
+
+
+def _local_request(raw, *, port, timeout):
+    """Fixed loopback routes only. A body selects completion, otherwise discovery."""
     conn = http.client.HTTPConnection('127.0.0.1', port, timeout=timeout)
     start = time.monotonic()
     try:
-        conn.request('POST', '/v1/chat/completions', body=raw,
-                     headers={'Content-Type': 'application/json', 'Accept': 'application/json'})
+        if raw is None:
+            conn.request('GET', '/v1/models', headers={'Accept': 'application/json'})
+        else:
+            conn.request('POST', '/v1/chat/completions', body=raw,
+                         headers={'Content-Type': 'application/json', 'Accept': 'application/json'})
         response = conn.getresponse()
         _check(response.status == 200, 'local endpoint refused or redirected request')
         _check((response.getheader('Content-Type') or '').split(';', 1)[0].strip().lower() == 'application/json', 'unexpected response type')

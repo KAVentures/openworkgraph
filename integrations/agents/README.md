@@ -17,7 +17,28 @@ called, no live API is required, and no existing capture or AI access setting
 is changed. The temporary process does not use real evidence or credentials.
 
 For Ollama or llama.cpp with an already configured OpenAI-compatible IPv4
-loopback endpoint, independently check synthetic completion compatibility:
+loopback endpoint, list model IDs from the local server. Choose the command
+for your runtime. Defaults are port 11434 for Ollama and 8080 for llama.cpp.
+
+    python integrations/agents/owg_connect.py local-model --runtime ollama
+    python integrations/agents/owg_connect.py local-model --runtime llama.cpp
+
+Use an exact returned ID to run a fixed synthetic completion. Add `--port`
+to both commands if needed. Installed payloads can use the root copy of
+`owg_connect.py`.
+
+    python integrations/agents/owg_connect.py local-model --runtime ollama --model YOUR_LOCAL_MODEL_ID --confirm-synthetic-probe
+
+Discovery reads only `/v1/models` on 127.0.0.1. A successful listing does
+not verify inference. For `catalog_unreachable`, check the local server
+and port. For `no_models` or `model_unavailable`, check installed models
+and aliases. For `probe_incompatible`, check the completion format, model
+identity and reasoning settings. The command never downloads models, saves
+a selection, sends captured work, grants AI access or changes observation.
+Loopback does not guarantee that the server itself operates offline.
+
+For endpoints without a model catalog, independently check synthetic
+completion compatibility:
 
     python -m shared.local_model_readiness --model YOUR_LOCAL_MODEL_ID --port YOUR_LOCAL_PORT --confirm-synthetic-probe
 
