@@ -35,8 +35,7 @@ Delete the file (and any copies) through the operating system when no longer
 needed; normal OWG history deletion does not cover it. A future dashboard
 journal needs explicit retention/deletion integration, privacy approval and
 distinct declared-evidence provenance before it can enter contextual views.
-Voice entry would require separate explicit recording consent, local
-transcription, review and disposal of the audio; it is not implemented here.
+The optional desktop voice helper below writes the same portable file format.
 
 ## Managed dashboard journal
 
@@ -56,8 +55,7 @@ Portable CLI files remain outside these controls.
 The store is in the private local auth directory, not the event database;
 there are no exports, MCP reads, auto-upload or automatic capture. A startup
 module disable hides the API and dashboard card but does not stop retention
-and deletion. The local filesystem is not encrypted by OWG. A dedicated native
-voice recorder remains future work; an optional browser pilot is described below.
+and deletion. The local filesystem is not encrypted by OWG. The optional native helper writes a separate portable file. The browser pilot below uses the managed journal.
 
 ## Experimental local voice entry
 
@@ -83,3 +81,43 @@ It is not a continuous recorder, meeting transcription system or general
 voice assistant. Unsupported browsers/languages retain manual entry.
 Synthetic state-machine tests do not establish actual microphone quality,
 browser support or real-world transcription accuracy.
+
+## Native hold-to-talk entry for a portable declaration
+
+The optional source-runtime helper uses Tk, PortAudio, sounddevice 0.5.3
+and Vosk 0.3.45. Install the optional libraries and a trusted English Vosk
+model locally before use. The helper loads only the supplied model directory.
+It never requests downloads, cloud recognition, background listening or AI
+access. Supply a new absolute file path in a private, unsynchronized directory.
+
+    python -m shared.offline_voice --model-dir /path/to/vosk-model-small-en-us-0.15 \
+      --day 2026-09-10 --zone Europe/Stockholm --offset=+02:00 --out /private/day.json
+
+Check the microphone consent box for one take, then hold **Hold to speak**.
+Say a category followed by four digits for each 24-hour time, separated by
+“until”. For example, “meeting zero nine zero zero until one zero zero zero”.
+The categories are meeting, phone call, paper work, field work, in person
+service, training, travel for work and other. Use one date and one UTC
+offset for both times. Enter intervals across a clock change manually.
+
+Release to stop the microphone before local recognition. The app drops
+the recording on Escape, focus loss, hiding, stream error or the 15-second
+limit. It uses 16 kHz mono signed 16-bit audio in memory. It clears its
+sample buffer after each take. Neither audio nor transcript is written by
+OWG. This is not a guarantee of OS-level memory erasure. The recognizer can
+mishear words as valid categories or digits, so check the displayed interval.
+Only a separate confirmation writes the portable self-report. Cancel or
+close to discard it. Portable files must be deleted manually and do not
+enter the managed journal or its retention system.
+
+### Synthetic verification
+
+The Linux smoke test ran with an isolated Tk window, simulated input stream
+and real local Vosk English model (archive SHA-256
+`30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498`).
+It verifies consent, cancellation, recognition and the structured save.
+It does not verify physical microphone support or real-world accuracy.
+
+    espeak-ng -v en-us -s 135 --stdout "meeting zero nine zero zero until one zero zero zero" |
+      ffmpeg -loglevel error -i pipe:0 -ar 16000 -ac 1 -f s16le /tmp/owg-synthetic.pcm
+    xvfb-run -a python -m scripts.smoke_offline_voice /path/to/vosk-model-small-en-us-0.15 /tmp/owg-synthetic.pcm
