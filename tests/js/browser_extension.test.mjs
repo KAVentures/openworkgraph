@@ -117,6 +117,8 @@ test('record references retry policy immediately after pairing becomes available
       return {origin, hostname, pathname};
     },
     sendBrowserEvent: async event => { sent.push(event); },
+    // background.js defines this helper before the enrichment scripts load.
+    owgCutAtWord: (value, max) => String(value || '').slice(0, max),
     OWGBrowserAuth: {pairingSecret: async () => paired ? 'synthetic-test-secret' : ''},
   });
   for (const script of ['resource_reference_parser.js', 'resource_reference_enrichment.js']) {
