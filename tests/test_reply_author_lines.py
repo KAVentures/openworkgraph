@@ -10061,3 +10061,13 @@ def test_complaints_about_a_person_hide_them():
                   "Beschwerde gegen Bescheid"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_neighbours_hide_and_abstract_nouns_are_not_names():
+    for title in ("Neighbour - Quirin Habermehl", "Granne: Quirin Habermehl", "Tutor - Ylvi Blankenship"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out and "Blankenship" not in out, out
+    for title in ("Lawyer - Contract Termination", "Mentor - Career Development", "Neighbour - Noise Reduction",
+                  "Tutor - Exam Preparation", "Neighbour - Noise Issue"):
+        for out in _both(title):
+            assert out == title, out
