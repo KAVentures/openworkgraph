@@ -105,6 +105,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 # Capitalized words that are never a person on their own in work titles:
 # app/site names, UI and business vocabulary, English/Swedish function words.
 STOPWORDS = frozenset("""
+amazon knot babylist myregistry crate barrel
 attorney attorneys lawyer lawyers counsel district
 academy listing listings sweden germany norway denmark finland austria switzerland netherlands italy poland ireland canada australia schweiz suomi
 insurance scheme schemes protection guarantee travel trip trips flights flight hotel taxi mileage meals parking supplies conference
@@ -956,7 +957,9 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"(?:home\s+)?address|phone\s+number|mobile\s+number|e-?mail(?:\s+address)?|contact\s+(?:info|details)|"
     # Life events of one person: "Ylvi's farewell party", "Quirin's funeral".
     r"(?:\d{1,3}(?:st|nd|rd|th)\s+)?birthday(?:\s+(?:party|dinner|lunch|gift|card))?|farewell(?:\s+(?:party|lunch|drinks|card))?|"
-    r"leaving\s+(?:party|drinks|card)|retirement(?:\s+party)?|wedding|funeral|memorial(?:\s+service)?|baby\s+shower|"
+    r"leaving\s+(?:party|drinks|card)|retirement(?:\s+party)?|funeral|memorial(?:\s+service)?|"
+    # "Ylvi Brennecke's baby shower registry", "Quirin's wedding gifts".
+    r"(?:wedding|baby\s+shower|bridal\s+shower)(?:\s+(?:registry|gifts?|invite|invitations?|rsvp))?|"
     r"engagement\s+party|divorce|"
     # HR, pay and legal papers of one person: "Quirin's termination letter", "Ylvi's payslip November".
     r"termination(?:\s+letter)?|severance(?:\s+(?:agreement|package|pay))?|pay\s*slips?|salary(?:\s+slip)?|"
@@ -1088,6 +1091,8 @@ _HR_DOCS = (
     r"time\s+off\s+request|absence\s+request|vacation\s+request|ledighetsansökan|semesteransökan|urlaubsantrag|"
     r"reference\s+check|background\s+check|referenzen|referenser|referenstagning|arbetsgivarintyg|tjänstgöringsintyg|"
     r"farewell(?:\s+(?:party|lunch|drinks|card|gift|fika))?|avtackning|"
+    # Leaving celebrations and gifts: "Leaving drinks - Quirin Habermehl", "Avskedspresent Ylvi Brennecke".
+    r"leaving\s+(?:do|drinks|party|lunch|card|gift|collection)|avskedspresent|avskedslunch|avskedsfest|"
     # Payment reminders and overdue notices: "Mahnung Quirin Habermehl", "Overdue invoice - Ylvi Brennecke".
     r"mahnung|zahlungserinnerung|payment\s+reminder|overdue\s+(?:invoice|notice|payment)|påminnelse\s+(?:om\s+)?faktura|"
     r"betalningspåminnelse|final\s+notice|letzte\s+mahnung|"

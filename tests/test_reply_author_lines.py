@@ -10186,3 +10186,15 @@ def test_rent_and_deposits_hide_the_tenant():
     for title in ("Deposit - Room 4", "Miete von Wohnung 3", "Deposit Insurance Scheme", "Rent from Airbnb Guests"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_leaving_celebrations_and_registries_hide_the_person():
+    for title in ("Leaving drinks - Quirin Habermehl", "Leaving do - Quirin Habermehl", "Avskedspresent Quirin Habermehl",
+                  "Avskedslunch: Ylvi Brennecke", "Ylvi Brennecke's baby shower registry",
+                  "Ylvi Brennecke's wedding registry"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Leaving drinks - Friday", "Leaving do - Venue options", "Avskedspresent - förslag",
+                  "Amazon's wedding registry", "The Knot's wedding registry", "Leaving card template"):
+        for out in _both(title):
+            assert out == title, out
