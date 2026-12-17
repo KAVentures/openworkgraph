@@ -120,16 +120,6 @@ def test_proxy_preserves_catalog_and_pages_actual_canonical_rows(gateway):
                 async with ClientSession(r, w) as direct:
                     init = await direct.initialize()
                     catalog = await direct.list_tools()
-                    trace = await direct.call_tool("get_workflow_trace", {
-                        "since": "2026-10-09T10:00:00Z", "until": "2026-10-09T10:11:00Z",
-                        "limit": 20,
-                    })
-                    assert not trace.is_error
-                    rows = json.loads(trace.content[0].text)["rows"]
-                    projection = [[row["observed_at"][11:19], row["window_title"], row["event_id"]]
-                                  for row in rows]
-                    frozen = ROOT / "evals/hosted_context/results/local/trace.json"
-                    assert projection == json.loads(frozen.read_text())
         params = StdioServerParameters(command=sys.executable, cwd=str(ROOT), args=[
             "-m", "evals.hosted_context.proxy", "--connection", str(state / "connection.json"),
             "--person", "populated", "--calls", str(temp / "calls.jsonl"),
@@ -219,3 +209,39 @@ def test_empty_account_proxy_cannot_return_populated_evidence(gateway, person):
                 assert result.structured_content["onboarding"]["status"] == "no_synced_evidence"
 
     asyncio.run(check())
+
+
+def test_local_agent_trace_matches_frozen_synthetic_projection(gateway):
+    from evals.hosted_context.local_trace import read_trace
+
+    state, _ = gateway
+    rows = asyncio.run(read_trace(state / "connection.json"))
+    frozen = ROOT / "evals/hosted_context/results/local/trace.json"
+    assert rows == json.loads(frozen.read_text())
+
+
+@pytest.mark.parametrize("url", ["http://example.org/mcp", "http://127.0.0.1/other"])
+def test_local_agent_rejects_non_fixture_endpoints(tmp_path, url):
+    from evals.hosted_context.local_trace import read_trace
+
+    connection = tmp_path / "connection.json"
+    connection.write_text(json.dumps({"url": url}))
+    with pytest.raises(ValueError, match="loopback"):
+        asyncio.run(read_trace(connection))
+
+
+def test_local_agent_results_require_complete_pairs_and_matching_evidence():
+    from evals.hosted_context.results.local.score import HERE, summarize
+
+    rows = [json.loads(line) for line in (HERE / "agent.jsonl").read_text().splitlines()]
+    trace = json.loads((HERE / "trace.json").read_text())
+    control, enabled = summarize(rows, trace)
+    assert control["calls"] == 0 and enabled["calls"] == 6
+    assert (control["strict"], enabled["strict"]) == (1, 2)
+    assert (control["matching_pairs"], enabled["matching_pairs"]) == (0, 4)
+    assert (control["missing_abstentions"], enabled["missing_abstentions"]) == (1, 0)
+    with pytest.raises(ValueError, match="six pairs"):
+        list(summarize(rows[:-1], trace))
+    rows[0]["ids"] = [trace[0][2]]
+    with pytest.raises(ValueError, match="evidence disagree"):
+        list(summarize(rows, trace))
