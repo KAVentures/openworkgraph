@@ -10129,3 +10129,12 @@ def test_thank_you_cards_hide_the_recipient():
     for title in ("Thank you note template", "Dankeskarte - Vorlage", "Dankeskarte Hochzeit Text", "Tackkort Bröllop"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_property_viewings_hide_the_person():
+    for title in ("Apartment viewing - Quirin Habermehl", "Lägenhetsvisning Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("House viewing - Oak Street", "Apartment viewing checklist", "Property viewing Saturday Morning"):
+        for out in _both(title):
+            assert out == title, out
