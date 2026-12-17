@@ -258,3 +258,17 @@ def test_url_shaped_page_title_keeps_only_host_and_masked_path(isolated):
     with sqlite3.connect(isolated._DB) as conn:
         [title] = conn.execute("SELECT page_title FROM work_text").fetchone()
     assert title == "acme.atlassian.net/wiki/spaces/:space/pages/:id/:title"
+
+
+def test_urls_in_captured_text_lose_queries_and_secret_path_segments(isolated):
+    import sqlite3
+    isolated.set_policy({"capture_enabled": True})
+    text = ("Webhook https://hooks.sla" "ck.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX "
+            "reset https://app.example.com/reset?token=8f3k2LmQ9xZ7vB1n invite https://example.com/invite/AbC123xYz789QwE456 "
+            "docs https://docs.python.org/3/library/re.html")
+    assert isolated.ingest(example(text=text))["status"] == "recorded_locally"
+    with sqlite3.connect(isolated._DB) as db:
+        stored = db.execute("SELECT redacted_text FROM work_text").fetchone()[0]
+    for secret in ("XXXXXXXXXXXX", "8f3k2LmQ", "AbC123xYz", "?token"):
+        assert secret not in stored, stored
+    assert "https://docs.python.org/3/library/re.html" in stored

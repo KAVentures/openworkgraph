@@ -278,7 +278,9 @@ def test_gateway_tokenizes_personal_details_synced_by_older_devices(tmp_path):
     for leak in ("jane", "123-45-6789"):
         assert leak not in blob, leak
     assert "EMAIL_" in blob and "SENSITIVE_NUMBER_" in blob
-    assert rows["code"][1] == "SSN 123-45-6789 - notes.txt"  # only browser rows are re-hardened here
+    # Desktop titles are re-tokenized too (devices tokenize them in every
+    # profile); their metadata is left exactly as the device sent it.
+    assert rows["code"][1].startswith("SSN SENSITIVE_NUMBER_") and rows["code"][2] == "{}"
     before = _rows(path)
     _start(path)
     assert _rows(path) == before
@@ -295,3 +297,27 @@ def test_urls_embedded_in_link_text_are_masked_locally_and_on_gateway():
         for leak in ("Layoff", "123456789", "/HR/", "1234567", "987"):
             assert leak not in blob, leak
         assert out["metadata"]["target"]["text"].startswith("see https://acme.atlassian.net/wiki/spaces/:space")
+
+
+def test_gateway_retokenizes_desktop_titles_missed_by_older_devices(tmp_path):
+    path = tmp_path / "gw.db"
+    _start(path)
+    titles = {"ru": ("Slack", "Chat with Иван Петров"), "ip": ("Terminal", "ssh 203.0.113.42"),
+              "med": ("Adobe Acrobat", "Medicare 2123 45670 1"), "home": ("Finder", "/Users/priya.raman/Documents"),
+              "plain": ("Excel", "Budget.xlsx")}
+    with sqlite3.connect(path) as conn:
+        conn.execute("DELETE FROM gateway_migrations")
+        conn.executemany(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES (?, 't', 'org1', 'desktop', ?, ?, 'app_focus', '{\"k\": 1}', 't')",
+            [(k, app, title) for k, (app, title) in titles.items()],
+        )
+    _start(path)
+    rows = {r[0]: r for r in _rows(path)}
+    for leak in ("Иван", "203.0.113.42", "45670", "priya"):
+        assert leak not in "".join(r[1] for r in rows.values()), leak
+    assert rows["plain"][1] == "Budget.xlsx"
+    assert all(r[2] == '{"k": 1}' for r in rows.values())  # device metadata untouched
+    before = _rows(path)
+    _start(path)
+    assert _rows(path) == before

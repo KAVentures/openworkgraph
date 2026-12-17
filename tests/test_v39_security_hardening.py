@@ -131,7 +131,9 @@ def test_existing_db_browser_rows_are_migrated_once_per_privacy_config(monkeypat
 
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
     db.init_db()
-    raw = _browser_event(title="Customer workflow")
+    # An old row whose query value survived insertion: "session=" values are now
+    # masked on insert, so the stored row uses a query name that is not.
+    raw = json.loads(json.dumps(_browser_event(title="Customer workflow")).replace("session=SECRET123", "s=SECRET123"))
     db.insert_events([raw])
     before = db.rows("SELECT * FROM events WHERE event_id = ?", (raw["event_id"],))[0]
     assert "SECRET123" in json.dumps(before)

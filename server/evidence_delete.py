@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import glob
 import json
 import os
+import re
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -113,22 +115,51 @@ def rewrite_jsonl_range(since: str, until: str) -> int:
     return removed
 
 
+_FULL_CAPTURE_IMAGE_RE = re.compile(r"^(?P<capture>.+)-m\d+\.jpg$")
+
+
+def _capture_set(path: Path) -> list[Path]:
+    """The stored screenshot plus the rest of its full-screen capture set.
+
+    Full screen capture stores ``<event>-m1.jpg`` on the event, but also writes
+    one image per further monitor, a manifest and, with OCR, the recognized
+    screen text. Deleting the event must remove all of them.
+    """
+    match = _FULL_CAPTURE_IMAGE_RE.match(path.name)
+    if not match:
+        return [path]
+    capture = match.group("capture")
+    siblings = [p for p in path.parent.glob(f"{glob.escape(capture)}-m*.jpg") if _FULL_CAPTURE_IMAGE_RE.match(p.name)
+                and _FULL_CAPTURE_IMAGE_RE.match(p.name).group("capture") == capture]
+    return [path, *siblings, path.parent / f"{capture}.txt", path.parent / f"{capture}.json"]
+
+
 def remove_local_screenshots(paths: list[str]) -> int:
-    """Delete only screenshot paths that resolve inside the local data directory."""
+    """Delete only screenshot paths that resolve inside the local data directory.
+
+    Returns the number of screenshot images removed; a full-capture set's
+    manifest and recognized-text file go with it.
+    """
     root = DATA_DIR.resolve()
     removed = 0
+    seen: set[Path] = set()
     for raw in paths:
         try:
             path = Path(raw).expanduser().resolve()
             path.relative_to(root)
         except Exception:
             continue
-        try:
-            if path.is_file():
-                path.unlink()
-                removed += 1
-        except Exception:
-            continue
+        for item in _capture_set(path):
+            if item in seen:
+                continue
+            seen.add(item)
+            try:
+                if item.is_file():
+                    item.unlink()
+                    if item.suffix == ".jpg":
+                        removed += 1
+            except Exception:
+                continue
     return removed
 
 
