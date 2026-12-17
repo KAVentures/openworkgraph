@@ -627,8 +627,8 @@ _GENERIC_GREETING = frozenset(
 # arbitrary capitalized words as people without this grammatical context.
 _SOCIAL_ACTIVITY = re.compile(
     r"(?<!\w)([A-ZÅÄÖ][a-zåäö]{2,40})"
-    r"(?=\s+(?i:kommenterade|gillade|delade|reagerade|svarade|"
-    r"skrev|commented|liked|shared|replied|har\s+lagt\s+till|"
+    r"(?=\s+(?i:kommenterade|gillade|delade(?!\s+av\b)|reagerade|svarade|"
+    r"skrev|commented|liked|shared(?!\s+(?:by|via)\b)|replied|har\s+lagt\s+till|"
     r"är\s+frånvarande|is\s+absent|is\s+away)\b)"
 )
 # Bots and integrations comment and reply too ("Dependabot commented",

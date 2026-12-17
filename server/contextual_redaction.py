@@ -243,7 +243,7 @@ STRONG_CUES = (
     # Turkish, Hungarian and Finnish put no preposition before the person: "Toplantı - Quirin Habermehl", "Palaveri Quirin Habermehl".
     r"toplantı(?:\s*-)?|görüşme(?:\s*-)?|megbeszélés|találkozó|tapaaminen|palaveri|"
     r"(?:last\s+)?edited\s+by|created\s+by|modified\s+by|owned\s+by|approved\s+by|signed\s+by|uploaded\s+by|"
-    r"reviewed\s+by|shared\s+by|posted\s+by|submitted\s+by|requested\s+by|authored\s+by|"
+    r"reviewed\s+by|shared\s+(?:with\s+(?:you|me)\s+)?by|delade?\s+av|geteilt\s+von|posted\s+by|submitted\s+by|requested\s+by|authored\s+by|"
     r"talk\s+to|speak\s+(?:to|with)|prata\s+med|snacka\s+med|sprich\s+mit|prepared\s+by|written\s+by|drafted\s+by|compiled\s+by|author\s*:|authors\s*:|författare\s*:|"
     r"verfasser(?:in)?\s*:|autor(?:in)?\s*:|auteur\s*:|erstellt\s+von|verfasst\s+von|skriven\s+av|"
     r"upprättad\s+av|framtagen\s+av|rédigé\s+par|"

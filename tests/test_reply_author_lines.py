@@ -9998,3 +9998,15 @@ def test_reading_and_route_profiles_hide_the_person():
     for title in ("Komoot - Route Planner", "Goodreads | Search", "Letterboxd - Films"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_shared_by_hides_the_sharer_and_keeps_the_item():
+    for title in ("Shared with you by Ylvi Brennecke", "Foton delade av Ylvi Brennecke",
+                  "Fotos geteilt von Quirin Habermehl", "Photos shared by Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for out in _both("Photos shared by Quirin Habermehl"):
+        assert out.startswith("Photos shared by "), out
+    for title in ("Shared with you by Marketing Team", "Kosten geteilt von Projekt Alpha"):
+        for out in _both(title):
+            assert out == title, out
