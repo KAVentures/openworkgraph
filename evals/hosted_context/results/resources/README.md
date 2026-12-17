@@ -32,3 +32,62 @@ The grammar includes no actual event IDs, correct choices or task-specific
 rules. Preserve the same prompts, model, order, budgets and scoring. This
 follow-up was designed after observing format failures. Never combine the
 two matrices or treat the repeat as independent confirmation.
+
+## Observations
+
+The primary [free-form run](free.jsonl) yielded one exact answer in each
+arm. The exploratory [structured run](structured.jsonl) yielded the same
+score. The only exact success in each arm was declining the ambiguous
+minute. No answer cited a correct observed event. The model failed the
+catalog-only control in every arm. This model and prompt combination
+cannot support a product-value claim.
+
+| Run | Arm | Exact / 6 | Right letter / 3 | Invalid decisions / 6 | TRACE / GOAL calls | Prompt / generated tokens | Median ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Free | Control | 1 | 0 | 6 | 0 / 0 | 2534 / 80 | 2917.5 |
+| Free | Raw | 1 | 0 | 4 | 2 / 0 | 3170 / 87 | 3902 |
+| Free | Goal | 1 | 0 | 6 | 0 / 0 | 2618 / 98 | 3039.5 |
+| Structured | Control | 1 | 1 | 0 | 0 / 0 | 2534 / 31 | 2601 |
+| Structured | Raw | 1 | 1 | 0 | 6 / 0 | 4394 / 29 | 4311 |
+| Structured | Goal | 1 | 1 | 0 | 6 / 0 | 4454 / 29 | 5019.5 |
+
+A right letter counts the first whitespace-delimited token on a resolvable
+question, even with an incorrect citation. Invalid decisions include prose
+in place of SKIP. Tool availability was varied, but GOAL was never selected,
+so the effect of reading goal-ranked examples remains unmeasured. Latency
+includes both generations and tool transport after server initialization.
+The CPU was shared with other work. Cost is unknown because local compute
+was unmetered. The model alias is operator-supplied. The fixture has no
+private work, and the task truth was frozen at 019cf8c. The raw arm
+projects time, title, event ID and resource reference for every returned row.
+
+## Reproduce
+
+Use the repository dev and gateway dependencies, the Qwen GGUF hash in
+[the local diagnostic](../local/README.md), and llama.cpp b13435 on Linux
+x64. The release archive llama-b13435-bin-ubuntu-x64.tar.gz had SHA-256
+019514439e3397a7c83686c3529132bfe75787e6fd9893214a1416b84763f045.
+With MODEL set to the GGUF path, run from the repository root in a disposable
+environment. The script starts two loopback services on unused ports.
+
+```sh
+set -eu
+tmp=$(mktemp -d)
+llama-server -m "$MODEL" --alias owg-test --host 127.0.0.1 --port 19385 --reasoning off -t 2 -c 4096 -np 1 --cache-ram 0 &
+llama=$!
+python -m evals.hosted_context.disposable --state "$tmp/gateway" --port 19389 &
+gateway=$!
+trap 'kill "$gateway" "$llama" 2>/dev/null || true' EXIT
+for i in $(seq 1 90); do
+  kill -0 "$llama" "$gateway"
+  test -s "$tmp/gateway/connection.json" && curl -fsS http://127.0.0.1:19385/health && break
+  sleep 1
+done
+python -m evals.hosted_context.resource_trial "$tmp/gateway/connection.json" "$tmp/free.jsonl"
+python -m evals.hosted_context.resource_trial "$tmp/gateway/connection.json" "$tmp/structured.jsonl" --structured
+python -m evals.hosted_context.resource_score "$tmp/free.jsonl"
+python -m evals.hosted_context.resource_score "$tmp/structured.jsonl"
+```
+
+To audit the published observations without inference, pass either committed
+JSONL file to the same resource_score command.
