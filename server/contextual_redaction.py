@@ -364,7 +364,7 @@ STRONG_CUES = (
     r"congratulate|happy\s+birthday,?|grattis(?:\s+på\s+födelsedagen)?,?|"
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|dm\s+with|"
     r"(?:sticky\s+)?note\s+(?:from|by)|anteckning\s+från|notiz\s+von|comment\s+by|kommentar\s+av|birthday\s*:|födelsedag\s*:|geburtstag\s*:|anniversaire\s*:|cumpleaños\s*:|"
-    r"geburtstag\s+von|cumpleaños\s+de|anniversaire\s+de|compleanno\s+di|verjaardag\s+(?:van\s+)?|mariage\s+de|boda\s+de|matrimonio\s+di|bruiloft\s+(?:van\s+)?|frånvarande\s*:|abwesend\s*:|abwesenheit\s*:|"
+    r"geburtstag\s+von|cumpleaños\s+de|anniversaire\s+de|compleanno\s+di|aniversário\s+(?:de|da|do)|urodziny\s+|bursdag\s+(?:til\s+)?|fødselsdag\s+(?:til\s+)?|almoço\s+com|jantar\s+com|café\s+com|obiad\s+z|kolacja\s+z|verjaardag\s+(?:van\s+)?|mariage\s+de|boda\s+de|matrimonio\s+di|bruiloft\s+(?:van\s+)?|frånvarande\s*:|abwesend\s*:|abwesenheit\s*:|"
     r"(?:wedding|funeral|memorial(?:\s+service)?|bröllop|begravning|hochzeit|beerdigung)\s+(?:of|for|för|av|von)|"
     r"in\s+loving\s+memory\s+of|till\s+minne\s+av|minnesstund\s+för|"
     r"(?:baby\s+shower|farewell\s+(?:party|lunch|drinks)|retirement\s+party|leaving\s+(?:party|drinks|do)|"

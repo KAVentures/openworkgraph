@@ -10109,3 +10109,13 @@ def test_romance_and_dutch_birthdays_and_weddings_hide_the_person():
     for title in ("Anniversaire de mariage", "Compleanno di Roma", "Boda de Ensueño", "Verjaardag Opa"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_portuguese_polish_and_nordic_events_hide_the_person():
+    for title in ("Aniversário de Quirin Habermehl", "Almoço com Ylvi Brennecke", "Urodziny Ylvi Brennecke",
+                  "Bursdag Ylvi Brennecke", "Fødselsdag Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Aniversário da Empresa", "Almoço com Clientes", "Urodziny Firmy", "Bursdag Mamma"):
+        for out in _both(title):
+            assert out == title, out
