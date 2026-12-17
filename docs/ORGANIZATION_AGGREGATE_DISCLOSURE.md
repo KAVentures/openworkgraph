@@ -12,6 +12,15 @@ existing report minimum, including the human-access deployment setting
 `OWG_GATEWAY_AGGREGATE_MIN_ACTORS` and any stronger authorized request.
 Organization manager insights, administrator team patterns and coverage,
 and human aggregate patterns, team patterns and coverage use this floor.
+The human enterprise Gateway applies its human-access minimum (default 5)
+to these admin routes even when OIDC sign-in is disabled. A standalone
+enterprise Gateway without human access retains the legacy minimum of 3.
+Both honor a higher deployment setting at startup, including when a caller
+injects lower human-access settings. The organization policy is read on each
+request. The manager insights HTTP endpoint uses a fixed 25,000-row source
+limit. It ignores the former event_limit query parameter so a caller cannot
+move the boundary one event at a time and compare the results.
+
 A minimum above 100 is no longer silently reduced to 100 in motif/coverage
 reports. Existing role and tenant checks remain unchanged.
 
