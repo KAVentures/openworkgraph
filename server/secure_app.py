@@ -384,10 +384,14 @@ def _dashboard_html() -> str:
         "</head>", _bootstrap_script() +
         "\n<script>window.__owgDashboardModuleConfig=" + module_config + ";</script>\n</head>",
     )
+    # History routes are installed only by the enterprise entry point.
+    history = ""
+    if any(getattr(route, "path", None) == "/history-retention.js" for route in app.routes):
+        history = '<script src="/history-retention.js"></script>\n'
     html = html.replace(
         "</body>",
         _connection_override_script()
-        + '\n<script src="/discovery-mode.js"></script>\n</body>',
+        + '\n<script src="/discovery-mode.js"></script>\n' + history + "</body>",
     )
     return html
 
