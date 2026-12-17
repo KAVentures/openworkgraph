@@ -10071,3 +10071,13 @@ def test_neighbours_hide_and_abstract_nouns_are_not_names():
                   "Tutor - Exam Preparation", "Neighbour - Noise Issue"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_service_topics_after_a_person_label_stay_readable():
+    for title in ("Dentist - Root Canal", "Babysitter - Tree Removal", "Tutor - Algebra Homework",
+                  "Photographer - Wedding Shoot", "Gardener - Hedge Trimming", "Tutor - Khan Academy",
+                  "Accountant - Deloitte Sweden", "Realtor - Zillow Listing"):
+        for out in _both(title):
+            assert out == title, out
+    for out in _both("Tutor - Ylvi Brennecke"):
+        assert "Brennecke" not in out, out
