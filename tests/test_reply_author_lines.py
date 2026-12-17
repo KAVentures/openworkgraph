@@ -10020,3 +10020,13 @@ def test_life_events_hide_the_person():
     for title in ("Retirement of Legacy Systems", "Summer Wedding", "Taufe - Checkliste", "Planning Graduation"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_pickups_and_flights_hide_the_traveller():
+    for title in ("Airport pickup - Quirin Habermehl", "Flight AY123 - Ylvi Brennecke", "Flug LH2416 - Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Airport pickup - Terminal 2", "Flight AY123 - Delayed", "Flight LH2416 Munich Berlin",
+                  "Flight LH2416 - Munich to Berlin"):
+        for out in _both(title):
+            assert out == title, out
