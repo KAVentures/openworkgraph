@@ -170,4 +170,6 @@ def test_compact_hardening_routes_readable_text_and_omits_structural_pack():
 def test_new_compact_entrypoints_apply_hardening():
     for path in ("mcp_server/compact_stdio.py", "mcp_server/compact_http_app.py"):
         source = (ROOT / path).read_text(encoding="utf-8")
-        assert "apply_compact_hardening" in source
+        assert "from .compact_composition import mcp" in source
+    composition = (ROOT / "mcp_server/compact_composition.py").read_text(encoding="utf-8")
+    assert composition.index("apply_compact_hardening(_compact)") < composition.index("mcp = _compact.mcp")
