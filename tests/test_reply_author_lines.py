@@ -10030,3 +10030,13 @@ def test_pickups_and_flights_hide_the_traveller():
                   "Flight LH2416 - Munich to Berlin"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_field_trips_and_parent_evenings_hide_the_person():
+    for title in ("Field trip consent - Ylvi Brennecke", "Elternabend - Quirin Habermehl", "Elterngespräch - Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Elternabend Klasse 3b", "Elternabend - Neue Schule", "Klassenfahrt: Wien Salzburg",
+                  "Field trip consent form template"):
+        for out in _both(title):
+            assert out == title, out
