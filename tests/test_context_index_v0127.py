@@ -62,6 +62,6 @@ def test_integration_surfaces_have_one_navigation_map():
 
 def test_mcp_docs_match_current_ai_access_default():
     text = (ROOT / "docs" / "MCP_ARCHITECTURE.md").read_text(encoding="utf-8")
-    assert "start with AI access ON at Redacted" in text
+    assert "start with AI access OFF until the person turns it on" in text
     assert "AI access starts OFF on every OpenWorkGraph launch" not in text
     assert "openworkgraph://index" in text

@@ -537,5 +537,5 @@ def test_connected_ai_guidance_is_continuity_first_not_always_on():
 def test_connection_note_matches_persistent_ai_access_behavior():
     notes = connections.list_connections()["notes"]
     assert "remembered" in notes["mcp_master_switch"]
-    assert "starts ON at Redacted" in notes["mcp_master_switch"]
+    assert "starts OFF until the person turns it on" in notes["mcp_master_switch"]
     assert "resets to OFF" not in notes["mcp_master_switch"]
