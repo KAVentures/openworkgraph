@@ -10040,3 +10040,13 @@ def test_field_trips_and_parent_evenings_hide_the_person():
                   "Field trip consent form template"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_test_results_hide_the_person_tested():
+    for title in ("Covid test result Quirin Habermehl", "PCR test - Ylvi Brennecke", "Corona-Test Ergebnis Quirin Habermehl",
+                  "Coronatest Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Covid test result Negative", "PCR Test Kit Instructions", "Covid Test Center Berlin"):
+        for out in _both(title):
+            assert out == title, out
