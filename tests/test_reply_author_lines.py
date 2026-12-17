@@ -10167,3 +10167,12 @@ def test_court_bookings_and_tee_times_hide_the_partner():
     for title in ("Tennis court booking - Court 3", "Tee time with Team", "Tennis court booking Saturday Morning"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_next_of_kin_hides_the_person():
+    for title in ("Next of kin - Quirin Habermehl", "Nödkontakt Quirin Habermehl", "Närmast anhörig: Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Next of kin form", "Next of Kin Policy Update", "Nödkontakt - Blankett"):
+        for out in _both(title):
+            assert out == title, out
