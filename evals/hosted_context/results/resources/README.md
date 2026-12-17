@@ -20,3 +20,15 @@ The fixed catalog represents a source snapshot, not a live system. Reusing the
 earlier fixture, a constrained tool set, one small model and six questions
 limits this to engineering diagnostics. No independent review or inference
 about product impact is possible.
+
+## Exploratory structured-output follow-up
+
+Inspection of the first run showed free-form decisions containing descriptive
+text where the dispatcher required an exact tool name. Repeat the entire
+matrix separately with llama.cpp grammar constraints on both stages in every
+arm. Limit decisions to SKIP and available tools. Limit answers to UNKNOWN
+or a catalog letter plus SOURCE or a syntactically valid event identifier.
+The grammar includes no actual event IDs, correct choices or task-specific
+rules. Preserve the same prompts, model, order, budgets and scoring. This
+follow-up was designed after observing format failures. Never combine the
+two matrices or treat the repeat as independent confirmation.
