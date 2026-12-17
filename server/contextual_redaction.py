@@ -855,7 +855,7 @@ _PEOPLE_APP_RE = re.compile(
     r"imessage|messages|facetime|skype|google\s+chat|webex|viber|threema|element|wire|"
     # Profile pages: "Quirin Habermehl - GitLab", "Ottilie Brandauer – Medium".
     r"gitlab|github|medium|stack\s+overflow|instagram|facebook|mastodon|bluesky|x|twitter|reddit|substack|"
-    r"xing|behance|dribbble|"
+    r"xing|behance|dribbble|goodreads|letterboxd|komoot|untappd|"
     # Research and fitness profiles: "Quirin Habermehl - Google Scholar", "Ylvi Brennecke | Strava".
     r"researchgate|orcid|google\s+scholar|strava|garmin\s+connect|"
     # Payment apps title a transfer by the payee: "Quirin Habermehl | Venmo", "Revolut - Ylvi Brennecke".
@@ -915,7 +915,8 @@ _APP_SEGMENT_WORDS = frozenset(
     "spokeo hitta ratsit merinfo eniro mrkoll upplysning telefonbuch das örtliche whitepages truepeoplesearch "
     "rocketreach zoominfo lusha apollo crunchbase person information attio close zendesk freshdesk scout "
     "intercom navigator etsy vinted kleinanzeigen blocket tradera ebay leboncoin wallapop subito olx finn tori "
-    "dba marktplaats shop".split()
+    "dba marktplaats shop goodreads letterboxd komoot untappd route routes planner tour tours reviews ratings "
+    "books lists diary films watchlist collections".split()
 )
 # An owner's room, calendar or notebook names them in the possessive: Zoom's
 # "Torvald Kessling's Personal Meeting Room", "Anna's Calendar".

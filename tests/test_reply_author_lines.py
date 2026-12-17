@@ -9989,3 +9989,12 @@ def test_contact_cards_and_payslip_months_hide_the_person():
     for title in ("Contacts Export.vcf", "My Contacts.vcf", "Payslip_Template_Nov.pdf"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_reading_and_route_profiles_hide_the_person():
+    for title in ("Quirin Habermehl | Goodreads", "Ylvi Brennecke - Komoot", "Untappd - Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Komoot - Route Planner", "Goodreads | Search", "Letterboxd - Films"):
+        for out in _both(title):
+            assert out == title, out
