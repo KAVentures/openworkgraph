@@ -32,9 +32,7 @@ This portable manual artifact deliberately does not enter OWG's automatic
 evidence store, Gateway sync, MCP history, labor analytics or retention system.
 There is no background writer, microphone, transcription, or AI permission.
 Delete the file (and any copies) through the operating system when no longer
-needed; normal OWG history deletion does not cover it. A future dashboard
-journal needs explicit retention/deletion integration, privacy approval and
-distinct declared-evidence provenance before it can enter contextual views.
+needed. Normal OWG history deletion does not cover portable files.
 The optional desktop voice helper below writes the same portable file format.
 
 ## Managed dashboard journal
@@ -48,6 +46,15 @@ the shorter of the human retention period and 30 days; an expired interval
 removes its entire immutable day. The existing hourly/startup retention pass
 and review-time pruning enforce this boundary. Range deletion removes any
 overlapping day and independently verifies its absence in the deletion receipt.
+
+Each managed save writes and syncs a private staging file before publishing
+the day under an exclusive name. The next journal operation after a process
+exit discards an unpublished draft or keeps the published day. Review the
+day list before retrying. Other OWG processes wait for the journal lock
+before recovery. Use a local filesystem supporting hard links on POSIX.
+Windows uses an exclusive rename. These safeguards cover interrupted
+processes. They do not guarantee recovery after hardware failure or repair
+corrupt files created by older releases.
 The existing deletion tombstone also prevents re-declaration of a deleted range.
 A whole-day delete in the journal does not create a global evidence tombstone.
 Portable CLI files remain outside these controls.

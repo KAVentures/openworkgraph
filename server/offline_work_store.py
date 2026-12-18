@@ -5,6 +5,7 @@ Existing retention and time-range deletion invoke this store explicitly.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
@@ -14,7 +15,8 @@ import threading
 from typing import Any
 
 from shared import offline_work_log as contract
-from shared.evidence_deletion import event_intersects_deleted_range, event_overlaps_range, read_state
+from shared.evidence_deletion import (DeletionStateUnavailable, _registry_writer,
+                                      event_intersects_deleted_range, event_overlaps_range, read_state)
 from shared.history_policy import policy_path, read_policy
 
 from .local_auth import auth_dir
@@ -36,6 +38,67 @@ def _directory(*, create: bool = False) -> Path:
     return path
 
 
+def _recover(directory: Path) -> None:
+    # Only the reserved staging name may be discarded, never a day file.
+    pending = directory / ".owg-day-v1.pending"
+    try:
+        info = pending.lstat()
+    except FileNotFoundError:
+        return
+    if (not stat.S_ISREG(info.st_mode) or info.st_size > contract.MAX_BYTES
+            or (os.name == "posix" and info.st_mode & 0o077)):
+        raise ValueError("unsafe offline staging file")
+    if info.st_nlink == 2:
+        # POSIX interruption between exclusive publication and unlink.
+        packet = _read_packet(pending)
+        published = directory / (packet["local_day"] + ".json")
+        if not os.path.samestat(info, published.lstat()):
+            raise ValueError("unexpected offline staging link")
+    elif info.st_nlink != 1:
+        raise ValueError("unexpected offline staging links")
+    pending.unlink()
+
+
+def _read_packet(path: Path) -> dict:
+    with path.open("rb") as stream:
+        return contract.validate_day_log(contract._read(stream))
+
+
+@contextmanager
+def _journal():
+    # Keep the process lock outside the strict day-file inventory. An active
+    # writer's staging file must never be treated as an interrupted save.
+    with _LOCK:
+        try:
+            with _registry_writer(auth_dir() / "offline-work-days"):
+                _recover(_directory())
+                yield
+        except DeletionStateUnavailable as exc:
+            raise ValueError("offline journal unavailable") from exc
+
+
+def _publish(target: Path, packet: dict) -> None:
+    pending = target.with_name(".owg-day-v1.pending")
+    contract.write_new(pending, packet)
+    try:
+        if os.name == "nt":
+            # Windows rename refuses an existing destination.
+            pending.rename(target)
+        else:
+            # POSIX rename can overwrite an existing declaration. Link exclusively.
+            os.link(pending, target)
+            pending.unlink()
+    except OSError:
+        _recover(target.parent)
+        raise
+    if os.name == "posix":
+        fd = os.open(target.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
 def _files() -> list[Path]:
     path = _directory()
     if not path.exists():
@@ -54,8 +117,7 @@ def _files() -> list[Path]:
 
 
 def _read(path: Path) -> dict:
-    with path.open("rb") as stream:
-        packet = contract.validate_day_log(contract._read(stream))
+    packet = _read_packet(path)
     if path.name != packet["local_day"] + ".json":
         raise ValueError("offline declaration filename mismatch")
     return packet
@@ -102,12 +164,12 @@ def _prune(now: datetime) -> int:
 
 
 def prune() -> int:
-    with _LOCK:
+    with _journal():
         return _prune(datetime.now(timezone.utc))
 
 
 def list_days() -> dict:
-    with _LOCK:
+    with _journal():
         now = datetime.now(timezone.utc)
         _prune(now)
         return {"days": [_read(path) for path in reversed(_files())],
@@ -119,7 +181,7 @@ def list_days() -> dict:
 def save_day(*, day: str, zone: str, intervals: Any, confirm_self_report: bool) -> dict:
     packet = contract.build_day_log(day=day, zone=zone, intervals=intervals,
                                     confirm_self_report=confirm_self_report)
-    with _LOCK:
+    with _journal():
         now = datetime.now(timezone.utc)
         _prune(now)
         if not _eligible(packet, _cutoff(now), now, read_state()):
@@ -134,7 +196,7 @@ def save_day(*, day: str, zone: str, intervals: Any, confirm_self_report: bool) 
                     if event_overlaps_range(_event(a), b["started_at"], b["ended_at"]):
                         raise ValueError("declaration overlaps a saved day")
         target = _directory(create=True) / (day + ".json")
-        contract.write_new(target, packet)
+        _publish(target, packet)
         # Recheck policy/tombstone after creation. Normal range deletion also
         # uses this store lock, and readers prune against the current boundary.
         if not _eligible(packet, _cutoff(datetime.now(timezone.utc)), datetime.now(timezone.utc), read_state()):
@@ -146,7 +208,7 @@ def save_day(*, day: str, zone: str, intervals: Any, confirm_self_report: bool) 
 def delete_day(day: str) -> int:
     if type(day) is not str or not _NAME.fullmatch(day + ".json"):
         raise ValueError("invalid day")
-    with _LOCK:
+    with _journal():
         for path in _files():
             if path.name == day + ".json":
                 path.unlink()
@@ -156,7 +218,7 @@ def delete_day(day: str) -> int:
 
 def _range(since: str, until: str, *, remove: bool) -> int:
     count = 0
-    with _LOCK:
+    with _journal():
         for path in _files():
             packet = _read(path)
             if any(event_overlaps_range(_event(row), since, until) for row in packet["intervals"]):
