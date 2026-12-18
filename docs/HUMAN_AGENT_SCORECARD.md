@@ -52,3 +52,27 @@ summary of already selected structural evidence; it never creates these
 reviewed measurements or establishes pairing. Real-world scorecards need
 consented cases, independent evidence capture and validated review, not merely
 synthetic fixtures or self-reported model success.
+
+## View a report in the dashboard
+
+In a private local directory, save the aggregate output to a new file.
+
+    python -m evals.human_agent_scorecard --packet reviewed-pairs.private.json > scorecard.json
+
+Choose **Advanced → Export → Human and agent scorecard** and open
+`scorecard.json` (maximum 32 KiB). Keep the original private case packet
+separate. The viewer reads the selected file in the browser, displays only
+aggregate fields and sends no file content to the server. **Clear scorecard**
+removes the view. The original files remain on disk. If dashboard usage
+statistics are enabled, a card interaction can increment its module counter.
+
+The first table keeps missing runs in each arm's denominator. The next two
+show all reviewed pairs and the subset where both arms succeeded safely.
+A negative paired difference means the agent used less time or recorded fewer
+errors or handoffs for that measure. It is the median of within-case differences,
+which can differ from subtracting the two medians. Unknown values stay unknown.
+The viewer checks basic numeric consistency and cannot verify evidence or
+authenticate a report. Use the scorer again from trusted inputs for decisions.
+
+Set `OWG_DISABLED_LOCAL_MODULES=human-agent-scorecard` before startup to omit
+the card and script route. Append the key to any existing comma-separated list.

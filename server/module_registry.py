@@ -198,6 +198,16 @@ MANIFESTS = (
         local_disable_supported=True,
     ),
     ModuleManifest(
+        "human-agent-scorecard", "Reviewed human and agent comparisons",
+        ("server.human_agent_scorecard_routes",),
+        ("dashboard/human_agent_scorecard.js",),
+        ("docs/HUMAN_AGENT_SCORECARD.md",),
+        ("tests/test_human_agent_scorecard.py", "tests/browser/human_agent_scorecard.cjs"),
+        dashboard_card_id="owgHumanAgentScorecard", dashboard_panel_id="panel-export",
+        dashboard_script_url="/human-agent-scorecard.js",
+        local_disable_supported=True,
+    ),
+    ModuleManifest(
         "time-allocation", "Time allocation",
         ("server.time_allocation_routes",),
         ("dashboard/time_allocation.js",),
