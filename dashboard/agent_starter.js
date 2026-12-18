@@ -41,5 +41,6 @@
     }finally{exporting=false;}
   }
   window.owgAgentStarter={prepare};
+  window.owgDashboardModules?.publishContract?.('process-mining','agent-starter-v1',window.owgAgentStarter);
   window.__owgAgentStarterModel={validate};
 })();

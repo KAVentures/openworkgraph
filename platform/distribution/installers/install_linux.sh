@@ -5,10 +5,11 @@
 # START_ON_LINUX.sh (the source of truth for installation, upgrades, runtime
 # setup and data preservation) and adds an application-menu entry.
 set -euo pipefail
+umask 077
 
 RELEASE_VERSION="0.123.1"
 URL="${OWG_INSTALL_URL:-https://github.com/KAVentures/openworkgraph/archive/refs/tags/v${RELEASE_VERSION}.tar.gz}"
-MODE="${OWG_INSTALL_MODE:-observe}"
+MODE="${OWG_INSTALL_MODE:-demo}"
 if [ "$MODE" != "observe" ] && [ "$MODE" != "demo" ]; then
   echo "OWG_INSTALL_MODE must be observe or demo." >&2
   exit 2
@@ -48,7 +49,15 @@ OWG_LINUX_SETUP_ONLY=1 /bin/bash "$START" --mode "$MODE"
 # installation; it never owns data.
 if [ "${OWG_INSTALL_NO_SHORTCUT:-0}" != "1" ]; then
   mkdir -p "$APPLICATIONS_DIR"
-  TMP_ENTRY="$APPLICATIONS_DIR/.openworkgraph.desktop.tmp.$$"
+  if [[ -L "$ENTRY" ]] || { [[ -e "$ENTRY" ]] && ! grep -qx 'X-OpenWorkGraph-Managed=true' "$ENTRY"; }; then
+    echo "Refusing to overwrite an unrelated desktop entry." >&2
+    exit 1
+  fi
+  if [[ "$INSTALL_DIR" =~ [^[:alnum:]/._\ -] ]]; then
+    echo "Use a simple installation path or disable the desktop shortcut." >&2
+    exit 1
+  fi
+  TMP_ENTRY="$(mktemp "$APPLICATIONS_DIR/.openworkgraph.desktop.XXXXXXXX")"
   cat > "$TMP_ENTRY" <<DESKTOP
 [Desktop Entry]
 Type=Application

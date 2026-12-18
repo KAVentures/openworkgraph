@@ -88,7 +88,7 @@ class Node {
 }
 (async()=>{
  const panel=new Node('section'),pipeline=new Node('section');
- const doc={createElement:t=>new Node(t),getElementById:id=>id==='panel-evidence'?panel:id==='owgPipelineCard'?pipeline:null,addEventListener(k,fn){this[k]=fn;}};
+ const doc={readyState:'loading',createElement:t=>new Node(t),getElementById:id=>id==='panel-evidence'?panel:id==='owgPipelineCard'?pipeline:null,addEventListener(k,fn){this[k]=fn;}};
  let handoffs=0,receipt=null;
  const context={document:doc,CustomEvent:class {constructor(type,init){this.type=type;this.detail=init.detail;}},
  window:{__owgAuthReady:Promise.resolve(),dispatchEvent:e=>{handoffs++;receipt=e.detail;}},

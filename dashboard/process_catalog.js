@@ -1,6 +1,18 @@
 /* Explicit local process catalog. Same reviewed knowledge store, immutable revisions. */
 (() => {
   'use strict';
+  const graphContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-graph-v1'):window.owgProcessGraph;
+  const ruleEditor=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-rule-editor-v1'):window.owgProcessRuleEditor;
+  const decisionEditor=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-decision-editor-v1'):window.owgProcessDecisionEditor;
+
+  const designerContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-designer-v1'):window.owgProcessDesigner;
+  const miningContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-mining-v1'):window.owgProcessMining;
+
   let record=null, model=null, reviewed=false, busy=false, after='', restorationDraft=null;
   let shadowGeneration=0,procurementGeneration=0;
   let importGeneration=0,importDraft=null;
@@ -142,7 +154,9 @@
   async function saveDesigner(){
     return locked(async()=>{
       if(!replaceDraft())throw new Error('Existing catalog draft kept.');
-      const draft=window.owgProcessDesigner.reviewedDraft();
+      const designer=designerContract();
+      if(!designer?.reviewedDraft)throw new Error('Process designer unavailable. Reopen the dashboard.');
+      const draft=designer.reviewedDraft();
       const saved=await request('/v1/process-catalog',{title:draft.business_goal_declared_by_user.slice(0,240),
         expected_revision:0,user_confirmed:true,process_model:linearModel(draft)});
       record=saved;model=copy(saved.process_model);restorationDraft=null;reviewed=false;renderEditor();
@@ -637,7 +651,7 @@
     status('Exported saved revision '+exportedRecord.revision+'. Unsaved editor changes are excluded.');
   }
   function graph(){
-    if(window.owgProcessGraph) return window.owgProcessGraph.draw(model, activity=>{
+    if(graphContract()) return graphContract().draw(model, activity=>{
       const index=model.activities.findIndex(a=>a.id===activity.id);
       document.getElementById('owgCatalogActivity'+index)?.focus();
     });
@@ -1071,7 +1085,7 @@
       field(row,'Rule text '+rule.id,rule.text,value=>{rule.text=value;rule.user_confirmed=false;check.checked=false;});
       const label=el('label',' User-confirmed rule '),check=el('input');check.type='checkbox';check.checked=rule.user_confirmed;
       check.addEventListener('change',()=>{rule.user_confirmed=check.checked;changed();});label.appendChild(check);row.appendChild(label);
-      window.owgProcessRuleEditor?.render(rule,row,()=>{check.checked=false;changed();});
+      ruleEditor()?.render(rule,row,()=>{check.checked=false;changed();});
       row.appendChild(button('Remove rule '+rule.id,()=>mutate(()=>{
         model.business_rules.splice(index,1);model.transitions.forEach(e=>{if(e.rule_id===rule.id)e.rule_id=null;});
       })));host.appendChild(row);
@@ -1081,7 +1095,7 @@
       let i=1;while(model.business_rules.some(r=>r.id==='rule_'+i))i++;
       model.business_rules.push({id:'rule_'+i,text:'Describe the condition or exception',user_confirmed:false});
     })));
-    window.owgProcessDecisionEditor?.render(model,host,changed);
+    decisionEditor()?.render(model,host,changed);
     host.appendChild(el('h4','Unverified manual review conditions'));
     host.appendChild(el('p','These declared triggers are not evaluated. They preserve the decision and exception ledger using activity IDs; they do not authorize an automatic branch.'));
     model.manual_review_conditions=model.manual_review_conditions||[];
@@ -1166,11 +1180,11 @@
     if(record.process_model?.decision_tables?.length)actions.appendChild(el('p','Decision-table projects need separately reviewed current-source '+(record.process_model.decision_tables.some(t=>t.hit_policy==='FIRST')?'UNIQUE/FIRST bindings, declared FIRST row precedence':'UNIQUE bindings')+' and UTC effective dates before execution.'));
     actions.appendChild(project);
     ['json','bpmn','pdd',...(record.process_model?.decision_tables?.length?['dmn']:[])].forEach(format=>actions.appendChild(button('Export saved '+format.toUpperCase(),()=>download(format))));
-    actions.appendChild(button('Add screenshots to saved PDD',()=>{
+    if(window.owgDashboardModules?.enabled('process-pdd')!==false)actions.appendChild(button('Add screenshots to saved PDD',()=>{
       window.dispatchEvent(new CustomEvent('owg-process-pdd-source',{detail:{workflow_id:record.workflow_id,revision:record.revision,content_sha256:record.content_sha256}}));
     }));
     actions.appendChild(button('Compare next CSV with this saved revision',()=>{
-      window.owgProcessMining?.setReference({workflow_id:record.workflow_id,revision:record.revision});
+      miningContract()?.setReference({workflow_id:record.workflow_id,revision:record.revision});
       document.getElementById('owgProcessCSV')?.scrollIntoView({block:'start'});
       status('Next CSV analysis will compare against saved revision '+record.revision+'. Unsaved edits are excluded.');
     }));
@@ -2119,7 +2133,12 @@
     const section=el('section');section.appendChild(el('h4','AI workforce procurement'));
     section.appendChild(el('p','Compare portable shadow evaluations, freeze a repeated trial, or review its full scheduled population. Files are inspected only on this computer and are not retained. Model identities, measurements and business outcomes remain unverified.'));
     const mode=el('select');mode.id='owgCatalogProcurementMode';mode.setAttribute('aria-label','Procurement operation');
+    const policy=window.__owgDashboardModuleConfig?.procurement;
+    const restricted=policy?.analysisEnabled===false;
+    const management=new Set(Array.isArray(policy?.managementOperations)?policy.managementOperations:[]);
+    if(restricted)section.appendChild(el('p','Optional procurement analysis is disabled on this server. Retained monitoring and producer controls remain available; existing producers are not stopped.'));
     for(const [value,label] of [['compare','Compare completed shadow reports'],['freeze','Freeze a repeated trial plan'],['review','Review a frozen trial and captures'],['operating-cost','Review human and AI operating costs'],['router-freeze','Freeze a held-out router rehearsal'],['router-review','Review held-out routing predictions'],['router-change-freeze','Freeze router version comparison'],['router-change-assess','Assess paired router version change'],['router-change-decide','Record controlled router change referral'],['router-pilot-freeze','Freeze controlled router pilot'],['router-pilot-review','Review controlled pilot observations'],['router-pilot-decide','Record pilot expansion or rollback referral'],['router-monitor-freeze','Freeze multi-window router monitoring'],['router-monitor-review','Review cumulative monitoring snapshot'],['router-monitor-decide','Record monitoring or rollback referral'],['router-journal-list','List locally retained monitoring journals'],['router-journal-append','Retain a monitoring checkpoint locally'],['router-journal-refresh','Refresh monitoring using the local clock'],['router-journal-schedule','Set journal-specific scheduled review consent'],['router-journal-detail','Inspect retained monitoring history'],['router-journal-decide','Record retained monitoring decision'],['router-journal-forget','Remove retained monitoring journal'],['router-producer-grant','Issue scoped monitoring producer credential'],['router-producer-revoke','Revoke monitoring producer credential'],['router-finance-reconcile','Reconcile declared booked financial amounts'],['nominate','Nominate a candidate before holdout'],['assess','Assess the held-out trial'],['decide','Record a pinned rehearsal decision'],['outcome-review','Review controlled sandbox outcomes'],['rollout-review','Request separate rollout review'],['deployment-review','Review monitored deployment readiness'],['deployment-decide','Record deployment review referral']]){
+      if(restricted&&!management.has(value))continue;
       const option=el('option',label);option.value=value;mode.appendChild(option);
     }
     const modeLabel=el('label','Procurement operation ');modeLabel.htmlFor=mode.id;modeLabel.appendChild(mode);
@@ -2130,7 +2149,7 @@
     const [documentLabel,documentFile]=chooser('owgCatalogProcurementDocument','Procurement JSON document');
     const [planLabel,planFile]=chooser('owgCatalogProcurementPlan','Frozen trial plan JSON');
     planLabel.hidden=true;
-    const hint=el('p','Choose an existing comparison request (see AGENT_PROCUREMENT.md).');
+    const hint=el('p',restricted?'Choose a retained monitoring or producer operation (see AGENT_PROCUREMENT_MONITOR_JOURNAL.md).':'Choose an existing comparison request (see AGENT_PROCUREMENT.md).');
     mode.addEventListener('change',()=>{
       documentFile.value='';planFile.value='';planLabel.hidden=mode.value!=='review';
       hint.textContent=mode.value==='compare'?'Choose an existing comparison request (see AGENT_PROCUREMENT.md).':
@@ -2153,6 +2172,7 @@
     const run=button('Inspect procurement evidence against saved revision',()=>locked(async()=>{
       clearProcurementReview();
       const generation=procurementGeneration,selected=record,operation=mode.value;
+      if(restricted&&!management.has(operation))return;
       const file=documentFile.files?.[0],plan=planFile.files?.[0],cap=8*1024*1024;
       if(!file||file.size>cap||(operation==='review'&&(!plan||plan.size>cap)))throw new Error('Choose the required JSON file(s), at most 8 MiB each.');
       const payload={document:await file.text()};
@@ -3944,7 +3964,7 @@
         const notes=el('details');notes.appendChild(el('summary','Source documentation · not saved automatically'));
         value.documentation_notes.forEach(item=>notes.appendChild(el('p',(item.source_node_id||'Process')+': '+item.text+(item.text_truncated?' [truncated]':''))));host.appendChild(notes);
       }
-      if(window.owgProcessGraph)host.appendChild(window.owgProcessGraph.draw(value.process_model));
+      if(graphContract())host.appendChild(graphContract().draw(value.process_model));
       host.appendChild(button('Open imported draft in editor',()=>openImportedDraft(value)));
     }catch(error){if(attempt===importGeneration){host.replaceChildren();status(error.message);}}
     finally{if(attempt===importGeneration)control.disabled=!input.files?.length;}
@@ -3994,6 +4014,10 @@
     panel.appendChild(host);
   }
   window.owgProcessCatalog={saveDesigner,draftObserved,draftDiscovered,openSaved:ref=>load(ref.workflow_id,ref.revision,ref.content_sha256)};
+  window.owgDashboardModules?.publishContract?.('process-catalog','process-catalog-v1',window.owgProcessCatalog);
   window.__owgProcessCatalogModel={linearModel,designPathDifferences,revisionDifferences,matchingRediscovery};
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);else install();
+  const build=install;
+  if(globalThis.window?.owgDashboardModules?.register)window.owgDashboardModules.register('process-catalog',build);
+  else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build,{once:true});
+  else build();
 })();

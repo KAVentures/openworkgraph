@@ -46,11 +46,15 @@ def process_pdd_script() -> FileResponse:
     return FileResponse(_SCRIPT, media_type="application/javascript")
 
 
-@router.post("/v1/process-design/pdd-package")
-async def process_pdd_package(request: Request) -> Response:
+def _require_dashboard(request: Request) -> None:
     auth = str(request.headers.get("authorization") or "")
     if not auth.lower().startswith("owg-session ") or not dashboard_session_valid(auth[len("owg-session "):].strip()):
         raise HTTPException(403, "Local dashboard session required to build process documents")
+
+
+@router.post("/v1/process-design/pdd-package")
+async def process_pdd_package(request: Request) -> Response:
+    _require_dashboard(request)
     if not str(request.headers.get("content-type") or "").startswith("application/json"):
         raise HTTPException(415, "request must be JSON")
     body = bytearray()
@@ -71,6 +75,7 @@ async def process_pdd_package(request: Request) -> Response:
             await run_in_threadpool(_saved_packet, reference)
     except package.PddPackageError as exc:
         raise HTTPException(422, str(exc)) from None
+    _require_dashboard(request)
     return Response(archive, media_type="application/zip", headers={
         "Cache-Control": "no-store",
         "Content-Disposition": 'attachment; filename="openworkgraph-pdd.zip"',

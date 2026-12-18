@@ -118,7 +118,9 @@ def test_dashboard_and_mcp_wiring():
     script = (root / "dashboard" / "basic_mode.js").read_text(encoding="utf-8")
     assert 'id="pvDispatchEnabled"' in script and "/v1/open-work/dispatch/offers" in script
     for name in ("compact_stdio.py", "compact_http_app.py"):
-        assert "register_dispatch_tools(mcp, _secure_runtime)" in (root / "mcp_server" / name).read_text()
+        assert "from .compact_composition import mcp" in (root / "mcp_server" / name).read_text()
+    composition = (root / "mcp_server/compact_composition.py").read_text()
+    assert "register_dispatch_tools(mcp, _secure_runtime)" in composition
     history = (root / "server" / "history_routes.py").read_text(encoding="utf-8")
     assert "clear_dispatch_offers()" in history
 

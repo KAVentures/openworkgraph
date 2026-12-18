@@ -17,6 +17,7 @@ from . import automation_release_inventory as release_inventory
 from . import automation_report_channels as channels
 from . import event_log_workspace as workspace
 from .local_auth import dashboard_session_valid
+from .automation_report_routes import _channel_call
 
 router = APIRouter()
 from .automation_incident_batch_routes import router as incident_batch_router
@@ -72,7 +73,7 @@ async def get_deployment_portfolio(request: Request, recent_days: int = Query(de
 @router.post("/v1/automation-monitoring/rollout-review")
 async def rollout_review(request: Request):
     from . import automation_rollout_review as rollout
-    from .event_log_routes import _json_body
+    from .route_json import read_json_body as _json_body
     _require_dashboard(request)
     spec = await _json_body(request, "version rollout evidence review", strict=True, limit=16384)
     _require_dashboard(request)
@@ -151,7 +152,7 @@ async def save_release_inventory(request: Request, deployment_id: str):
 @router.post("/v1/automation-monitoring/deployments/{deployment_id}/runs/search")
 async def search_run_evidence(request: Request, deployment_id: str):
     from . import automation_run_evidence as evidence
-    from .event_log_routes import _json_body
+    from .route_json import read_json_body as _json_body
     _require_dashboard(request)
     spec = await _json_body(request, "run evidence filters", strict=True, limit=16384)
     _require_dashboard(request)
@@ -170,7 +171,7 @@ async def get_run_evidence(request: Request, deployment_id: str,
 @router.post("/v1/automation-monitoring/runs/compare")
 async def compare_run_evidence(request: Request):
     from . import automation_run_evidence as evidence
-    from .event_log_routes import _json_body
+    from .route_json import read_json_body as _json_body
     _require_dashboard(request)
     spec = await _json_body(request, "pinned run comparison", strict=True, limit=16384)
     _require_dashboard(request)
@@ -184,7 +185,7 @@ router.include_router(run_concurrency_router)
 @router.post("/v1/automation-monitoring/deployments/{deployment_id}/recovery-patterns")
 async def review_recovery_patterns(request: Request, deployment_id: str):
     from . import automation_recovery_patterns as recovery
-    from .event_log_routes import _json_body
+    from .route_json import read_json_body as _json_body
     _require_dashboard(request)
     spec=await _json_body(request,"retained recovery patterns",strict=True,limit=16384)
     _require_dashboard(request)
@@ -196,7 +197,7 @@ async def review_recovery_patterns(request: Request, deployment_id: str):
 @router.post("/v1/automation-monitoring/deployments/{deployment_id}/step-reliability")
 async def review_step_reliability(request: Request, deployment_id: str):
     from . import automation_step_reliability as reliability
-    from .event_log_routes import _json_body
+    from .route_json import read_json_body as _json_body
     _require_dashboard(request)
     spec=await _json_body(request,"step reliability review",strict=True,limit=16384)
     _require_dashboard(request)
@@ -206,7 +207,7 @@ async def review_step_reliability(request: Request, deployment_id: str):
 @router.post("/v1/automation-monitoring/deployments/{deployment_id}/service-objectives")
 async def service_objective_review(request: Request, deployment_id: str):
     from . import automation_service_objectives as objectives
-    from .event_log_routes import _json_body
+    from .route_json import read_json_body as _json_body
     _require_dashboard(request)
     spec = await _json_body(request, "service objective settings", strict=True, limit=16384)
     _require_dashboard(request)
@@ -248,56 +249,7 @@ async def deployment_event_log(request: Request, deployment_id: str):
     return await _respond(_to_event_log, deployment_id)
 
 
-# ------------------------------------------------------------ signed report channels and incidents
-
-def _channel_call(operation: Callable[..., Any], *args: Any) -> JSONResponse:
-    try:
-        return JSONResponse(operation(*args), headers={"Cache-Control": "no-store"})
-    except channels.ChannelError as exc:
-        raise HTTPException(exc.status, str(exc)) from None
-    except incidents.IncidentError as exc:
-        raise HTTPException(409, str(exc)) from None
-
-
-@router.post("/v1/automation-monitoring/deployments/{deployment_id}/channel")
-async def create_report_channel(request: Request, deployment_id: str):
-    _require_dashboard(request)
-    return await run_in_threadpool(_channel_call, channels.create, deployment_id)
-
-
-@router.get("/v1/automation-monitoring/channels")
-async def list_report_channels(request: Request, deployment_id: str | None = Query(default=None, max_length=40)):
-    _require_dashboard(request)
-    return await run_in_threadpool(_channel_call, channels.listing, deployment_id)
-
-
-@router.post("/v1/automation-monitoring/channels/{channel_id}/rotate")
-async def rotate_report_channel(request: Request, channel_id: str):
-    _require_dashboard(request)
-    return await run_in_threadpool(_channel_call, channels.rotate, channel_id)
-
-
-@router.post("/v1/automation-monitoring/channels/{channel_id}/revoke")
-async def revoke_report_channel(request: Request, channel_id: str):
-    _require_dashboard(request)
-    return await run_in_threadpool(_channel_call, channels.revoke, channel_id)
-
-
-@router.post("/v1/automation-monitoring/channels/{channel_id}/reports")
-async def receive_signed_report(request: Request, channel_id: str):
-    """For the automation itself: local API token plus the channel signature; no dashboard session."""
-    if not str(request.headers.get("content-type") or "").startswith("application/json"):
-        raise HTTPException(415, "request must be JSON")
-    body = bytearray()
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > monitoring.MAX_REPORT_BYTES:
-            raise HTTPException(413, "report is larger than the supported limit")
-    return await run_in_threadpool(_channel_call, channels.ingest, channel_id,
-                                   request.headers.get("x-owg-report-timestamp", ""),
-                                   request.headers.get("x-owg-report-sequence", ""),
-                                   request.headers.get("x-owg-report-signature", ""), bytes(body))
-
+# ------------------------------------------------------------ incident review (producer transport is separate)
 
 @router.get("/v1/automation-monitoring/incidents")
 async def list_automation_incidents(request: Request,
@@ -316,7 +268,7 @@ async def triage_automation_incident(request: Request, incident_id: str):
 @router.post("/v1/automation-monitoring/incidents/{incident_id}/evidence")
 async def review_incident_run_evidence(request: Request, incident_id: str):
     from . import automation_incident_evidence as evidence
-    from .event_log_routes import _json_body
+    from .route_json import read_json_body as _json_body
     _require_dashboard(request)
     spec = await _json_body(request, "incident evidence selection", strict=True, limit=8192)
     _require_dashboard(request)
@@ -325,7 +277,7 @@ async def review_incident_run_evidence(request: Request, incident_id: str):
 @router.post("/v1/automation-monitoring/incidents/{incident_id}/evidence/triage")
 async def triage_reviewed_incident(request: Request, incident_id: str):
     from . import automation_incident_evidence as evidence
-    from .event_log_routes import _json_body
+    from .route_json import read_json_body as _json_body
     _require_dashboard(request)
     spec = await _json_body(request, "pinned incident evidence decision", strict=True, limit=8192)
     _require_dashboard(request)

@@ -7,6 +7,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_COMPACT_TOOLS = {
     "get_current_work_context",
+    "get_goal_context",
+    "get_record_graph",
+    "get_opted_in_work_text",
     "get_context_pulse",
     "list_history",
     "search_work",
@@ -30,7 +33,9 @@ EXPECTED_COMPACT_TOOLS = {
 def test_mcpb_manifest_advertises_exact_compact_default_surface():
     manifest = json.loads((ROOT / "integrations" / "mcpb" / "manifest.json").read_text(encoding="utf-8"))
     names = {str(item.get("name") or "") for item in manifest.get("tools") or []}
-    assert names == EXPECTED_COMPACT_TOOLS
+    from server.module_usage import MCP_TOOLS
+    assert names == EXPECTED_COMPACT_TOOLS == MCP_TOOLS
+    assert len(manifest["tools"]) == len(names)
     description = str(manifest.get("long_description") or "")
     assert "v0.116" in description
     assert "explicitly selected" in description
@@ -55,3 +60,9 @@ def test_experimental_governance_docs_preserve_rest_compatibility_boundary():
     assert "unmount existing REST routes" in docs
     assert "get_action_policy_advisory" in docs
     assert "get_governed_context_pack" in docs
+
+
+def test_packaging_smoke_uses_the_canonical_catalog():
+    from scripts.smoke_mcpb import EXPECTED_COMPACT_TOOLS as smoke_catalog
+    from shared.compact_mcp_catalog import MCP_TOOLS
+    assert smoke_catalog == EXPECTED_COMPACT_TOOLS == MCP_TOOLS

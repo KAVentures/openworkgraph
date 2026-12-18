@@ -35,7 +35,11 @@ if port_in_use; then
 fi
 
 # Refuse to delete a directory that is not an OpenWorkGraph installation.
-if [ -d "$INSTALL_DIR" ] && [ ! -f "$INSTALL_DIR/START_ON_LINUX.sh" ]; then
+MARKER="$INSTALL_DIR/.owg-linux-install"
+if [[ "$INSTALL_DIR" == / || "$INSTALL_DIR" == "$(realpath -m -- "$HOME")" ||
+      "$INSTALL_DIR" != /* || -L "$INSTALL_DIR" || "$(realpath -m -- "$INSTALL_DIR")" != "$INSTALL_DIR" ||
+      ! -f "$INSTALL_DIR/START_ON_LINUX.sh" || -L "$MARKER" || ! -f "$MARKER" ]] ||
+   ! grep -Fxq 'openworkgraph-linux-v1' "$MARKER"; then
   echo "$INSTALL_DIR does not look like an OpenWorkGraph installation; nothing removed." >&2
   exit 1
 fi
@@ -71,6 +75,10 @@ if [ -f "$ENTRY" ]; then
 fi
 
 rm -rf "$INSTALL_DIR"
-rm -rf "$STATE_DIR"
+# Only remove the log we own. Preserve unrelated files at the state location.
+if [[ "$STATE_DIR" == /* && "$(realpath -m -- "$STATE_DIR")" == "$STATE_DIR" && -d "$STATE_DIR" ]]; then
+  rm -f -- "$STATE_DIR/setup.log"
+  rmdir -- "$STATE_DIR" 2>/dev/null || true
+fi
 echo "OpenWorkGraph integrations, runtime and local data removed."
 echo "Remove the optional OpenWorkGraph browser extension from your browser's extensions page."

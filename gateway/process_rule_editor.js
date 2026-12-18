@@ -58,4 +58,5 @@
     paint();return section;
   }
   window.owgProcessRuleEditor=Object.freeze({render,parseCondition});
+  window.owgDashboardModules?.publishContract?.('process-catalog','process-rule-editor-v1',window.owgProcessRuleEditor);
 })();

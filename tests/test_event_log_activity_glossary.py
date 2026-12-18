@@ -171,6 +171,7 @@ def test_owner_and_agent_routes(tmp_path):
     code = r'''
 from fastapi.testclient import TestClient
 from server.secure_app import app
+from server.ai_access import set_ai_access; set_ai_access(True)  # the person turned AI access on
 from server import local_auth, event_log_agent_sharing as sharing
 doc = "case,activity,time\n" + "".join(f"c{i},A,2024-01-0{i+1}T00:00:00Z\nc{i},B,2024-01-0{i+1}T01:00:00Z\n" for i in range(6))
 with TestClient(app) as client:

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import json
 import os
 import sys
 from typing import Any
 
 from fastapi import Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from shared.lifespan import extend_lifespan
 from .local_auth import (
@@ -366,11 +367,31 @@ def _connection_override_script() -> str:
 
 def _dashboard_html() -> str:
     html = DASHBOARD.read_text(encoding="utf-8")
-    html = html.replace("</head>", _bootstrap_script() + "\n</head>")
+    # Omit the inventoried module script as well as its API routes at startup.
+    from .module_registry import dashboard_inventory, dashboard_scripts_html, feature_inventory
+    from .procurement_surface_policy import dashboard_policy as procurement_dashboard_policy
+    html = dashboard_scripts_html(html, _disabled_local_modules)
+    module_config = json.dumps({
+        "pipelineAnalysisEnabled": "pipeline-analysis" not in _disabled_local_modules,
+        "modules": dashboard_inventory(_disabled_local_modules),
+        "features": feature_inventory(_disabled_local_modules),
+        "procurement": procurement_dashboard_policy(),
+        "usageEnabled": _module_usage.configured_db() is not None,
+        "offlineVoicePilot": os.environ.get("OWG_OFFLINE_VOICE_PILOT") == "1"
+            and "offline-work-log" not in _disabled_local_modules,
+    })
+    html = html.replace(
+        "</head>", _bootstrap_script() +
+        "\n<script>window.__owgDashboardModuleConfig=" + module_config + ";</script>\n</head>",
+    )
+    # History routes are installed only by the enterprise entry point.
+    history = ""
+    if any(getattr(route, "path", None) == "/history-retention.js" for route in app.routes):
+        history = '<script src="/history-retention.js"></script>\n'
     html = html.replace(
         "</body>",
         _connection_override_script()
-        + '\n<script src="/discovery-mode.js"></script>\n</body>',
+        + '\n<script src="/discovery-mode.js"></script>\n' + history + "</body>",
     )
     return html
 
@@ -673,6 +694,30 @@ async def update_ai_access(request: Request):
     return {"enabled": ai_access_enabled() if enabled is None else enabled, "resets_on_restart": resets_on_restart()}
 
 
+@app.get("/dashboard-module-registry.js")
+def dashboard_module_registry_script():
+    return FileResponse(DASHBOARD.parent / "module_registry.js",
+                        media_type="application/javascript",
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.post("/v1/module-usage/dashboard/{module}")
+async def record_dashboard_module_interaction(request: Request, module: str):
+    """Fixed-label, dashboard-session-only pilot measurement."""
+    from .module_registry import DASHBOARD_MODULE_KEYS
+    if not _dashboard_authenticated(request):
+        return _json_error("dashboard session required", 403)
+    if module not in DASHBOARD_MODULE_KEYS or module in _disabled_local_modules or request.url.query:
+        return _json_error("unknown dashboard module or unexpected query", 422)
+    # This endpoint accepts no payload. Bound it without loading arbitrary data.
+    async for chunk in request.stream():
+        if chunk:
+            return _json_error("dashboard usage accepts no body", 422)
+    if _module_usage.configured_db() is not None:
+        await _to_thread(_module_usage.record_dashboard_interaction, module)
+    return Response(status_code=204)
+
+
 @app.get("/v1/mcp-activity")
 def get_mcp_activity(limit: int = 50):
     from .ai_access import recent_mcp_activity
@@ -686,7 +731,12 @@ async def add_mcp_activity(request: Request):
         payload = await request.json()
     except Exception:
         return _json_error("invalid MCP activity entry", 400)
-    return record_mcp_activity(payload if isinstance(payload, dict) else {})
+    result = record_mcp_activity(payload if isinstance(payload, dict) else {})
+    # Only explicit successful audit reports for fixed first-party tool names.
+    # This is reported activity, not independently verified execution.
+    if isinstance(payload, dict) and payload.get("status") == "ok" and _module_usage.configured_db() is not None:
+        await _to_thread(_module_usage.record_mcp_success, payload.get("tool"))
+    return result
 
 
 @app.get("/v1/mcp-http")
@@ -777,47 +827,50 @@ app.include_router(_agent_router)
 # Register authenticated workflow-evidence/record-graph routes for the
 # production secure API as well as unit-test imports. This must run before
 # the AI-context middleware import that transforms all MCP-visible JSON.
-from . import workflow_evidence_routes as _workflow_evidence_routes  # noqa: E402,F401
+from .workflow_evidence_routes import router as _workflow_evidence_router  # noqa: E402
+app.include_router(_workflow_evidence_router)
 from .local_source_routes import router as _local_source_router  # noqa: E402
 app.include_router(_local_source_router)
 # Explicit local human-reviewed Open Work declarations; no MCP/AI bearer rights.
 from .open_work_declaration_routes import router as _open_work_declaration_router  # noqa: E402
 app.include_router(_open_work_declaration_router)
-from .event_log_routes import router as _event_log_router  # noqa: E402
-app.include_router(_event_log_router)
-# Owner-chosen, per-log read-only process intelligence for connected AI agents.
-from .process_intelligence_routes import router as _process_intelligence_router  # noqa: E402
-app.include_router(_process_intelligence_router)
-from .m365_operator_audit_routes import router as _m365_operator_audit_router  # noqa: E402
-app.include_router(_m365_operator_audit_router)
-# R24 cross-object lead time analysis uses the same dashboard-only event-log guard.
-from .event_log_object_lead_time_routes import router as _object_lead_time_router  # noqa: E402
-app.include_router(_object_lead_time_router)
-# R24 same-pair co-attached events are a separate local-only session-scoped read.
-from .event_log_object_binding_routes import router as _object_binding_router  # noqa: E402
-app.include_router(_object_binding_router)
-from .event_log_relationship_comparison_routes import router as _relationship_comparison_router  # noqa: E402
-app.include_router(_relationship_comparison_router)
-from .automation_monitoring_routes import router as _automation_monitoring_router  # noqa: E402
-app.include_router(_automation_monitoring_router)
-from .communications_routes import router as _communications_router  # noqa: E402
-app.include_router(_communications_router)
-from .focus_report_routes import router as _focus_report_router  # noqa: E402
-app.include_router(_focus_report_router)
-from .process_pdd_routes import router as _process_pdd_router  # noqa: E402
-app.include_router(_process_pdd_router)
-from .agent_procurement_routes import router as _agent_procurement_router  # noqa: E402
-app.include_router(_agent_procurement_router)
-from .automation_pipeline_routes import router as _automation_pipeline_router  # noqa: E402
-app.include_router(_automation_pipeline_router)
-from .review_choice_routes import router as _review_choice_router  # noqa: E402
-app.include_router(_review_choice_router)
-from .time_allocation_routes import router as _time_allocation_router  # noqa: E402
-app.include_router(_time_allocation_router)
+from .module_registry import ModuleRegistry, parse_disabled_modules  # noqa: E402
+from .module_composition import LEGACY_LOCAL_ROUTERS, local_router_modules  # noqa: E402
+
+_disabled_local_modules = parse_disabled_modules(os.environ.get("OWG_DISABLED_LOCAL_MODULES", ""))
+_module_registry = ModuleRegistry()
+for _local_router in _module_registry.compose(
+    local_router_modules(), _disabled_local_modules, legacy=LEGACY_LOCAL_ROUTERS,
+):
+    app.include_router(_local_router)
+
+_module_registry.assert_complete()
+
+# Count successful responses only from explicitly inventoried route templates.
+# The separate counter store is disabled unless an operator explicitly opts in.
+from . import module_usage as _module_usage  # noqa: E402
+from asyncio import to_thread as _to_thread  # noqa: E402
+
+
+@app.middleware("http")
+async def local_module_usage(request: Request, call_next):
+    response = await call_next(request)
+    if 200 <= response.status_code < 300 and _module_usage.configured_db() is not None:
+        template = getattr(request.scope.get("route"), "path", "")
+        module = _module_registry.owner(request.method, template)
+        if module is not None:
+            await _to_thread(_module_usage.record_success, module)
+    return response
+
 
 # AI context detail (Redacted/Full) for MCP requests. Imported last so its
 # middleware wraps every route registered above.
 from . import discovery_routes as _discovery_routes  # noqa: E402,F401
 from . import ai_context_routes as _ai_context_routes  # noqa: E402,F401
+
+# Catch accidental direct registration of an inventoried disabled route.
+# Default startup is unaffected; permissions remain in the existing guards.
+_module_registry.assert_disabled_routes_absent(app.routes, _disabled_local_modules)
+_module_registry.assert_enabled_routes_present(app.routes, _disabled_local_modules)
 
 __all__ = ["app"]

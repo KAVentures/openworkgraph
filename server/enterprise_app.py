@@ -413,3 +413,13 @@ def _personal_link_enroll(grant: str) -> None:
 
 from .chatgpt_link import create_router as _personal_link_router
 app.include_router(_personal_link_router(ensure_available=_personal_link_available, enroll=_personal_link_enroll))
+
+
+def install_outcome_routes() -> None:
+    """Attach the opt-in tracking controls once at enterprise startup."""
+    if getattr(app.state, "outcome_routes_installed", False):
+        return
+    from .outcome_routes import router
+
+    app.include_router(router)
+    app.state.outcome_routes_installed = True
