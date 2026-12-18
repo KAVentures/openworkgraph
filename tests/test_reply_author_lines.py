@@ -10294,3 +10294,14 @@ def test_one_on_ones_and_feedback_hide_the_employee():
                   "Peer feedback - Product Design"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_prescription_refills_hide_the_patient():
+    for title in ("Prescription refill - Ylvi Brennecke", "Folgerezept Ylvi Brennecke", "Receptförnyelse Ylvi Brennecke",
+                  "Prescription renewal: Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Prescription refill - Pharmacy", "Prescription refill - CVS Pharmacy", "Folgerezept - Online bestellen",
+                  "Rezept Apfelkuchen"):
+        for out in _both(title):
+            assert out == title, out
