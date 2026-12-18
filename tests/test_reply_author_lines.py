@@ -10232,3 +10232,14 @@ def test_payment_app_colon_titles_hide_the_payee():
                   "Venmo: Transaction History", "Swish: Betalning mottagen", "PayPal: Send Money"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_memberships_and_library_cards_hide_the_member():
+    for title in ("Membership renewal - Quirin Habermehl", "Vereinsbeitrag Ylvi Brennecke", "Medlemsavgift Ylvi Brennecke",
+                  "Bibliotheksausweis Ylvi Brennecke", "Membership card - Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Membership renewal - 2027", "Membership renewal - Costco", "Vereinsbeitrag - Übersicht",
+                  "Medlemsavgift 2027", "Bibliotheksausweis - Stadtbibliothek", "Membership card - Gold Tier"):
+        for out in _both(title):
+            assert out == title, out
