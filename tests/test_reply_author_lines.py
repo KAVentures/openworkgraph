@@ -10316,3 +10316,14 @@ def test_babysitting_and_childcare_enrollment_hide_the_child():
                   "Kindergarten application - Deadline", "Babysitting - Saturday Night", "Hort Anmeldung - Formular"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_communions_and_naming_ceremonies_hide_the_child():
+    for title in ("First communion - Ylvi Brennecke", "Erstkommunion Ylvi Brennecke", "Namngivning Ylvi Brennecke",
+                  "Firmung Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("First communion - Dress Ideas", "Erstkommunion - Geschenkideen", "Namngivning - inbjudan",
+                  "Kommunion - Termine", "Firmung 2027"):
+        for out in _both(title):
+            assert out == title, out
