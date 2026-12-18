@@ -10574,3 +10574,14 @@ def test_nigerian_filipino_and_indigenous_american_names_are_recognised():
     for title in ("Quispe Street office", "Manalo Bridge traffic", "Jericho Road clinic", "Xochitl festival tickets"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_pacific_islander_names_are_recognised():
+    for title, names in (("Notes - Akanesi Tupou", ("Akanesi", "Tupou")), ("Meeting Salote Kaufusi", ("Salote", "Kaufusi")),
+                         ("Re: Iosefa Lealaiauloto", ("Iosefa", "Lealaiauloto")), ("Draft for Teuila Matagi", ("Teuila", "Matagi")),
+                         ("Re: Siosaia Fifita", ("Siosaia", "Fifita")), ("Feedback Wiremu Tipene", ("Wiremu", "Tipene"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Tupou College tour", "Kealoha Park run", "Malia Bay hotel", "Fonoti Street office", "Pita bread recipe"):
+        for out in _both(title):
+            assert out == title, out
