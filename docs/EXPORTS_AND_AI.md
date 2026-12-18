@@ -110,7 +110,7 @@ For more conservative analysis, also ask the model to state what evidence would 
 
 ## AI access is explicit
 
-New installations default AI access **ON at Redacted**. An explicit user opt-out or reset-on-restart preference is preserved; recording remains a separate choice.
+New installations start with AI access **OFF** until the person turns it on; it then starts at Redacted. The choice and any reset-on-restart preference are remembered; recording remains a separate choice, and authorizing capture never turns AI access on.
 
 The dashboard's **AI access** switch controls whether MCP tools may read workflow evidence. The server checks that switch on every tool call, so turning access off also blocks an AI client that was already configured or connected.
 

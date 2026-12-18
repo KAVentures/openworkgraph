@@ -19,7 +19,8 @@ from pathlib import Path
 from typing import Any
 
 from collector.privacy import should_exclude
-from shared.core.personal_chat_privacy import personal_chat_surface
+from shared.core.browser_privacy import reharden_synced_browser_event
+from shared.core.private_browsing import browser_or_explicit_exclusion_reason
 
 DEFAULTS: dict[str, list[str]] = {
     "excluded_apps": ["1Password", "Bitwarden", "KeePass", "Keychain Access", "Messages", "iMessage", "WhatsApp", "Signal", "Telegram"],
@@ -95,29 +96,48 @@ def update(payload: dict[str, Any]) -> dict[str, Any]:
     return current()
 
 
+def _discard_capture(event: dict[str, Any], source: str) -> None:
+    # A stale collector may have recorded the entire monitor set before exclusion.
+    if source not in {"desktop", "collector"}:
+        return
+    raw = event.get("screenshot_path")
+    if not isinstance(raw, str) or Path(raw).suffix.lower() not in {".jpg", ".jpeg", ".png"}:
+        return
+    from .evidence_delete import DATA_DIR, remove_local_screenshots
+
+    try:
+        path = Path(raw).expanduser()
+        if path.is_symlink():
+            return
+        parent = path.parent.resolve()
+        root = DATA_DIR.resolve()
+        # Current captures may have only OCR or manifest files left. For legacy
+        # root-level captures require a real image before deriving sibling names.
+        if parent == root / "screenshots" or (parent == root and path.is_file()):
+            remove_local_screenshots([str(path)])
+    except (OSError, ValueError, RuntimeError):
+        return
+
+
 def apply_to_desktop_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     """Blank an incoming desktop event the way the recorder would have.
 
-    Agent and browser-extension evidence is left alone (it has its own
-    allowlists and privacy path). Already-excluded events are returned as is.
+    Agent and browser-extension evidence keeps its own configurable privacy
+    path. Explicit never-capture surfaces are protected before identity learning,
+    including events already marked with the explicit exclusion reason.
     """
     meta = event.get("metadata") if isinstance(event.get("metadata"), dict) else {}
-    from shared.core.private_browsing import suppress_private_browsing
-    protected = suppress_private_browsing(event)
-    if protected.get("metadata", {}).get("excluded_by") == "private_browser_window":
-        return protected
     source = str(event.get("source") or meta.get("source") or "desktop").lower()
-    if source in {"agent", "browser_extension"} or str(event.get("event_type") or "").startswith("browser_"):
-        return event
+    browser = str(event.get("event_type") or "").startswith("browser_")
+    explicit = browser_or_explicit_exclusion_reason(event) is not None
+    if source in {"agent", "browser_extension"} or browser:
+        return reharden_synced_browser_event(event) if explicit else event
+    if explicit:
+        _discard_capture(event, source)
+        return reharden_synced_browser_event(event)
     if meta.get("excluded") or str(event.get("app") or "") == "Excluded":
         return event
-    # Existing installations may have persisted an older default exclusion
-    # list. Never let personal chat evidence through just because the stored
-    # list predates the current release or Chrome reports a generic app name.
-    if not personal_chat_surface(
-        app=str(event.get("app") or ""),
-        title=str(event.get("window_title") or ""),
-    ) and not should_exclude(
+    if not should_exclude(
         str(event.get("app") or ""),
         str(event.get("window_title") or ""),
         config.get("excluded_apps") or [],
@@ -127,12 +147,7 @@ def apply_to_desktop_event(event: dict[str, Any], config: dict[str, Any]) -> dic
     out = dict(event)
     out["app"] = "Excluded"
     out["window_title"] = ""
-    if event.get("screenshot_path"):
-        # The collector's older list let a capture through: remove it from disk
-        # (every monitor and any recognized text), not only from the event.
-        from .evidence_delete import remove_local_screenshots
-
-        remove_local_screenshots([str(event["screenshot_path"])])
+    _discard_capture(event, source)
     out["screenshot_path"] = None
     safe = {k: v for k, v in meta.items() if k not in _TEXT_METADATA}
     safe["excluded"] = True

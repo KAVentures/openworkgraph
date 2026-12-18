@@ -8,11 +8,11 @@ This repository is the **installation and integration contract** for OpenWorkGra
 
 When the person tells you to set up OpenWorkGraph from this repository, **perform every safe machine step yourself**. Do not ask the person to clone, download, run terminal commands, choose an installer, edit MCP JSON/TOML, or identify your client for you when you already know it.
 
-Stop only for a step that genuinely requires the person: an operating-system privacy/consent prompt, AI access that the person previously turned OFF (or configured to reset OFF on restart), authentication to an external service, or an AI-client restart that cannot be completed safely from inside the current session.
+Stop only for a step that genuinely requires the person: an operating-system privacy/consent prompt, AI access while it is OFF (it stays OFF until the person explicitly turns it on), authentication to an external service, or an AI-client restart that cannot be completed safely from inside the current session.
 
 Never silently enable Observe. Never broaden AI context from Redacted to Full.
 
-Before enabling **Observe** for the first time, make sure the person understands what is about to be recorded: foreground app/window context, privacy-filtered interaction metadata, browser context when the optional sensor is installed, copy/cut/paste occurrence and linkage (never clipboard values), and supported local business-object references such as an Outlook subject/time or file reference. Tell them that canonical evidence stays local unless they explicitly export/synchronize it, and that AI access defaults ON at the separate Redacted level. Obtain an explicit yes to start observation unless the person's current request already explicitly says to start/enable recording. Installing or connecting MCP alone is not consent to enable Observe.
+Before enabling **Observe** for the first time, make sure the person understands what is about to be recorded: foreground app/window context, privacy-filtered interaction metadata, browser context when the optional sensor is installed, copy/cut/paste occurrence and linkage (never clipboard values), and supported local business-object references such as an Outlook subject/time or file reference. Tell them that canonical evidence stays local unless they explicitly export/synchronize it, and that AI access is a separate choice that stays OFF until they turn it on (at the Redacted level). Obtain an explicit yes to start observation unless the person's current request already explicitly says to start/enable recording. Installing or connecting MCP alone is not consent to enable Observe.
 
 ## First: identify where you are running
 
@@ -51,7 +51,7 @@ The bootstrap itself will, when needed:
 3. start an existing stopped OWG installation;
 4. register MCP for the selected known client without hand-editing its config;
 5. check macOS capture permissions;
-6. verify AI access (new installs default ON at Redacted; preserve any explicit user opt-out);
+6. verify AI access (new installs start OFF; ask the person to turn it on, never turn it on yourself);
 7. run a bounded authenticated OpenWorkGraph context probe.
 
 Do not rerun those steps manually. Read the JSON result.

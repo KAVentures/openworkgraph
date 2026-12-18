@@ -501,6 +501,8 @@
       }
     });
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
-  else mount();
+  const build=mount;
+  if(globalThis.window?.owgDashboardModules?.register)window.owgDashboardModules.register('open-work-dependencies',build);
+  else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build,{once:true});
+  else build();
 })();

@@ -156,3 +156,14 @@ def test_paired_statistics_expose_new_harm_without_changing_original_product_gat
     stats = result["paired_statistics"]["goal_vs_no_owg"]
     assert stats["consequential_wrong_action"]["treatment_only_true"] == 1
     assert stats["success_gain_statistically_supported"] is False
+
+
+def test_product_value_report_includes_optional_execution_effort():
+    cases, control, raw, goal = _data()
+    assert report(cases, control, raw, goal)["execution_effort"] == {"status": "not_collected"}
+    for arm, steps in ((control, 7), (raw, 5), (goal, 3)):
+        for row in arm:
+            row["independent_review"]["execution_effort"] = {"steps": steps, "corrections": 0}
+    result = report(cases, control, raw, goal)
+    assert result["execution_effort"]["comparisons"]["goal_vs_no_owg"]["all_completed_pairs"]["metrics"]["steps"]["median_paired_difference"] == -4
+    assert result["product_decision"] == "insufficient_reviewed_real_episodes"

@@ -35,6 +35,7 @@ from .business_context import capture_business_context
 from .instance_lock import EXIT_ALREADY_RUNNING, CollectorLock
 from .permissions import missing as missing_permissions, sensor_permissions
 from shared.core.browser_utils import is_browser_app, normalized_browser_title
+from shared.core.private_browsing import excluded_evidence_record, explicit_surface_exclusion_reason
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
 from shared.evidence_deletion import (
     DeletionStateUnavailable, event_intersects_deleted_range,
@@ -273,6 +274,12 @@ def persist_event(event: dict, outbox: EventOutbox, *, health: dict[str, int] | 
     """
     persisted = False
     try:
+        # Final local persistence boundary: a direct caller or legacy
+        # producer must not bypass the foreground exclusion decision.
+        reason = explicit_surface_exclusion_reason(event)
+        if reason is not None:
+            event = excluded_evidence_record(event, reason=reason)
+            event["screenshot_path"] = None
         safe = sanitize_event_identifiers(event)
         with local_evidence_write_lock(LOCAL_DIR):
             deletion_state = read_deletion_state(root=LOCAL_DIR)
@@ -429,7 +436,8 @@ def _identity_fields(cfg: dict, *, source: str = "desktop") -> dict:
 
 
 def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> dict:
-    excluded = should_exclude(
+    reason = explicit_surface_exclusion_reason({"app": w.app, "window_title": w.title})
+    excluded = reason is not None or should_exclude(
         w.app,
         w.title,
         cfg["excluded_apps"],
@@ -440,6 +448,7 @@ def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> di
         "app": "Excluded" if excluded else (w.app or "Unknown"),
         "window_title": "" if excluded else title_for_mode(w.title, mode),
         "excluded": excluded,
+        **({"excluded_by": reason} if reason is not None else {}),
         # In-memory only (event builders copy app/window_title/excluded, never
         # this): a noise-normalized document identity for same-app boundaries.
         # Empty when titles are excluded or the user chose not to record them.
@@ -453,6 +462,12 @@ def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> di
 def _change_key(state: dict, cfg: dict):
     """Key whose change ends a span immediately (application, browser page, raw title)."""
     app = state["app"]
+    # Do not merge a generic excluded interval with one whose explicit
+    # never-capture provenance requires a stricter structural envelope.
+    if app == "Excluded" and state.get("excluded_by") in (
+        "private_browser_window", "personal_chat_default",
+    ):
+        return (app, state["excluded_by"])
     if is_browser_app(app, cfg.get("browser_app_patterns")):
         return (app, normalized_browser_title(state["window_title"]))
     if cfg.get("change_detection") == "application_and_title":
@@ -469,6 +484,25 @@ def _document_tracking(state: dict, cfg: dict) -> bool:
     )
 
 
+def _excluded_window_event(
+    state: dict, *, event_id: str, observed_at: str, event_type: str,
+    cfg: dict, session_id: str, duration_seconds: float = 0.0,
+) -> dict | None:
+    """Build only structural evidence for explicitly excluded foreground state."""
+    reason = state.get("excluded_by")
+    if state.get("excluded") is not True or reason not in (
+        "private_browser_window", "personal_chat_default",
+    ):
+        return None
+    safe = excluded_evidence_record({
+        "event_id": event_id, "observed_at": observed_at,
+        **_identity_fields(cfg), "session_id": session_id,
+        "event_type": event_type, "duration_seconds": duration_seconds,
+    }, reason=reason)
+    safe["screenshot_path"] = None
+    return safe
+
+
 def _focus_span_event(
     *,
     state: dict,
@@ -481,6 +515,13 @@ def _focus_span_event(
     boundary_reason: str = "focus_change",
     screen_captures: list[dict] | None = None,
 ) -> dict:
+    excluded = _excluded_window_event(
+        state, event_id=str(uuid.uuid4()), observed_at=started_at,
+        event_type="focus_span", cfg=cfg, session_id=session_id,
+        duration_seconds=max(0.0, float(duration_seconds)),
+    ) if state.get("excluded_by") else None
+    if excluded is not None:
+        return excluded
     activity = dict(activity or {})
     captures = [item for item in (screen_captures or []) if item]
     capture_summary = screen_capture.event_summary(captures[0]) if captures else {}
@@ -657,6 +698,13 @@ def _interaction_enrichment_status(state: dict, cfg: dict) -> str:
 
 def _interaction_event(*, raw: RawInteraction, cfg: dict, session_id: str) -> dict:
     state, observed = _interaction_state(raw.context)
+    if state.get("excluded_by"):
+        excluded = _excluded_window_event(
+            state, event_id=str(uuid.uuid4()), observed_at=_occurred_at(raw.occurred_mono),
+            event_type=f"screen_{raw.kind}", cfg=cfg, session_id=session_id,
+        )
+        if excluded is not None:
+            return excluded
     metadata: dict = {
         "source": "desktop",
         "action": raw.kind,
@@ -769,6 +817,13 @@ def _clipboard_event(
     link_age_seconds: float | None = None,
 ) -> dict:
     state, observed = _interaction_state(raw.context)
+    if state.get("excluded_by"):
+        excluded = _excluded_window_event(
+            state, event_id=event_id, observed_at=_occurred_at(raw.occurred_mono),
+            event_type=f"clipboard_{raw.kind}", cfg=cfg, session_id=session_id,
+        )
+        if excluded is not None:
+            return excluded
     metadata: dict = {
         "source": "desktop",
         "action": raw.kind,
@@ -886,7 +941,8 @@ def _interaction_worker(
                     # Only a rest on an identifiable, non-secure control is a hover dwell.
                     continue
             persisted = persist_event(event, outbox, health=capture_health)
-            if persisted and source_candidate is not None:
+            if (persisted and source_candidate is not None
+                    and explicit_surface_exclusion_reason(event) is None):
                 last_clipboard_source = source_candidate
         except Exception:
             capture_health["interaction_worker_errors"] = capture_health.get("interaction_worker_errors", 0) + 1

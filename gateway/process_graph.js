@@ -385,4 +385,5 @@
     );
   }
   window.owgProcessGraph = Object.freeze({ layout, draw, drawObserved });
+  window.owgDashboardModules?.publishContract?.('process-catalog','process-graph-v1',window.owgProcessGraph);
 })();

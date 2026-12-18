@@ -357,8 +357,19 @@ def cleanup_expired_history(*, startup: bool = False) -> dict[str, Any]:
         process_logs_pruned = ProcessLogStore().prune()
     except Exception:
         process_logs_pruned = 0
+    # The separately consented communications review store must expire even
+    # when its UI is never opened. Keep failure independent of other stores.
+    try:
+        from .communications_review import prune_expired
+        prune_expired()
+        communications_retention_checked = True
+    except Exception:
+        communications_retention_checked = False
+    from .offline_work_store import prune as prune_offline_work
+    offline_days_pruned = prune_offline_work()
     return {"startup": startup, "cleanups": results, "run_memory_pruned": memory_pruned,
-            "process_logs_pruned": process_logs_pruned}
+            "process_logs_pruned": process_logs_pruned, "offline_days_pruned": offline_days_pruned,
+            "communications_retention_checked": communications_retention_checked}
 
 
 def cleanup_ephemeral_session(kind: str, session_id: str) -> dict[str, Any]:
