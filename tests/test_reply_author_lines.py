@@ -10527,3 +10527,16 @@ def test_greek_and_estonian_names_are_recognised():
     for title in ("Tamm Street office move", "Ilves Fund quarterly", "Koppel valve order"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_caucasus_baltic_and_slavic_names_are_recognised():
+    for title, names in (("Notes - Giorgi Beridze", ("Giorgi", "Beridze")),
+                         ("Re: Anahit Grigoryan contract", ("Anahit", "Grigoryan")),
+                         ("Draft for Gintarė Kazlauskienė", ("Gintarė", "Kazlauskienė")), ("Feedback Ilze Ozola", ("Ilze", "Ozola")),
+                         ("Meeting Matej Horváth", ("Matej", "Horváth")), ("Re: Žiga Novak", ("Žiga", "Novak")),
+                         ("Re: Siarhei Lukashevich", ("Siarhei", "Lukashevich"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Tamar Bridge toll receipt", "River Tamar walk", "Tigran Hotel booking", "Hayk Square map"):
+        for out in _both(title):
+            assert out == title, out
