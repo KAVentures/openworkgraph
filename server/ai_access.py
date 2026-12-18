@@ -26,27 +26,34 @@ def _state_path():
     return auth_dir() / _STATE_FILE
 
 
+def parse_switches(raw: str | bytes) -> dict[str, bool]:
+    """Accept unambiguous boolean choices only, including on upgrade."""
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Duplicate AI access setting")
+        return result
+
+    data = json.loads(raw, object_pairs_hook=unique)
+    reset = "reset_on_restart"
+    if (not isinstance(data, dict) or not data or set(data) - {"enabled", reset}
+            or any(type(value) is not bool for value in data.values())):
+        raise ValueError("Invalid AI access setting")
+    return data
+
+
 def _load_unlocked() -> None:
     global _ENABLED, _LOADED, _RESET_ON_RESTART
     if _LOADED:
         return
     _LOADED = True
+    _ENABLED = _RESET_ON_RESTART = False
     try:
-        value = json.loads(_state_path().read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        # No state file means a genuinely new install: AI access stays OFF
-        # until the person turns it on.
+        value = parse_switches(_state_path().read_bytes())
+    except (OSError, ValueError, RecursionError):
         return
-    except Exception:
-        # A state file exists but cannot be trusted. Fail closed rather than
-        # reinterpreting corruption as a fresh install.
-        _ENABLED = False
-        _RESET_ON_RESTART = False
-        return
-    if not isinstance(value, dict):
-        return
-    _RESET_ON_RESTART = bool(value.get("reset_on_restart", False))
-    _ENABLED = False if _RESET_ON_RESTART else bool(value.get("enabled", False))
+    _RESET_ON_RESTART = value.get("reset_on_restart", False)
+    _ENABLED = value.get("enabled", False) and not _RESET_ON_RESTART
 
 
 def _save_unlocked() -> None:

@@ -254,11 +254,13 @@
   async function toggle(clientId,kind,on){
     const key=`${clientId}:${kind}`;busy.add(key);render();
     try{
-      if(kind==='mcp'&&on&&aiAccess&&!aiAccess.enabled){
-        await api('/v1/ai-access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:true})});
-      }
       const result=await api('/v1/connections',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client:clientId,kind,action:on?'on':'off'})});
-      lastMessage[clientId]=describe(result,kind,on?'on':'off');
+      const message=describe(result,kind,on?'on':'off');
+      if(kind==='mcp'&&on&&aiAccess?.enabled===false){
+        message.text+=' AI access remains off. Only the master switch can allow reads.';
+        message.warn=true;
+      }
+      lastMessage[clientId]=message;
     }catch(error){
       const label=state?.clients?.find(c=>c.id===clientId)?.label||'This app';
       if(error.body?.manual_setup_required){
