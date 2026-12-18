@@ -10,7 +10,18 @@ const path=require('node:path');
  const server=spawn(python,['-m','uvicorn','quality_pages_app:app','--app-dir','tests/browser','--host','127.0.0.1','--port','8787'],{env:{...process.env,OWG_BROWSER_TEST_DIR:scratch},stdio:['ignore','pipe','pipe']});
  let logs='',browser,spawnError;server.on('error',e=>{spawnError=e;});for(const stream of [server.stdout,server.stderr])stream.on('data',c=>{logs=(logs+c).slice(-10000);});
  try{
-  let ready=false;for(let i=0;i<100;i++){if(spawnError)throw spawnError;if(server.exitCode!==null)throw Error(logs);try{await fs.access(path.join(scratch,'session.txt'));if((await fetch(base+'/')).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,200));}assert.ok(ready,logs);
+  // Cold startup on a shared runner can exceed 20 seconds. Require the
+  // actual health endpoint and synthetic session, not a responsive shell alone.
+  const deadline=Date.now()+90000;let ready=false;
+  while(Date.now()<deadline){
+    if(spawnError)throw spawnError;
+    if(server.exitCode!==null)throw Error(logs);
+    try{await fs.access(path.join(scratch,'session.txt'));
+      if((await fetch(base+'/health',{signal:AbortSignal.timeout(1500)})).ok){ready=true;break;}
+    }catch{}
+    await new Promise(r=>setTimeout(r,200));
+  }
+  assert.ok(ready,'Local fixture did not become healthy within 90 seconds: '+logs);
   browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{}),headless:true,args:['--no-sandbox']});
   const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/#session='+(await fs.readFile(path.join(scratch,'session.txt'),'utf8')).trim());

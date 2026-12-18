@@ -142,7 +142,18 @@ with TestClient(app) as client:
     bearer = {"Authorization": "Bearer " + local_auth.ensure_api_token()}
     assert client.get("/v1/automation-pipeline", headers=bearer).status_code in (401, 403)
     assert client.post("/v1/automation-pipeline", json={"title": "x"}, headers=bearer).status_code in (401, 403)
-    assert client.get("/automation-pipeline.js").status_code == 200
+    from server.module_registry import MANIFESTS
+    manifest = next(m for m in MANIFESTS if m.key == "automation-pipeline")
+    for path in (manifest.dashboard_script_url, *manifest.auxiliary_static_routes):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert "javascript" in response.headers["content-type"], path
+    assert '"automation-pipeline": {"card": "owgPipelineCard", "panel": "panel-evidence"}' in client.get("/").text
+    from server.secure_app import _module_registry
+    assert _module_registry.owner("GET", "/v1/automation-pipeline") == "automation-pipeline"
+    assert _module_registry.owner("POST", "/v1/automation-pipeline/{idea_id}/transition") == "automation-pipeline"
+    assert _module_registry.owner("GET", "/v1/automation-pipeline/budget-scenario/inventory") == "pipeline-analysis"
+    assert _module_registry.owner("POST", "/v1/automation-pipeline/{idea_id}/investment-case/stress") == "pipeline-analysis"
     made = client.post("/v1/automation-pipeline", json={"title": "Invoices"}, headers=headers)
     assert made.status_code == 200, made.text
     idea = made.json()["idea_id"]
@@ -258,3 +269,59 @@ def test_assessment_history_remains_bounded_and_survives_reopen():
     assert reopened["history"][-1]["assessment"]["cases_per_month"] == 104
     assert reopened["history"][-1]["approval_invalidated"] is False
     assert reopened["state"] == "idea" and reopened["revision"] == 106
+
+
+def test_pipeline_static_imports_are_covered_by_manifest():
+    import re
+    from server.module_registry import MANIFESTS
+    manifest = next(m for m in MANIFESTS if m.key == "automation-pipeline")
+    root = Path(__file__).resolve().parents[1]
+    declared = set(manifest.auxiliary_static_routes)
+    imports = set()
+    for path in manifest.dashboard_assets:
+        content = (root / path).read_text(encoding="utf-8")
+        imports.update(re.findall(r"""\bimport\s*(?:\(\s*)?['"](/[^'"]+\.js)['"]""", content))
+    assert imports == declared
+
+
+def test_optional_pipeline_analysis_disabled_keeps_retained_opportunity_controls(tmp_path):
+    code = r'''
+from fastapi.testclient import TestClient
+from server.secure_app import app, _module_registry, _disabled_local_modules
+from server import local_auth
+assert "pipeline-analysis" in _disabled_local_modules
+_module_registry.assert_disabled_routes_absent(app.routes, _disabled_local_modules)
+with TestClient(app) as client:
+    owner = {"Authorization": "OWG-Session " + local_auth.create_dashboard_session()}
+    bearer = {"Authorization": "Bearer " + local_auth.ensure_api_token()}
+    base = "/v1/automation-pipeline"
+    made = client.post(base, json={"title": "Synthetic retained opportunity"}, headers=owner)
+    assert made.status_code == 200, made.text
+    idea = made.json()["idea_id"]
+    assert client.get(base + "/" + idea, headers=owner).status_code == 200
+    assert client.get(base + "/portfolio", headers=owner).status_code == 200
+    assert client.get(base + "/export.csv", headers=owner).status_code == 200
+    assert client.get(base + "/benefit-overlap", headers=owner).status_code == 404
+    for suffix in ("budget-scenario/inventory", "resource-schedule/inventory",
+                   idea + "/quality-benefit/inventory", idea + "/investment-case/inventory"):
+        assert client.get(base + "/" + suffix, headers=owner).status_code == 404, suffix
+    for suffix in ("budget-scenario", "resource-schedule", idea + "/quality-benefit",
+                   idea + "/investment-case", idea + "/investment-case/stress"):
+        # A retained GET /{idea_id} can match the top-level POST path
+        # and return 405. The registry check above verifies actual omission.
+        assert client.post(base + "/" + suffix, headers=owner, json={}).status_code in (404, 405), suffix
+    assert client.get(base + "/" + idea, headers=bearer).status_code == 403
+    assert client.get("/automation-pipeline.js").status_code == 200
+    html = client.get("/").text
+    assert '"pipelineAnalysisEnabled": false' in html
+    assert '<script src="/automation-pipeline.js"></script>' in html
+    assert client.post(base + "/" + idea + "/delete", headers=owner).status_code == 200
+    assert client.get(base + "/" + idea, headers=owner).status_code == 404
+'''
+    env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(tmp_path / "data"),
+               WORKFLOW_OBSERVER_AUTH_DIR=str(tmp_path / "auth"),
+               WORKFLOW_OBSERVER_CONFIG=str(tmp_path / "config.json"),
+               OWG_DISABLED_LOCAL_MODULES="pipeline-analysis")
+    result = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1],
+                            env=env, text=True, capture_output=True, timeout=120)
+    assert result.returncode == 0, result.stderr + result.stdout

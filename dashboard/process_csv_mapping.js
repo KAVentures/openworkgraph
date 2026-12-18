@@ -134,4 +134,5 @@
       }});
   }
   window.owgProcessCSVMapping=Object.freeze({inspectText,inspectFile,prepareSharedCaseImport});
+  window.owgDashboardModules?.publishContract?.('process-mining','process-csv-mapping-v1',window.owgProcessCSVMapping);
 })();

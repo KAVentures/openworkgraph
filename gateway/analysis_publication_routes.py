@@ -33,13 +33,14 @@ def response(operation,*args,**kwargs):
     except PublicationError as exc:raise HTTPException(exc.status,str(exc)) from None
 
 
-def build_router(store,human):
+def build_router(store,human,*,comparison_enabled=True,query_authoring_enabled=True):
     router=APIRouter()
 
     @router.get('/analyses',include_in_schema=False)
     def portal():
         from .html_pages import render_page
-        return render_page('analyses.html',config={})
+        return render_page('analyses.html',config={'revision_comparison_enabled':comparison_enabled,
+                                                   'case_query_authoring_enabled':query_authoring_enabled})
 
     @router.get('/analysis-snapshot-client.js',include_in_schema=False)
     def client_script():

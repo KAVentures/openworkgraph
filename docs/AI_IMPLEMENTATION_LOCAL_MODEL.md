@@ -70,3 +70,19 @@ citations, stale digests, malformed JSON, refusals, mismatched model identity,
 redirects, size bounds, no-consent rejection, and exclusive output creation.
 These do not constitute a real local-model quality benchmark or integrated
 product acceptance.
+
+## Evidence-free endpoint readiness
+
+Before sending any selected evidence to an operator-controlled Ollama or
+llama.cpp OpenAI-compatible endpoint, run the synthetic probe:
+
+    python -m shared.local_model_readiness --model YOUR_LOCAL_MODEL_ID --port 11434 --confirm-synthetic-probe
+
+Use the endpoint's explicitly configured loopback port and exact reported
+model ID. This is a fixed synthetic chat completion, not a workflow proposal,
+model installer or MCP client. It validates response shape, requested model
+ID and a tiny JSON task without sending any captured work or credentials.
+A pass establishes only compatibility with this particular synthetic request.
+It does not prove offline inference, MCP tool-call support, model quality or
+provider identity. No model download, fallback, retry or configuration
+change occurs. The server may load the selected model as part of inference.

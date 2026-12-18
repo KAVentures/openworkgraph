@@ -29,10 +29,11 @@ New local installations start with AI access ON at Redacted. Explicit user opt-o
 
 Connected clients also expose a static `openworkgraph://index` MCP resource. It is the small navigation/front-door document: it tells the AI which existing tool to use for continuity, current changes, history, canonical evidence, reviewed knowledge, agent runs and automation questions, while restating the evidence/authorization rules. It contains no user work evidence and does not expand access.
 
-New dashboard-generated MCP configurations, the Claude MCP bundle and the on-demand local HTTP MCP bridge use this 18-tool compact surface:
+New dashboard-generated MCP configurations, the Claude MCP bundle and the on-demand local HTTP MCP bridge use this 21-tool compact surface:
 
 ```text
 get_current_work_context
+get_goal_context
 get_context_pulse
 list_history
 search_work
@@ -40,6 +41,7 @@ get_workflow_trace
 get_work_profile
 find_repeated_workflows
 get_workflow_evidence
+get_record_graph
 get_workflow_knowledge
 save_workflow_knowledge
 forget_workflow_knowledge
@@ -50,6 +52,7 @@ get_agent_handoff
 get_playbooks
 get_automation_capabilities
 read_evidence_file
+get_opted_in_work_text
 ```
 
 The smaller menu reduces overlapping tool definitions without deleting underlying capabilities:
@@ -348,3 +351,51 @@ python -m gateway.mcp
 ```
 
 Configure your MCP client to launch that command. The adapter only exposes what the token's scopes and actor restriction allow.
+
+
+### Compact transport composition and optional ownership
+
+The compact stdio and loopback HTTP launchers share one first-party
+composition root (`mcp_server/compact_composition.py`). The 21-tool default
+menu and the legacy launchers are unchanged. The dependency-free catalog
+in `shared/compact_mcp_catalog.py` records three optional groups:
+experimental governance (2 tools), experimental Open Work (5 tools) and
+shared process intelligence (64 tools). Process intelligence's tools
+are also listed in its feature manifest. The existing startup gates, tool
+implementations, per-call authorization and history boundaries remain in
+place. The context index describes optional groups only when advertised
+by that session; it does not disclose shared log IDs, work content or
+permissions. Existing optional clients still see the full enabled group;
+this is ownership and navigation, not a new dynamically loaded tool API.
+
+Manifest validation rejects duplicate optional tool ownership and claims on
+unknown or default-core tools. A module that declares optional MCP tools
+cannot independently disable its local REST routes until a unified disable
+policy exists. The local default-only usage counter allowlist remains
+unchanged; optional tool activity is not newly collected by this change.
+
+
+### Bounded process intelligence profiles
+
+After the existing owner-controlled process-sharing catalog gate is enabled,
+operators may choose a narrower startup tool profile via
+`OWG_PROCESS_INTELLIGENCE_PROFILE`. The default `full` retains all 64
+historical process tools. The other fixed profiles are:
+
+| Profile | Optional process tools | Scope |
+|---|---:|---|
+| starter | 8 | Orientation and baseline |
+| performance | 12 | Timing, bottlenecks and cohorts |
+| model-review | 12 | Models, conformance and reference nets |
+| simulation | 11 | Scenario comparison and benefit estimates |
+| monitoring | 12 | Signal preview and process trends |
+| case-review | 11 | Authorized case review |
+
+The 21-tool default with sharing off remains unchanged; the starter profile
+adds only eight tools (29 total without other experimental groups).
+`openworkgraph://index` links to `openworkgraph://process-tool-index`, which
+lists the actual advertised tools and available operator profile choices.
+Unadvertised tools are not registered or callable; switching profiles needs
+an explicit operator configuration change and connector restart. There is
+no generic tool-dispatch endpoint. Per-call permissions, existing log
+sharing, small-group restrictions and tag consent remain unchanged.

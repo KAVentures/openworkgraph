@@ -202,6 +202,7 @@
     });
     observer.observe(results, {childList: true});
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install);
+  if(globalThis.window?.owgDashboardModules?.registerExtension)window.owgDashboardModules.registerExtension('event-log','event-log-linked-attributes',install);
+  else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install);
   else install();
 })();

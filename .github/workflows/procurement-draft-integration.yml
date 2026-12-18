@@ -63,7 +63,7 @@ jobs:
       - name: Install application and browser dependencies
         run: |
           python -m pip install -e ".[dev,gateway]"
-          npm install --prefix "$RUNNER_TEMP/owg-procurement-browser" --no-audit --no-fund playwright@1.56.1
+          npm install --prefix "$RUNNER_TEMP/owg-procurement-browser" --no-audit --no-fund playwright@1.64.1
           "$RUNNER_TEMP/owg-procurement-browser/node_modules/.bin/playwright" install --with-deps chromium
       - name: Run actual local dashboard acceptance
         run: |

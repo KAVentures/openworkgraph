@@ -199,6 +199,9 @@ python -m venv .venv
 .venv/bin/python -m pytest -q
 ```
 
+Existing source installations upgrading from the old Python distribution name should follow the [package identity migration guide](docs/PACKAGE_IDENTITY_MIGRATION.md). Local evidence and configuration paths are unchanged.
+
+
 On Windows use `.venv\Scripts\python.exe`.
 
 Gateway/PostgreSQL extras:

@@ -29,6 +29,18 @@
       "description": "Read continuity-first resource and agent context plus backwards-compatible workflow hints."
     },
     {
+      "name": "get_goal_context",
+      "description": "Find bounded authorized evidence relevant to a goal, not verified task identity."
+    },
+    {
+      "name": "get_record_graph",
+      "description": "Read exact-record observed activity; optional source refresh requires separate existing provider authorization."
+    },
+    {
+      "name": "get_opted_in_work_text",
+      "description": "Read recent local browser work text only with explicit capture and local AI read grants plus master AI access."
+    },
+    {
       "name": "get_context_pulse",
       "description": "Read what changed since the last check plus new or materially changed factual findings; pass the returned cursor back next time."
     },

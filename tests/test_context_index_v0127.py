@@ -40,7 +40,10 @@ def test_context_index_is_registered_without_expanding_tool_menu():
         "mcp_server/http_app.py",
     ):
         source = (ROOT / path).read_text(encoding="utf-8")
-        assert "register_context_index" in source
+        if "compact_" in path:
+            assert "from .compact_composition import mcp" in source
+            source = (ROOT / "mcp_server/compact_composition.py").read_text(encoding="utf-8")
+        assert "register_context_index(mcp" in source
 
     compact_test = (ROOT / "tests" / "test_compact_mcp_v087.py").read_text(encoding="utf-8")
     assert '"get_work_index"' not in compact_test

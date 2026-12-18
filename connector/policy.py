@@ -95,7 +95,7 @@ def merge_policies(local_policy: dict[str, Any] | None, organization_policy: dic
 
 def _strip_keys(value: Any, blocked: set[str]) -> Any:
     if isinstance(value, dict):
-        return {str(k): _strip_keys(v, blocked) for k, v in value.items() if str(k) not in blocked}
+        return {str(k): _strip_keys(v, blocked) for k, v in value.items() if str(k).casefold() not in blocked}
     if isinstance(value, list):
         return [_strip_keys(x, blocked) for x in value]
     return value
@@ -111,9 +111,13 @@ def prepare_event_for_gateway(event: dict[str, Any], policy: dict[str, Any]) -> 
     metadata = event.get("metadata")
     if not isinstance(metadata, dict):
         metadata = {}
-    if str(event.get("event_type") or "") in LOCAL_ONLY_EVENT_TYPES:
+    if str(event.get("event_type") or "").casefold() in LOCAL_ONLY_EVENT_TYPES:
         return None
-    if str(event.get("source") or "") == "agent" and policy.get("allow_agent_events") is not True:
+    is_agent = (str(event.get("source") or "").casefold() == "agent"
+                or str(event.get("event_type") or "").casefold().startswith("agent_")
+                or str(metadata.get("actor_kind") or "").casefold() == "agent"
+                or str(metadata.get("source") or "").casefold() == "agent")
+    if is_agent and policy.get("allow_agent_events") is not True:
         return None
     if bool(metadata.get("excluded")) and not policy.get("share_excluded", False):
         return None
@@ -130,7 +134,7 @@ def prepare_event_for_gateway(event: dict[str, Any], policy: dict[str, Any]) -> 
     if not policy.get("share_metadata", True):
         result["metadata"] = {"gateway_sync": {"source": "local_privacy_hardened_store", "raw_metadata_preserved": False}}
     else:
-        blocked = {str(x) for x in policy.get("strip_metadata_keys") or []}
+        blocked = {str(x).casefold() for x in policy.get("strip_metadata_keys") or []}
         safe_metadata = _strip_keys(metadata, blocked)
         if not isinstance(safe_metadata, dict):
             safe_metadata = {}

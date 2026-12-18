@@ -25,7 +25,7 @@ def incident_batch_script():
 
 
 async def _call(request, operation):
-    from .event_log_routes import _json_body
+    from .route_json import read_json_body as _json_body
     _require_dashboard(request)
     payload = await _json_body(request, "incident batch acknowledgement", strict=True, limit=65536)
     _require_dashboard(request)

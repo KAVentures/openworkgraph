@@ -188,3 +188,15 @@ Routes require the local dashboard session; the API token is refused.
 
 For cutoff-aware response episodes, repeat contacts and deadline sensitivity,
 see [Communications response episodes](COMMUNICATIONS_RESPONSE_EPISODES.md).
+
+## Local feature disable
+
+Set `OWG_DISABLED_LOCAL_MODULES=communications` before restarting the
+secure local server to omit the local communications API and all six static
+routes (main script, comparison page, and comparison/sensitivity scripts).
+The main dashboard no longer mounts the card. This is not deletion or a
+change in collection/AI permissions: imported intent-only logs and existing
+automation ideas are separate objects. The acknowledged review retention
+continues during scheduled maintenance. Turn off review-example storage
+before disabling if immediate removal is desired; otherwise re-enable
+the module to inspect or explicitly delete its unexpired review data.

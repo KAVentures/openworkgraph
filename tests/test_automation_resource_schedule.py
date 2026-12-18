@@ -182,10 +182,11 @@ def test_stale_snapshot_before_and_after_calculation(monkeypatch):
 def test_http_session_and_no_store(monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from server import automation_pipeline_routes as routes
+    from server import automation_pipeline_analysis_routes as routes
     tasks=[task(1,2)]
     fixture(monkeypatch,tasks)
-    monkeypatch.setattr(routes,"dashboard_session_valid",lambda token:token=="local")
+    from server import automation_pipeline_http
+    monkeypatch.setattr(automation_pipeline_http,"dashboard_session_valid",lambda token:token=="local")
     app=FastAPI();app.include_router(routes.router)
     owner={"Authorization":"OWG-Session local"}
     route="/v1/automation-pipeline/resource-schedule"
