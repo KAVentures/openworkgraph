@@ -10483,3 +10483,13 @@ def test_west_african_and_persian_names_are_recognised():
                          ("Divorce paperwork – Shirin & Kaveh", ("Shirin", "Kaveh")), ("Meeting with Diop", ("Diop",))):
         for out in _both(title):
             assert not any(n in out for n in names), out
+
+
+def test_southern_african_names_are_recognised():
+    for title, names in (("Google Meet - Nkosinathi Zulu", ("Nkosinathi",)), ("Calendar: Lunch w/ Ayanda", ("Ayanda",)),
+                         ("Invitation: 1:1 Mpho / Karabo @ Tue", ("Mpho", "Karabo")), ("Meeting with Dlamini", ("Dlamini",))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Botha Street parking", "Nkosi Sikelel' iAfrika"):
+        for out in _both(title):
+            assert out == title, out

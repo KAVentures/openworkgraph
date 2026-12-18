@@ -228,3 +228,26 @@ sarr
 ndour
 thiam
 diallo
+# Southern African
+dlamini
+ndlovu
+khumalo
+mokoena
+molefe
+mahlangu
+nkosi
+mthembu
+buthelezi
+sithole
+mabaso
+ngcobo
+zwane
+shabalala
+masilo
+cele
+mkhize
+radebe
+naidoo
+botha
+mahlaba
+mabuza
