@@ -3,7 +3,23 @@
 OpenWorkGraph runs on Linux desktops from a per-user installation. No system
 Python or administrator rights are needed.
 
-## Install
+## Install from a reviewed checkout
+
+The published v0.123.1 tag predates Linux support. From a trusted Linux
+checkout containing this installer, review the commit and run
+
+```bash
+git rev-parse HEAD
+bash platform/distribution/installers/install_linux.sh --from-checkout
+```
+
+This uses Git to archive the displayed commit, excluding uncommitted changes
+and untracked files. The installer script itself runs from disk, so verify it
+before running. Python and dependency setup may still need network access.
+The installer refuses conflicting source overrides and mismatched versions.
+A matching version alone cannot authenticate an archive.
+
+## Install from a release containing the Linux launcher
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KAVentures/openworkgraph/v<version>/platform/distribution/installers/install_linux.sh | bash
