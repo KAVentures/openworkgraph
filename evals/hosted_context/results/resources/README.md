@@ -91,3 +91,16 @@ python -m evals.hosted_context.resource_score "$tmp/structured.jsonl"
 
 To audit the published observations without inference, pass either committed
 JSONL file to the same resource_score command.
+
+## Fixed retrieval diagnostic protocol
+
+Neither earlier run selected GOAL. To separate retrieval from routing, repeat
+the structured answer stage once per task and arm with the same model, seed,
+question order, evidence projection, grammar and 32-token answer budget.
+The harness supplies no history for control, TRACE for raw and GOAL for goal.
+There is no routing generation in any arm. Measure one read where applicable
+and one completion together. Record the assigned action separately from model
+output. Use the same exact, choice, citation, abstention and catalog metrics
+and report all 18 observations, including failures. Compare within this matrix
+only. This exploratory comparison measures supplied context, not autonomous
+tool selection. The fixture and previous outputs were seen before this design.
