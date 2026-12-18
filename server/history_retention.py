@@ -8,7 +8,6 @@ import tempfile
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-import re
 from typing import Any
 
 from collector.outbox import EventOutbox
@@ -24,10 +23,9 @@ from .agent_execution_traces import agent_execution_traces
 from .context_layers import factual_context_timeline
 from .db import DATA_DIR, connect
 from .evidence_delete import remove_local_screenshots
-from .local_reference_lookup import forget_references
+from .local_reference_lookup import LOCAL_REFERENCE_RE, forget_references, unreferenced_tokens
 
 _ACTIVITY_BREAK_SECONDS = 30 * 60
-_LOCAL_REFERENCE_RE = re.compile(r"owg:(?:r:[0-9a-f]{32}|f:[0-9a-f]{24})")
 
 
 def _parse(value: Any) -> datetime | None:
@@ -159,7 +157,7 @@ def delete_sessions(kind: str, session_ids: list[str], *, reason: str) -> dict[s
         candidate_references: set[str] = set()
         for row in chosen:
             candidate_references.update(
-                _LOCAL_REFERENCE_RE.findall(str(row["metadata_json"] or ""))
+                LOCAL_REFERENCE_RE.findall(str(row["metadata_json"] or ""))
             )
     # Retention keeps a content-free record of each run (run memory) before the
     # raw evidence goes; a person deleting the session deletes that memory too.
@@ -171,19 +169,12 @@ def delete_sessions(kind: str, session_ids: list[str], *, reason: str) -> dict[s
             memory_kept = run_memory.remember(chosen_events)
     except Exception:
         memory_kept = 0
-    removable_references: set[str] = set()
     with connect() as conn:
         if event_ids:
             _delete_ids(conn, "context_events", event_ids)
             _delete_ids(conn, "normalized_events", event_ids)
             _delete_ids(conn, "events", event_ids)
-        for reference in candidate_references:
-            retained = conn.execute(
-                "SELECT 1 FROM events WHERE metadata_json LIKE ? LIMIT 1",
-                (f"%{reference}%",),
-            ).fetchone()
-            if retained is None:
-                removable_references.add(reference)
+        removable_references = unreferenced_tokens(conn, candidate_references)
     deleted_reference_entries = forget_references(removable_references)
 
     jsonl_removed = _rewrite_jsonl_sessions(selected, ids)
@@ -293,7 +284,7 @@ def _cleanup_expired_rows(cutoffs: dict[str, datetime]) -> dict[str, Any]:
                 for table in ("context_events", "normalized_events", "events"):
                     _delete_ids(conn, table, ids)
                 for row in selected:
-                    references.update(_LOCAL_REFERENCE_RE.findall(str(row["metadata_json"] or "")))
+                    references.update(LOCAL_REFERENCE_RE.findall(str(row["metadata_json"] or "")))
                     if row["screenshot_path"]:
                         screenshots.append(str(row["screenshot_path"]))
                 local_ids = [int(r["id"]) for r in selected]
@@ -307,12 +298,7 @@ def _cleanup_expired_rows(cutoffs: dict[str, datetime]) -> dict[str, Any]:
     removable = set()
     if references:
         with connect() as conn:
-            for ref in references:
-                if conn.execute(
-                    "SELECT 1 FROM events WHERE metadata_json LIKE ? LIMIT 1",
-                    (f"%{ref}%",),
-                ).fetchone() is None:
-                    removable.add(ref)
+            removable = unreferenced_tokens(conn, references)
     if removable:
         forget_references(removable)
     if screenshots:
