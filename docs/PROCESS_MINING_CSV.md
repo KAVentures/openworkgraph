@@ -145,7 +145,10 @@ and exclusions may make the process incomplete.
   events, 1,000 cases, and 64 activity types.
 - CSV accepts *only* `case_id,activity,timestamp` and optional `source`;
   rejects extra data-bearing columns, malformed dates, rows or input.
-- Activity labels must be short structural labels. Activity names are shown
+- Activity labels must be short structural labels: up to 64 characters, starting
+  with a letter, then letters, digits, spaces, `-` or `_`. Letters from any
+  script count ("Rechnung prüfen", "請求書を確認"); punctuation, markup, line
+  breaks and invisible formatting characters are refused. Activity names are shown
   as entered and should never contain customer names or sensitive data.
 - Raw case IDs and source column values never leave the API as output.
   Output uses temporary ordinal labels (Case 1, Case 2, etc.).

@@ -181,7 +181,7 @@
     if(!replaceDraft())return false;
     const basis=['selected_observed_variant','selected_source_audit'].includes(source.basis)?source.basis:'user_declared';
     const activities=(hasAlternative?source.proposedPath:source.path).map((label,i)=>({id:'step_'+(i+1),
-      label:/^[A-Za-z][A-Za-z0-9 _-]{0,63}$/.test(label)?label:'Activity '+(i+1),kind:'activity',implementation:'unmapped'}));
+      label:/^\p{L}[\p{L}\p{M}\p{N} _-]{0,63}$/u.test(label)?label:'Activity '+(i+1),kind:'activity',implementation:'unmapped'}));
     model={format:'openworkgraph.process-model.v1',goal:'',owner_label:'',baseline_path:copy(source.path),
       baseline_source:basis,baseline_coverage:source.partial?'partial_source_audit':'bounded_candidate_sequence',
       baseline_support_unit:basis==='selected_observed_variant'?'candidate_executions':'declared_cases',
@@ -773,7 +773,7 @@
         if(!model.activities.some(a=>a.id===row.activity.value)||
            !['decision_point','exception_condition'].includes(row.kind.value)||
            !['pause_for_review','request_source_recheck','escalate_to_owner'].includes(row.response.value)||
-           !/^[A-Za-z][A-Za-z0-9 _-]{0,63}$/.test(name)){
+           !/^\p{L}[\p{L}\p{M}\p{N} _-]{0,63}$/u.test(name)){
           note.textContent='Every selected gate needs an existing activity, explicit kind and response, and a valid 1–64 character label starting with a letter. Nothing was added.';
           return;
         }
