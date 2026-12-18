@@ -4,9 +4,10 @@
 # Mirrors START_ON_MAC.command with XDG locations: the code is copied into a
 # stable per-user directory, and the runtime, environment, configuration and
 # captured data are preserved across upgrades.
-set -u
+set -euo pipefail
+umask 077
 
-MODE="observe"
+MODE="demo"
 if [ "${1:-}" = "--mode" ]; then
   MODE="${2:-}"
 elif [ "${1:-}" = "--demo" ]; then
@@ -29,6 +30,32 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/openworkgraph"
 LOG_FILE="$STATE_DIR/setup.log"
 UV_VERSION="0.12.14"
 
+# Do not sync --delete into a checkout, home directory or symlink target.
+if [[ "$INSTALL_DIR" == / || "$INSTALL_DIR" == "$(realpath -m -- "$HOME")" ||
+      "$INSTALL_DIR" != /* || -L "$INSTALL_DIR" || "$(realpath -m -- "$INSTALL_DIR")" != "$INSTALL_DIR" ]]; then
+  echo "Use a canonical absolute install path without symlinks." >&2
+  exit 1
+fi
+MARKER="$INSTALL_DIR/.owg-linux-install"
+CONTENTS=""
+if [ -d "$INSTALL_DIR" ]; then
+  CONTENTS="$(ls -A -- "$INSTALL_DIR")"
+fi
+if [ -n "$CONTENTS" ]; then
+  if [[ ! -f "$MARKER" || -L "$MARKER" ]] || ! grep -Fxq 'openworkgraph-linux-v1' "$MARKER"; then
+    echo "Refusing to replace an unmanaged directory." >&2
+    exit 1
+  fi
+fi
+if [[ "$SOURCE_DIR" != "$INSTALL_DIR" && ( "$SOURCE_DIR/" == "$INSTALL_DIR/"* || "$INSTALL_DIR/" == "$SOURCE_DIR/"* ) ]]; then
+  echo "Source and installation directories must not overlap." >&2
+  exit 1
+fi
+
+if [[ "$STATE_DIR" != /* || "$(realpath -m -- "$STATE_DIR")" != "$STATE_DIR" || -L "$LOG_FILE" ]]; then
+  echo "Refusing an unsafe setup log path." >&2
+  exit 1
+fi
 mkdir -p "$STATE_DIR"
 exec > >(tee -a "$LOG_FILE") 2>&1
 
@@ -41,12 +68,13 @@ fail() {
 trap fail ERR
 
 mkdir -p "$INSTALL_DIR"
+printf '%s\n' openworkgraph-linux-v1 > "$MARKER"
 
 echo "Preparing OpenWorkGraph in $INSTALL_DIR…"
 # Preserve the local runtime, environment, configuration and captured data.
 # rsync is not installed on every distribution, so fall back to tar with the
 # same exclusions and remove files that the new version no longer ships.
-EXCLUDES=(.venv .runtime .pytest_cache __pycache__ data config.json .deps-stamp)
+EXCLUDES=(.owg-linux-install .git .venv .runtime .pytest_cache __pycache__ data config.json .deps-stamp)
 if [ "$SOURCE_DIR" != "$INSTALL_DIR" ]; then
   if command -v rsync >/dev/null 2>&1; then
     RSYNC_ARGS=()
@@ -57,7 +85,7 @@ if [ "$SOURCE_DIR" != "$INSTALL_DIR" ]; then
     for item in "${EXCLUDES[@]}"; do TAR_ARGS+=(--exclude "./$item"); done
     TAR_ARGS+=(--exclude "__pycache__" --exclude ".pytest_cache")
     find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 \
-      ! -name .venv ! -name .runtime ! -name data ! -name config.json ! -name .deps-stamp \
+      ! -name .owg-linux-install ! -name .venv ! -name .runtime ! -name data ! -name config.json ! -name .deps-stamp \
       -exec rm -rf {} +
     (cd "$SOURCE_DIR" && tar -cf - "${TAR_ARGS[@]}" .) | (cd "$INSTALL_DIR" && tar -xf -)
   fi

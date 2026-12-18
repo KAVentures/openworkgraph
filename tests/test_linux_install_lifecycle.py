@@ -116,7 +116,6 @@ def _environment(home: Path, tarball: Path, uv: str) -> dict[str, str]:
         "HOME": str(home),
         "OWG_UV_BIN": uv,
         "OWG_INSTALL_TARBALL_PATH": str(tarball),
-        "OWG_INSTALL_MODE": "demo",
         "OWG_NO_OPEN_DASHBOARD": "1",
     })
     cache = os.environ.get("UV_CACHE_DIR") or str(Path.home() / ".cache" / "uv")
@@ -228,9 +227,31 @@ def test_linux_install_launch_upgrade_uninstall(tmp_path):
     assert "openworkgraph" not in servers and servers["my-other-tool"] == {"command": "other"}
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux installer")
+@pytest.mark.parametrize("kind", ["unmanaged", "symlink", "home"])
+def test_linux_launcher_protects_existing_files(tmp_path, kind):
+    target = tmp_path if kind == "home" else tmp_path / "existing"
+    target.mkdir(exist_ok=True)
+    (target / "precious.txt").write_text("keep")
+    (target / "START_ON_LINUX.sh").touch()
+    destination = target
+    if kind != "unmanaged":
+        (target / ".owg-linux-install").write_text("openworkgraph-linux-v1")
+    if kind == "symlink":
+        destination = tmp_path / "alias"
+        destination.symlink_to(target)
+    env = _environment(tmp_path, tmp_path / "unused", "/bin/false")
+    env.update(OWG_LINUX_SETUP_ONLY="1", OWG_LINUX_INSTALL_DIR=str(destination))
+    result = subprocess.run(["bash", str(LAUNCHER)], env=env, capture_output=True, timeout=10)
+    assert result.returncode == 1
+    assert (target / "precious.txt").read_text() == "keep"
+    assert not (tmp_path / ".local").exists()
+
+
 def test_linux_uninstaller_refuses_unrelated_directory(tmp_path):
     target = tmp_path / "not-owg"
     target.mkdir()
+    (target / "START_ON_LINUX.sh").touch()
     (target / "precious.txt").write_text("x", encoding="utf-8")
     env = {**os.environ, "HOME": str(tmp_path), "OWG_LINUX_INSTALL_DIR": str(target)}
     if _port_open(8787):

@@ -27,7 +27,12 @@ What it does:
 3. Only after setup succeeds, writes `~/.local/share/applications/openworkgraph.desktop`
    so OpenWorkGraph appears in the application menu. Set
    `OWG_INSTALL_NO_SHORTCUT=1` to skip it.
-4. Starts OpenWorkGraph (`OWG_INSTALL_MODE=demo` for the synthetic demo).
+4. Starts the synthetic demo by default. To authorize live observation, set
+   `OWG_INSTALL_MODE=observe` for the installer or pass `--mode observe` to the launcher.
+
+Choose a dedicated empty directory for a custom `OWG_LINUX_INSTALL_DIR`.
+Upgrades and removal require the installation marker `.owg-linux-install`.
+The launcher refuses symlink paths and unmanaged nonempty directories.
 
 The setup log is `${XDG_STATE_HOME:-~/.local/state}/openworkgraph/setup.log`.
 
