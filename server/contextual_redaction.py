@@ -189,8 +189,12 @@ HONORIFICS = (
     r"(?:Dr|Doktor|Mr|Mrs|Ms|Mx|Miss|Prof|Professor|Fru|Fröken|Herr|Herrn|Frau|Sir|Madam|Dame|"
     r"Mme|Mlle|Madame|Mademoiselle|Monsieur|Sr|Sra|Srta|Señor|Señora|Señorita|Doña|"
     r"Sig|Signor|Signora|Dott|Dottssa|Mevr|Mevrouw|Dhr|Meneer|Sra|Snr|Srª|M(?=\.\s)|MM(?=\.\s)|Hr(?=\.\s)|"
-    # Polish and Czech forms of address: "Szanowny Panie Quirin Habermehl", "Vážený pane Habermehl".
-    r"Panie|Pani|Pane|pane|Paní|paní)\.?)"
+    # Clergy: "Notes from Rev. Mbeki's sermon", "Call with Pastor Habermehl". Not "Fr.", which is
+    # also German Friday ("Mo. Di. Fr. Training").
+    r"Rev|Reverend|Pastor|Pastorin|Imam|Rabbi|"
+    # Polish and Czech forms of address, with Polish case forms: "Szanowny Panie Quirin Habermehl",
+    # "Vážený pane Habermehl", "Spotkanie z panią Nowak", "Rozmowa z panem Kowalskim".
+    r"Panie|Pani|Panią|Panem|Panu|Pane|pane|pani|panią|pana|panem|panu|Paní|paní)\.?)"
 )
 
 # Strong cues: the next name-shaped words refer to a person.
@@ -2069,10 +2073,18 @@ class Detector:
             if strong and _HONORIFIC_WORD_RE.fullmatch(w.text):
                 continue
 
+            # An initial after a title takes the surname with it: "Mr. J. Mbeki", "Rev. J. Habermehl".
+            if (strong and len(w.text) == 1 and w.text.isupper() and i + 1 < len(words) and _HONORIFIC_RE.search(before)
+                    and re.fullmatch(r"\.\s", text[w.end:words[i + 1].start]) and self._plain_name_word(words[i + 1].text)):
+                add(i, self._extend_surnames(words, i + 1, text, loose=True))
+                continue
             # Brands and fictional titles: "Dr. Oetker Pizza", "Mr. Bean - Netflix", "Frau Holle".
             if strong and _HONORIFIC_RE.search(before):
                 hon = re.search(r"([^\s:(\[]+)\s*$", before)
                 if hon and f"{hon.group(1).rstrip('.').casefold()} {key}" in _HONORIFIC_BRANDS:
+                    continue
+                if hon and hon.group(1).rstrip(".").casefold() == "rev" and re.fullmatch(r"[A-Z][0-9]?", w.text):
+                    # A drawing or board revision: "Rev B - PCB", "Rev. C2 drawings".
                     continue
             if (strong and key in _ADDRESS_UNIT_WORDS and _STREET_DR_RE.search(before)
                     and re.match(r"\s*#?\d", text[w.end:])):

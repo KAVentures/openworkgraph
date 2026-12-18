@@ -10434,6 +10434,27 @@ def test_children_named_by_family_surname_are_hidden():
 def test_more_given_names_are_recognised():
     for title, name in (("Payroll correction for Rustam Aliyev", "Rustam"), ("Tutor invoice — Mateus Albuquerque", "Mateus"),
                         ("1:1 notes w/ Henrike", "Henrike"), ("Birthday gift ideas for Grandma Ottilie", "Ottilie"),
-                        ("Silke Brandt - Outlook", "Silke"), ("Lunch with Gizem Yilmaz", "Gizem")):
+                        ("Silke Brandt - Outlook", "Silke"), ("Lunch with Gizem Yilmaz", "Gizem"),
+                        ("Grievance filed by Leilani Kealoha", "Leilani"), ("Leave approved for Siosaia Taufa", "Siosaia"),
+                        ("Coaching notes - Viliami Fifita", "Viliami")):
+        for out in _both(title):
+            assert name not in out, out
+
+
+def test_clergy_titles_and_polish_case_forms_hide_the_name():
+    for title, name in (("Notes from Rev. Mbeki's sermon", "Mbeki"), ("Rev Mbeki - notes", "Mbeki"),
+                        ("Call with Pastor Habermehl", "Habermehl"),
+                        ("Rabbi Cohen - Shabbat", "Cohen"), ("Spotkanie z panią Nowak", "Nowak"),
+                        ("Spotkanie z panem Kowalskim", "Kowalskim"), ("list od pana Kowalskiego", "Kowalskiego")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Revision Rev B - PCB", "Rev. C2 drawings", "Rev A drawings", "Pastor Search Committee",
+                  "Fr. 12 Dez", "Pana Cotta recipe", "panem et circenses"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_an_initial_after_a_title_takes_the_surname_with_it():
+    for title, name in (("Mr. J. Mbeki", "Mbeki"), ("Rev. J. Mbeki", "Mbeki"), ("Dr. A. Habermehl - Befund", "Habermehl")):
         for out in _both(title):
             assert name not in out, out
