@@ -1917,8 +1917,11 @@ class Detector:
             return False
         if key in FIRST_NAMES or self._is_learned(key) or _fold(key) in FIRST_NAMES:
             return True
-        # Hyphenated given names: "Per-Olof", "Anna-Karin".
+        # Hyphenated given names: "Per-Olof", "Anna-Karin", and romanized Korean
+        # names the lists spell joined: "Seo-jun" for "seojun", "Min-jun" for "minjun".
         parts = [p for p in key.split("-") if p]
+        if len(parts) == 2 and "".join(parts) in FIRST_NAMES:
+            return True
         return len(parts) > 1 and all(p in FIRST_NAMES for p in parts)
 
     def _surname(self, word: str) -> bool:

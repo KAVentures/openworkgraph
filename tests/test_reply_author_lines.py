@@ -10386,3 +10386,13 @@ def test_lowercase_titles_with_their_dot_hide_the_person():
     for title in ("README - prof. tools", "notes: dr. who episodes", "Dr. Martens Boots - Shop"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_hyphenated_korean_given_names_are_recognised():
+    for title in ("Visa interview - Seo-jun Habermehl", "Meeting with Seo-jun Habermehl", "Lunch with Min-jun"):
+        for out in _both(title):
+            assert "Seo-jun" not in out and "Min-jun" not in out and "Habermehl" not in out, out
+    for title in ("Re-run CI - Build", "Co-op Housing - Notes", "Follow-up Tasks", "Check-in - Monday",
+                  "Set-up Guide", "Pre-order Status"):
+        for out in _both(title):
+            assert out == title, out
