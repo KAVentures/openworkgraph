@@ -8,12 +8,13 @@ from datetime import datetime, timezone
 from typing import Any
 
 _LOCK = threading.RLock()
-_ENABLED = True
+_ENABLED = False
 _LOADED = False
 _REVISION = 0
-# New installs default AI access ON at the separate Redacted context level.
-# Explicit user choices are still remembered across restarts, and the optional
-# reset-on-restart privacy setting still forces access OFF for that launch.
+# AI access is OFF until the person explicitly turns it on, independently of
+# whether they authorized capture. Explicit choices are remembered across
+# restarts, and the optional reset-on-restart privacy setting still forces
+# access OFF for that launch.
 _RESET_ON_RESTART = False
 _ACTIVITY: deque[dict[str, Any]] = deque(maxlen=200)
 _STATE_FILE = "ai_access.json"
@@ -33,8 +34,8 @@ def _load_unlocked() -> None:
     try:
         value = json.loads(_state_path().read_text(encoding="utf-8"))
     except FileNotFoundError:
-        # No state file means a genuinely new install: AI access defaults ON
-        # at the separate Redacted context level.
+        # No state file means a genuinely new install: AI access stays OFF
+        # until the person turns it on.
         return
     except Exception:
         # A state file exists but cannot be trusted. Fail closed rather than
