@@ -6,6 +6,7 @@ from datetime import datetime
 import json
 from pathlib import Path
 import re
+import threading
 import time
 from zoneinfo import ZoneInfo
 
@@ -53,6 +54,8 @@ class Take:
     """One bounded PortAudio input stream. Never write PCM or transcript files."""
 
     def __init__(self):
+        self._lock = threading.Lock()
+        self._active = None
         self.audio = bytearray()
         self.stream = None
         self.failed = False
@@ -60,15 +63,25 @@ class Take:
     def start(self, device, *, consent: bool):
         if consent is not True or self.stream is not None:
             raise ValueError("Explicit microphone consent required")
-        self.failed = False
-        self.deadline = time.monotonic() + SECONDS
+        token = object()
+        with self._lock:
+            self._active = token
+            self.failed = False
+            self.deadline = time.monotonic() + SECONDS
 
         def receive(data, frames, timing, status):
-            if (status or time.monotonic() >= self.deadline or len(data) != frames * 2
-                    or len(self.audio) + len(data) > MAX_BYTES):
-                self.failed = True
-                raise device.CallbackAbort
-            self.audio.extend(data)
+            # A device may deliver an old callback during teardown or after
+            # another take starts. It must not write or invalidate the new take.
+            with self._lock:
+                if self._active is not token:
+                    raise device.CallbackAbort
+                if (status or time.monotonic() >= self.deadline or len(data) != frames * 2
+                        or len(self.audio) + len(data) > MAX_BYTES):
+                    self.failed = True
+                    self._active = None
+                    self.audio.clear()
+                    raise device.CallbackAbort
+                self.audio.extend(data)
 
         try:
             self.stream = device.RawInputStream(samplerate=RATE, channels=1, dtype="int16",
@@ -79,7 +92,10 @@ class Take:
             raise
 
     def _close(self):
-        stream, self.stream = self.stream, None
+        with self._lock:
+            self._active = None
+            stream, self.stream = self.stream, None
+        # PortAudio may wait for an in-flight callback when closing.
         if stream is not None:
             stream.close()
 

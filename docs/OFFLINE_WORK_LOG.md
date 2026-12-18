@@ -121,3 +121,21 @@ It does not verify physical microphone support or real-world accuracy.
     espeak-ng -v en-us -s 135 --stdout "meeting zero nine zero zero until one zero zero zero" |
       ffmpeg -loglevel error -i pipe:0 -ar 16000 -ac 1 -f s16le /tmp/owg-synthetic.pcm
     xvfb-run -a python -m scripts.smoke_offline_voice /path/to/vosk-model-small-en-us-0.15 /tmp/owg-synthetic.pcm
+
+For a Linux audio-stack check, use the same synthetic PCM with ALSA's file
+plugin, PortAudio and sounddevice installed. Run this in its own process.
+
+    python -m scripts.smoke_voice_portaudio /path/to/vosk-model-small-en-us-0.15 /tmp/owg-synthetic.pcm
+
+The test selects a uniquely named file-backed ALSA input and has no default
+device fallback. It compares all supplied bytes before recognition, checks
+the expected one-hour meeting, and verifies that the stream and sample buffer
+are cleared. It passed with 152,708 bytes of synthetic speech on Linux.
+The file plugin does not reproduce physical device timing or OS microphone
+permissions.
+
+A failed stream discards buffered samples immediately. Late device callbacks
+from a discarded take cannot append to the next take. If a declaration write
+or sync fails, OWG attempts to remove the newly created incomplete file so
+the same path can be retried. A process crash or power failure may still
+leave a file. Inspect it before retrying. Existing files are never overwritten.

@@ -102,3 +102,32 @@ def test_release_after_deadline_discards_even_if_callbacks_stall(monkeypatch):
     with pytest.raises(ValueError):
         take.finish(None, DATE, "+00:00", "UTC")
     assert not device.open and not take.audio
+
+
+def test_late_callback_cannot_repopulate_or_contaminate_the_next_take():
+    device, take = Device(), voice.Take()
+    take.start(device, consent=True)
+    stale = device.callback
+    stale(b"ab", 1, None, False)
+    take.cancel()
+    with pytest.raises(Device.CallbackAbort):
+        stale(b"cd", 1, None, False)
+    assert not take.audio
+    take.start(device, consent=True)
+    device.callback(b"ef", 1, None, False)
+    for status in (False, True):
+        with pytest.raises(Device.CallbackAbort):
+            stale(b"gh", 1, None, status)
+    assert take.audio == b"ef" and not take.failed
+    take.cancel()
+
+
+def test_device_failure_discards_immediately_and_rejects_later_samples():
+    device, take = Device(), voice.Take()
+    take.start(device, consent=True)
+    device.callback(b"ab", 1, None, False)
+    for status in (True, False):
+        with pytest.raises(Device.CallbackAbort):
+            device.callback(b"cd", 1, None, status)
+        assert not take.audio and take.failed
+    take.cancel()
