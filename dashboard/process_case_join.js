@@ -1,6 +1,11 @@
 /* Explicit local preparation of source-of-truth case-key imports; no I/O except selected file reads. */
 (() => {
   'use strict';
+  const miningContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-mining-v1'):window.owgProcessMining;
+  const csvMapping=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-csv-mapping-v1'):window.owgProcessCSVMapping;
+
   let section,picker,sourceHost,status,review,prepare,use,analyze,lookupButton,lookupHost;
   let sources=[],prepared=null,generation=0,lookupVisible=false;
   const plural=(count,noun)=>count+' '+noun+(count===1?'':'s');
@@ -11,7 +16,7 @@
     generation++;if(!keepPreparation)prepared=null;
     clearLookup();if(review)review.checked=false;if(use)use.disabled=true;if(analyze)analyze.disabled=true;
     if(lookupButton)lookupButton.disabled=!prepared;
-    if(notify)window.owgProcessMining?.withdrawSharedCaseImport?.();
+    if(notify)miningContract()?.withdrawSharedCaseImport?.();
   }
   function reset(){
     invalidate(false,false);sources=[];if(picker)picker.value='';sourceHost?.replaceChildren();
@@ -49,7 +54,7 @@
     invalidate();const attempt=generation,selected=[...sources];
     status.textContent='Inspecting selected export headers and structure on this device…';
     try{
-      const results=await Promise.all(selected.map(source=>window.owgProcessCSVMapping.inspectFile(source.file,source.delimiter)));
+      const results=await Promise.all(selected.map(source=>csvMapping().inspectFile(source.file,source.delimiter)));
       if(attempt!==generation)return;
       results.forEach((inspection,index)=>{selected[index].inspection=inspection;selected[index].mapping={};});renderSources();
       prepare.disabled=false;status.textContent='Choose each export’s authoritative shared case key, activity and timestamp. Keys match literally and case-sensitively, without whitespace or Unicode normalization. Nothing has been uploaded.';
@@ -58,7 +63,7 @@
   function prepareJoin(){
     invalidate();
     try{
-      prepared=window.owgProcessCSVMapping.prepareSharedCaseImport(sources.map(source=>({inspection:source.inspection,mapping:source.mapping})));
+      prepared=csvMapping().prepareSharedCaseImport(sources.map(source=>({inspection:source.inspection,mapping:source.mapping})));
       lookupButton.disabled=false;
       status.textContent=plural(prepared.event_count,'event')+' across '+plural(prepared.case_count,'case')+' from '+plural(prepared.source_count,'export')+'; '+plural(prepared.multi_source_case_count,'case')+(prepared.multi_source_case_count===1?' shares':' share')+' keys across exports. Review the same authoritative case namespace across sources. Equal-looking ticket IDs from unrelated systems are not equivalent case keys. No timing or activity similarity is used.';
     }catch(error){status.textContent='Unable to prepare shared-key import: '+error.message;}
@@ -87,9 +92,9 @@
     use=button('Use reviewed shared-key import for next analysis',()=>{
       if(!prepared||!review.checked)return;
       const file=prepared.createMappedFile(true);
-      if(window.owgProcessMining?.useSharedCaseImport?.(file)){analyze.disabled=false;status.textContent='Reviewed combined log ready for explicit analysis. Nothing has been uploaded or retained.';}
+      if(miningContract()?.useSharedCaseImport?.(file)){analyze.disabled=false;status.textContent='Reviewed combined log ready for explicit analysis. Nothing has been uploaded or retained.';}
     });use.disabled=true;
-    analyze=button('Analyze reviewed combined log',()=>window.owgProcessMining?.analyzeSharedCaseImport?.());analyze.disabled=true;
+    analyze=button('Analyze reviewed combined log',()=>miningContract()?.analyzeSharedCaseImport?.());analyze.disabled=true;
     lookupHost=make('div');lookupHost.id='owgSharedCaseLookup';
     lookupButton=button('Show local shared-case lookup',()=>{
       if(!prepared)return;
@@ -101,4 +106,5 @@
     section.append(style,picker,inspectButton,sourceHost,prepare,status,lookupButton,lookupHost,label,use,analyze);parent.appendChild(section);
   }
   window.owgProcessCaseJoin=Object.freeze({install,reset});
+  window.owgDashboardModules?.publishContract?.('process-mining','process-case-join-v1',window.owgProcessCaseJoin);
 })();

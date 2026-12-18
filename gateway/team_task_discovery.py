@@ -80,7 +80,7 @@ def team_task_discovery(
     ``teams`` restricts the report to teams the caller may read; ``None`` means
     every team (administrator view).
     """
-    k = max(MIN_CONTRIBUTORS, min(100, int(min_contributors)))
+    k = max(MIN_CONTRIBUTORS, int(min_contributors))
     weeks = max(1, min(26, int(weeks)))
     bounded = max(100, min(100_000, int(event_limit)))
     limit = max(1, min(50, int(limit)))

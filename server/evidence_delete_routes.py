@@ -20,6 +20,7 @@ from .evidence_deletion_receipt import verify_range
 from .evidence_deletion_receipt import receipt as deletion_receipt
 from .main import CONFIG_PATH, ROOT
 from .work_text_capture import delete_range as delete_work_text_range
+from .offline_work_store import delete_range as delete_offline_work_range
 from .secure_app import app
 
 _DELETE_LOCK = threading.RLock()
@@ -65,6 +66,7 @@ def delete_evidence_range(since: str, until: str, *, include_agent_conversations
         screenshots_removed = 0
         jsonl_removed = 0
         deleted_work_text = 0
+        deleted_offline_days = 0
         conversations = {"agent_session_messages": 0, "agent_working_detail": 0}
         gateway_cursor = 0
         history_generation = 0
@@ -89,6 +91,7 @@ def delete_evidence_range(since: str, until: str, *, include_agent_conversations
             skipped_gateway = sync_state.add_skip_ids(local_ids, "local_evidence_deleted")
             screenshots_removed = remove_local_screenshots(list(result.get("screenshot_paths") or []))
             deleted_work_text = delete_work_text_range(since, until)
+            deleted_offline_days = delete_offline_work_range(since, until)
             if include_agent_conversations:
                 conversations = delete_agent_conversations_range(since, until)
             analytics.clear_summary_cache()
@@ -149,6 +152,7 @@ def delete_evidence_range(since: str, until: str, *, include_agent_conversations
             "until": until,
             "deleted_events": int((result or {}).get("deleted_events") or 0),
             "deleted_work_text_snapshots": int(deleted_work_text),
+            "deleted_offline_work_days": int(deleted_offline_days),
             "jsonl_events_removed": int(jsonl_removed),
             "collector_outbox_events_removed": int(pruned_outbox),
             "gateway_local_rows_marked_never_share": int(skipped_gateway),
@@ -164,7 +168,7 @@ def delete_evidence_range(since: str, until: str, *, include_agent_conversations
             "gateway_recall_performed": False,
             "rows_at_or_before_gateway_cursor": int(at_or_before_cursor),
             "notice": (
-                "This deletes the selected evidence (including opted-in browser work-text snapshots) "
+                "This deletes the selected evidence (including opted-in browser work-text snapshots and whole overlapping offline work declarations) "
                 "from this computer and prevents unsent/late local copies "
                 "from being shared later. Evidence already synchronized to an organization Gateway is not "
                 "automatically recalled."

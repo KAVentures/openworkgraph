@@ -675,6 +675,7 @@
     });
   }
   function start(){new MutationObserver(mount).observe(document.body,{childList:true,subtree:true});mount();}
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});
+  if(globalThis.window?.owgDashboardModules?.registerExtension)window.owgDashboardModules.registerExtension('event-log','event-log-quality-trends',mount,true);
+  else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});
   else start();
 })();

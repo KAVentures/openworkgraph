@@ -155,11 +155,12 @@ def test_decision_ledger_is_manual_ui_and_bounded_static_script():
     routes=(ROOT/"server/workflow_evidence_routes.py").read_text(encoding="utf-8")
     ci=(ROOT/".github/workflows/tests.yml").read_text(encoding="utf-8")
     assert '<script src="/process-decisions.js"></script>' in html
-    assert '@app.get("/process-decisions.js")' in routes
+    assert '@router.get("/process-decisions.js")' in routes
     assert 'node --check dashboard/process_decisions.js' in ci
-    assert 'window.owgDecisionLedger?.render?.(state,host,render)' in designer
+    assert 'decisionLedger()?.render?.(state,host,render)' in designer
     assert 'state.rules=[];' in designer  # invalidate positional refs on step edits
-    assert 'window.__owgProcessDesignModel.validateRules' in script
+    assert 'const model=designModel();' in script
+    assert 'model.validateRules(state.target,[...(state.rules||[]),item])' in script
     assert 'state.reviewed=false' in script
     for forbidden in ("fetch(", "localStorage", "innerHTML", "sendBeacon",
                       "new Function(", "eval(", "document.cookie"):

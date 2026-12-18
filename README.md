@@ -49,9 +49,9 @@ Tell a capable local agent:
 
 If the agent actually has shell/filesystem access on your Mac or Windows PC, it can clone the repo, run the native bootstrap, install/start OWG, configure its MCP connection, health-check the service, and verify a context read itself.
 
-The user should only be interrupted for steps the machine cannot legitimately approve, such as macOS privacy consent, an AI-access preference the user previously turned off, external authentication, or a client reload that cannot be performed safely from inside the current session.
+The user should only be interrupted for steps the machine cannot legitimately approve, such as macOS privacy consent, turning AI access on, external authentication, or a client reload that cannot be performed safely from inside the current session.
 
-New installs start with AI access **ON at Redacted**. Observe remains separate and is never silently enabled.
+New installs start with AI access **OFF** until you turn it on in the dashboard (it then starts at Redacted). AI access and Observe are separate choices; neither is ever silently enabled.
 
 A cloud/hosted agent must not install OWG in its provider sandbox. Remote agents use a configured customer Gateway; the GitHub repository is not a relay into a local-only OWG store.
 
@@ -198,6 +198,9 @@ python -m venv .venv
 .venv/bin/python -m pip install -e ".[dev]"
 .venv/bin/python -m pytest -q
 ```
+
+Existing source installations upgrading from the old Python distribution name should follow the [package identity migration guide](docs/PACKAGE_IDENTITY_MIGRATION.md). Local evidence and configuration paths are unchanged.
+
 
 On Windows use `.venv\Scripts\python.exe`.
 

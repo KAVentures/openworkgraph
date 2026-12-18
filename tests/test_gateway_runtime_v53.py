@@ -90,6 +90,6 @@ def test_desktop_parent_supervises_api_and_collector_siblings(monkeypatch):
 
 def test_desktop_start_text_matches_actual_redacted_ai_default():
     start = _read("apps/desktop/start.py")
-    assert "AI access starts ON at Redacted on a new install" in start
-    assert "A new install starts ON at Redacted" in start
-    assert "AI access starts OFF on a new install" not in start
+    assert "AI access starts OFF on a new install until you turn it on" in start
+    assert "A new install starts OFF until you turn it on" in start
+    assert "starts ON at Redacted" not in start

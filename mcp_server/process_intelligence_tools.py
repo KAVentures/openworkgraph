@@ -11,6 +11,9 @@ from typing import Any
 
 from mcp.types import ToolAnnotations
 from mcp.server.mcpserver.exceptions import ToolError
+from shared.compact_mcp_catalog import (
+    PROCESS_INTELLIGENCE_TOOLS, process_intelligence_profile, process_intelligence_index,
+)
 
 _LOG_ID = re.compile(r"^log_[0-9a-f]{16}$")
 _OUTCOMES = {"duration_over", "rework", "contains_activity", "ends_with"}
@@ -149,11 +152,24 @@ def evaluate_change_prompt(change: str = "", log_id: str = "") -> str:
     ])
 
 
-def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
+def register_process_intelligence_tools(mcp: Any, runtime_module: Any, *, profile: str = "full") -> None:
+    selected = process_intelligence_profile(profile)
     sid = id(mcp)
     if sid in _REGISTERED:
         return
     _REGISTERED.add(sid)
+    declared: set[str] = set()
+
+    def _profile_tool(**options):
+        def register(fn):
+            name = fn.__name__
+            if name in declared or name not in PROCESS_INTELLIGENCE_TOOLS:
+                raise ValueError("unexpected or duplicate process intelligence tool declaration")
+            declared.add(name)
+            if name in selected:
+                return mcp.tool(**options)(fn)
+            return fn
+        return register
 
     def _get(tool: str, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         runtime_module.authorize_tool(tool)
@@ -169,7 +185,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             raise ToolError("Use a log_id returned by list_process_logs.")
         return log_id
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def list_process_logs() -> dict[str, Any]:
         """List the saved process event logs the owner shared with agents.
 
@@ -178,6 +194,11 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         owner did not share are never listed.
         """
         return _get("list_process_logs", "/v1/process-intelligence/logs")
+
+    @mcp.resource("openworkgraph://process-tool-index")
+    def process_tool_index() -> str:
+        """Evidence-free navigation for this advertised process tool profile."""
+        return process_intelligence_index(profile)
 
     @mcp.resource("openworkgraph://process-case-filter")
     def process_case_filter_guide() -> str:
@@ -189,17 +210,19 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         """Ask the connected AI to investigate a shared process log with the process tools, step by step."""
         return investigate_process_prompt(question=question, log_id=log_id)
 
-    @mcp.prompt()
-    def propose_process_monitors(goal: str = "", log_id: str = "") -> str:
-        """Ask the connected AI to propose monitoring signals for a shared process log, tested on the log first."""
-        return propose_monitors_prompt(goal=goal, log_id=log_id)
+    if {"get_process_signals", "preview_process_signal"} <= selected:
+        @mcp.prompt()
+        def propose_process_monitors(goal: str = "", log_id: str = "") -> str:
+            """Ask the connected AI to propose monitoring signals for a shared process log, tested on the log first."""
+            return propose_monitors_prompt(goal=goal, log_id=log_id)
 
-    @mcp.prompt()
-    def evaluate_process_change(change: str = "", log_id: str = "") -> str:
-        """Ask the connected AI to weigh a proposed process change with observed evidence and simulation."""
-        return evaluate_change_prompt(change=change, log_id=log_id)
+    if {"simulate_process_scenario", "compare_process_scenarios"} <= selected:
+        @mcp.prompt()
+        def evaluate_process_change(change: str = "", log_id: str = "") -> str:
+            """Ask the connected AI to weigh a proposed process change with observed evidence and simulation."""
+            return evaluate_change_prompt(change=change, log_id=log_id)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_brief(log_id: str, sla_hours: float | None = None, case_type: str | None = None,
                           case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Start here: one compact briefing on a shared log. Size, timing and KPIs, the most common paths, the top
@@ -219,7 +242,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_brief", f"/v1/process-intelligence/{_log(log_id)}/brief", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_overview(log_id: str, case_type: str | None = None, sla_hours: float | None = None,
                              automation_resources: list[str] | None = None) -> dict[str, Any]:
         """Overview of a shared process: case counts, durations, KPIs, top variants and automatic insights.
@@ -238,7 +261,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("get_process_overview", f"/v1/process-intelligence/{_log(log_id)}/overview",
                     {"case_type": case_type, "sla_hours": sla_hours, "automation_resource": automation_resources})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_overview_for_cases(log_id: str, case_filter: dict[str, Any], case_type: str | None = None,
                                        sla_hours: float | None = None) -> dict[str, Any]:
         """Overview of only the cases of a shared log that match a case filter, next to the whole log: case
@@ -262,7 +285,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         result["interpretation"] = _NOTE
         return runtime_module.core._finish("get_process_overview_for_cases", result)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def compare_process_cohorts(log_id: str, first: dict[str, Any], second: dict[str, Any],
                                 case_type: str | None = None, sla_hours: float | None = None) -> dict[str, Any]:
         """Compare two groups of cases of a shared log, each given as a case filter (the same keys as insight
@@ -286,7 +309,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         result["interpretation"] = _NOTE
         return runtime_module.core._finish("compare_process_cohorts", result)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_trace_clusters(log_id: str, k: int | None = None, max_k: int = 8,
                                    case_type: str | None = None,
                                    case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -307,7 +330,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_trace_clusters", f"/v1/process-intelligence/{_log(log_id)}/trace-clusters", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def check_process_compliance(log_id: str, rules: list[dict[str, Any]], case_type: str | None = None,
                                  case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Check rules against the cases of a shared log and get, per rule, how many cases it applies to, how many
@@ -336,7 +359,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         result["interpretation"] = _NOTE
         return runtime_module.core._finish("check_process_compliance", result)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_attributes(log_id: str, top_values: int = 10, case_type: str | None = None,
                                case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """The case and event attributes a shared log records (region, channel, amount, ...), to choose case filters,
@@ -355,7 +378,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
                     {"top_values": top_values, "case_type": case_type,
                      "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def compare_process_logs(baseline_log_id: str, comparison_log_id: str, baseline_case_type: str | None = None,
                              comparison_case_type: str | None = None, baseline_filter: dict[str, Any] | None = None,
                              comparison_filter: dict[str, Any] | None = None, limit: int = 25) -> dict[str, Any]:
@@ -381,7 +404,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         result["interpretation"] = _NOTE
         return runtime_module.core._finish("compare_process_logs", result)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_performance_spectrum(log_id: str, segments: list[str] | None = None, top: int = 6, bins: int = 30,
                                          case_type: str | None = None,
                                          case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -407,7 +430,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("get_process_performance_spectrum", f"/v1/process-intelligence/{_log(log_id)}/performance-spectrum",
                     params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_root_cause(log_id: str, outcome: str, hours: float | None = None,
                                activity: str | None = None, case_type: str | None = None,
                                case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -428,7 +451,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_root_cause", f"/v1/process-intelligence/{_log(log_id)}/root-cause", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def explain_process_case(log_id: str, case_id: str, case_type: str | None = None) -> dict[str, Any]:
         """Explain one case: its steps, which gaps took longer than usual for that transition,
         repeated and uncommon steps, and how its duration compares with the log.
@@ -441,7 +464,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("explain_process_case", f"/v1/process-intelligence/{_log(log_id)}/case",
                     {"case_id": case_id, "case_type": case_type})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def simulate_process_scenario(log_id: str, scenario: dict[str, Any], case_type: str | None = None,
                                   case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """What-if simulation for a shared log: a discrete-event simulation calibrated from the log (arrival rate,
@@ -470,7 +493,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         result["interpretation"] = _NOTE
         return runtime_module.core._finish("simulate_process_scenario", result)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def compare_process_scenarios(log_id: str, alternatives: list[dict[str, Any]], baseline: dict[str, Any] | None = None,
                                   case_type: str | None = None,
                                   case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -504,7 +527,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         result["interpretation"] = _NOTE
         return runtime_module.core._finish("compare_process_scenarios", result)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_automation_candidates(log_id: str, limit: int = 10, case_type: str | None = None,
                                           case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Activities of a shared log ranked as automation candidates, with every score component.
@@ -521,7 +544,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
                     {"limit": max(1, min(int(limit), 50)), "case_type": case_type,
                      "case_filter": json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def estimate_process_automation_benefit(log_id: str, handling_minutes: list[float],
                                             automatable_share: dict[str, list[float]] | None = None,
                                             hourly_cost: float | None = None, case_type: str | None = None,
@@ -549,7 +572,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         result["interpretation"] = _NOTE
         return runtime_module.core._finish("estimate_process_automation_benefit", result)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_costs(log_id: str, model: dict[str, Any] | None = None, limit: int = 20,
                           case_type: str | None = None, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Process cost of a shared log from the owner's saved cost model, or from prices you supply for a what-if:
@@ -582,7 +605,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         result["interpretation"] = _NOTE
         return runtime_module.core._finish("get_process_costs", result)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_decision_rules(log_id: str, activity: str | None = None, max_depth: int = 3,
                                    case_type: str | None = None,
                                    case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -601,7 +624,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
                     {"activity": activity, "max_depth": max(1, min(int(max_depth), 4)), "case_type": case_type,
                      "case_filter": json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def predict_open_process_cases(log_id: str, end_activities: list[str], outcome: str | None = None,
                                    outcome_hours: float | None = None, outcome_activity: str | None = None,
                                    limit: int = 25, case_type: str | None = None,
@@ -628,7 +651,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
                      "outcome_activity": outcome_activity, "limit": limit, "case_type": case_type,
                      "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def predict_next_process_activity(log_id: str, end_activities: list[str], history: int = 2, limit: int = 25,
                                       case_type: str | None = None,
                                       case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -651,7 +674,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
                     {"end_activity": ends, "history": history, "limit": limit, "case_type": case_type,
                      "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_intervention_impact(log_id: str, intervention_at: str, metric: str = "cycle_time",
                                         activity: str | None = None, sla_hours: float | None = None,
                                         window_days: int | None = None, exclude_recent_days: int = 0,
@@ -682,7 +705,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         result["interpretation"] = _NOTE
         return runtime_module.core._finish("get_process_intervention_impact", result)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def preview_process_signal(log_id: str, rule: dict[str, Any]) -> dict[str, Any]:
         """Try a draft monitoring rule on a shared log once, to propose a signal to the owner: would it trigger
         now, and on what value or how many cases. rule has "name" and "when", for example {"kind": "kpi",
@@ -702,7 +725,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         result["interpretation"] = _NOTE
         return runtime_module.core._finish("preview_process_signal", result)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_temporal_profile(log_id: str, zeta: float = 3.0, case_type: str | None = None,
                                      case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Temporal profile of a shared log: for each ordered pair of activities in a case, the mean and
@@ -721,7 +744,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("get_process_temporal_profile", f"/v1/process-intelligence/{_log(log_id)}/temporal-profile",
                     params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_object_map(log_id: str) -> dict[str, Any]:
         """The object-centric map of a shared log (OCEL-style, for logs with several object types such as orders,
         items and deliveries): per object type, its activities, which activity follows which for the same object
@@ -731,7 +754,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         """
         return _get("get_process_object_map", f"/v1/process-intelligence/{_log(log_id)}/object-map", {})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_heuristics_net(log_id: str, dependency_threshold: float = 0.5,
                                    case_type: str | None = None,
                                    case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -751,7 +774,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_heuristics_net", f"/v1/process-intelligence/{_log(log_id)}/heuristics-net", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_data_quality(log_id: str) -> dict[str, Any]:
         """How far a shared log can be trusted before analysing it: rows accepted and rejected by reason (missing
         case, activity or time, unparseable or offset-less timestamps) over every import and append; duplicates,
@@ -761,7 +784,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         """
         return _get("get_process_data_quality", f"/v1/process-intelligence/{_log(log_id)}/data-quality", {})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_footprints(log_id: str, noise: float = 0.2, case_type: str | None = None,
                                case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Footprint comparison of a shared log: for every pair of activities, whether one directly follows the
@@ -779,7 +802,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_footprints", f"/v1/process-intelligence/{_log(log_id)}/footprints", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_model_quality(log_id: str, noise_levels: list[float] | None = None,
                                   case_type: str | None = None,
                                   case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -801,7 +824,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_model_quality", f"/v1/process-intelligence/{_log(log_id)}/model-quality", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_model(log_id: str, noise: float = 0.2, activities: float = 1.0,
                           case_type: str | None = None, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """The discovered process model of a shared log, to plan an automation or explain the process: its steps,
@@ -823,7 +846,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
                     {"noise": float(noise), "activities": float(activities), "case_type": case_type,
                      "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_deviations(log_id: str, noise: float = 0.2, case_type: str | None = None,
                                case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Exactly where the recorded cases of a shared log depart from its discovered process model, from optimal
@@ -842,14 +865,14 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_deviations", f"/v1/process-intelligence/{_log(log_id)}/model-deviations", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def list_process_reference_nets(log_id: str) -> dict[str, Any]:
         """The reference process models (Petri nets) the owner saved for a shared log, by id and name, such as the
         approved or designed process. Use the net_id with get_process_reference_deviations. Aggregates only.
         """
         return _get("list_process_reference_nets", f"/v1/process-intelligence/{_log(log_id)}/reference-nets", {})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_reference_deviations(log_id: str, net_id: str, case_type: str | None = None,
                                          case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Where the recorded cases of a shared log depart from one of the owner's saved reference models, from
@@ -869,7 +892,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("get_process_reference_deviations",
                     f"/v1/process-intelligence/{_log(log_id)}/reference-nets/{net_id}/deviations", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_funnel(log_id: str, steps: list[str], within_hours: float | None = None,
                            case_type: str | None = None,
                            case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -894,7 +917,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_funnel", f"/v1/process-intelligence/{_log(log_id)}/funnel", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_unusual_process_cases(log_id: str, limit: int = 25, case_type: str | None = None,
                                   case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Cases of a shared log that stand out from the rest, each with its reasons: a rare path, unusually slow
@@ -912,7 +935,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_unusual_process_cases", f"/v1/process-intelligence/{_log(log_id)}/unusual-cases", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_due_dates(log_id: str, activity: str, due_attribute: str | None = None,
                               due_days: float | None = None, early_days: float | None = None,
                               case_type: str | None = None,
@@ -940,7 +963,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_due_dates", f"/v1/process-intelligence/{_log(log_id)}/due-dates", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_next_steps(log_id: str, steps: list[str] | None = None, anchor: str = "start",
                                case_type: str | None = None,
                                case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -964,7 +987,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_next_steps", f"/v1/process-intelligence/{_log(log_id)}/next-steps", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_insights(log_id: str, sla_hours: float | None = None, limit: int = 8,
                              case_type: str | None = None,
                              case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -988,7 +1011,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_insights", f"/v1/process-intelligence/{_log(log_id)}/insights", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_deviation_causes(log_id: str, noise: float = 0.2, case_type: str | None = None,
                                      case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Which case attributes and activities go with cases that depart from a shared log's discovered process
@@ -1004,7 +1027,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("get_process_deviation_causes", f"/v1/process-intelligence/{_log(log_id)}/model-deviation-causes",
                     {"noise": float(noise), "case_type": case_type, "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def align_process_case(log_id: str, case_id: str, noise: float = 0.2, case_type: str | None = None) -> dict[str, Any]:
         """How one case of a shared log departs from its discovered process model: the optimal alignment step by
         step, the steps it did that the model does not allow there and the steps the model requires that it
@@ -1018,7 +1041,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("align_process_case", f"/v1/process-intelligence/{_log(log_id)}/case-alignment",
                     {"case_id": case_id, "noise": float(noise), "case_type": case_type})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_model_change(log_id: str, split: str | None = None, noise: float = 0.2,
                                  case_type: str | None = None,
                                  case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1039,7 +1062,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_model_change", f"/v1/process-intelligence/{_log(log_id)}/model-change", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def compare_process_models(log_id: str, group_a: str, group_b: str, noise: float = 0.2,
                                case_type: str | None = None) -> dict[str, Any]:
         """Compare how two groups of cases in a shared log run, each chosen by a case attribute value written as
@@ -1055,7 +1078,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("compare_process_models", f"/v1/process-intelligence/{_log(log_id)}/model-comparison",
                     {"group_a": group_a, "group_b": group_b, "noise": float(noise), "case_type": case_type})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def compare_process_cases(log_id: str, case_a: str, case_b: str, case_type: str | None = None) -> dict[str, Any]:
         """Put two cases of a shared log side by side, e.g. a slow case against a normal one: their steps aligned
         (shared, only in case_a, only in case_b), the hours from each case's start to every step, and between
@@ -1068,7 +1091,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("compare_process_cases", f"/v1/process-intelligence/{_log(log_id)}/case-compare",
                     {"case_a": case_a, "case_b": case_b, "case_type": case_type})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_activity_profile(log_id: str, activity: str, case_type: str | None = None,
                                      case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """One activity of a shared log from every side: how many cases have it and how often it repeats, what
@@ -1087,7 +1110,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("get_process_activity_profile", f"/v1/process-intelligence/{_log(log_id)}/activity-profile",
                     params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_signal_scorecard(log_id: str, months: int = 6) -> dict[str, Any]:
         """The owner's value-based signals on a shared log (KPI thresholds, conformance and due-date rules) month by
         month, by when cases started: each month's value and whether the rule's condition held. Read-only; it never
@@ -1098,7 +1121,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("get_process_signal_scorecard", f"/v1/process-intelligence/{_log(log_id)}/signal-scorecard",
                     {"months": months})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_variants(log_id: str, limit: int = 20, case_type: str | None = None,
                              case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """The most common paths (variants) of a shared log, most common first: the activities in order, how many
@@ -1116,7 +1139,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_variants", f"/v1/process-intelligence/{_log(log_id)}/variants", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_map(log_id: str, activities: float = 1.0, paths: float = 1.0,
                         case_type: str | None = None, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """The process map of a shared log: activities with event and case counts, which activity directly
@@ -1137,7 +1160,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_map", f"/v1/process-intelligence/{_log(log_id)}/process-map", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_duration_distribution(log_id: str, cutoffs_hours: list[float] | None = None,
                                           case_type: str | None = None,
                                           case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1159,7 +1182,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("get_process_duration_distribution",
                     f"/v1/process-intelligence/{_log(log_id)}/duration-distribution", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_time_patterns(log_id: str, time_zone: str = "UTC", activity: str | None = None,
                                   case_type: str | None = None,
                                   case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1177,7 +1200,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_time_patterns", f"/v1/process-intelligence/{_log(log_id)}/time-patterns", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_breakdown(log_id: str, rows: str, columns: str | None = None, with_activity: str | None = None,
                               case_type: str | None = None,
                               case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1199,7 +1222,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_breakdown", f"/v1/process-intelligence/{_log(log_id)}/breakdown", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def find_similar_process_cases(log_id: str, case_id: str, limit: int = 10,
                                    case_type: str | None = None) -> dict[str, Any]:
         """The recorded cases of a shared log whose sequence of activities is closest to case_id, with what each
@@ -1214,7 +1237,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("find_similar_process_cases", f"/v1/process-intelligence/{_log(log_id)}/similar-cases",
                     {"case_id": case_id, "limit": limit, "case_type": case_type})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_activity_glossary(log_id: str) -> dict[str, Any]:
         """The owner's glossary of a shared log's activities: what each step means, the team that usually does
         it, the system it happens in and whether it is manual, partly automated, automated or an automation
@@ -1223,7 +1246,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         """
         return _get("get_process_activity_glossary", f"/v1/process-intelligence/{_log(log_id)}/activity-glossary", {})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def list_process_filter_sets(log_id: str) -> dict[str, Any]:
         """The owner's saved groups of cases (filter sets) for a shared log, each with its name, the case_filter to
         pass to other process tools, and how many cases it matches now. Use it when a question names a group the
@@ -1232,7 +1255,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         """
         return _get("list_process_filter_sets", f"/v1/process-intelligence/{_log(log_id)}/filter-sets", {})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_signals(log_id: str) -> dict[str, Any]:
         """The owner's signal rules on a shared log (KPI thresholds, case and compliance conditions) and their
         last evaluated state: triggered or not, the measured value or matching cases, and whether the owner
@@ -1244,7 +1267,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         """
         return _get("get_process_signals", f"/v1/process-intelligence/{_log(log_id)}/signals", {})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_rework(log_id: str, limit: int = 20, case_type: str | None = None,
                            case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Rework in a shared log: the share of cases that repeat an activity, which activities are repeated most
@@ -1263,7 +1286,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_rework", f"/v1/process-intelligence/{_log(log_id)}/rework", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_waiting_times(log_id: str, case_type: str | None = None,
                                   working_calendar: dict[str, Any] | None = None,
                                   case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1288,7 +1311,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_waiting_times", f"/v1/process-intelligence/{_log(log_id)}/waiting-times", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_drift(log_id: str, window: str = "month", case_type: str | None = None,
                           case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """When the way cases of a shared log run changed (concept drift): cases grouped by start week or month,
@@ -1308,7 +1331,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_drift", f"/v1/process-intelligence/{_log(log_id)}/drift", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_stuck_process_cases(log_id: str, limit: int = 25, case_type: str | None = None,
                                 case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Open cases of a shared log that have been idle much longer than usual after their latest activity, with
@@ -1326,7 +1349,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_stuck_process_cases", f"/v1/process-intelligence/{_log(log_id)}/stuck-cases", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_slowest_process_cases(log_id: str, limit: int = 10, case_type: str | None = None,
                                   case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """The slowest cases of a shared log (first to last recorded event), slowest first.
@@ -1343,7 +1366,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("get_slowest_process_cases", f"/v1/process-intelligence/{_log(log_id)}/slowest-cases", params)
 
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_cooccurrence(log_id: str, limit: int = 12, min_support: int = 5,
                                  case_type: str | None = None,
                                  case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1364,7 +1387,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
                     {"limit": limit, "min_support": min_support, "case_type": case_type,
                      "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_work_in_progress(log_id: str, bucket: str = "week", end_activities: list[str] | None = None,
                                      case_type: str | None = None,
                                      case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1389,7 +1412,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("get_process_work_in_progress", f"/v1/process-intelligence/{_log(log_id)}/work-in-progress",
                     params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_batching(log_id: str, gap_seconds: int = 60, min_batch_size: int = 3, by_resource: bool = True,
                              case_type: str | None = None,
                              case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1414,7 +1437,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_batching", f"/v1/process-intelligence/{_log(log_id)}/batching", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_handovers(log_id: str, limit: int = 50, case_type: str | None = None,
                               case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """How work passes between people in a shared log: handover of work (consecutive events by different
@@ -1433,7 +1456,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_handovers", f"/v1/process-intelligence/{_log(log_id)}/handovers", params)
 
-    @mcp.tool(annotations=_READ_ONLY)
+    @_profile_tool(annotations=_READ_ONLY)
     def get_process_roles(log_id: str, threshold: float = 0.65, case_type: str | None = None,
                           case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Roles in a shared log, mined by grouping resources that perform a similar mix of activities (groups merge
@@ -1451,7 +1474,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_roles", f"/v1/process-intelligence/{_log(log_id)}/roles", params)
 
-    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False))
+    @_profile_tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False))
     def tag_process_cases(log_id: str, tag: str, case_ids: list[str], note: str = "") -> dict[str, Any]:
         """Record a decision about cases as a case tag, for example "needs review" or "duplicate invoice".
 
@@ -1471,6 +1494,10 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         except Exception as exc:
             raise ToolError(str(exc) or "tagging failed") from None
         return runtime_module.core._finish("tag_process_cases", result)
+
+
+    if declared != PROCESS_INTELLIGENCE_TOOLS:
+        raise ValueError("process intelligence catalog differs from declared tools")
 
 
 __all__ = ["register_process_intelligence_tools"]

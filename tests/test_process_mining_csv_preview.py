@@ -110,7 +110,7 @@ def test_dashboard_route_and_no_default_upload_or_persistence():
     dashboard = (ROOT / "dashboard/index.html").read_text(encoding="utf-8")
     script = (ROOT / "dashboard/process_mining.js").read_text(encoding="utf-8")
     secure = (ROOT / "server/secure_app.py").read_text(encoding="utf-8")
-    assert '@app.post("/v1/process-mining/preview")' in routes
+    assert '@router.post("/v1/process-mining/preview")' in routes
     assert 'async for chunk in request.stream()' in routes
     assert 'if len(payload) + len(chunk) > MAX_PROCESS_CSV_BYTES' in routes
     assert 'Cache-Control": "no-store"' in routes

@@ -58,5 +58,6 @@
       }catch(error){status.textContent=error.message;}
     };
   }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build);else build();
+  if(window.owgDashboardModules)window.owgDashboardModules.register('time-allocation',build);
+  else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build);else build();
 })();

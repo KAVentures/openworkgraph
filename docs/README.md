@@ -2,7 +2,30 @@
 
 The repository root is intentionally small: [README](../README.md) explains the product, [SPEC](../SPEC.md) defines the stable semantic contract, and [AGENTS](../AGENTS.md) tells capable AI agents how to install/connect/use OWG.
 
-Everything more detailed belongs here.
+Everything more detailed belongs here. Start with the guide that matches your
+goal; specialized contracts remain linked below rather than duplicated or moved.
+
+## Start here: ten primary references
+
+| Goal | Start with |
+| --- | --- |
+| Understand what OWG does and does not establish | [Evidence contract](../SPEC.md) |
+| Install and test the desktop app | [Installation and testing](testing/nontechnical.md) |
+| Configure collection, retention and sharing | [Privacy and data](PRIVACY_AND_DATA.md) |
+| Connect an AI and interpret its evidence | [AI guide](ai/guide.md) |
+| Understand MCP surfaces and access | [MCP architecture](MCP_ARCHITECTURE.md) |
+| Analyze an imported process event log | [Event-log workspace](EVENT_LOG_WORKSPACE.md) |
+| Reconstruct and review work | [Workflow Explorer](WORKFLOW_EXPLORER.md) |
+| Deploy and manage an organization | [Self-hosting](SELF_HOSTING.md) |
+| Design reviewed agent integrations | [Agent starter](AGENT_STARTER.md) |
+| Develop a first-party module | [Generated module index](MODULE_INDEX.md) |
+
+The [module composition guide](MODULE_COMPOSITION_PILOT.md) explains the
+partial migration boundary. The [package identity migration](PACKAGE_IDENTITY_MIGRATION.md),
+[offline work declarations](OFFLINE_WORK_LOG.md), and
+[Gateway upload ceiling](GATEWAY_UPLOAD_CEILING.md) document recent additions.
+The generated index is checked against the manifest in the test suite. It
+does not claim every feature or every documentation file is already owned.
 
 ## AI and connected agents
 
