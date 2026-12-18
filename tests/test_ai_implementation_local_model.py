@@ -201,6 +201,12 @@ def test_connection_setup_lists_then_probes_only_selected_model(endpoint, capsys
     assert not result["captured_evidence_sent"] and not result["execution_authorized"]
     assert [r[0] for r in requests] == ["/v1/models"] * 3 + ["/v1/chat/completions"]
     assert all("Authorization" not in headers for _, headers, _ in requests)
+    payload = requests[-1][2]
+    assert payload["max_tokens"] == 128
+    if runtime == "ollama":
+        assert payload["reasoning_effort"] == "none"
+    else:
+        assert "reasoning_effort" not in payload
 
 
 @pytest.mark.parametrize("status,data,expected", [

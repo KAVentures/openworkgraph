@@ -69,6 +69,8 @@ const path=require('node:path');
    assert.ok(requests.every(r=>!r.authorization));
    const payload=JSON.parse(requests[2].body);
    assert.equal(payload.model,'tiny');
+   assert.equal(payload.reasoning_effort,'none');
+   assert.equal(payload.max_tokens,128);
    assert.equal(payload.messages[1].content,'Synthetic OpenWorkGraph compatibility check. No real work data.');
    await page.locator('#owgModelRuntime').selectOption('llama.cpp');
    assert.ok(await probe.isDisabled());
