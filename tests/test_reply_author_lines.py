@@ -10305,3 +10305,14 @@ def test_prescription_refills_hide_the_patient():
                   "Rezept Apfelkuchen"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_babysitting_and_childcare_enrollment_hide_the_child():
+    for title in ("Babysitting - Ylvi Brennecke", "Daycare enrollment - Ylvi Brennecke", "Hort Anmeldung Ylvi Brennecke",
+                  "Kindergarten application: Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out, out
+    for title in ("Babysitting - Rates", "Daycare enrollment - Fees", "Babysitting jobs near me",
+                  "Kindergarten application - Deadline", "Babysitting - Saturday Night", "Hort Anmeldung - Formular"):
+        for out in _both(title):
+            assert out == title, out
