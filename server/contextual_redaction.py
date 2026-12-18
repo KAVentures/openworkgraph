@@ -105,6 +105,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 # Capitalized words that are never a person on their own in work titles:
 # app/site names, UI and business vocabulary, English/Swedish function words.
 STOPWORDS = frozenset("""
+jugend mannschaft herren damen junioren juniorinnen zone zones
 amazon knot babylist myregistry crate barrel
 attorney attorneys lawyer lawyers counsel district
 academy listing listings sweden germany norway denmark finland austria switzerland netherlands italy poland ireland canada australia schweiz suomi
@@ -1257,6 +1258,8 @@ _HR_DOCS = (
     r"einschulung|skolstart|(?:kita|schul|kindergarten|vereins?|\w{2,20}verein)[-\s]?anmeldung|skolanmälan|förskoleanmälan|"
     r"sommerlager|ferienlager|sommarläger|summer\s+camp(?:\s+registration)?|camp\s+registration|"
     r"reitstunde|ridlektion|schwimmkurs|swim(?:ming)?\s+lessons?|recital|klavierabend|"
+    # "Simskola Ylvi Brennecke", "Fußballtraining Quirin Habermehl", "Training plan - Quirin Habermehl".
+    r"simskola|simlektion|(?:piano|gitarr|fiol|sång)lektion|(?:fußball|fussball|tennis|schwimm)training(?!\s+mit\s)|fotbollsträning(?!\s+med\s)|training\s+plan|"
     # Travel documents issued to one traveller.
     r"boarding\s+pass|boardingkort|bordkarte|carte\s+d'embarquement|tarjeta\s+de\s+embarque|e-?ticket|"
     r"(?:flight\s+|travel\s+)?itinerary|resplan|reiseplan|check-?in|incheckning|"

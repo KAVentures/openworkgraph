@@ -10198,3 +10198,14 @@ def test_leaving_celebrations_and_registries_hide_the_person():
                   "Amazon's wedding registry", "The Knot's wedding registry", "Leaving card template"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_lessons_and_training_plans_hide_the_person():
+    for title in ("Simskola Ylvi Brennecke", "Pianolektion Ylvi Brennecke", "Fußballtraining Quirin Habermehl",
+                  "Fotbollsträning Quirin Habermehl", "Training plan - Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Training plan - Sales Team", "Training plan - Q1 2027", "Training plan - Zone Two",
+                  "Fußballtraining Jugend Mannschaft", "Simskola - Schema", "Marathon Training Plan"):
+        for out in _both(title):
+            assert out == title, out
