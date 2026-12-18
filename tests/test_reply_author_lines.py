@@ -10243,3 +10243,16 @@ def test_memberships_and_library_cards_hide_the_member():
                   "Medlemsavgift 2027", "Bibliotheksausweis - Stadtbibliothek", "Membership card - Gold Tier"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_parking_permits_and_personal_insurance_hide_the_holder():
+    for title in ("Parking permit - Ylvi Brennecke", "Parkausweis Ylvi Brennecke", "Parkeringstillstånd Ylvi Brennecke",
+                  "Car insurance - Quirin Habermehl", "Life insurance policy - Quirin Habermehl",
+                  "Bilförsäkring Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Parking permit - Zone B", "Car insurance - Quotes", "Car insurance - Allianz", "Car insurance - State Farm",
+                  "Health insurance - Blue Cross", "Travel insurance - Europe", "Parkausweis - Antrag",
+                  "Car insurance - Liberty Mutual"):
+        for out in _both(title):
+            assert out == title, out
