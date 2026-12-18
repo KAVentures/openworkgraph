@@ -10585,3 +10585,15 @@ def test_pacific_islander_names_are_recognised():
     for title in ("Tupou College tour", "Kealoha Park run", "Malia Bay hotel", "Fonoti Street office", "Pita bread recipe"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_central_asian_and_mongolian_names_are_recognised():
+    for title, names in (("Notes - Batbayar Gankhuyag", ("Batbayar", "Gankhuyag")),
+                         ("Meeting Gulmira Dzhumabaeva", ("Gulmira", "Dzhumabaeva")), ("Re: Sherzod Rakhimov", ("Sherzod", "Rakhimov")),
+                         ("Draft for Saltanat Mukanova", ("Saltanat", "Mukanova")),
+                         ("Feedback Oyunchimeg Batsaikhan", ("Oyunchimeg", "Batsaikhan"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Bolat Street office", "Dorj Hotel booking"):
+        for out in _both(title):
+            assert out == title, out
