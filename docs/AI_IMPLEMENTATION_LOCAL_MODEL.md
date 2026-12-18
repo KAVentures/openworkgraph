@@ -73,6 +73,17 @@ product acceptance.
 
 ## Evidence-free endpoint readiness
 
+In the local dashboard, open **Connections → Check a local AI model**.
+Select Ollama on port 11434 or llama.cpp on port 8080, then choose
+**List models**. Select an exact model ID and click **Send synthetic test**
+to run one check. The dashboard rechecks availability before sending the
+fixed prompt. Changing servers clears the selection. Reloading the page
+clears it too.
+
+Only a local dashboard session can run the check. It leaves AI access,
+capture settings and MCP connections unchanged. If the catalog is empty,
+load a model on the chosen server first. For a custom port use the CLI.
+
 Before sending any selected evidence to an operator-controlled Ollama or
 llama.cpp OpenAI-compatible endpoint, run the synthetic probe:
 

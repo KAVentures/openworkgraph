@@ -36,7 +36,7 @@
       #owgConnections .cell{display:flex;align-items:center;gap:8px}
       #owgConnections .na{color:var(--muted);font-size:12px}
       #owgConnections .linkish{min-height:0;background:none;border:0;color:var(--muted);font-size:12px;text-decoration:underline;padding:2px;cursor:pointer}
-      #owgConnections .cli{margin-top:14px;font-size:12.5px}
+      #owgConnections .cli,#owgConnections .local-model-check{margin-top:14px;font-size:12.5px}
       #owgConnections .cli code{display:block;margin-top:6px;padding:8px 10px;border-radius:8px;background:#f3f4f0;overflow-x:auto;white-space:pre;font-size:12px}
       #owgConnections .ai-detail{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
       #owgConnections .ai-detail h3{font-size:14px;margin:0 0 4px}
@@ -56,6 +56,75 @@
     document.head.appendChild(style);
   }
 
+  function installModelCheck(card){
+    const section=document.createElement('details');
+    section.className='local-model-check';
+    section.innerHTML=`
+      <summary>Check a local AI model</summary>
+      <p>List models on this computer, then test one with a synthetic prompt. No work history is sent. This does not grant AI access or connect an app.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+        <label>Server <select id="owgModelRuntime">
+          <option value="ollama">Ollama · 11434</option>
+          <option value="llama.cpp">llama.cpp · 8080</option>
+        </select></label>
+        <button type="button" class="ghost" id="owgModelList">List models</button>
+        <label>Model <select id="owgModelChoice" disabled></select></label>
+        <button type="button" class="ghost" id="owgModelTest" disabled>Send synthetic test</button>
+      </div>
+      <p role="status" id="owgModelStatus"></p>
+      <div class="muted">A successful reply confirms compatibility. The server may forward requests elsewhere. MCP tool support is checked separately.</div>`;
+    card.querySelector('#owgAccessSummary').after(section);
+    const runtime=section.querySelector('#owgModelRuntime');
+    const choice=section.querySelector('#owgModelChoice');
+    const list=section.querySelector('#owgModelList');
+    const test=section.querySelector('#owgModelTest');
+    const status=section.querySelector('#owgModelStatus');
+    const reset=()=>{
+      choice.replaceChildren();
+      choice.disabled=test.disabled=true;
+      status.textContent='';
+    };
+    runtime.onchange=reset;
+    choice.onchange=()=>{status.textContent='';};
+    async function check(probe){
+      if(!probe)reset();
+      const request={runtime:runtime.value};
+      if(probe){
+        request.model=choice.value;
+        request.confirm_synthetic_probe=true;
+      }
+      runtime.disabled=list.disabled=choice.disabled=test.disabled=true;
+      status.textContent=probe?'Waiting for a synthetic reply…':'Checking the local model list…';
+      try{
+        const result=await api('/v1/connections/local-model',{
+          method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)
+        });
+        if(!probe&&result.status==='catalog_available'){
+          for(const id of result.models)choice.add(new Option(id,id));
+        }
+        if(result.status==='model_unavailable')reset();
+        const messages={
+          catalog_available:'Select a model to test.',
+          no_models:'No models found. Load a model on the server and list again.',
+          catalog_unreachable:'Start the selected server on the displayed port and try again.',
+          catalog_incompatible:'Check that the server supports the OpenAI-compatible models endpoint.',
+          model_unavailable:'The selected model is no longer available. List models again.',
+          probe_unreachable:'The server did not respond. Check the server and retry.',
+          probe_incompatible:'The reply did not pass the compatibility check. Try another model.',
+          synthetic_completion_passed:`Synthetic test passed for ${request.model} in ${result.elapsed_ms} ms.`
+        };
+        status.textContent=messages[result.status]||'Unable to verify this model.';
+      }catch(_){
+        status.textContent='Could not run the check. Reload the local dashboard and try again.';
+      }finally{
+        runtime.disabled=list.disabled=false;
+        choice.disabled=test.disabled=!choice.value;
+      }
+    }
+    list.onclick=()=>check(false);
+    test.onclick=()=>check(true);
+  }
+
   function ensureLayout(){
     const panel=document.querySelector('#panel-connect');
     if(!panel)return null;
@@ -64,6 +133,7 @@
       card=document.createElement('div');
       card.id='owgConnections';card.className='card';
       card.innerHTML=`<div class="conn-head"><div><h2 style="margin-bottom:5px">Connections</h2><div class="muted"><strong>Context</strong> lets an app read the work context you allow. <strong>Observe</strong> lets OpenWorkGraph record how an agent runs (never prompts, responses, tool arguments or results). <strong>Brief</strong> starts new agent sessions with a short summary of how past runs went. Flip a switch to turn either on or off. The first time sets the app up (with a backup of its settings); after that, on/off is instant.</div></div><div class="conn-master" id="owgMaster"></div></div><div class="sub" id="owgAccessSummary" style="margin-top:10px;font-size:12.5px"></div><div id="owgConnTable"><div class="muted" style="margin-top:12px">Checking your apps…</div></div><div id="owgAiDetail" class="ai-detail"></div><div class="sub" id="owgCloudNote" style="margin-top:12px;font-size:12.5px"><strong>Cloud apps</strong> (ChatGPT, Lovable, Microsoft 365 Copilot) run on their servers, so they can't reach OpenWorkGraph on this computer directly. Use the <strong>Link this computer to ChatGPT</strong> button in the ChatGPT cloud-sharing section below, or a customer-hosted Gateway for other cloud apps.</div><div class="cli"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span><strong>For agents and scripts</strong> <span class="muted">(same switches, JSON output; works from any folder)</span></span><button class="linkish" id="owgCliCopy" type="button">Copy</button></div><code id="owgCli">…</code></div>`;
+      installModelCheck(card);
       panel.insertBefore(card,panel.firstChild);
     }
     // Everything the table already covers moves into one collapsed section.
