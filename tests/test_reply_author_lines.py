@@ -10550,3 +10550,15 @@ def test_ghanaian_and_kenyan_names_are_recognised():
     for title in ("Juma mosque visit", "Mutua Madrid Open"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_south_asian_regional_names_are_recognised():
+    for title, names in (("Meeting Dilshan Perera", ("Dilshan", "Perera")), ("Feedback Bishnu Shrestha", ("Bishnu", "Shrestha")),
+                         ("Notes - Tanvir Rahman", ("Tanvir", "Rahman")), ("Draft for Venkatesh Reddy", ("Venkatesh", "Reddy")),
+                         ("Re: Gurpreet Singh Sandhu", ("Gurpreet", "Sandhu")),
+                         ("Draft for Thilini Wickramasinghe", ("Thilini", "Wickramasinghe"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Pemba Island ferry", "Sherpa guide booking", "Perera Bakery order", "Prakash Studio rental"):
+        for out in _both(title):
+            assert out == title, out
