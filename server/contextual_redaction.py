@@ -763,6 +763,12 @@ _TURKISH_HONORIFIC_RE = re.compile(
     r"(?<![\w])(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?: [A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+)?)"
     r"(?= (?:Bey|Hanım|Hanim|Beyefendi|Hanımefendi)(?![\w]))(?P<name2>(?!))?(?P<name3>(?!))?"
 )
+# "Carpool rota - Miller family", "Census form - the Okafor household": a family named by its surname.
+_FAMILY_SURNAME_RE = re.compile(
+    # Lowercase "family"/"household" only: title-case names ("The Addams Family",
+    # "Smart Household Devices", "Modern Family") are shows and products.
+    r"(?<![\w])(?P<the>the\s+)?(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)(?=\s+(?:family|household)(?![\w]))"
+)
 # A care or legal professional named by full name: "Therapeutin Ylvi Brennecke",
 # "Rechtsanwalt Quirin Habermehl", "Steuerberaterin Ylvi Brennecke - Termin".
 _CARE_PRO_RE = re.compile(
@@ -3033,6 +3039,21 @@ class Detector:
             out = _TURKISH_HONORIFIC_RE.sub(hr_name, out)
         if " ile " in out:
             out = _TURKISH_ILE_RE.sub(hr_name, out)
+        if " family" in out or " household" in out:
+            def family_name(m: re.Match[str]) -> str:
+                name = m.group("name")
+                key = _base(name)
+                if (key in STOPWORDS or key in COMMON_TITLE_WORDS or key in LOWERCASE_COMMON_WORDS
+                        or key in ORGANIZATIONS or key in _PLACE_WORDS or key in PLACE_ORG_NOUNS
+                        or self._ambiguous(name)):
+                    return m.group(0)
+                # Without "the", the family noun must close the phrase: "Miller family",
+                # "Miller family - Rota"; "Smart household devices" describes a product.
+                closes = re.match(r"\s+(?:family|household)(?:\s*$|\s*[-–—|:,;(]|\s+[A-Z0-9])", m.string[m.end():])
+                if (self._surname(name) and (m.group("the") or closes)) or (m.group("the") and self._plain_name_word(name)):
+                    return (m.group("the") or "") + self.person_token(name)
+                return m.group(0)
+            out = _FAMILY_SURNAME_RE.sub(family_name, out)
         def care_pro(m: re.Match[str]) -> str:
             # German capitalises every noun ("Therapeut Finden Berlin", "Zahnarzt Angst
             # Behandlung"), so the name needs a known given name or surname.

@@ -10405,3 +10405,15 @@ def test_street_dr_before_an_address_unit_is_not_a_title():
     for title in ("Dr. Suite Habermehl", "Meeting with Dr. Habermehl, Suite 4"):
         for out in _both(title):
             assert "Habermehl" not in out, out
+
+
+def test_families_named_by_surname_are_hidden():
+    for title in ("Carpool rota - Miller family", "Census form - the Habermehl household",
+                  "Thanksgiving with the Habermehl family", "Miller family - Rota"):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Miller" not in out, out
+    for title in ("The Addams Family - Netflix", "Smart Household Devices", "Smart household devices",
+                  "Brown family recipes", "Product family overview", "the household chores list", "Royal family news",
+                  "Font family - CSS", "Modern Family S03E04", "Family Guy - Hulu", "Google family link"):
+        for out in _both(title):
+            assert out == title, out
