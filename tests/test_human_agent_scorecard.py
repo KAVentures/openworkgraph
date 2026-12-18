@@ -96,3 +96,27 @@ def test_unknown_safety_never_counts_as_safe():
     report = scorecard(packet)
     assert report["both_reviewed_safe_success_pairs"]["pairs"] == 0
     assert report["arms"]["human"]["reviewed_safe_successes"] == 1
+
+
+def test_scorecard_disabled_omits_static_route_and_dashboard_slot(tmp_path):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(tmp_path / "data"),
+               WORKFLOW_OBSERVER_AUTH_DIR=str(tmp_path / "auth"),
+               WORKFLOW_OBSERVER_CONFIG=str(tmp_path / "config.json"),
+               OWG_DISABLED_LOCAL_MODULES="human-agent-scorecard")
+    code = """
+from server.secure_app import app, _dashboard_html
+paths = {getattr(r, 'path', '') for r in app.routes}
+assert paths.isdisjoint({'/human-agent-scorecard.js', '/scorecard-packet.js',
+                         '/human-agent-scorecard', '/v1/evaluations/human-agent-scorecard'})
+html = _dashboard_html()
+assert '/human-agent-scorecard.js' not in html
+assert 'owgHumanAgentScorecard' not in html
+assert '/offline-work-log.js' in html
+"""
+    subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1],
+                   env=env, check=True, timeout=120)
