@@ -10396,3 +10396,12 @@ def test_hyphenated_korean_given_names_are_recognised():
                   "Set-up Guide", "Pre-order Status"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_street_dr_before_an_address_unit_is_not_a_title():
+    for title in ("Oak Dr. Suite 200", "123 Main Dr. Apt 4", "Oak dr. Suite 200", "Unit 5, Elm Dr. Apt #12"):
+        for out in _both(title):
+            assert out == title, out
+    for title in ("Dr. Suite Habermehl", "Meeting with Dr. Habermehl, Suite 4"):
+        for out in _both(title):
+            assert "Habermehl" not in out, out

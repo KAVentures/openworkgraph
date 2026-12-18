@@ -645,6 +645,9 @@ _HONORIFIC_BRANDS = frozenset({
     "mr porter", "mr magoo", "mrs doubtfire", "mrs maisel", "frau holle", "herr rossi", "mr beast", "mrbeast",
 })
 _HONORIFIC_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{{=«»„“”‘’]))(?:{HONORIFICS}|{_LOWER_HONORIFICS})\s*$")
+# "123 Oak Dr. Suite 200": "Dr" is a street abbreviation when an address unit follows.
+_ADDRESS_UNIT_WORDS = frozenset("suite ste apt apartment unit floor fl bldg building".split())
+_STREET_DR_RE = re.compile(r"(?i)(?<![\w])dr\.?\s*$")
 
 # Names in other scripts after a person cue: "Chat with Иван Петров",
 # "Чат: Ольга Иванова", "Meeting with 王伟", "Chat with محمد أحمد". Cyrillic and
@@ -2064,6 +2067,9 @@ class Detector:
                 hon = re.search(r"([^\s:(\[]+)\s*$", before)
                 if hon and f"{hon.group(1).rstrip('.').casefold()} {key}" in _HONORIFIC_BRANDS:
                     continue
+            if (strong and key in _ADDRESS_UNIT_WORDS and _STREET_DR_RE.search(before)
+                    and re.match(r"\s*#?\d", text[w.end:])):
+                continue
             # 1. Honorific / strong cue: "Dr. Lindqvist", "Chat with Sara Ek".
             if strong and (self._first(w.text) or self._surname(w.text) or (
                 _HONORIFIC_RE.search(before) and self._plain_name_word(w.text)
