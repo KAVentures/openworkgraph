@@ -46,3 +46,13 @@ def test_saved_explicit_on_remains_on(monkeypatch, tmp_path):
 
     access = importlib.reload(access)
     assert access.ai_access_enabled() is True
+
+
+def test_malformed_persisted_state_cannot_grant_access(monkeypatch, tmp_path):
+    access = _reload(monkeypatch, tmp_path)
+    path = access._state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for raw in ('null', '[]', '{}', '{"enabled":"false"}', '{"enabled":1}',
+                '{"enabled":true,"reset_on_restart":null}', '{"enabled":false,"enabled":true}'):
+        path.write_text(raw)
+        assert not importlib.reload(access).ai_access_enabled()

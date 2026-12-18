@@ -1041,7 +1041,7 @@ provider masking to rows that carry no profile marker.
 
 ## AI access switch
 
-AI access is the single gate for every MCP read. On a genuinely new install it defaults **on with Redacted AI context**; explicit user choices are remembered, and every local MCP tool call checks the master gate live. Since v0.118 the person's choice is remembered across restarts (stored as `ai_access.json` in the local auth directory with owner-only permissions). **Turn AI access off every time OpenWorkGraph starts** (Privacy tab, Advanced view) restores the earlier per-run behavior. An absent state file uses the new-install default; a corrupt or unreadable state file fails closed with access off. Saved-history access is a separate grant: it may expire within 24 hours, or remain active until explicitly revoked when the user selects that option. Turning off AI access revokes saved-history access as well.
+AI access is the single gate for every MCP read. On a genuinely new install it defaults **off**. Redacted is the initial detail level if access is enabled; explicit user choices are remembered, and every local MCP tool call checks the master gate live. Since v0.118 the person's choice is remembered across restarts (stored as `ai_access.json` in the local auth directory with owner-only permissions). **Turn AI access off every time OpenWorkGraph starts** (Privacy tab, Advanced view) restores the earlier per-run behavior. An absent state file uses the new-install default; a corrupt or unreadable state file fails closed with access off. Saved-history access is a separate grant: it may expire within 24 hours, or remain active until explicitly revoked when the user selects that option. Turning off AI access revokes saved-history access as well.
 
 ## MCP trust boundary
 
