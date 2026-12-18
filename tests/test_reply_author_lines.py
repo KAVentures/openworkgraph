@@ -10505,3 +10505,14 @@ def test_file_stems_hide_a_given_name_with_an_unlisted_surname():
                   "Release_Notes_Max_Version.txt", "IMG_Anna_Beach.jpg", "Budget_Paris_Trip.xlsx"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_thai_indonesian_and_malay_names_are_recognised():
+    for title, names in (("Napat Srisuk - Leave form", ("Napat", "Srisuk")), ("Dewi Lestari appraisal", ("Dewi", "Lestari")),
+                         ("Budi Santoso - KTP scan", ("Budi", "Santoso")),
+                         ("Siti Nurhaliza binti Tarudin", ("Siti", "Tarudin"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Indah Water bill", "Halim Airport transfer", "Kusuma Hotel booking"):
+        for out in _both(title):
+            assert out == title, out

@@ -251,3 +251,20 @@ naidoo
 botha
 mahlaba
 mabuza
+# Thai and Indonesian
+srisuk
+wongsakul
+saetang
+sukprasert
+lestari
+santoso
+wijaya
+hidayat
+kusuma
+setiawan
+susanto
+gunawan
+halim
+nugroho
+saputra
+wibowo

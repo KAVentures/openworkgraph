@@ -1766,12 +1766,12 @@ _GROUP_WORD_RE = re.compile(
     r"(?<!\w)(?:[Кк]омпани|[Фф]ирм|[Сс]лужб|[Пп]оддержк|[Бб]анк(?!\w)|[Аа]дминистрац|[Рр]уководств|[Дд]ирекци)"
 )
 # Names with surname particles: "Jan van der Berg", "María de la Cruz",
-# "Fatima Zahra El Amrani", "Omar bin Khalid". Accepted when the first word is
+# "Fatima Zahra El Amrani", "Omar bin Khalid", "Siti Aminah binti Yusof". Accepted when the first word is
 # a known given name; the whole name becomes one token.
 _NAME_CAP = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿ'’-]+"
 _PARTICLE_NAME_RE = re.compile(
     r"(?<![\w])(?P<first>" + _NAME_CAP + r")(?:\s+" + _NAME_CAP + r"){0,2}"
-    r"(?:\s+(?:van|von|de|del|della|der|den|da|das|dos|du|di|la|le|el|al|El|Al|bin|ben|ibn|abu|Abu|ter|ten|af|av|zu|y)){1,3}"
+    r"(?:\s+(?:van|von|de|del|della|der|den|da|das|dos|du|di|la|le|el|al|El|Al|bin|binti|ben|ibn|abu|Abu|ter|ten|af|av|zu|y)){1,3}"
     r"\s+" + _NAME_CAP + r"(?![\w])"
 )
 # @mentions in captured chat text ("@sara.lind", "@erik_n"). Only handles with a
@@ -3049,7 +3049,7 @@ class Detector:
         def particle_name(m: re.Match[str]) -> str:
             words = m.group(0).split()
             first, last = m.group("first"), words[-1]
-            arabic = any(w in {"bin", "ben", "ibn", "abu", "Abu", "el", "al", "El", "Al"} for w in words[1:-1])
+            arabic = any(w in {"bin", "binti", "ben", "ibn", "abu", "Abu", "el", "al", "El", "Al"} for w in words[1:-1])
             given = self._first(first) or first.casefold() in MONTHS_DAYS  # "Jan van der Berg"
             # Two particles ("van der", "de la") after a clear given name are a
             # surname shape even when the surname itself is not listed.
