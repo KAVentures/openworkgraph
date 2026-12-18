@@ -201,3 +201,18 @@ which this feature never grants.
 
 `get_process_data_quality` also returns `stray_dates`: events dated far outside the bulk of the log (placeholder or
 mistyped dates) and a `suggested_case_filter` that leaves only those cases out.
+
+
+### Choose a smaller MCP catalog
+
+The default shared-process catalog remains `full` for compatibility.
+An operator can set `OWG_PROCESS_INTELLIGENCE_PROFILE=starter` in the
+compact MCP launcher's environment for eight orientation tools, or use
+`performance`, `model-review`, `simulation`, `monitoring` or `case-review`
+for a bounded specialist menu. Every profile still requires the existing
+owner-sharing catalog gate and each tool's existing authorization checks.
+Read `openworkgraph://process-tool-index` to see which tools this session
+actually advertises. A tool mentioned by a report is not necessarily in
+the current profile. Restart/reconnect after changing the setting. None
+of the narrower profiles advertises case tagging; the full profile keeps
+its original separate consent requirement.

@@ -1,0 +1,144 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const source=fs.readFileSync(new URL('../../dashboard/module_registry.js',import.meta.url),'utf8');
+
+function registry(config,readyState='complete'){
+  const callbacks=[],observers=[],errors=[];
+  const window={__owgDashboardModuleConfig:config};
+  const document={body:{},readyState,addEventListener:(name,fn)=>{if(name==='DOMContentLoaded')callbacks.push(fn);}};
+  class MutationObserver {
+    constructor(render){observers.push({render});this.entry=observers.at(-1);}
+    observe(target,options){this.entry.target=target;this.entry.options=options;}
+  }
+  vm.runInNewContext(source,{window,document,MutationObserver,reportError:error=>errors.push(error)});
+  return {...window.owgDashboardModules,callbacks,observers,errors};
+}
+
+test('explicit inventory refuses stale disabled cards and duplicate mounts',()=>{
+  let count=0;
+  const {register}=registry({modules:{'focus-report':{card:'x',panel:'y'}}});
+  register('offline-work-log',()=>count++);
+  register('focus-report',()=>count++);
+  register('focus-report',()=>count++);
+  assert.equal(count,1);
+});
+
+test('standalone fallback preserves DOM-ready build order',()=>{
+  const values=[];
+  const {register,callbacks}=registry(undefined,'loading');
+  register('one',()=>values.push('one'));
+  register('two',()=>values.push('two'));
+  assert.deepEqual(values,[]);
+  callbacks.forEach(fn=>fn());
+  assert.deepEqual(values,['one','two']);
+});
+
+test('empty explicit inventory mounts nothing',()=>{
+  let count=0;
+  registry({modules:{}}).register('focus-report',()=>count++);
+  assert.equal(count,0);
+});
+
+
+test('feature availability is independent of root-card registration',()=>{
+  const {enabled,featureEnabled}=registry({
+    modules:{'event-log':{card:'x',panel:'y'}},
+    features:{'event-log':true,'event-log-simulation':false,'event-log-model-review':true}
+  });
+  assert.equal(enabled('event-log'),true);
+  assert.equal(enabled('event-log-model-review'),false);
+  assert.equal(featureEnabled('event-log-model-review'),true);
+  assert.equal(featureEnabled('event-log-simulation'),false);
+  assert.equal(featureEnabled('unknown'),false);
+  assert.equal(registry(undefined).featureEnabled('event-log-simulation'),true);
+  assert.equal(registry({features:{}}).featureEnabled('event-log'),false);
+});
+
+
+test('extensions respect feature policy and start only once in registration order',()=>{
+  const values=[];
+  const {register,registerExtension,callbacks}=registry({
+    modules:{'event-log':{card:'x',panel:'y'}},
+    features:{'event-log':true,'event-log-simulation':false}
+  },'loading');
+  register('event-log',()=>values.push('card'));
+  registerExtension('event-log','quality',()=>values.push('quality'));
+  registerExtension('event-log','quality',()=>values.push('duplicate'));
+  registerExtension('event-log-simulation','simulation',()=>values.push('disabled'));
+  registerExtension('unknown','unowned',()=>values.push('unknown'));
+  registerExtension('event-log','bad key',()=>values.push('invalid'));
+  assert.deepEqual(values,[]);
+  callbacks.forEach(fn=>fn());
+  assert.deepEqual(values,['card','quality']);
+});
+
+test('body-observing companions share one observer and isolate callback failures',()=>{
+  const calls=[];
+  const {registerExtension,observers,errors}=registry(undefined);
+  let fail=false;
+  registerExtension('event-log','one',()=>{calls.push('one');if(fail)throw Error('test failure');},true);
+  registerExtension('event-log','two',()=>calls.push('two'),true);
+  registerExtension('event-log','three',()=>calls.push('three'));
+  assert.equal(observers.length,1);
+  assert.deepEqual(calls,['one','two','three']);
+  fail=true;
+  observers[0].render();
+  assert.deepEqual(calls,['one','two','three','one','two']);
+  assert.equal(errors.length,1);
+  assert.equal(errors[0].message,'test failure');
+});
+
+
+test('versioned process contracts enforce ownership and expose only declared functions',()=>{
+  const {publishContract,resolveContract}=registry({
+    features:{'process-mining':true,'process-catalog':true}
+  });
+  const api={open:()=>1,reset:()=>2,hasDraft:()=>false,reviewedDraft:()=>3,privateState:{secret:'not exported'}};
+  assert.equal(publishContract('process-catalog','process-designer-v1',api),false);
+  assert.equal(publishContract('process-mining','unknown-v1',api),false);
+  assert.equal(publishContract('process-mining','process-designer-v1',{open:()=>1}),false);
+  assert.equal(resolveContract('process-designer-v1'),undefined);
+  assert.equal(publishContract('process-mining','process-designer-v1',api),true);
+  const contract=resolveContract('process-designer-v1');
+  assert.equal(contract.open(),1);
+  assert.deepEqual(Object.keys(contract),['open','reset','hasDraft','reviewedDraft']);
+  assert.equal(Object.isFrozen(contract),true);
+  assert.equal(contract.privateState,undefined);
+  api.open=()=>9;
+  assert.equal(contract.open(),1);
+  assert.equal(publishContract('process-mining','process-designer-v1',api),false);
+  assert.equal(resolveContract('process-designer-v1'),contract);
+});
+
+test('disabled or unknown features cannot publish process contracts',()=>{
+  const {publishContract,resolveContract}=registry({features:{'process-mining':false}});
+  assert.equal(publishContract('process-mining','agent-starter-v1',{prepare(){}}),false);
+  assert.equal(publishContract('process-catalog','process-catalog-v1',{}),false);
+  assert.equal(resolveContract('agent-starter-v1'),undefined);
+  assert.equal(resolveContract('process-catalog-v1'),undefined);
+  assert.equal(resolveContract('unknown-v1'),undefined);
+  const standalone=registry(undefined);
+  assert.equal(standalone.publishContract('process-mining','agent-starter-v1',{prepare(){}}),true);
+});
+
+
+test('shared helper contracts validate the fixed owner and exact interface',()=>{
+  const {publishContract,resolveContract}=registry({features:{'process-mining':true,'process-catalog':true}});
+  const specs=[["process-csv-mapping-v1","process-mining",["inspectText","inspectFile","prepareSharedCaseImport"]],["process-case-join-v1","process-mining",["install","reset"]],["process-graph-v1","process-catalog",["layout","draw","drawObserved"]],["process-rule-editor-v1","process-catalog",["render","parseCondition"]],["process-decision-editor-v1","process-catalog",["render","summary"]],["opportunity-review-v1","process-mining",["render","reset"]]];
+  for(const [name,owner,methods] of specs){
+    const api=Object.fromEntries(methods.map(method=>[method,()=>method]));
+    api.privateState={};
+    const wrong=owner==='process-mining'?'process-catalog':'process-mining';
+    assert.equal(publishContract(wrong,name,api),false);
+    assert.equal(publishContract(owner,name,{}),false);
+    assert.equal(publishContract(owner,name,api),true);
+    const contract=resolveContract(name);
+    assert.equal(Object.isFrozen(contract),true);
+    assert.deepEqual(Object.keys(contract),methods);
+    for(const method of methods)assert.equal(contract[method](),method);
+    assert.equal(contract.privateState,undefined);
+    assert.equal(publishContract(owner,name,api),false);
+  }
+});

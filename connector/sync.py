@@ -241,7 +241,9 @@ def _fetch_policy(client: httpx.Client, url: str) -> dict[str, Any]:
     response = client.get(f"{url}/v1/device-policy")
     response.raise_for_status()
     data = response.json()
-    return data.get("policy") if isinstance(data.get("policy"), dict) else {}
+    if not isinstance(data, dict) or not isinstance(data.get("policy"), dict):
+        raise ValueError("invalid Gateway policy response")
+    return data["policy"]
 
 
 def _push_batch(client: httpx.Client, url: str, events: list[dict[str, Any]]) -> set[str]:
@@ -465,7 +467,7 @@ def run(config_path: Path, *, once: bool = False) -> int:
     initial_local_policy = dict(settings.local_policy)
     initial_local_policy["allow_agent_session_messages"] = _agent_session_local_opt_in(data_dir)
     policy: dict[str, Any] = merge_policies(initial_local_policy, remote_policy)
-    policy_fetched_at = 0.0
+    policy_fetched_at = float("-inf")
     managed_policy_fetched_at = 0.0
     heartbeat_due_at = 0.0
     delay = settings.poll_seconds
@@ -623,6 +625,11 @@ def run(config_path: Path, *, once: bool = False) -> int:
                 if once:
                     return len(acknowledged) + shared_messages
             except httpx.HTTPStatusError as exc:
+                if exc.response.status_code == 409:
+                    # The Gateway may have narrowed its organization ceiling
+                    # since the last fetch. Rebuild the next batch from the
+                    # original local evidence under the refreshed policy.
+                    policy_fetched_at = float("-inf")
                 if exc.response.status_code == 401:
                     state.set("status", "revoked")
                     state.set("last_error", "Organization access removed or device credential invalid")

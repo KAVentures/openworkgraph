@@ -231,7 +231,7 @@ def test_malformed_measurement_refused():
 def test_authenticated_routes_and_no_store(monkeypatch):
     from fastapi import FastAPI,HTTPException
     from fastapi.testclient import TestClient
-    from server import automation_pipeline_routes as routes
+    from server import automation_pipeline_analysis_routes as routes
     key,p=make()
     def auth(request):
         if request.headers.get("authorization")!="OWG-Session local":

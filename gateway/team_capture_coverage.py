@@ -63,7 +63,7 @@ def team_capture_coverage(
     min_contributors: int = MIN_CONTRIBUTORS,
     weeks: int = DEFAULT_WEEKS,
 ) -> dict[str, Any]:
-    k = max(MIN_CONTRIBUTORS, min(100, int(min_contributors)))
+    k = max(MIN_CONTRIBUTORS, int(min_contributors))
     weeks = max(1, min(26, int(weeks)))
     window_since, window_until = _window(db, organization_id, since, until, weeks)
     report: dict[str, Any] = {

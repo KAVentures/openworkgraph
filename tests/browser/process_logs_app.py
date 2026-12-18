@@ -27,3 +27,6 @@ async def inspect_owned_synthetic_preview(request, call_next):
 (scratch/'session.txt').write_text(create_dashboard_session(),encoding='utf-8')
 # The local AI bearer, so a browser test can act as a connected agent from Node (never from the page).
 (scratch/'token.txt').write_text(ensure_api_token(),encoding='utf-8')
+# AI access starts OFF; these tests play a person who has turned it on.
+from server.ai_access import set_ai_access
+set_ai_access(True)

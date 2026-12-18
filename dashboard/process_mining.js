@@ -1,6 +1,20 @@
 /* Local-only process mining: no default upload, retention or external service. */
 (() => {
   'use strict';
+  const csvMapping=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-csv-mapping-v1'):window.owgProcessCSVMapping;
+  const caseJoin=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-case-join-v1'):window.owgProcessCaseJoin;
+  const graphContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-graph-v1'):window.owgProcessGraph;
+  const opportunityContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('opportunity-review-v1'):window.owgOpportunityReview;
+
+  const designerContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-designer-v1'):window.owgProcessDesigner;
+  const catalogContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-catalog-v1'):window.owgProcessCatalog;
+
   const eventBrowserGenerations=new WeakMap();
   const SVG_NS='http://www.w3.org/2000/svg';
   const MAX_UPLOAD=1024*1024;
@@ -53,7 +67,7 @@
     const file=make('input');file.type='file';file.accept='.csv,text/csv';file.id='owgProcessFile';file.setAttribute('aria-label','Choose business event log CSV');
     const run=button('Analyze selected CSV',analyze);run.id='owgProcessAnalyze';run.disabled=true;
     file.addEventListener('change',()=>{
-      if(window.owgProcessDesigner?.hasDraft?.() && !window.confirm(
+      if(designerContract()?.hasDraft?.() && !window.confirm(
         'Discard your unsaved proposed process before selecting a different CSV?')) {
         file.value='';
         run.disabled=true;
@@ -67,7 +81,7 @@
     });
     wrap.append(file,run);card.appendChild(wrap);
     installMapping(card);
-    window.owgProcessCaseJoin?.install?.(card);
+    caseJoin()?.install?.(card);
     installZendesk(card);
     const referenceLabel=make('p','No saved reference selected.','muted');referenceLabel.id='owgProcessReference';card.appendChild(referenceLabel);
     card.appendChild(button('Clear reference model',()=>setReference(null)));
@@ -111,7 +125,7 @@
     observedExpanded=false;observedSelection=null;observedTransitionSelection=null;caseBrowserGeneration++;
     const host=document.getElementById('owgProcessResults');if(host)host.replaceChildren();
     document.getElementById('owgLogCases')?.replaceChildren();
-    if(!preserveDraft){window.owgProcessDesigner?.reset?.();window.owgOpportunityReview?.reset?.();}
+    if(!preserveDraft){designerContract()?.reset?.();opportunityContract()?.reset?.();}
   }
   function setStatus(message){
     const s=document.getElementById('owgProcessStatus');if(s)s.textContent=String(message||'');
@@ -125,8 +139,8 @@
     if(!mappedFile){
       const checkedGeneration=generation;
       try{
-        if(!window.owgProcessCSVMapping?.inspectFile)throw new Error('Column inspection unavailable. Reopen the local dashboard.');
-        const inspected=await window.owgProcessCSVMapping.inspectFile(file,',');
+        if(!csvMapping()?.inspectFile)throw new Error('Column inspection unavailable. Reopen the local dashboard.');
+        const inspected=await csvMapping().inspectFile(file,',');
         if(checkedGeneration!==generation)return;
         const names=inspected.headers.map(value=>value.trim().toLowerCase()),allowed=['case_id','activity','timestamp','source'];
         if(new Set(names).size!==names.length||!['case_id','activity','timestamp'].every(key=>names.includes(key))||names.some(key=>!allowed.includes(key))){
@@ -217,7 +231,7 @@
     finally{if(attempt===zendeskGeneration)control.disabled=!consent.checked;}
   }
   function resetMapping(preserveSharedCases=false){
-    if(!preserveSharedCases)window.owgProcessCaseJoin?.reset?.();
+    if(!preserveSharedCases)caseJoin()?.reset?.();
     mappingGeneration++;mappingInspection=null;mappedFile=null;mappedParticipantLabels=false;mappedCaseLinks=false;analyzedCaseLinks=false;mappingRequired=false;
     document.getElementById('owgCSVMappingFields')?.replaceChildren();
     const status=document.getElementById('owgCSVMappingStatus');if(status)status.textContent='No column mapping applied.';
@@ -232,15 +246,15 @@
   async function inspectColumns(){
     const file=document.getElementById('owgProcessFile')?.files?.[0];
     if(!file){document.getElementById('owgCSVMappingStatus').textContent='Choose a CSV event log first.';return;}
-    if(window.owgProcessDesigner?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before mapping this event log?'))return;
+    if(designerContract()?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before mapping this event log?'))return;
     generation++;report=null;analyzedFile=null;retainedDataset=null;clearReport();retentionState(true);
     resetMapping();mappingRequired=true;const attempt=mappingGeneration;
     document.getElementById('owgProcessAnalyze').disabled=true;
     const control=document.getElementById('owgCSVInspect'),status=document.getElementById('owgCSVMappingStatus');control.disabled=true;
     status.textContent='Reading CSV headers and structure on this device…';
     try{
-      if(!window.owgProcessCSVMapping?.inspectFile)throw new Error('Column mapper unavailable. Reopen the local dashboard.');
-      const value=await window.owgProcessCSVMapping.inspectFile(file,document.getElementById('owgCSVDelimiter').value);
+      if(!csvMapping()?.inspectFile)throw new Error('Column mapper unavailable. Reopen the local dashboard.');
+      const value=await csvMapping().inspectFile(file,document.getElementById('owgCSVDelimiter').value);
       if(attempt!==mappingGeneration)return;
       mappingInspection=value;
       const fields=document.getElementById('owgCSVMappingFields'),controls=make('div',null,'owg-process-controls');fields.replaceChildren();
@@ -272,7 +286,7 @@
   }
   function useMappedColumns(){
     if(!mappingInspection||!document.getElementById('owgCSVMapConsent')?.checked)return;
-    if(window.owgProcessDesigner?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before applying these columns?'))return;
+    if(designerContract()?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before applying these columns?'))return;
     try{
       const mapping={};for(const key of ['case_id','activity','timestamp']){
         const value=document.getElementById('owgCSVMap_'+key).value;
@@ -346,7 +360,7 @@
     }catch(error){if(attempt===inventoryGeneration)setStatus('Unable to list logs: '+error.message);}
   }
   async function openLog(id){
-    if(window.owgProcessDesigner?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before opening this saved log?'))return;
+    if(designerContract()?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before opening this saved log?'))return;
     const attempt=++generation;resetMapping();analyzedFile=null;retainedDataset=null;report=null;clearReport();retentionState(true);
     document.getElementById('owgProcessFile').value='';document.getElementById('owgProcessAnalyze').disabled=true;
     try{
@@ -492,7 +506,7 @@
   }
   async function applyCohort(){
     if(!retainedDataset)return;
-    if(window.owgProcessDesigner?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before filtering this retained log?'))return;
+    if(designerContract()?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before filtering this retained log?'))return;
     const id=retainedDataset,attempt=++generation,cohortAttempt=++cohortGeneration;
     const query={dataset_id:id,...(reference||{}),...readCohortFilters()};
     invalidateCohortComparison();
@@ -765,17 +779,17 @@
       const edit=button('Design improved TO-BE workflow',()=>{
         if(report.source_preview){
           try{
-            if(!window.owgProcessCatalog?.draftObserved)throw new Error('Process catalog unavailable. Reopen the local dashboard.');
-            window.owgProcessCatalog.draftObserved({path:selected.observed_path,count:selected.case_count,
+            if(!catalogContract()?.draftObserved)throw new Error('Process catalog unavailable. Reopen the local dashboard.');
+            catalogContract().draftObserved({path:selected.observed_path,count:selected.case_count,
               basis:'selected_source_audit',partial:true,evidenceRefs:[]});
           }catch(error){setStatus(error.message);}
           return;
         }
-        if(!window.owgProcessDesigner?.open) {
+        if(!designerContract()?.open) {
           setStatus('Process designer unavailable. Reopen the local dashboard.');
           return;
         }
-        window.owgProcessDesigner.open(report,selected);
+        designerContract().open(report,selected);
       });
       edit.disabled=!!selected.path_truncated;
       if(selected.path_truncated)edit.title='This observed path is truncated; design requires a complete observed variant.';
@@ -861,10 +875,10 @@
     table.append(head,body);wrapper.appendChild(table);host.appendChild(wrapper);
     if(edges.length>64)host.appendChild(make('p','Only the first 64 transition types are shown.','muted'));
     host.appendChild(make('p','Transition gaps use all matching events in this variant. Native case IDs and source values are never returned. '+(report.import_retained?'This snapshot was explicitly retained locally.':report.source_preview?'This partial source projection is not saved.':'This CSV preview is not saved.'),'muted'));
-    if(!report.source_preview)window.owgOpportunityReview?.render?.(report);
+    if(!report.source_preview)opportunityContract()?.render?.(report);
   }
   function renderObservedMap(host){
-    if(!window.owgProcessGraph?.drawObserved)return;
+    if(!graphContract()?.drawObserved)return;
     const control=button(observedExpanded?'Hide combined transition map':'Explore all observed transitions',()=>{
       observedExpanded=!observedExpanded;render();
     });
@@ -873,7 +887,7 @@
     host.appendChild(make('h3','All observed activity transitions'));
     host.appendChild(make('p','Counts cover every '+(report.cohort?'selected complete case in this cohort':'case in this imported log')+'. Arrows show observed adjacent pairs, not causal dependencies or approved routes. A route through this combined map may never occur in one case; inspect exact variants below for complete paths.','muted'));
     try{
-      const drawing=window.owgProcessGraph.drawObserved(report,activity=>{
+      const drawing=graphContract().drawObserved(report,activity=>{
         observedSelection=activity.label;observedTransitionSelection=null;render();document.getElementById('owgObservedActivityDetails')?.focus();
       },edge=>{
         observedSelection=null;observedTransitionSelection={from:edge.from,to:edge.to};render();
@@ -932,7 +946,7 @@
   function showSourcePreview(value){
     if(!value||value.format!=='openworkgraph.process-mining-csv-preview.v1'||!Array.isArray(value.variants))
       throw new Error('A bounded analyzed source projection is required.');
-    if(window.owgProcessDesigner?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before opening this source projection?'))return false;
+    if(designerContract()?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before opening this source projection?'))return false;
     generation++;resetMapping();analyzedFile=null;retainedDataset=null;report=null;clearReport();retentionState(true);
     const file=document.getElementById('owgProcessFile');if(file)file.value='';
     const control=document.getElementById('owgProcessAnalyze');if(control)control.disabled=true;
@@ -944,7 +958,7 @@
   }
   function useSharedCaseImport(file){
     if(!file||typeof file.arrayBuffer!=='function'||file.size<1||file.size>MAX_UPLOAD)return false;
-    if(window.owgProcessDesigner?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before using this reviewed shared-key import?'))return false;
+    if(designerContract()?.hasDraft?.()&&!window.confirm('Discard the unsaved proposed process before using this reviewed shared-key import?'))return false;
     generation++;resetMapping(true);mappedFile=file;mappedCaseLinks=true;analyzedFile=null;analyzedCaseLinks=false;
     report=null;retainedDataset=null;clearReport();retentionState(true);
     const input=document.getElementById('owgProcessFile');if(input)input.value='';
@@ -955,5 +969,9 @@
   function withdrawSharedCaseImport(){if(mappedCaseLinks||analyzedCaseLinks)invalidateMappedPreview();}
   window.owgProcessMining={setReference,showSourcePreview,useSharedCaseImport,withdrawSharedCaseImport,
     analyzeSharedCaseImport:()=>mappedCaseLinks?analyze():undefined};
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);else install();
+  window.owgDashboardModules?.publishContract?.('process-mining','process-mining-v1',window.owgProcessMining);
+  const build=install;
+  if(globalThis.window?.owgDashboardModules?.register)window.owgDashboardModules.register('process-mining',build);
+  else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build,{once:true});
+  else build();
 })();

@@ -18,6 +18,12 @@ def test_release_version_sources_are_aligned():
 
     assert version == EXPECTED_VERSION
     assert pyproject["project"]["version"] == EXPECTED_VERSION
+    assert pyproject["project"]["name"] == "openworkgraph"
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    project = [p for p in lock["package"] if p.get("source") == {"editable": "."}]
+    assert len(project) == 1 and project[0]["name"] == "openworkgraph"
+    assert project[0]["version"] == EXPECTED_VERSION
+    assert not any(p["name"] == "workflow-observer" for p in lock["package"])
     assert manifest["version"] == EXPECTED_VERSION
     assert sdk_python["project"]["version"] == EXPECTED_VERSION
     assert sdk_node["version"] == EXPECTED_VERSION

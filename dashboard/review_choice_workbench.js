@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
-  function mount(){
+  function build(){
     const panel=document.getElementById('panel-evidence');
     if(!panel||document.getElementById('owgReviewChoiceWorkbench'))return;
     const card=node('section');card.className='card';card.id='owgReviewChoiceWorkbench';
@@ -381,5 +381,7 @@
       recoveryLoad,recoveryRevoke,recoveryStatus);
     card.append(heading,intro,label,input,load,status,results,details,recovery);panel.append(card);
   }
-  document.addEventListener('DOMContentLoaded',mount);
+  if(window.owgDashboardModules)window.owgDashboardModules.register('review-choice',build);
+  else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build,{once:true});
+  else build();
 })();

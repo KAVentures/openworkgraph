@@ -88,6 +88,8 @@ function plain(value) {
 }
 
 test('record references retry policy immediately after pairing becomes available', async () => {
+  const {context: background} = makeContext();
+  vm.runInContext(fs.readFileSync(new URL('../../browser_extension/background.js', import.meta.url), 'utf8'), background);
   const recordUrl = 'https://github.com/example/project/pull/42';
   let url = 'https://unrelated.example/';
   let paired = false;
@@ -96,6 +98,7 @@ test('record references retry policy immediately after pairing becomes available
   const sent = [];
   const context = vm.createContext({
     URL,
+    owgCutAtWord: background.owgCutAtWord,
     browserCaptureEpoch: 0,
     browserPauseReady: Promise.resolve(),
     captureAllowed: epoch => epoch === 0,
@@ -117,8 +120,6 @@ test('record references retry policy immediately after pairing becomes available
       return {origin, hostname, pathname};
     },
     sendBrowserEvent: async event => { sent.push(event); },
-    // background.js defines this helper before the enrichment scripts load.
-    owgCutAtWord: (value, max) => String(value || '').slice(0, max),
     OWGBrowserAuth: {pairingSecret: async () => paired ? 'synthetic-test-secret' : ''},
   });
   for (const script of ['resource_reference_parser.js', 'resource_reference_enrichment.js']) {

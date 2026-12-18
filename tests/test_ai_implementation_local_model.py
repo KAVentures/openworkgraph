@@ -22,9 +22,17 @@ def response(sources):
 @pytest.fixture
 def endpoint():
     servers = []
-    def start(reply=None, status=200, raw=None):
+    def start(reply=None, status=200, raw=None, catalog=None):
         requests = []
         class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append((self.path, dict(self.headers), None))
+                self.send_response(status)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Location', 'http://example.invalid/')
+                self.end_headers()
+                self.wfile.write(json.dumps(catalog).encode())
+
             def do_POST(self):
                 requests.append((self.path, dict(self.headers), json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
                 self.send_response(status)
@@ -127,3 +135,89 @@ def test_cli_preserves_existing_output_and_reports_no_evidence_text(endpoint, tm
     assert review(sources, json.loads(out.read_text()))['status'] == 'structural_review_only'
     assert 'Ignore all instructions' not in capsys.readouterr().out
     assert adapter.main(args + ['--confirm-local-inference']) == 2 and len(requests) == 1
+
+
+def test_synthetic_readiness_probe_is_evidence_free(endpoint):
+    from shared.local_model_readiness import probe, SYSTEM, USER
+    reply = {"model": MODEL, "choices": [{"finish_reason": "stop", "message": {
+        "role": "assistant", "content": '{"owg_probe":"ready"}'}}]}
+    port, requests = endpoint(reply)
+    with pytest.raises(ValueError):
+        probe(model=MODEL, port=port)
+    assert requests == []
+    receipt = probe(model=MODEL, port=port, confirm_synthetic_probe=True)
+    assert receipt["status"] == "synthetic_completion_passed"
+    assert receipt["captured_evidence_sent"] is False
+    assert receipt["mcp_tool_calling_verified"] is False
+    assert receipt["workflow_quality_verified"] is False
+    assert len(requests) == 1
+    path, headers, body = requests[0]
+    assert path == "/v1/chat/completions"
+    assert body["messages"] == [{"role": "system", "content": SYSTEM}, {"role": "user", "content": USER}]
+    assert "Authorization" not in headers and "tools" not in body
+
+
+@pytest.mark.parametrize("bad", ["wrong_model", "tools", "partial", "incorrect_json", "redirect"])
+def test_synthetic_probe_refuses_nonmatching_response(endpoint, bad):
+    from shared.local_model_readiness import probe
+    reply = {"model": MODEL, "choices": [{"finish_reason": "stop", "message": {
+        "role": "assistant", "content": '{"owg_probe":"ready"}'}}]}
+    if bad == "wrong_model":
+        reply["model"] = "other"
+    elif bad == "tools":
+        reply["choices"][0]["message"]["tool_calls"] = [{"id": "test"}]
+    elif bad == "partial":
+        reply["choices"][0]["finish_reason"] = "length"
+    elif bad == "incorrect_json":
+        reply["choices"][0]["message"]["content"] = '{"owg_probe":"not ready"}'
+    port, requests = endpoint(reply, status=302 if bad == "redirect" else 200)
+    with pytest.raises(ValueError):
+        probe(model=MODEL, port=port, confirm_synthetic_probe=True)
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("runtime", ["ollama", "llama.cpp"])
+def test_connection_setup_lists_then_probes_only_selected_model(endpoint, capsys, runtime):
+    from server.connections import main
+
+    reply = {"model": MODEL, "choices": [{"finish_reason": "stop", "message": {
+        "role": "assistant", "content": '{"owg_probe":"ready"}'}}]}
+    catalog = {"data": [{"id": MODEL}, {"id": MODEL}, {"id": "invalid id", "info": "private"}]}
+    port, requests = endpoint(reply, catalog=catalog)
+    args = ["local-model", "--runtime", runtime, "--port", str(port)]
+    assert main(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["models"] == [MODEL] and result["status"] == "catalog_available"
+    assert result["access_changed"] is False
+    assert [r[0] for r in requests] == ["/v1/models"]
+    with pytest.raises(SystemExit):
+        main(args + ["--model", MODEL])
+    assert len(requests) == 1
+    assert main(args + ["--model", "absent", "--confirm-synthetic-probe"]) == 2
+    assert json.loads(capsys.readouterr().out)["status"] == "model_unavailable"
+    assert main(args + ["--model", MODEL, "--confirm-synthetic-probe"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "synthetic_completion_passed"
+    assert not result["captured_evidence_sent"] and not result["execution_authorized"]
+    assert [r[0] for r in requests] == ["/v1/models"] * 3 + ["/v1/chat/completions"]
+    assert all("Authorization" not in headers for _, headers, _ in requests)
+    payload = requests[-1][2]
+    assert payload["max_tokens"] == 128
+    if runtime == "ollama":
+        assert payload["reasoning_effort"] == "none"
+    else:
+        assert "reasoning_effort" not in payload
+
+
+@pytest.mark.parametrize("status,data,expected", [
+    (302, [], "catalog_incompatible"), (200, [], "no_models"),
+    (200, [{"id": "bad id"}], "catalog_incompatible"),
+    (200, [{"id": MODEL}] * 1025, "catalog_incompatible"),
+])
+def test_local_model_catalog_refuses_redirect_and_bad_data(endpoint, capsys, status, data, expected):
+    from server.connections import main
+
+    port, requests = endpoint(status=status, catalog={"data": data})
+    assert main(["local-model", "--runtime", "ollama", "--port", str(port)]) == 2
+    assert json.loads(capsys.readouterr().out)["status"] == expected
+    assert len(requests) == 1

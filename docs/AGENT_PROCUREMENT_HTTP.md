@@ -148,3 +148,25 @@ created manifest is not a signature, identity attestation or independent
 timestamp. The exact selected journal set must match. A combined 32 MiB
 journal input cap and bounded per-record reads supplement the existing raw
 ledger budget.
+
+### Local router ownership
+
+The secure composition root separately mounts
+`server.agent_procurement_routes` (exact-revision review and journal),
+`server.agent_procurement_producer_routes` (native write-only intake), and
+`server.agent_procurement_workforce_routes` (workforce evidence and exchange).
+All retain the documented paths and original request/authorization contracts.
+The shared `server.agent_procurement_http` helper preserves the bounded
+strict JSON envelope and dashboard guard. No new access grants are implied;
+the three surfaces remain enabled pending separation of retained-data
+controls from optional analysis and shared process-catalog presentation.
+
+### Optional analysis startup switch
+
+`OWG_DISABLED_PROCUREMENT_ANALYSIS=1` hides optional comparisons, trial,
+selection, cost, rollout, deployment and router analysis choices and returns
+404 for those exact operation names, after the existing dashboard guard and
+before reading the document. Default is enabled. Retained journal and
+producer management operations, workforce governance, and previously
+consented monitoring schedules remain available. Existing producer grants
+are not revoked by this switch; use their explicit revocation controls.

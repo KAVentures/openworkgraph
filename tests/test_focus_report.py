@@ -70,3 +70,88 @@ with TestClient(app) as client:
     assert r.status_code == 200 and r.json()["app_switches"] == 2, r.text
     assert client.get(path + "&tz=No/Zone", headers=owner).status_code == 422
 ''', tmp_path)
+
+
+def test_opt_in_usage_counts_authenticated_success_and_known_mcp_reports(tmp_path):
+    _run(SEED + r'''
+import os
+from pathlib import Path
+from fastapi.testclient import TestClient
+from server.secure_app import app
+from server import local_auth
+from server.module_usage import ENV, snapshot
+
+counter_path = Path(os.environ["WORKFLOW_OBSERVER_DATA"]).parent / "module-usage.sqlite"
+os.environ.pop(ENV, None)
+with TestClient(app) as client:
+    owner = {"Authorization": "OWG-Session " + local_auth.create_dashboard_session()}
+    bearer = {"Authorization": "Bearer " + local_auth.ensure_api_token()}
+    path = "/v1/focus-report?start=2024-03-04&end=2024-03-04"
+    assert client.get(path, headers=owner).status_code == 200
+    assert not counter_path.exists()
+    os.environ[ENV] = str(counter_path)
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=bearer).status_code == 403
+    assert client.get(path + "&tz=No/Zone", headers=owner).status_code == 422
+    assert not counter_path.exists()
+    assert client.get(path, headers=owner).status_code == 200
+    assert snapshot(counter_path)["counts"] == {"focus-report": 1}
+
+    endpoint = "/v1/mcp-activity"
+    success = {"tool": "search_work", "status": "ok", "client": "not-persisted"}
+    assert client.post(endpoint, json=success).status_code == 401
+    for report in (
+        {"tool": "search_work", "status": "denied"},
+        {"tool": "search_work"},
+        {"tool": "private customer name", "status": "ok"},
+        success,
+    ):
+        response = client.post(endpoint, headers=bearer, json=report)
+        assert response.status_code == 200, response.text
+    result = snapshot(counter_path)
+    assert result["reported_successful_mcp_calls"] == {"search_work": 1}, result
+    assert result["counts"] == {"focus-report": 1}, result
+    dashboard = "/v1/module-usage/dashboard/focus-report"
+    assert client.post(dashboard).status_code == 401
+    assert client.post(dashboard, headers=bearer).status_code == 403
+    assert client.post(dashboard, headers=owner, json={"private": "do not persist"}).status_code == 422
+    assert client.post(dashboard + "?private=case", headers=owner).status_code == 422
+    assert client.post("/v1/module-usage/dashboard/unknown", headers=owner).status_code == 422
+    assert client.post(dashboard, headers=owner).status_code == 204
+    result = snapshot(counter_path)
+    assert result["reported_dashboard_interactions"] == {"focus-report": 1}
+    os.environ.pop(ENV)
+    assert client.get(path, headers=owner).status_code == 200
+    assert client.post(dashboard, headers=owner).status_code == 204
+    assert snapshot(counter_path) == result
+''', tmp_path)
+
+
+def test_focus_report_disabled_at_startup_removes_local_surface(tmp_path):
+    _run(SEED + r'''
+import os
+from pathlib import Path
+from fastapi.testclient import TestClient
+
+os.environ["OWG_DISABLED_LOCAL_MODULES"] = "focus-report"
+os.environ["OWG_MODULE_USAGE_DB"] = str(Path(os.environ["WORKFLOW_OBSERVER_DATA"]).parent / "usage.sqlite")
+from server.secure_app import app
+from server import local_auth
+with TestClient(app) as client:
+    owner = {"Authorization": "OWG-Session " + local_auth.create_dashboard_session()}
+    bearer = {"Authorization": "Bearer " + local_auth.ensure_api_token()}
+    path = "/v1/focus-report?start=2024-03-04&end=2024-03-04"
+    assert client.get(path, headers=owner).status_code == 404
+    assert client.get(path, headers=bearer).status_code == 404
+    assert client.get("/focus-report.js").status_code == 404
+    html = client.get("/").text
+    assert '<script src="/focus-report.js"></script>' not in html
+    assert '"focus-report": {"card"' not in html
+    assert '<script src="/communications-mining.js"></script>' in html
+    assert client.post("/v1/module-usage/dashboard/focus-report", headers=owner).status_code == 422
+    assert not Path(os.environ["OWG_MODULE_USAGE_DB"]).exists()
+    assert client.get("/health").status_code == 200
+    # Changing the process environment after import cannot toggle access.
+    os.environ.pop("OWG_DISABLED_LOCAL_MODULES")
+    assert client.get(path, headers=owner).status_code == 404
+''', tmp_path)
