@@ -10281,3 +10281,16 @@ def test_dating_apps_named_dates_and_sleepovers_hide_the_person():
                   "Spieltreffen mit Freunden"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_one_on_ones_and_feedback_hide_the_employee():
+    for title in ("1:1 notes - Quirin Habermehl", "Peer feedback - Quirin Habermehl", "360 review - Quirin Habermehl",
+                  "Skip level - Quirin Habermehl", "Performance calibration - Quirin Habermehl",
+                  "One-on-one notes: Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Peer feedback - Template", "Calibration - Engineering", "Calibration - Sensor Readings",
+                  "Skip level - Agenda", "1:1 notes - Week 12", "360 review - Leadership Team",
+                  "Peer feedback - Product Design"):
+        for out in _both(title):
+            assert out == title, out
