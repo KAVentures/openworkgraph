@@ -110,7 +110,9 @@ def test_scorecard_disabled_omits_static_route_and_dashboard_slot(tmp_path):
                OWG_DISABLED_LOCAL_MODULES="human-agent-scorecard")
     code = """
 from server.secure_app import app, _dashboard_html
-assert not any(getattr(r, 'path', '') == '/human-agent-scorecard.js' for r in app.routes)
+paths = {getattr(r, 'path', '') for r in app.routes}
+assert paths.isdisjoint({'/human-agent-scorecard.js', '/scorecard-packet.js',
+                         '/human-agent-scorecard', '/v1/evaluations/human-agent-scorecard'})
 html = _dashboard_html()
 assert '/human-agent-scorecard.js' not in html
 assert 'owgHumanAgentScorecard' not in html

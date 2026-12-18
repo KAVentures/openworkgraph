@@ -131,9 +131,11 @@
         if (current === revision) status.textContent = 'Choose a valid aggregate scorecard JSON file up to 32 KiB. Private case packets are unsupported.';
       }
     };
+    const scorer = element('a','Score a reviewed packet on this local server');
+    scorer.href = '/human-agent-scorecard';
     card.append(element('h2','Human and agent scorecard'),
       element('p','Open the aggregate JSON produced by python -m evals.human_agent_scorecard. The file stays in this browser tab. Keep the private case packet separate.'),
-      file,clear,status,output);
+      file,clear,status,output,scorer);
     panel.append(card);
     window.addEventListener('pagehide',reset);
   }

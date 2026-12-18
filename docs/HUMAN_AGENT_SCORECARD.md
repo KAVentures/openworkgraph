@@ -37,7 +37,17 @@ Run:
 
     python -m evals.human_agent_scorecard --packet reviewed-pairs.private.json
 
-Output is aggregate JSON on stdout; no input references, text, provider calls,
+Or, in the dashboard, open **Advanced → Export → Human and agent scorecard → Score a reviewed packet on this local server**
+(`/human-agent-scorecard`), choose the packet and select **Score packet**. The
+page needs the local dashboard session. It sends the packet only to this
+computer's OpenWorkGraph service (`POST /v1/evaluations/human-agent-scorecard`),
+which runs the same scorer, keeps nothing and returns the same aggregate report.
+The page shows outcomes, consequential errors, missing runs, paired medians and
+the limitations, and can download the report as JSON. A refused packet shows the
+rule it broke, such as "reviewer must be distinct from declared executor", never
+the packet's values.
+
+The command prints aggregate JSON on stdout; no input references, text, provider calls,
 writes, or automatic data sharing. Inputs are bounded to 2 MiB and 1,000 cases.
 A missing arm remains in the enrolled denominator; an observed completion
 is not a business success. Both-safe-success requires reviewed success and
@@ -75,4 +85,4 @@ The viewer checks basic numeric consistency and cannot verify evidence or
 authenticate a report. Use the scorer again from trusted inputs for decisions.
 
 Set `OWG_DISABLED_LOCAL_MODULES=human-agent-scorecard` before startup to omit
-the card and script route. Append the key to any existing comma-separated list.
+the card, page, scripts and scoring endpoint. Append the key to any existing comma-separated list.
