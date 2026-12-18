@@ -10376,3 +10376,13 @@ def test_anniversary_wishes_hide_the_person():
                   "Happy 10th Anniversary to Our Customers"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_lowercase_titles_with_their_dot_hide_the_person():
+    for title in ("Appuntamento dott. Habermehl", "Afspraak dr. Habermehl", "Brief aan dhr. Habermehl",
+                  "Lettera avv. Habermehl", "Factuur mevr. Habermehl"):
+        for out in _both(title):
+            assert "Habermehl" not in out, out
+    for title in ("README - prof. tools", "notes: dr. who episodes", "Dr. Martens Boots - Shop"):
+        for out in _both(title):
+            assert out == title, out
