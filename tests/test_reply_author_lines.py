@@ -10458,3 +10458,20 @@ def test_an_initial_after_a_title_takes_the_surname_with_it():
     for title, name in (("Mr. J. Mbeki", "Mbeki"), ("Rev. J. Mbeki", "Mbeki"), ("Dr. A. Habermehl - Befund", "Habermehl")):
         for out in _both(title):
             assert name not in out, out
+
+
+def test_vietnamese_names_with_common_middle_names_are_hidden_whole():
+    for title, parts in (("Termination notice — Pham Duc Anh", ("Pham", "Duc", "Anh")),
+                         ("Le Ngoc Han - contract", ("Ngoc", "Han")), ("Hoang Minh Tuan.pdf", ("Hoang", "Tuan")),
+                         ("Meeting with Nguyen Duc Anh at Hanoi office", ("Nguyen", "Anh"))):
+        for out in _both(title):
+            assert not any(p in out for p in parts), out
+    for out in _both("Tran Quoc Pagoda tour"):
+        assert out == "Tran Quoc Pagoda tour", out
+
+
+def test_ethiopian_given_names_are_recognised():
+    for title, name in (("Accommodation request - Abebe Bekele", "Abebe"), ("Leave request — Tesfaye Girma", "Girma"),
+                        ("Lunch with Hirut", "Hirut")):
+        for out in _both(title):
+            assert name not in out, out

@@ -1655,15 +1655,25 @@ _JA_FULL_NAME_RE = re.compile(
 )
 
 
-# Vietnamese names are written surname first with a Văn/Thị middle name
-# ("Nguyen Van An", "Trần Thị Mai"); the middle name marks the whole span.
+# Vietnamese names are written surname first with a middle name ("Nguyen Van An",
+# "Trần Thị Mai", "Pham Duc Anh", "Lê Ngọc Hân"); a listed surname and a common
+# middle name mark the whole span.
 _VI_SURNAMES = (
     "Nguyễn|Nguyen|Trần|Tran|Lê|Phạm|Pham|Hoàng|Hoang|Huỳnh|Huynh|Phan|Vũ|Vu|Võ|Vo|"
     "Đặng|Dang|Bùi|Bui|Đỗ|Hồ|Ngô|Ngo|Dương|Duong|Lý|Le|Trương|Truong|Đinh|Dinh|Lâm"
 )
 _VI_NAME_RE = re.compile(
-    r"(?<![\w])(?:" + _VI_SURNAMES + r")\s+(?:Văn|Van|Thị|Thi)\s+[A-ZÀ-ỸĐ][a-zà-ỹđ]+(?:\s+[A-ZÀ-ỸĐ][a-zà-ỹđ]+)?(?![\w])"
+    r"(?<![\w])(?:" + _VI_SURNAMES + r")\s+(?:Văn|Van|Thị|Thi|Đức|Duc|Ngọc|Ngoc|Minh|Quang|Hữu|Huu|Thanh|Xuân|Xuan|"
+    r"Hồng|Công|Cong|Đình|Quốc|Quoc|Mạnh|Manh|Tuấn|Tuan|Thùy|Thuy|Phương|Phuong|Hoài|Hoai|Bảo|Bao)\s+[A-ZÀ-ỸĐ][a-zà-ỹđ]+(?:\s+[A-ZÀ-ỸĐ][a-zà-ỹđ]+)?(?![\w])"
 )
+# Places and businesses named like a person: "Tran Quoc Pagoda", "Vu Quang National Park",
+# "Le Minh Restaurant". Only the classic Văn/Thị middle names ignore these.
+_VI_PLACE_NOUNS = frozenset("""
+pagoda temple shrine church restaurant kitchen cafe café pho bakery bar hotel resort spa national park
+street road avenue boulevard bridge lake river mountain beach island market mall plaza tower building
+district ward province city town village school university college hospital clinic company group corp
+bank insurance airport station port
+""".split())
 # "J. Smith", "A. Svensson": a single initial before a known surname. A
 # following lowercase word ("Vitamin D. Brown rice") reads as a phrase instead.
 _INITIAL_SURNAME_RE = re.compile(
@@ -3183,7 +3193,15 @@ class Detector:
             return m.group(0)
 
         out = _GENITIVE_S_RE.sub(genitive, out)
-        out = _VI_NAME_RE.sub(lambda m: self.person_token(m.group(0)), out)
+        def vi_name(m: re.Match[str]) -> str:
+            parts = m.group(0).split()
+            following = re.match(r"\s+([^\W\d_]+)", m.string[m.end():])
+            nouns = [_base(x) for x in parts[2:]] + ([_base(following.group(1))] if following else [])
+            if _base(parts[1]) not in ("văn", "van", "thị", "thi") and any(
+                    x in _VI_PLACE_NOUNS or x in PLACE_ORG_NOUNS or x in _PLACE_WORDS for x in nouns):
+                return m.group(0)
+            return self.person_token(m.group(0))
+        out = _VI_NAME_RE.sub(vi_name, out)
         def mention(m: re.Match[str]) -> str:
             if _TOKEN_RE.fullmatch(m.group("handle")):
                 return m.group(0)  # "@PERSON_1FD818" was already masked
