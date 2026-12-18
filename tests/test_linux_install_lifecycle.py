@@ -72,12 +72,18 @@ def test_linux_uninstaller_is_explicit_and_refuses_running_service():
 
 
 def test_linux_scripts_are_valid_bash():
+    # Resolve bash through PATH like test_distribution_scripts: on Windows a bare
+    # "bash" goes through CreateProcess, which searches System32 first and finds
+    # the WSL launcher (exit 1 without a distribution) instead of Git Bash.
+    bash = shutil.which("bash")
+    if not bash:
+        pytest.skip("no bash on PATH")
     for script in (LAUNCHER, INSTALLERS / "install_linux.sh", INSTALLERS / "uninstall_linux.sh"):
-        # Feed the text on stdin with LF line endings: a Windows runner's bash
-        # (Git Bash or WSL) cannot always open a drive-letter path, and a
-        # CRLF checkout would otherwise fail the syntax check spuriously.
+        # Feed the text on stdin with LF line endings so a CRLF checkout cannot
+        # fail the syntax check spuriously.
         text = script.read_text(encoding="utf-8").replace("\r\n", "\n")
-        subprocess.run(["bash", "-n"], input=text.encode("utf-8"), check=True)
+        checked = subprocess.run([bash, "-n"], input=text.encode("utf-8"), capture_output=True)
+        assert checked.returncode == 0, (script.name, checked.stderr.decode("utf-8", "replace"))
 
 
 def _port_open(port: int) -> bool:
