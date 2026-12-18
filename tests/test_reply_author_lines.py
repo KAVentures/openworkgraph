@@ -10516,3 +10516,14 @@ def test_thai_indonesian_and_malay_names_are_recognised():
     for title in ("Indah Water bill", "Halim Airport transfer", "Kusuma Hotel booking"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_greek_and_estonian_names_are_recognised():
+    for title, names in (("Meeting notes - Giorgos Papadopoulos", ("Giorgos", "Papadopoulos")),
+                         ("Re: Kaarel Tamm budget", ("Kaarel", "Tamm")), ("Call with Toomas Ilves", ("Toomas", "Ilves")),
+                         ("Yiannis Makris - 1:1", ("Yiannis", "Makris"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Tamm Street office move", "Ilves Fund quarterly", "Koppel valve order"):
+        for out in _both(title):
+            assert out == title, out
