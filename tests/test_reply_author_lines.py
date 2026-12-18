@@ -10540,3 +10540,13 @@ def test_caucasus_baltic_and_slavic_names_are_recognised():
     for title in ("Tamar Bridge toll receipt", "River Tamar walk", "Tigran Hotel booking", "Hayk Square map"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_ghanaian_and_kenyan_names_are_recognised():
+    for title, names in (("Meeting Juma Mwangi", ("Juma", "Mwangi")), ("Wambui Kariuki - payslip", ("Wambui", "Kariuki")),
+                         ("Draft for Achieng Atieno", ("Achieng", "Atieno")), ("Invoice from Ama Owusu", ("Owusu",))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Juma mosque visit", "Mutua Madrid Open"):
+        for out in _both(title):
+            assert out == title, out
