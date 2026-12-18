@@ -10209,3 +10209,15 @@ def test_lessons_and_training_plans_hide_the_person():
                   "Fußballtraining Jugend Mannschaft", "Simskola - Schema", "Marathon Training Plan"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_allergy_medication_and_pickup_forms_hide_the_child():
+    for title in ("Allergy form - Ylvi Brennecke", "Medication consent - Ylvi Brennecke", "Allergieformular Ylvi Brennecke",
+                  "Allergiformulär Ylvi Brennecke", "Hämtningsfullmakt Quirin Habermehl",
+                  "Allergy action plan - Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Allergy form template", "Medication consent - Field Trip", "Allergieformular - Vorlage",
+                  "Allergy form - Summer Camp", "Hämtningsfullmakt - blankett"):
+        for out in _both(title):
+            assert out == title, out
