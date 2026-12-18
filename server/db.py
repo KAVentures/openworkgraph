@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -11,10 +12,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-from shared.core.browser_privacy import harden_browser_event
+from shared.core.browser_privacy import BROWSER_HARDENING_REVISION, harden_browser_event, reharden_synced_browser_event
 from shared.core.browser_title_privacy import protect_titles_at_rest
 from shared.core.contextualizer import contextualize_event
 from shared.core.normalizer import normalize_event
+from shared.core.private_browsing import excluded_evidence_record, browser_or_explicit_exclusion_reason, suppress_private_browsing
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
 
 from .recent_resource_references import POINTER_FILTER
@@ -101,6 +103,31 @@ CREATE TABLE IF NOT EXISTS privacy_migrations (
   migration_key TEXT PRIMARY KEY,
   applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Appends change MAX(id); in-place rewrites and non-tail deletions do not.
+-- A persistent generation makes those mutations visible across connections,
+-- and rolls back together with the evidence mutation on failure.
+CREATE TABLE IF NOT EXISTS evidence_cache_revision (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  generation INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO evidence_cache_revision(singleton, generation) VALUES (1, 0);
+CREATE TRIGGER IF NOT EXISTS trg_events_cache_update AFTER UPDATE ON events
+BEGIN
+  UPDATE evidence_cache_revision SET generation = generation + 1 WHERE singleton = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_events_cache_delete AFTER DELETE ON events
+BEGIN
+  UPDATE evidence_cache_revision SET generation = generation + 1 WHERE singleton = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_normalized_cache_update AFTER UPDATE ON normalized_events
+BEGIN
+  UPDATE evidence_cache_revision SET generation = generation + 1 WHERE singleton = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_normalized_cache_delete AFTER DELETE ON normalized_events
+BEGIN
+  UPDATE evidence_cache_revision SET generation = generation + 1 WHERE singleton = 1;
+END;
 """
 
 
@@ -156,13 +183,54 @@ def _decoded_metadata(value: Any) -> dict[str, Any]:
     return metadata
 
 
-def _row_to_event(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+def _decode_event_row(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+    """Decode stored evidence without transforming it; migrations compare this copy."""
     d = dict(row)
-    d.pop("id", None)
     if "metadata_json" in d:
         d["metadata"] = _decoded_metadata(d.pop("metadata_json"))
-    from shared.core.private_browsing import suppress_private_browsing
-    return suppress_private_browsing(d)
+    return d
+
+
+def _protect_read_row(value: dict[str, Any], *, source_reason: str | None = None) -> dict[str, Any]:
+    """Protect identifiable excluded rows without losing SQLite pagination keys."""
+    own_reason = browser_or_explicit_exclusion_reason(value)
+    reason = source_reason or own_reason
+    if reason is None:
+        return suppress_private_browsing(value)
+    if source_reason is not None and source_reason != own_reason:
+        # The canonical source established exclusion; the stale derivative
+        # may not have any private marker left. Never rehydrate its text.
+        safe = excluded_evidence_record(value, reason=source_reason)
+        if "screenshot_path" in value:
+            safe["screenshot_path"] = None
+    else:
+        safe = reharden_synced_browser_event(value)
+    # This is the database-generated integer, not a caller-supplied identifier.
+    if type(value.get("id")) is int:
+        safe["id"] = value["id"]
+    # Context queries expect these columns to exist even when their content
+    # is withheld. Do not retain arbitrary derived text or locators.
+    for field in ("action", "resource_locator", "target_label", "context_text"):
+        if field in value:
+            safe[field] = ""
+    if "context_text" in value and isinstance(value.get("metadata"), dict):
+        # The context schema nests event type and duration rather than using
+        # top-level columns. Keep only these structural fields for pagination
+        # and timing, not arbitrary metadata from a stale derivative.
+        meta = value["metadata"]
+        event_type = meta.get("event_type")
+        if isinstance(event_type, str) and re.fullmatch(r"[a-zA-Z0-9_]{1,120}", event_type):
+            safe["metadata"]["event_type"] = event_type
+        duration = meta.get("duration_seconds")
+        if type(duration) in (int, float) and 0 <= duration < float("inf"):
+            safe["metadata"]["duration_seconds"] = duration
+    return safe
+
+
+def _row_to_event(row: sqlite3.Row | dict[str, Any], *, protect: bool = True) -> dict[str, Any]:
+    d = _decode_event_row(row)
+    d.pop("id", None)
+    return _protect_read_row(d) if protect else d
 
 
 def _identity_value(e: dict[str, Any], key: str, default: str = "") -> str:
@@ -245,10 +313,26 @@ def _backfill_derived(conn: sqlite3.Connection) -> None:
 SENSITIVE_IDENTIFIERS_MIGRATION_KEY = "sensitive_identifiers_v45"
 
 
+def _rewrite_excluded_event(conn: sqlite3.Connection, safe: dict[str, Any]) -> None:
+    """Replace canonical and derived evidence together, never a partial exclusion."""
+    event_id = safe["event_id"]
+    conn.execute(
+        "UPDATE events SET app = ?, window_title = ?, screenshot_path = ?, metadata_json = ? WHERE event_id = ?",
+        (safe.get("app"), safe.get("window_title"), safe.get("screenshot_path"),
+         json.dumps(safe.get("metadata") or {}, ensure_ascii=False), event_id),
+    )
+    conn.execute("DELETE FROM pointer_trajectory_points WHERE event_id = ?", (event_id,))
+    conn.execute("DELETE FROM normalized_events WHERE event_id = ?", (event_id,))
+    conn.execute("DELETE FROM context_events WHERE event_id = ?", (event_id,))
+    _insert_event(conn, "normalized_events", normalize_event(safe))
+    _insert_context(conn, contextualize_event(safe))
+
+
 def harden_existing_sensitive_identifiers() -> int:
     """One-time migration for identifiers that should never remain literal at rest."""
     changed = 0
     with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         if conn.execute(
             "SELECT 1 FROM privacy_migrations WHERE migration_key = ?",
             (SENSITIVE_IDENTIFIERS_MIGRATION_KEY,),
@@ -256,7 +340,13 @@ def harden_existing_sensitive_identifiers() -> int:
             return 0
         existing = conn.execute("SELECT * FROM events ORDER BY id ASC").fetchall()
         for row in existing:
-            raw = _row_to_event(row)
+            raw = _row_to_event(row, protect=False)
+            if browser_or_explicit_exclusion_reason(raw) is not None:
+                safe = reharden_synced_browser_event(raw)
+                if safe != raw:
+                    _rewrite_excluded_event(conn, safe)
+                    changed += 1
+                continue
             safe = sanitize_event_identifiers(raw)
             if safe == raw:
                 continue
@@ -286,12 +376,18 @@ def harden_existing_sensitive_identifiers() -> int:
 
 
 def table_revision(*, operational: bool = False) -> tuple[int, int]:
-    """Cheap append-only cache revision; late queued events always receive a new id."""
+    """Cheap cache revision covering appends and transactional evidence rewrites."""
     table = "normalized_events" if operational else "events"
     try:
         with connect() as conn:
-            row = conn.execute(f"SELECT COALESCE(MAX(id), 0) AS max_id FROM {table}").fetchone()
-            return int(row["max_id"] or 0), 0
+            row = conn.execute(
+                f"SELECT COALESCE(MAX(id), 0) AS max_id, "
+                "(SELECT generation FROM evidence_cache_revision WHERE singleton = 1) AS generation "
+                f"FROM {table}"
+            ).fetchone()
+            if row["generation"] is None:
+                return -1, 0  # an incomplete revision is never cacheable
+            return int(row["max_id"] or 0), int(row["generation"])
     except sqlite3.OperationalError:
         # Analytics unit tests can supply an in-memory event loader without
         # initializing SQLite. Production startup always initializes the DB.
@@ -335,8 +431,35 @@ def _browser_privacy_migration_key(config: dict[str, Any]) -> str:
         "excluded_browser_host_patterns": config.get("excluded_browser_host_patterns") or [],
     }
     digest = hashlib.sha256(json.dumps(relevant, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
-    from shared.core.browser_privacy import BROWSER_HARDENING_REVISION
     return f"browser_privacy_v39:{BROWSER_HARDENING_REVISION}:{digest}"
+
+
+_BROWSER_MIGRATION_KEY = re.compile(
+    r"browser_privacy_v39:(?:(\d{4}-\d{2}-\d{2})-r(\d+):)?([0-9a-f]{12})"
+)
+
+
+def _clear_completed_browser_checkpoints(conn: sqlite3.Connection, migration_key: str) -> None:
+    """Retire only checkpoints superseded by a complete scan of the same config."""
+    current = _BROWSER_MIGRATION_KEY.fullmatch(migration_key)
+    if current is None or current[1] is None:
+        return
+    revision = (current[1], int(current[2]))
+    obsolete = []
+    for row in conn.execute(
+        "SELECT migration_key FROM privacy_migration_progress WHERE migration_key GLOB 'browser_privacy_v39:*'"
+    ):
+        key = row[0]
+        candidate = _BROWSER_MIGRATION_KEY.fullmatch(key)
+        if candidate is None or candidate[3] != current[3]:
+            # Unknown formats and other privacy configurations may represent
+            # unfinished work that this scan does not supersede.
+            continue
+        if key == migration_key or candidate[1] is None or (
+            candidate[1], int(candidate[2])
+        ) < revision:
+            obsolete.append((key,))
+    conn.executemany("DELETE FROM privacy_migration_progress WHERE migration_key = ?", obsolete)
 
 
 def harden_existing_browser_events(
@@ -351,14 +474,12 @@ def harden_existing_browser_events(
     """
     import time as _time
 
+    if type(batch_size) is not int or batch_size <= 0:
+        raise ValueError("browser hardening batch_size must be a positive integer")
     changed = 0
     migration_key = _browser_privacy_migration_key(config)
     deadline = None if time_budget_seconds is None else _time.monotonic() + time_budget_seconds
     with connect() as conn:
-        if conn.execute(
-            "SELECT 1 FROM privacy_migrations WHERE migration_key = ?", (migration_key,)
-        ).fetchone():
-            return 0
         conn.execute(
             "CREATE TABLE IF NOT EXISTS privacy_migration_progress "
             "(migration_key TEXT PRIMARY KEY, last_id INTEGER NOT NULL)"
@@ -370,24 +491,47 @@ def harden_existing_browser_events(
             # computed from rows read outside the lock could overwrite their
             # committed changes or re-insert derived rows for purged events.
             conn.execute("BEGIN IMMEDIATE")
+            # A second worker may have finished while this worker waited
+            # for the write lock. Never reopen a completed migration.
+            if conn.execute(
+                "SELECT 1 FROM privacy_migrations WHERE migration_key = ?", (migration_key,)
+            ).fetchone():
+                _clear_completed_browser_checkpoints(conn, migration_key)
+                return changed
             row = conn.execute(
                 "SELECT last_id FROM privacy_migration_progress WHERE migration_key = ?", (migration_key,)
             ).fetchone()
             last_id = int(row[0]) if row else 0
             batch = conn.execute(
-                "SELECT * FROM events WHERE id > ? AND event_type LIKE 'browser_%' ORDER BY id ASC LIMIT ?",
+                "SELECT * FROM events WHERE id > ? ORDER BY id ASC LIMIT ?",
                 (last_id, int(batch_size)),
             ).fetchall()
             if not batch:
                 conn.execute(
                     "INSERT OR IGNORE INTO privacy_migrations(migration_key) VALUES (?)", (migration_key,)
                 )
-                conn.execute("DELETE FROM privacy_migration_progress WHERE migration_key = ?", (migration_key,))
+                _clear_completed_browser_checkpoints(conn, migration_key)
                 return changed
             for item in batch:
-                raw = _row_to_event(item)
-                safe = harden_browser_event(raw, config)
-                if safe == raw:
+                # Read-time projection must not hide a change from the
+                # migration comparison or leave the original derivatives intact.
+                raw = _row_to_event(item, protect=False)
+                reason = browser_or_explicit_exclusion_reason(raw)
+                browser_event = str(raw.get("event_type") or "").startswith("browser_")
+                if browser_event:
+                    safe = harden_browser_event(raw, config)
+                elif reason is not None:
+                    # Do not apply current configurable browser rules
+                    # retroactively to unrelated desktop/agent events.
+                    safe = reharden_synced_browser_event(raw)
+                else:
+                    continue
+                excluded = (safe.get("metadata") or {}).get("excluded") is True
+                if safe == raw and not (excluded and reason is not None):
+                    continue
+                if excluded:
+                    _rewrite_excluded_event(conn, safe)
+                    changed += 1
                     continue
                 conn.execute(
                     """
@@ -594,18 +738,22 @@ def protect_existing_titles(*, batch_size: int = 1000, pause_seconds: float = 0.
     left unchanged) and is marked done once finished. It only ever removes
     personal details; it cannot restore browser titles older versions reduced.
     """
+    if type(batch_size) is not int or batch_size <= 0:
+        raise ValueError("title protection batch_size must be a positive integer")
     changed = 0
     cache: dict[str, str] = {}  # histories repeat the same titles; protect each once
     with connect() as conn:
-        if conn.execute("SELECT 1 FROM privacy_migrations WHERE migration_key = ?", (TITLE_PROTECTION_MIGRATION,)).fetchone():
-            return 0
         conn.execute("CREATE TABLE IF NOT EXISTS privacy_migration_progress (migration_key TEXT PRIMARY KEY, last_id INTEGER NOT NULL)")
-        row = conn.execute("SELECT last_id FROM privacy_migration_progress WHERE migration_key = ?", (TITLE_PROTECTION_MIGRATION,)).fetchone()
-        last_id = int(row[0]) if row else 0
     while True:
         with connect() as conn:
-            # Same write lock as the browser re-hardening batches (see there).
+            # Read the shared checkpoint only after acquiring the writer lock.
+            # Multiple processes may run the same upgrade; a stale local
+            # cursor must not repeat work or reopen a completed migration.
             conn.execute("BEGIN IMMEDIATE")
+            if conn.execute("SELECT 1 FROM privacy_migrations WHERE migration_key = ?", (TITLE_PROTECTION_MIGRATION,)).fetchone():
+                return changed
+            row = conn.execute("SELECT last_id FROM privacy_migration_progress WHERE migration_key = ?", (TITLE_PROTECTION_MIGRATION,)).fetchone()
+            last_id = int(row[0]) if row else 0
             rows = conn.execute(
                 "SELECT * FROM events WHERE id > ? AND source != 'agent' ORDER BY id ASC LIMIT ?", (last_id, int(batch_size))
             ).fetchall()
@@ -614,7 +762,13 @@ def protect_existing_titles(*, batch_size: int = 1000, pause_seconds: float = 0.
                 conn.execute("DELETE FROM privacy_migration_progress WHERE migration_key = ?", (TITLE_PROTECTION_MIGRATION,))
                 return changed
             for row in rows:
-                raw = _row_to_event(row)
+                raw = _row_to_event(row, protect=False)
+                if browser_or_explicit_exclusion_reason(raw) is not None:
+                    safe = reharden_synced_browser_event(raw)
+                    if safe != raw:
+                        _rewrite_excluded_event(conn, safe)
+                        changed += 1
+                    continue
                 safe = protect_titles_at_rest(raw, cache=cache)
                 if not _protected_text_changed(raw, safe):
                     continue  # nothing personal found: leave the row exactly as it was
@@ -642,29 +796,66 @@ def protect_existing_titles(*, batch_size: int = 1000, pause_seconds: float = 0.
 def _split_pointer_trajectory(e: dict[str, Any]) -> tuple[dict[str, Any], list[Any] | None]:
     """Move sampled pointer coordinates out of the event, leaving a count and duration (#634)."""
     meta = e.get("metadata")
-    if not isinstance(meta, dict) or not isinstance(meta.get("points"), list) or not (
+    if not isinstance(meta, dict) or not (
             str(e.get("event_type") or "").endswith("pointer_trajectory") or meta.get("action") == "pointer_trajectory"):
         return e, None
+    if "points" not in meta:
+        return e, None
+    from .capture_depth import valid_trajectory_points
+
     points = meta["points"]
-    last = points[-1] if points and isinstance(points[-1], list) and points[-1] else [None]
     summary = {k: v for k, v in meta.items() if k != "points"}
-    summary.update(point_count=len(points),
-                   duration_ms=last[0] if isinstance(last[0], (int, float)) and not isinstance(last[0], bool) else None,
+    if (e.get("app") == "Excluded" or meta.get("excluded")
+            or browser_or_explicit_exclusion_reason(e) is not None
+            or not valid_trajectory_points(str(e.get("event_type") or ""), points)):
+        # Keep the structural observation, but do not claim a stored point set
+        # or promote an invalid count/duration into downstream evidence.
+        summary.update(point_count=0, duration_ms=None,
+                       raw_points_stored_locally=False, raw_points_shared=False)
+        return {**e, "metadata": summary}, None
+    summary.update(point_count=len(points), duration_ms=max(point[0] for point in points),
                    raw_points_stored_locally=True, raw_points_shared=False)
     return {**e, "metadata": summary}, points
 
 
+def local_interaction_metadata(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any] | None:
+    """Return canonical metadata only for an eligible local interaction review.
+
+    The caller selects identity and interaction data in the same SQL snapshot.
+    A legacy exclusion or an unreadable metadata envelope cannot grant access
+    to high-fidelity evidence. This does not change ordinary capture policy.
+    """
+    event = dict(row)
+    try:
+        meta = json.loads(event.pop("metadata_json"))
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return None
+    if not isinstance(meta, dict):
+        return None
+    event["metadata"] = meta
+    if (event.get("app") == "Excluded" or meta.get("excluded")
+            or browser_or_explicit_exclusion_reason(event) is not None):
+        return None
+    return meta
+
+
 def pointer_trajectory_points(event_id: str) -> list[Any] | None:
-    """The locally stored coordinates of one trajectory event, for on-device use only."""
+    """Locally stored coordinates of a non-excluded trajectory, for on-device use."""
     with connect() as conn:
-        row = conn.execute("SELECT points_json FROM pointer_trajectory_points WHERE event_id = ?", (event_id,)).fetchone()
-    if row is None:
+        row = conn.execute(
+            "SELECT e.app, e.window_title, e.event_type, e.source, e.metadata_json, p.points_json "
+            "FROM pointer_trajectory_points p JOIN events e ON e.event_id = p.event_id "
+            "WHERE p.event_id = ?", (event_id,),
+        ).fetchone()
+    if row is None or local_interaction_metadata(row) is None:
         return None
     try:
-        value = json.loads(row[0])
-    except ValueError:
+        value = json.loads(row["points_json"])
+    except (TypeError, ValueError, RecursionError):
         return None
-    return value if isinstance(value, list) else None
+    from .capture_depth import valid_trajectory_points
+
+    return value if valid_trajectory_points(row["event_type"], value) else None
 
 
 def insert_events(events: Iterable[dict[str, Any]]) -> int:
@@ -692,6 +883,10 @@ def insert_events(events: Iterable[dict[str, Any]]) -> int:
     for raw in events:
         prepared = prepare_discovery_event(dict(raw), state=discovery_state)
         if prepared is not None:
+            # Classify before capping titles or learning identities. Existing
+            # discovery and deletion gates remain authoritative for retention.
+            if browser_or_explicit_exclusion_reason(prepared) is not None:
+                prepared = reharden_synced_browser_event(prepared)
             prepared_events.append(cap_event_title_surfaces(prepared))
     if not prepared_events:
         return 0
@@ -788,16 +983,56 @@ def _merge_agent_structure(conn: sqlite3.Connection, table: str, e: dict[str, An
         )
 
 
+_DERIVED_READ = re.compile(r"\b(?:normalized_events|context_events)\b", re.IGNORECASE)
+_SOURCE_LOOKUP_BATCH = 500
+
+
+def _canonical_exclusion_reasons(
+    conn: sqlite3.Connection, values: list[dict[str, Any]],
+) -> dict[str, str]:
+    """During upgrade, check exact source identity for returned derived rows.
+
+    The caller holds a consistent read snapshot. After a successful current
+    revision migration, new and rebuilt derivatives already have protection,
+    so no extra canonical row lookup is needed on the normal read path.
+    """
+    if conn.execute(
+        "SELECT 1 FROM privacy_migrations WHERE migration_key GLOB ? LIMIT 1",
+        (f"browser_privacy_v39:{BROWSER_HARDENING_REVISION}:*",),
+    ).fetchone():
+        return {}
+    event_ids = list(dict.fromkeys(
+        value["event_id"] for value in values
+        if isinstance(value.get("event_id"), str) and value["event_id"]
+    ))
+    reasons: dict[str, str] = {}
+    for start in range(0, len(event_ids), _SOURCE_LOOKUP_BATCH):
+        batch = event_ids[start:start + _SOURCE_LOOKUP_BATCH]
+        placeholders = ",".join("?" for _ in batch)
+        for row in conn.execute(
+            "SELECT event_id, app, window_title, event_type, source, metadata_json FROM events "
+            f"WHERE event_id IN ({placeholders})", batch,
+        ):
+            canonical = _decode_event_row(row)
+            reason = browser_or_explicit_exclusion_reason(canonical)
+            if reason is not None:
+                reasons[canonical["event_id"]] = reason
+    return reasons
+
+
 def rows(query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
     with connect() as conn:
-        result = []
-        for row in conn.execute(query, params).fetchall():
-            d = dict(row)
-            if "metadata_json" in d:
-                d["metadata"] = _decoded_metadata(d.pop("metadata_json"))
-            from shared.core.private_browsing import suppress_private_browsing
-            result.append(suppress_private_browsing(d))
-        return result
+        derived = bool(_DERIVED_READ.search(query))
+        if derived:
+            # Fetch the derivative and its source under the same snapshot,
+            # even if a concurrent migration replaces a derived row.
+            conn.execute("BEGIN")
+        values = [_decode_event_row(row) for row in conn.execute(query, params)]
+        reasons = _canonical_exclusion_reasons(conn, values) if derived and values else {}
+        return [
+            _protect_read_row(value, source_reason=reasons.get(value.get("event_id")))
+            for value in values
+        ]
 
 
 def normalized_rows(query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
