@@ -10364,3 +10364,15 @@ def test_cover_shadowing_orders_and_attendees_hide_the_colleague():
                   "Standup notes (Sprint 42)", "Retro notes (Q4)", "Coverage for Mobile Devices", "Shadowing Mode in Blender"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_anniversary_wishes_hide_the_person():
+    for title in ("Happy work anniversary Quirin Habermehl", "Happy anniversary Kenta",
+                  "Happy 5th work anniversary, Ylvi Brennecke"):
+        for out in _both(title):
+            for name in ("Quirin", "Habermehl", "Kenta", "Ylvi", "Brennecke"):
+                assert name not in out, out
+    for title in ("Happy Anniversary Sale - Shop", "Happy anniversary!", "Happy Anniversary Card Templates",
+                  "Happy 10th Anniversary to Our Customers"):
+        for out in _both(title):
+            assert out == title, out
