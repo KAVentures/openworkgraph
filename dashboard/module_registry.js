@@ -116,6 +116,36 @@
     });
   }
 
+  function offerFeedback(card, key) {
+    const group = document.createElement('div');
+    group.setAttribute('role','group');
+    group.setAttribute('aria-label','Optional local feedback');
+    group.append('Was this useful? Only totals are saved on this device. ');
+    let submitted = false;
+    for (const [label, rating] of [['Yes','helpful'], ['No','unhelpful']]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', async event => {
+        if (submitted || !event.isTrusted || document.hidden || config.usageEnabled !== true) return;
+        submitted = true;
+        group.setAttribute('role','status');
+        group.replaceChildren('Saving feedback…');
+        try {
+          const response = await window.fetch('/v1/module-usage/dashboard/' + encodeURIComponent(key), {
+            method:'POST', cache:'no-store', redirect:'error', headers:{'X-OWG-Utility':rating}
+          });
+          if (response.status !== 204) throw new Error();
+          group.textContent = 'Feedback saved locally.';
+        } catch {
+          group.textContent = 'Could not confirm local feedback.';
+        }
+      });
+      group.append(button);
+    }
+    card.append(group);
+  }
+
   function reportInteraction(event) {
     if (!usageEnabled || config.usageEnabled !== true || !event.isTrusted || document.hidden) return;
     const target = event.target;
@@ -133,6 +163,8 @@
       reported.add(key);
       void window.fetch('/v1/module-usage/dashboard/' + encodeURIComponent(key), {
         method:'POST', cache:'no-store'
+      }).then(response => {
+        if (response.status === 204 && config.usageEnabled === true && card.isConnected) offerFeedback(card, key);
       }).catch(() => {});
       break;
     }

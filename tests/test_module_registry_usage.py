@@ -786,3 +786,24 @@ def test_enabled_route_guard_rejects_later_duplicate_mount():
     app.include_router(router)
     with pytest.raises(ValueError, match="registered more than once"):
         registry.assert_enabled_routes_present(app.routes, frozenset())
+
+
+def test_explicit_utility_preserves_prior_counts_and_filters_unknown_values(tmp_path, monkeypatch):
+    from server.module_usage import record_dashboard_utility
+
+    db = tmp_path / "feedback.sqlite"
+    monkeypatch.delenv(ENV, raising=False)
+    assert not record_dashboard_utility("focus-report", "helpful")
+    monkeypatch.setenv(ENV, str(db))
+    for module, rating in (("private", "helpful"), ("focus-report", "private"), ("focus-report", [])):
+        assert not record_dashboard_utility(module, rating)
+    assert not db.exists()
+    assert record_success("event-log")
+    assert snapshot(db)["schema"] == "owg.module-usage.v3"
+    assert record_dashboard_utility("focus-report", "unhelpful")
+    assert record_dashboard_interaction("focus-report")
+    report = snapshot(db)
+    assert report["schema"] == "owg.module-usage.v4"
+    assert report["counts"] == {"event-log": 1}
+    assert report["reported_dashboard_utility"] == {"focus-report": {"helpful": 0, "unhelpful": 1}}
+    assert report["reported_dashboard_interactions"] == {"focus-report": 1}
