@@ -5569,7 +5569,8 @@ def test_pickup_codes_vaccination_cards_and_booked_venues():
         ("Bike lock code 1928", "1928"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            # Placeholder tokens are random hex and can contain the same digits.
+            assert raw not in re.sub(r"\b[A-Z]+_[0-9A-F]{6,}\b", "", out), (title, out)
     for title in (
         "Booking confirmation - Hotel Sacher Wien",
         "Buchungsbestätigung - Restaurant Lindenhof",
@@ -10219,5 +10220,15 @@ def test_allergy_medication_and_pickup_forms_hide_the_child():
             assert "Brennecke" not in out and "Habermehl" not in out, out
     for title in ("Allergy form template", "Medication consent - Field Trip", "Allergieformular - Vorlage",
                   "Allergy form - Summer Camp", "Hämtningsfullmakt - blankett"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_payment_app_colon_titles_hide_the_payee():
+    for title in ("PayPal: Ylvi Brennecke", "Revolut: Ylvi Brennecke", "Venmo: Quirin Habermehl", "Swish: Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("PayPal: Checkout", "PayPal: Log in to your account", "Revolut: Account Statement",
+                  "Venmo: Transaction History", "Swish: Betalning mottagen", "PayPal: Send Money"):
         for out in _both(title):
             assert out == title, out
