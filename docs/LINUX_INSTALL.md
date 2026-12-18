@@ -68,7 +68,9 @@ log. It refuses to delete a directory that does not contain
 throwaway home directory with the real installer. It launches the demo and
 checks `/health`, upgrades in place and checks that data and settings
 survive, that removed files disappear and that dependencies are refreshed.
-Last, it uninstalls and checks that nothing is left. The test runs on Linux
+It connects Cursor from the installed copy next to an MCP server the person
+added themselves. Last, it uninstalls and checks that nothing is left and that
+only OpenWorkGraph's client entry was removed. The test runs on Linux
 whenever `uv` is on `PATH` and port 8787 is free; set `OWG_SKIP_INSTALL_E2E=1`
 to skip it offline.
 

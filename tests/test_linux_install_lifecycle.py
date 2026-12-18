@@ -195,6 +195,17 @@ def test_linux_install_launch_upgrade_uninstall(tmp_path):
     stamp = (install_dir / ".deps-stamp").read_text(encoding="utf-8").strip()
     assert stamp != "old-dependencies" and len(stamp) == 64
 
+    # Connect an AI client from the installed copy, next to a server the person
+    # added themselves, so uninstall must remove exactly OpenWorkGraph's entry.
+    cursor_config = home / ".cursor" / "mcp.json"
+    cursor_config.parent.mkdir(parents=True, exist_ok=True)
+    cursor_config.write_text(json.dumps({"mcpServers": {"my-other-tool": {"command": "other"}}}), encoding="utf-8")
+    connected = subprocess.run([str(install_dir / ".venv" / "bin" / "python"), str(install_dir / "owg_connect.py"),
+                                "on", "cursor", "--mcp"], env=env, capture_output=True, text=True, timeout=120)
+    assert connected.returncode == 0, connected.stdout + connected.stderr
+    servers = json.loads(cursor_config.read_text(encoding="utf-8"))["mcpServers"]
+    assert str(install_dir) in json.dumps(servers["openworkgraph"])
+
     # 3. Uninstall: a typo cancels, --yes removes the app, data and menu entry.
     uninstall = install_dir / "uninstall_linux.sh"
     cancelled = subprocess.run(["bash", str(uninstall)], env=env, input="delete\n",
@@ -207,6 +218,8 @@ def test_linux_install_launch_upgrade_uninstall(tmp_path):
     assert not install_dir.exists()
     assert not entry.exists()
     assert not (home / ".local" / "state" / "openworkgraph").exists()
+    servers = json.loads(cursor_config.read_text(encoding="utf-8"))["mcpServers"]
+    assert "openworkgraph" not in servers and servers["my-other-tool"] == {"command": "other"}
 
 
 def test_linux_uninstaller_refuses_unrelated_directory(tmp_path):
