@@ -2734,6 +2734,15 @@ class Detector:
             return (len(a) > 2 and len(b) > 2 and self._first(a) and not self._ambiguous(a)
                     and self._surname(b) and not self._ambiguous(b))
 
+        def title_name(word: str) -> bool:
+            return len(word) > 2 and word.isalpha() and word[0].isupper() and word[1:].islower()
+
+        def file_vocabulary(word: str) -> bool:
+            key = word.casefold()
+            return (key in STOPWORDS or key in LOWERCASE_COMMON_WORDS or key in COMMON_TITLE_WORDS
+                    or key in _DOCUMENT_WORDS or key in ORGANIZATIONS or key in _PLACE_WORDS
+                    or key in PLACE_ORG_NOUNS or key in MONTHS_DAYS or key in _TEAM_WORDS)
+
         def file_stem(m: re.Match[str]) -> str:
             parts = re.split(r"([-_.])", m.group("stem"))
             changed = False
@@ -2755,6 +2764,17 @@ class Detector:
                 if (a.isalpha() and b.isalpha() and (a.islower() == b.islower()) and parts[idx + 1] == "_"
                         and full_listed(b, a)):
                     parts[idx] = self.person_token(f"{b.capitalize()} {a.capitalize()}")
+                    parts[idx + 1] = parts[idx + 2] = ""
+                    changed = True
+                    idx += 4
+                    continue
+                # A listed given name and a Title-case second name inside a longer document
+                # stem: "Report_Ewa_Nowicka.pdf", "ID_scan_Fatima_Zahra.jpg". The stem must
+                # have another part, so "Victoria_Falls.jpg" stays readable.
+                if (len(parts) > 3 and parts[idx + 1] == "_" and title_name(a) and title_name(b)
+                        and self._first(a) and not self._ambiguous(a) and not self._ambiguous(b)
+                        and not file_vocabulary(b)):
+                    parts[idx] = self.person_token(f"{a} {b}")
                     parts[idx + 1] = parts[idx + 2] = ""
                     changed = True
                     idx += 4

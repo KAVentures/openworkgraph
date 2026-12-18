@@ -10493,3 +10493,15 @@ def test_southern_african_names_are_recognised():
     for title in ("Botha Street parking", "Nkosi Sikelel' iAfrika"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_file_stems_hide_a_given_name_with_an_unlisted_surname():
+    for title, names in (("Dropbox - Medical_Report_Ewa_Nowicka.pdf", ("Ewa", "Nowicka")),
+                         ("ID_scan_Fatima_Zahra.jpg", ("Fatima", "Zahra")), ("Report_Ewa_Nowicka_v2.pdf", ("Nowicka",))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Victoria_Falls.jpg", "Trip_Victoria_Falls.jpg", "Q3_Report_Final_Draft.docx", "Logo_Anna_Bold.svg",
+                  "Team_Lisa_Backend.xlsx", "Photo_Rose_Garden.jpg", "Meeting_Notes_Mark_Down.md",
+                  "Release_Notes_Max_Version.txt", "IMG_Anna_Beach.jpg", "Budget_Paris_Trip.xlsx"):
+        for out in _both(title):
+            assert out == title, out
