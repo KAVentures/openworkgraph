@@ -10475,3 +10475,11 @@ def test_ethiopian_given_names_are_recognised():
                         ("Lunch with Hirut", "Hirut")):
         for out in _both(title):
             assert name not in out, out
+
+
+def test_west_african_and_persian_names_are_recognised():
+    for title, names in (("Translation for Mamadou Ba", ("Mamadou",)), ("Fiancé visa: Aïssatou Ndiaye", ("Aïssatou", "Ndiaye")),
+                         ("Pregnancy scan — Aminata Coulibaly", ("Aminata", "Coulibaly")),
+                         ("Divorce paperwork – Shirin & Kaveh", ("Shirin", "Kaveh")), ("Meeting with Diop", ("Diop",))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out

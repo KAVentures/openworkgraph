@@ -436,3 +436,30 @@ wolde
 asfaw
 ayele
 demissie
+# West African
+mamadou
+aïssatou
+aissatou
+aminata
+ibrahima
+oumar
+seydou
+boubacar
+souleymane
+kadiatou
+bintou
+ramatoulaye
+cheikh
+modou
+lamine
+abdoulaye
+alassane
+djibril
+assane
+# Persian
+kaveh
+kourosh
+siamak
+behnam
+golnaz
+laleh
