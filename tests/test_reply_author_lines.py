@@ -10327,3 +10327,15 @@ def test_communions_and_naming_ceremonies_hide_the_child():
                   "Kommunion - Termine", "Firmung 2027"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_interviews_and_offers_hide_the_candidate():
+    for title in ("Interview - Quirin Habermehl", "Interview: Ylvi Brennecke", "Take-home assignment - Quirin Habermehl",
+                  "Offer approval - Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Interview - Product Manager", "Interview - Round 2", "Interview - Senior Backend Engineer",
+                  "Offer approval - Workflow", "Take-home assignment - Instructions", "Interview Questions",
+                  "Interview - Customer Research", "Interview - Tech Lead Panel"):
+        for out in _both(title):
+            assert out == title, out
