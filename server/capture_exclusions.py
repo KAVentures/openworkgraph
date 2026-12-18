@@ -96,6 +96,29 @@ def update(payload: dict[str, Any]) -> dict[str, Any]:
     return current()
 
 
+def _discard_capture(event: dict[str, Any], source: str) -> None:
+    # A stale collector may have recorded the entire monitor set before exclusion.
+    if source not in {"desktop", "collector"}:
+        return
+    raw = event.get("screenshot_path")
+    if not isinstance(raw, str) or Path(raw).suffix.lower() not in {".jpg", ".jpeg", ".png"}:
+        return
+    from .evidence_delete import DATA_DIR, remove_local_screenshots
+
+    try:
+        path = Path(raw).expanduser()
+        if path.is_symlink():
+            return
+        parent = path.parent.resolve()
+        root = DATA_DIR.resolve()
+        # Current captures may have only OCR or manifest files left. For legacy
+        # root-level captures require a real image before deriving sibling names.
+        if parent == root / "screenshots" or (parent == root and path.is_file()):
+            remove_local_screenshots([str(path)])
+    except (OSError, ValueError, RuntimeError):
+        return
+
+
 def apply_to_desktop_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     """Blank an incoming desktop event the way the recorder would have.
 
@@ -104,11 +127,14 @@ def apply_to_desktop_event(event: dict[str, Any], config: dict[str, Any]) -> dic
     including events already marked with the explicit exclusion reason.
     """
     meta = event.get("metadata") if isinstance(event.get("metadata"), dict) else {}
-    if browser_or_explicit_exclusion_reason(event) is not None:
-        return reharden_synced_browser_event(event)
     source = str(event.get("source") or meta.get("source") or "desktop").lower()
-    if source in {"agent", "browser_extension"} or str(event.get("event_type") or "").startswith("browser_"):
-        return event
+    browser = str(event.get("event_type") or "").startswith("browser_")
+    explicit = browser_or_explicit_exclusion_reason(event) is not None
+    if source in {"agent", "browser_extension"} or browser:
+        return reharden_synced_browser_event(event) if explicit else event
+    if explicit:
+        _discard_capture(event, source)
+        return reharden_synced_browser_event(event)
     if meta.get("excluded") or str(event.get("app") or "") == "Excluded":
         return event
     if not should_exclude(
@@ -121,12 +147,7 @@ def apply_to_desktop_event(event: dict[str, Any], config: dict[str, Any]) -> dic
     out = dict(event)
     out["app"] = "Excluded"
     out["window_title"] = ""
-    if event.get("screenshot_path"):
-        # The collector's older list let a capture through: remove it from disk
-        # (every monitor and any recognized text), not only from the event.
-        from .evidence_delete import remove_local_screenshots
-
-        remove_local_screenshots([str(event["screenshot_path"])])
+    _discard_capture(event, source)
     out["screenshot_path"] = None
     safe = {k: v for k, v in meta.items() if k not in _TEXT_METADATA}
     safe["excluded"] = True
