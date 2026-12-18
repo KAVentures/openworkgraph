@@ -1880,7 +1880,8 @@ def _fold(key: str) -> str:
     # accents: folding them turns words into names ("lön" salary -> "lon",
     # "bö" -> "bo"), so they are kept and other accents are folded.
     # Letters with a stroke or without a dot do not decompose: "łukasz" ->
-    # "lukasz", "yılmaz" -> "yilmaz".
+    # "lukasz", "yılmaz" -> "yilmaz". Icelandic eth and thorn are spelled d
+    # and th in other alphabets: "guðrún" -> "gudrun", "þórdís" -> "thordis".
     key = key.translate(_UNDECOMPOSABLE)
     return "".join(
         c if c in _NORDIC_LETTERS else "".join(
@@ -1891,7 +1892,7 @@ def _fold(key: str) -> str:
 
 
 _NORDIC_LETTERS = frozenset("åäöæøÅÄÖÆØ")
-_UNDECOMPOSABLE = str.maketrans({"ł": "l", "Ł": "L", "ı": "i", "đ": "d", "Đ": "D", "ħ": "h"})
+_UNDECOMPOSABLE = str.maketrans({"ł": "l", "Ł": "L", "ı": "i", "đ": "d", "Đ": "D", "ħ": "h", "ð": "d", "Ð": "D", "þ": "th", "Þ": "Th"})
 
 
 def _possessive_base(word: str) -> str:

@@ -10597,3 +10597,18 @@ def test_central_asian_and_mongolian_names_are_recognised():
     for title in ("Bolat Street office", "Dorj Hotel booking"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_icelandic_finnish_and_hungarian_names_are_recognised():
+    from server.contextual_redaction import _fold
+
+    assert _fold("guðrún") == "gudrun" and _fold("þórdís") == "thordis" and _fold("Eyþór") == "Eythor"
+    for title, names in (("Notes - Guðrún Jónsdóttir", ("Guðrún", "Jónsdóttir")),
+                         ("Meeting Þórdís Helgadóttir", ("Þórdís", "Helgadóttir")), ("Re: Eyþór Stefánsson", ("Eyþór", "Stefánsson")),
+                         ("Draft for Iida Hämäläinen", ("Iida", "Hämäläinen")), ("Feedback Csilla Horváth", ("Csilla", "Horváth")),
+                         ("Re: Joonas Koskinen", ("Joonas", "Koskinen"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Góður fundur", "Þingvellir trip plan", "Reykjavík office move", "Snorri Sturluson museum"):
+        for out in _both(title):
+            assert out == title, out
