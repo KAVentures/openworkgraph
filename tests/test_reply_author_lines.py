@@ -10562,3 +10562,15 @@ def test_south_asian_regional_names_are_recognised():
     for title in ("Pemba Island ferry", "Sherpa guide booking", "Perera Bakery order", "Prakash Studio rental"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_nigerian_filipino_and_indigenous_american_names_are_recognised():
+    for title, names in (("Notes - Babatunde Adeyemi", ("Babatunde", "Adeyemi")),
+                         ("Meeting Maricel Bautista", ("Maricel", "Bautista")), ("Re: Aiyana Yazzie", ("Aiyana", "Yazzie")),
+                         ("Re: Yupanqui Mamani", ("Yupanqui", "Mamani")), ("Draft for Xochitl Huanca", ("Xochitl", "Huanca")),
+                         ("Re: Tiihu Ngata", ("Tiihu", "Ngata"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Quispe Street office", "Manalo Bridge traffic", "Jericho Road clinic", "Xochitl festival tickets"):
+        for out in _both(title):
+            assert out == title, out
