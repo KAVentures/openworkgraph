@@ -10350,3 +10350,17 @@ def test_eulogies_and_gift_draws_hide_the_person():
                   "Secret Santa - got socks", "Secret Santa - Budget Rules"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_cover_shadowing_orders_and_attendees_hide_the_colleague():
+    for title in ("Coverage plan while Quirin Habermehl is out", "Shadowing Quirin Habermehl - Day 2",
+                  "Lunch order for Hiro and Amara", "Standup notes (Ylvi Brennecke, Quirin Habermehl)",
+                  "Lunch with Hiro", "Sync Varun"):
+        for out in _both(title):
+            for name in ("Quirin", "Habermehl", "Ylvi", "Brennecke", "Hiro", "Amara", "Varun"):
+                assert name not in out, out
+    for title in ("Shadowing Effects - Unity", "Shadowing - Language Learning Technique", "Coverage plan while traveling",
+                  "Cover for Q3 Report", "Backup for Postgres", "Lunch order for Friday", "Lunch order for Team Offsite",
+                  "Standup notes (Sprint 42)", "Retro notes (Q4)", "Coverage for Mobile Devices", "Shadowing Mode in Blender"):
+        for out in _both(title):
+            assert out == title, out

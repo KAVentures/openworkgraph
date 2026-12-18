@@ -211,6 +211,10 @@ STRONG_CUES = (
     # Memorials: "Zum Gedenken an Ylvi Brennecke", "Dödsruna Quirin Habermehl".
     r"(?:zum\s+)?gedenken\s+an|dödsruna|"
     # Eulogies and gift draws: "Eulogy for Grandpa Quirin", "Secret Santa - drew Ylvi".
+    # Cover, shadowing, team orders and attendee lists: "Coverage plan while Ylvi is out", "Shadowing Quirin - Day 2",
+    # "Lunch order for Ylvi and Quirin", "Standup notes (Ylvi, Quirin)".
+    r"(?:coverage(?:\s+plan)?|cover|covering|backup|vertretung)\s+(?:while|for|für)|shadowing|"
+    r"(?:lunch|dinner|coffee|food|pizza)\s+order\s+for|(?:standup|stand-up|retro|planning|sync)\s+notes\s*\(|"
     r"eulogy\s+(?:for|of)|trauerrede\s+(?:für|auf)|minnestal\s+(?:för|över)|"
     r"secret\s+santa\s*[-–—:]?\s*(?:drew|got|picked)|wichteln\s*[-–—:]?\s*(?:gezogen|zieht)|"
     # Hen and stag parties, baby showers and housewarmings: "Möhippa för Ylvi Brennecke", "Einweihungsparty bei Quirin Habermehl".
