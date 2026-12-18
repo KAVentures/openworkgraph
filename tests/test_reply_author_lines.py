@@ -10268,3 +10268,16 @@ def test_transcripts_and_enrollment_papers_hide_the_student():
                   "Transcript: All Hands", "Podcast Episode 12"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_dating_apps_named_dates_and_sleepovers_hide_the_person():
+    for title in ("Bumble - Quirin Habermehl", "Hinge: Ylvi Brennecke", "Dinner date - Ylvi Brennecke",
+                  "Lunch date - Quirin Habermehl", "Sleepover - Quirin Habermehl", "Spieltreffen mit Quirin Habermehl",
+                  "Übernachtungsparty Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Bumble - Settings", "Tinder - Gold", "Hinge - Dating App", "Dinner date - Ideas",
+                  "First date - Restaurant", "Coffee date - Tips", "Sleepover checklist", "Sleepover - Packing List",
+                  "Spieltreffen mit Freunden"):
+        for out in _both(title):
+            assert out == title, out
