@@ -128,3 +128,8 @@ Timing includes the assigned read and one answer generation on shared CPU.
 USD cost was unavailable. The fixed run used a fresh server process.
 One additional correct abstention on a reused fixture is insufficient to
 infer an advantage for agents or a production success rate.
+
+## Replication
+
+The [Qwen3 1.7B replication](qwen17/README.md) reports all 54 additional
+local trials, including exact answers, abstentions, citations and tool use.

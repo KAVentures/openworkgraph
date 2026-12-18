@@ -54,3 +54,20 @@ def test_invalid_resource_measurements_are_rejected(field, value):
     target[field] = value
     with pytest.raises(ValueError, match="latency|token counts"):
         score(rows)
+
+
+@pytest.mark.parametrize("run", ["free", "structured", "fixed"])
+def test_replication_matches_published_metrics(run):
+    folder = HERE / "qwen17"
+    rows = [json.loads(line) for line in (folder / f"{run}.jsonl").read_text().splitlines()]
+    result = score(rows)
+    report = (folder / "README.md").read_text()
+    for arm, metrics in result.items():
+        fields = [
+            f"[{run}]({run}.jsonl)", arm, metrics["exact"], metrics["choices"],
+            metrics["citations"], metrics["abstain"], metrics["catalog"], metrics["invalid"],
+            metrics["calls"]["TRACE"], metrics["calls"]["GOAL"], metrics["matching_anchors"],
+            metrics["prompt_tokens"], metrics["completion_tokens"], metrics["median_ms"],
+        ]
+        assert "| " + " | ".join(map(str, fields)) + " |" in report.splitlines()
+        assert metrics["usd"] is None
