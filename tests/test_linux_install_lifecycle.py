@@ -73,7 +73,11 @@ def test_linux_uninstaller_is_explicit_and_refuses_running_service():
 
 def test_linux_scripts_are_valid_bash():
     for script in (LAUNCHER, INSTALLERS / "install_linux.sh", INSTALLERS / "uninstall_linux.sh"):
-        subprocess.run(["bash", "-n", str(script)], check=True)
+        # Feed the text on stdin with LF line endings: a Windows runner's bash
+        # (Git Bash or WSL) cannot always open a drive-letter path, and a
+        # CRLF checkout would otherwise fail the syntax check spuriously.
+        text = script.read_text(encoding="utf-8").replace("\r\n", "\n")
+        subprocess.run(["bash", "-n"], input=text.encode("utf-8"), check=True)
 
 
 def _port_open(port: int) -> bool:
