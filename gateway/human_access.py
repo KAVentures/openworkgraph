@@ -319,6 +319,18 @@ def _coarse_count(value: int, *, minimum: int = 0, step: int = 5) -> int:
     return max(step, minimum, rounded)
 
 
+def _aggregate_request_floor(minimum: int, requested: int | None) -> int:
+    """Never split a published actor-count bucket with a stricter query."""
+    if requested is None or requested <= minimum:
+        return minimum
+    # Compare under the fixed policy floor, not the caller's threshold.
+    # A partial bucket cannot establish that the higher minimum is met.
+    previous = _coarse_count(requested - 1, minimum=minimum)
+    while _coarse_count(requested, minimum=minimum) == previous:
+        requested += 1
+    return requested
+
+
 def _coarse_duration(value: float) -> float:
     if value <= 0:
         return 0.0
@@ -692,8 +704,8 @@ def install_human_access(
     ) -> dict[str, Any]:
         if "aggregate:read" not in p.scopes:
             raise HTTPException(status_code=403, detail="missing required scope: aggregate:read")
-        k = aggregate_contributor_floor(db, p.organization_id,
-                                       max(settings.aggregate_min_actors, int(min_actors or settings.aggregate_min_actors)))
+        floor = aggregate_contributor_floor(db, p.organization_id, settings.aggregate_min_actors)
+        k = _aggregate_request_floor(floor, min_actors)
         try:
             payload = _aggregate_patterns(
                 db,

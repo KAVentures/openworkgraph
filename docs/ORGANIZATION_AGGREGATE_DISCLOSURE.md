@@ -30,3 +30,22 @@ people. Repeated queries, policy changes, overlapping groups, source limits
 and other authorized data access can enable inference. This setting does
 not change raw evidence access, historical retention, collection permissions,
 or data already returned. No production policy is changed by introducing this code.
+
+## Derived counts and stricter requests
+
+Team coverage publishes a share and a coverage label only when contributors
+and noncontributors each meet the effective minimum. Otherwise the label is
+`suppressed`, and the share, contributor counts and below-minimum flag are
+null. This includes zero and unanimous participation. The same rule applies
+to the coverage summary inside team patterns. Regular contributor counts
+also require enough regular and occasional contributors separately. These
+rules protect the coverage fields. Other authorized reports may still show
+a workflow shared by enough people.
+
+The human organization patterns endpoint accepts a stricter `min_actors`.
+It rounds that request up to the next whole actor-count bucket when the
+requested threshold would split a bucket. For example, with a policy floor
+of three, requests for four and five both require five. Requests for six
+through eight require eight. The response and audit log give the effective
+minimum. A policy floor itself is never rounded down. This prevents varying
+the query threshold alone from revealing a count within a rounded bucket.
