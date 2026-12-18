@@ -210,6 +210,9 @@ STRONG_CUES = (
     r"(?:best|best\s+wishes|kind\s+regards|best\s+regards|warm\s+regards|regards|thanks|many\s+thanks|cheers|sincerely|yours)\s*,|"
     # Memorials: "Zum Gedenken an Ylvi Brennecke", "Dödsruna Quirin Habermehl".
     r"(?:zum\s+)?gedenken\s+an|dödsruna|"
+    # Eulogies and gift draws: "Eulogy for Grandpa Quirin", "Secret Santa - drew Ylvi".
+    r"eulogy\s+(?:for|of)|trauerrede\s+(?:für|auf)|minnestal\s+(?:för|över)|"
+    r"secret\s+santa\s*[-–—:]?\s*(?:drew|got|picked)|wichteln\s*[-–—:]?\s*(?:gezogen|zieht)|"
     # Hen and stag parties, baby showers and housewarmings: "Möhippa för Ylvi Brennecke", "Einweihungsparty bei Quirin Habermehl".
     # Personal training sessions: "PT med Ylvi Brennecke".
     r"pt\s+(?:med|mit|with)|"

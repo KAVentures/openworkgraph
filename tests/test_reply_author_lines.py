@@ -10339,3 +10339,14 @@ def test_interviews_and_offers_hide_the_candidate():
                   "Interview - Customer Research", "Interview - Tech Lead Panel"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_eulogies_and_gift_draws_hide_the_person():
+    for title in ("Eulogy for Grandma Quirin - Docs", "Eulogy for Ylvi Brennecke", "Secret Santa - drew Quirin Habermehl",
+                  "Secret Santa: got Ylvi Brennecke", "Trauerrede für Opa Quirin", "Minnestal över Farfar Quirin"):
+        for out in _both(title):
+            assert "Quirin" not in out and "Ylvi" not in out and "Brennecke" not in out, out
+    for title in ("Eulogy of a Dream - Album", "Eulogy - Writing Tips", "Secret Santa - drew names",
+                  "Secret Santa - got socks", "Secret Santa - Budget Rules"):
+        for out in _both(title):
+            assert out == title, out
