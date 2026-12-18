@@ -368,12 +368,13 @@ def _connection_override_script() -> str:
 def _dashboard_html() -> str:
     html = DASHBOARD.read_text(encoding="utf-8")
     # Omit the inventoried module script as well as its API routes at startup.
-    from .module_registry import dashboard_inventory, dashboard_scripts_html, feature_inventory
+    from .module_registry import dashboard_companions, dashboard_inventory, dashboard_scripts_html, feature_inventory
     from .procurement_surface_policy import dashboard_policy as procurement_dashboard_policy
     html = dashboard_scripts_html(html, _disabled_local_modules)
     module_config = json.dumps({
         "pipelineAnalysisEnabled": "pipeline-analysis" not in _disabled_local_modules,
         "modules": dashboard_inventory(_disabled_local_modules),
+        "companions": dashboard_companions(_disabled_local_modules),
         "features": feature_inventory(_disabled_local_modules),
         "procurement": procurement_dashboard_policy(),
         "usageEnabled": _module_usage.configured_db() is not None,

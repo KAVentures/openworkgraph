@@ -149,7 +149,12 @@ ordinary recorded-history deletion.
 
 When an explicit server module inventory is present, the dashboard lifecycle
 registry refuses registrations absent from that inventory (including stale
-cached scripts). Standalone test fixtures without the inventory retain their
+cached scripts). The server maps companion script URL stems to enabled
+manifest owners. For example, only `event-log-simulation` can register
+`simulation-report-compare`. The registry snapshots this mapping at startup
+and checks it before installing a callback or observer. Changing the bootstrap
+object later cannot enable a disabled companion or opt into usage reporting.
+Standalone test fixtures without the inventory retain their
 prior fallback. This is a presentation safeguard, not an access-control
 boundary; backend authorization and route omission remain necessary.
 

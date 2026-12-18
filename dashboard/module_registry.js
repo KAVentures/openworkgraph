@@ -4,7 +4,14 @@
 (function () {
   'use strict';
   const config = window.__owgDashboardModuleConfig || {};
-  const declared = config.modules || {};
+  // Snapshot startup policy before loading companions. Later writes to the
+  // public bootstrap object must not enable a feature or opt into reporting.
+  const usageEnabled = config.usageEnabled === true;
+  const declared = new Map(Object.entries(config.modules || {}).map(([key, spec]) =>
+    [key, {card: spec?.card, panel: spec?.panel}]));
+  const features = new Map(Object.entries(config.features || {}));
+  const companions = new Map(Object.entries(config.companions || {}));
+  const featurePolicy = Object.prototype.hasOwnProperty.call(config, 'features');
   const inventoryProvided = Object.prototype.hasOwnProperty.call(config, 'modules');
   const registered = new Set();
   const reported = new Set();
@@ -74,7 +81,7 @@
     if (typeof build !== 'function' || registered.has(key)) return;
     // Standalone fixtures have no inventory. The real server does; a stale
     // cached script must not mount a card omitted by that startup policy.
-    if (inventoryProvided && !Object.prototype.hasOwnProperty.call(declared, key)) return;
+    if (!enabled(key)) return;
     registered.add(key);
     onReady(() => build());
   }
@@ -86,6 +93,7 @@
         || !/^[a-z0-9-]+$/.test(owner) || !/^[a-z0-9-]+$/.test(key)
         || typeof build !== 'function' || extensions.has(key)
         || !featureEnabled(owner)) return;
+    if (inventoryProvided && companions.get(key) !== owner) return;
     extensions.add(key);
     onReady(() => {
       if (observeBody === true) {
@@ -109,12 +117,12 @@
   }
 
   function reportInteraction(event) {
-    if (config.usageEnabled !== true || !event.isTrusted || document.hidden) return;
+    if (!usageEnabled || config.usageEnabled !== true || !event.isTrusted || document.hidden) return;
     const target = event.target;
     if (!target || typeof target.closest !== 'function') return;
     const control = target.closest('button, a[href], input, select, textarea, summary, [role="button"]');
     if (!control || control.disabled) return;
-    for (const [key, spec] of Object.entries(declared)) {
+    for (const [key, spec] of declared) {
       if (!registered.has(key) || reported.has(key)) continue;
       const card = document.getElementById(spec.card);
       const panel = document.getElementById(spec.panel);
@@ -133,13 +141,13 @@
   document.addEventListener('click', reportInteraction, {capture:true, passive:true});
   // Static fixtures without server inventory preserve their previous behavior.
   function enabled(key) {
-    return !inventoryProvided || Object.prototype.hasOwnProperty.call(declared, key);
+    return (!inventoryProvided || declared.has(key)) && featureEnabled(key);
   }
   // Subfeatures may have their own route group but share a parent card.
   // A server inventory is authoritative; unknown keys cannot mount.
   function featureEnabled(key) {
-    if (!Object.prototype.hasOwnProperty.call(config, 'features')) return true;
-    return Object.prototype.hasOwnProperty.call(config.features || {}, key) && config.features[key] === true;
+    if (!featurePolicy) return !inventoryProvided || declared.has(key);
+    return features.get(key) === true;
   }
   window.owgDashboardModules = Object.freeze({register, registerExtension, enabled, featureEnabled, publishContract, resolveContract, consumeContract});
 })();

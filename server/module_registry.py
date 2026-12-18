@@ -436,6 +436,12 @@ def feature_inventory(disabled: frozenset[str] = frozenset()) -> dict[str, bool]
     return {item.key: item.key not in disabled for item in MANIFESTS}
 
 
+def dashboard_companions(disabled: frozenset[str] = frozenset()) -> dict[str, str]:
+    """Map validated companion script URL stems to their enabled owners."""
+    return {url[1:-3]: item.key for item in MANIFESTS if item.key not in disabled
+            for url, _ in item.companion_scripts}
+
+
 def dashboard_inventory(disabled: frozenset[str] = frozenset()) -> dict[str, dict[str, str]]:
     """Static enabled mount points only; no work data or permissions."""
     return {
