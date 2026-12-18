@@ -53,6 +53,11 @@ def test_linux_launcher_preserves_user_state_and_refreshes_dependencies():
     assert 'UV_VERSION="0.12.14"' in text
     assert "--managed-python" in text
     assert "exec .venv/bin/python start.py --mode" in text
+    # Same private package migration as the macOS and Windows launchers once
+    # shared/package_identity.py ships; data and settings are never touched.
+    assert "python -m shared.package_identity" in text
+    assert "pip uninstall --python .venv/bin/python workflow-observer" in text
+    assert "--reinstall-package openworkgraph" in text
 
 
 def test_linux_uninstaller_is_explicit_and_refuses_running_service():

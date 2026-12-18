@@ -111,9 +111,26 @@ fi
 # Reinstall dependencies whenever an upgrade changes them, not only on the
 # first launch: an upgrade that adds a dependency must not start half-installed.
 STAMP="$(sha256sum pyproject.toml | cut -d' ' -f1)"
+REINSTALL=()
+# Releases that ship shared/package_identity.py renamed the private package.
+# Migrate only this installation's environment, never data or settings.
+if [ -f shared/package_identity.py ]; then
+  PACKAGE_STATE="$(.venv/bin/python -m shared.package_identity)"
+  case "$PACKAGE_STATE" in
+    legacy)
+      echo "Updating OpenWorkGraph's private package identity…"
+      "$UV_BIN" pip uninstall --python .venv/bin/python workflow-observer
+      rm -f .deps-stamp
+      REINSTALL=(--reinstall-package openworkgraph)
+      ;;
+    missing) rm -f .deps-stamp ;;
+    current) ;;
+    *) echo "Unexpected package identity state; refusing to start." >&2; exit 2 ;;
+  esac
+fi
 if [ ! -f .deps-stamp ] || [ "$(cat .deps-stamp)" != "$STAMP" ]; then
   echo "Installing OpenWorkGraph dependencies…"
-  "$UV_BIN" pip install --python .venv/bin/python -e .
+  "$UV_BIN" pip install --python .venv/bin/python "${REINSTALL[@]}" -e .
   printf '%s\n' "$STAMP" > .deps-stamp
 fi
 
