@@ -413,3 +413,17 @@ Regenerate: `python -m server.module_registry --write`.
 - Documentation: [docs/MODULE_COMPOSITION_PILOT.md](../docs/MODULE_COMPOSITION_PILOT.md)
 - Tests: [tests/test_module_registry_usage.py](../tests/test_module_registry_usage.py)
 - MCP tools: none owned in this slice
+
+## Paired human and agent scorecard
+
+- Key: `human-agent-scorecard`
+- Routers: server.human_agent_scorecard_routes
+- Dashboard assets: [dashboard/human_agent_scorecard.html](../dashboard/human_agent_scorecard.html), [dashboard/human_agent_scorecard.js](../dashboard/human_agent_scorecard.js)
+- Dashboard script: not inventoried
+- Auxiliary static routes: /human-agent-scorecard, /human-agent-scorecard.js
+- Dashboard mount: not inventoried
+- Local startup disable: not yet supported
+- Requires enabled modules: none declared
+- Documentation: [docs/HUMAN_AGENT_SCORECARD.md](../docs/HUMAN_AGENT_SCORECARD.md)
+- Tests: [tests/test_human_agent_scorecard.py](../tests/test_human_agent_scorecard.py), [tests/test_human_agent_scorecard_routes.py](../tests/test_human_agent_scorecard_routes.py)
+- MCP tools: none owned in this slice

@@ -374,6 +374,14 @@ MANIFESTS = (
             ("/opportunity-review.js", "dashboard/opportunity_review.js"),
         ),
     ),
+    ModuleManifest(
+        "human-agent-scorecard", "Paired human and agent scorecard",
+        ("server.human_agent_scorecard_routes",),
+        ("dashboard/human_agent_scorecard.html", "dashboard/human_agent_scorecard.js"),
+        ("docs/HUMAN_AGENT_SCORECARD.md",),
+        ("tests/test_human_agent_scorecard.py", "tests/test_human_agent_scorecard_routes.py"),
+        auxiliary_static_routes=("/human-agent-scorecard", "/human-agent-scorecard.js"),
+    ),
 )
 
 MODULE_KEYS = frozenset(manifest.key for manifest in MANIFESTS)

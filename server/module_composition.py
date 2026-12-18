@@ -97,3 +97,6 @@ def local_router_modules() -> Iterator[ModuleType]:
 
     from . import time_allocation_routes
     yield time_allocation_routes
+
+    from . import human_agent_scorecard_routes
+    yield human_agent_scorecard_routes
