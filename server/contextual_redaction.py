@@ -764,10 +764,11 @@ _TURKISH_HONORIFIC_RE = re.compile(
     r"(?= (?:Bey|Hanım|Hanim|Beyefendi|Hanımefendi)(?![\w]))(?P<name2>(?!))?(?P<name3>(?!))?"
 )
 # "Carpool rota - Miller family", "Census form - the Okafor household": a family named by its surname.
+# "Babysitting for the Okonkwo kids": children named by their family's surname (needs "the").
 _FAMILY_SURNAME_RE = re.compile(
     # Lowercase "family"/"household" only: title-case names ("The Addams Family",
     # "Smart Household Devices", "Modern Family") are shows and products.
-    r"(?<![\w])(?P<the>the\s+)?(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)(?=\s+(?:family|household)(?![\w]))"
+    r"(?<![\w])(?P<the>the\s+)?(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)(?=\s+(?P<noun>family|household|kids|children|twins|boys|girls)(?![\w]))"
 )
 # A care or legal professional named by full name: "Therapeutin Ylvi Brennecke",
 # "Rechtsanwalt Quirin Habermehl", "Steuerberaterin Ylvi Brennecke - Termin".
@@ -3039,13 +3040,19 @@ class Detector:
             out = _TURKISH_HONORIFIC_RE.sub(hr_name, out)
         if " ile " in out:
             out = _TURKISH_ILE_RE.sub(hr_name, out)
-        if " family" in out or " household" in out:
+        if any(f" {noun}" in out for noun in ("family", "household", "kids", "children", "twins", "boys", "girls")):
             def family_name(m: re.Match[str]) -> str:
                 name = m.group("name")
                 key = _base(name)
                 if (key in STOPWORDS or key in COMMON_TITLE_WORDS or key in LOWERCASE_COMMON_WORDS
                         or key in ORGANIZATIONS or key in _PLACE_WORDS or key in PLACE_ORG_NOUNS
                         or self._ambiguous(name)):
+                    return m.group(0)
+                if m.group("noun") not in ("family", "household"):
+                    # Children need "the" and a listed surname: "the Okonkwo kids", but not
+                    # "Okonkwo kids" alone, "the Lost boys" or "the Chosen children".
+                    if m.group("the") and self._surname(name):
+                        return m.group("the") + self.person_token(name)
                     return m.group(0)
                 # Without "the", the family noun must close the phrase: "Miller family",
                 # "Miller family - Rota"; "Smart household devices" describes a product.

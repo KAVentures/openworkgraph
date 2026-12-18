@@ -10417,3 +10417,23 @@ def test_families_named_by_surname_are_hidden():
                   "Font family - CSS", "Modern Family S03E04", "Family Guy - Hulu", "Google family link"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_children_named_by_family_surname_are_hidden():
+    for title in ("Re: Babysitting for the Okonkwo kids", "School run - the Miller twins",
+                  "Birthday party for the Novak girls", "for the Gilmore girls"):
+        for out in _both(title):
+            assert not any(n in out for n in ("Okonkwo", "Miller", "Novak", "Gilmore")), out
+    for title in ("The Smart Kids Club", "The Beastie Boys tribute", "the Jonas boys", "Okonkwo kids - schedule",
+                  "the Golden Girls marathon", "the Chosen children", "the Lost boys screening", "All the kids",
+                  "Code review for the Backend kids"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_more_given_names_are_recognised():
+    for title, name in (("Payroll correction for Rustam Aliyev", "Rustam"), ("Tutor invoice — Mateus Albuquerque", "Mateus"),
+                        ("1:1 notes w/ Henrike", "Henrike"), ("Birthday gift ideas for Grandma Ottilie", "Ottilie"),
+                        ("Silke Brandt - Outlook", "Silke"), ("Lunch with Gizem Yilmaz", "Gizem")):
+        for out in _both(title):
+            assert name not in out, out
