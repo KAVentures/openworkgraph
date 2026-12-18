@@ -4,6 +4,9 @@
  */
 (() => {
   'use strict';
+  const designModel=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-design-model-v1'):window.__owgProcessDesignModel;
+
   const labels={
     pause_for_review:'Pause and request human review',
     request_source_recheck:'Request authoritative source recheck',
@@ -73,7 +76,9 @@
       try{
         // Validate the whole candidate before committing to state. Never turn
         // this user-provided text into executable JavaScript.
-        window.__owgProcessDesignModel.validateRules(state.target,[...(state.rules||[]),item]);
+        const model=designModel();
+        if(!model?.validateRules)throw new Error('Process design validator unavailable. Reopen the dashboard.');
+        model.validateRules(state.target,[...(state.rules||[]),item]);
         state.rules.push(item);
         state.reviewed=false;
         rerender();
@@ -93,4 +98,5 @@
     host.appendChild(section);
   }
   window.owgDecisionLedger={render};
+  window.owgDashboardModules?.publishContract?.('process-mining','decision-ledger-v1',window.owgDecisionLedger);
 })();

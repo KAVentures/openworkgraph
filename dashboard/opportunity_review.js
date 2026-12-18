@@ -346,5 +346,6 @@
     report=null;scenario=null;document.getElementById('owgOpportunityReview')?.remove();
   }
   window.owgOpportunityReview={render,reset};
+  window.owgDashboardModules?.publishContract?.('process-mining','opportunity-review-v1',window.owgOpportunityReview);
   window.__owgOpportunityModel={calculate:calc,compare,alternatives:ALTERNATIVES.map(a=>a.id)};
 })();

@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from shared.lifespan import extend_lifespan
 from shared.time_utils import normalize_timestamp
 from .db import GatewayDB
+from .policy import aggregate_contributor_floor
 from .lifecycle import effective_since
 from .query import workflow_trace
 
@@ -649,7 +650,7 @@ def install_human_access(
         from .team_task_discovery import team_task_discovery
         try:
             payload = team_task_discovery(db, organization_id=p.organization_id, since=since, until=until,
-                                          teams=teams, min_contributors=settings.aggregate_min_actors)
+                                          teams=teams, min_contributors=aggregate_contributor_floor(db, p.organization_id, settings.aggregate_min_actors))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         db.audit(
@@ -676,7 +677,7 @@ def install_human_access(
         from .team_capture_coverage import team_capture_coverage
         try:
             payload = team_capture_coverage(db, organization_id=p.organization_id, since=since, until=until,
-                                            teams=teams, min_contributors=settings.aggregate_min_actors)
+                                            teams=teams, min_contributors=aggregate_contributor_floor(db, p.organization_id, settings.aggregate_min_actors))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         db.audit(
@@ -698,7 +699,8 @@ def install_human_access(
     ) -> dict[str, Any]:
         if "aggregate:read" not in p.scopes:
             raise HTTPException(status_code=403, detail="missing required scope: aggregate:read")
-        k = max(settings.aggregate_min_actors, int(min_actors or settings.aggregate_min_actors))
+        k = aggregate_contributor_floor(db, p.organization_id,
+                                       max(settings.aggregate_min_actors, int(min_actors or settings.aggregate_min_actors)))
         try:
             payload = _aggregate_patterns(
                 db,

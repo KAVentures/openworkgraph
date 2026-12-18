@@ -106,3 +106,12 @@ against a synthetic OData service: paging, retries, grant errors, schema changes
 and overlap. They have not been run against a real SAP tenant. Before relying on
 them, check the field names against your system's `$metadata`, and run a first
 read with a short window.
+
+### Optional local source module
+
+Set `OWG_DISABLED_LOCAL_MODULES=sap-o2c` before restarting to omit the
+manual SAP configuration and read routes and their dashboard controls.
+The connection status and disconnect button remain available; the
+existing imported log is retained until separately deleted. No provider
+credentials are revoked by this setting, and the separate enterprise
+SAP procurement profile machinery is unaffected.

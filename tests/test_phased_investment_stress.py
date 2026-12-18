@@ -105,7 +105,7 @@ def test_random_exact_independent_cash_oracle():
 def test_retained_snapshot_and_authenticated_route(monkeypatch):
     from fastapi import FastAPI, HTTPException
     from fastapi.testclient import TestClient
-    from server import automation_pipeline_routes as routes
+    from server import automation_pipeline_analysis_routes as routes
     from server import automation_investment_stress as service
     from server import automation_investment_case as investment
     from server import automation_benefits as benefits
@@ -129,6 +129,8 @@ def test_retained_snapshot_and_authenticated_route(monkeypatch):
     monkeypatch.setattr(routes, "_require_dashboard", auth)
     app = FastAPI()
     app.include_router(routes.router)
+    from server.automation_pipeline_routes import router as retained_router
+    app.include_router(retained_router)
     endpoint = "/v1/automation-pipeline/" + key + "/investment-case/stress"
     owner = {"Authorization": "OWG-Session local"}
     with TestClient(app) as client:

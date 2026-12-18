@@ -136,5 +136,8 @@
     generation++;current=null;ids=[];$('owgGroupEditor').hidden=true;window.owgWorkflowExplorer?.clearReviewed?.('');await load();note('Deleted the reviewed classification and its versions. Original executions remain unchanged.');
   }
   window.owgWorkflowGroups=Object.freeze({stage:selection=>run(()=>stage(selection))});
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);else install();
+  const build=install;
+  if(globalThis.window?.owgDashboardModules?.register)window.owgDashboardModules.register('workflow-groupings',build);
+  else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build,{once:true});
+  else build();
 })();
