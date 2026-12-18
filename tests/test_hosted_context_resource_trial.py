@@ -28,3 +28,29 @@ def test_goal_projection_preserves_raw_rows_and_rejects_unexpected_evidence():
     rows[0]["window_title"] = "unexpected"
     with pytest.raises(ValueError, match="synthetic"):
         project(payload, "GOAL")
+
+
+def test_fixed_matrix_measures_only_answers_and_assigned_calls():
+    rows = [json.loads(line) for line in (HERE / "fixed.jsonl").read_text().splitlines()]
+    result = score(rows)
+    assert [r["exact"] for r in result.values()] == [1, 1, 2]
+    assert result["goal"]["matching_anchors"] == 3
+    assert all(r["citations"] == 0 for r in result.values())
+    for arm, tool in (("control", "SKIP"), ("raw", "TRACE"), ("goal", "GOAL")):
+        attempts = [row for row in rows if row["arm"] == arm]
+        assert all(row["decision"] == {"assigned": True, "text": tool} for row in attempts)
+        assert result[arm]["calls"] == {"TRACE": 6 * (tool == "TRACE"), "GOAL": 6 * (tool == "GOAL")}
+        for name in ("prompt_tokens", "completion_tokens"):
+            assert result[arm][name] == sum(row["answer"]["usage"][name] for row in attempts)
+    rows[-1]["decision"] = {"text": "SKIP"}
+    with pytest.raises(ValueError, match="assignment"):
+        score(rows)
+
+
+@pytest.mark.parametrize("field,value", [("ms", -1), ("ms", True), ("total_tokens", 0)])
+def test_invalid_resource_measurements_are_rejected(field, value):
+    rows = [json.loads(line) for line in (HERE / "structured.jsonl").read_text().splitlines()]
+    target = rows[0] if field == "ms" else rows[0]["answer"]["usage"]
+    target[field] = value
+    with pytest.raises(ValueError, match="latency|token counts"):
+        score(rows)

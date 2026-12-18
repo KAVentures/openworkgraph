@@ -54,7 +54,7 @@ cannot support a product-value claim.
 A right letter counts the first whitespace-delimited token on a resolvable
 question, even with an incorrect citation. Invalid decisions include prose
 in place of SKIP. Tool availability was varied, but GOAL was never selected,
-so the effect of reading goal-ranked examples remains unmeasured. Latency
+so these two runs do not measure reading goal-ranked examples. Latency
 includes both generations and tool transport after server initialization.
 The CPU was shared with other work. Cost is unknown because local compute
 was unmetered. The model alias is operator-supplied. The fixture has no
@@ -85,11 +85,13 @@ for i in $(seq 1 90); do
 done
 python -m evals.hosted_context.resource_trial "$tmp/gateway/connection.json" "$tmp/free.jsonl"
 python -m evals.hosted_context.resource_trial "$tmp/gateway/connection.json" "$tmp/structured.jsonl" --structured
+python -m evals.hosted_context.resource_trial "$tmp/gateway/connection.json" "$tmp/fixed.jsonl" --fixed
+python -m evals.hosted_context.resource_score "$tmp/fixed.jsonl"
 python -m evals.hosted_context.resource_score "$tmp/free.jsonl"
 python -m evals.hosted_context.resource_score "$tmp/structured.jsonl"
 ```
 
-To audit the published observations without inference, pass either committed
+To audit the published observations without inference, pass any committed
 JSONL file to the same resource_score command.
 
 ## Fixed retrieval diagnostic protocol
@@ -104,3 +106,25 @@ output. Use the same exact, choice, citation, abstention and catalog metrics
 and report all 18 observations, including failures. Compare within this matrix
 only. This exploratory comparison measures supplied context, not autonomous
 tool selection. The fixture and previous outputs were seen before this design.
+
+### Fixed retrieval observations
+
+The [18 recorded trials](fixed.jsonl) show a difference between retrieval
+and answer quality. GOAL returned the expected event as its single anchor
+on all three resolvable history questions. The model cited none of them.
+The additional exact answer came from abstaining on the missing checklist.
+Every arm failed the catalog-only control.
+
+| Assigned context | Exact / 6 | Right letter / 3 | Correct citations / 3 | Correct abstentions / 2 | Prompt / generated tokens | Median ms |
+|---|---:|---:|---:|---:|---:|---:|
+| None | 1 | 1 | 0 | 1 | 1384 / 17 | 1746 |
+| TRACE | 1 | 1 | 0 | 1 | 3220 / 17 | 4197 |
+| GOAL | 2 | 1 | 0 | 2 | 3254 / 16 | 5014.5 |
+
+The GOAL anchor also pointed at one of two records for the ambiguous
+minute. A matching anchor alone cannot establish that an answer is unique.
+Anchor agreement was inspected after inference as an exploratory diagnostic.
+Timing includes the assigned read and one answer generation on shared CPU.
+USD cost was unavailable. The fixed run used a fresh server process.
+One additional correct abstention on a reused fixture is insufficient to
+infer an advantage for agents or a production success rate.

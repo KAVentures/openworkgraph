@@ -16,6 +16,7 @@ from shared.ai_implementation_local_model import _post_completion, _usage
 HERE = Path(__file__).parent / "results/resources"
 DATA = json.loads((HERE / "tasks.json").read_text())
 TOOLS = {"control": (), "raw": ("TRACE",), "goal": ("TRACE", "GOAL")}
+FIXED = {"control": "SKIP", "raw": "TRACE", "goal": "GOAL"}
 WINDOW = {"since": "2026-10-09T10:00:00Z", "until": "2026-10-09T10:11:00Z"}
 MODEL = "owg-test"
 
@@ -52,7 +53,7 @@ def project(payload, tool):
     return {"events": events, "anchors": anchors}
 
 
-async def trial(client, arm, task, port, structured):
+async def trial(client, arm, task, port, structured, fixed=False):
     key, question, _ = task
     start = time.monotonic()
     prompt = (f"UTC interval {WINDOW['since']} to {WINDOW['until']}.\n"
@@ -61,8 +62,12 @@ async def trial(client, arm, task, port, structured):
     descriptions = {"TRACE": "read chronological evidence", "GOAL": "find goal matches and recent evidence"}
     menu = [f"{name}: {descriptions[name]}" for name in TOOLS[arm]]
     routing = "root ::= " + " | ".join(json.dumps(t) for t in ("SKIP", *TOOLS[arm]))
-    decision = await asyncio.to_thread(generate, prompt + "Available tools: " +
-        (", ".join(menu) or "none") + ". Respond only with one available tool name or SKIP.", 8, port, routing if structured else None)
+    if fixed:
+        decision = {"text": FIXED[arm], "assigned": True}
+    else:
+        decision = await asyncio.to_thread(
+            generate, prompt + "Available tools: " + (", ".join(menu) or "none")
+            + ". Respond only with one available tool name or SKIP.", 8, port, routing if structured else None)
     action = decision["text"]
     trace = {}
     if action in TOOLS[arm]:
@@ -76,13 +81,13 @@ async def trial(client, arm, task, port, structured):
         "Evidence [UTC time, title, event ID, resource reference]. Anchors are hints only.\n" +
         json.dumps(trace) + "\nReturn only the matching catalog letter and event ID separated by a space. "
         "For a catalog-only question return the letter followed by SOURCE. "
-        "If missing or ambiguous return only UNKNOWN.", 32, port, ANSWER if structured else None)
+        "If missing or ambiguous return only UNKNOWN.", 32, port, ANSWER if structured or fixed else None)
     return {"arm": arm, "task": key, "decision": decision, "answer": answer,
             "ids": [r[2] for r in trace.get("events", [])], "anchors": trace.get("anchors", []),
             "ms": round((time.monotonic() - start) * 1000), "usd": None}
 
 
-async def run(connection, port, out, structured):
+async def run(connection, port, out, structured, fixed=False):
     config = json.loads(connection.read_text())
     url = urlsplit(config["url"])
     if url.scheme != "http" or url.hostname != "127.0.0.1" or url.path != "/mcp":
@@ -96,7 +101,7 @@ async def run(connection, port, out, structured):
                 await client.initialize()
                 with out.open("x") as f:
                     for arm, task in jobs:
-                        row = await trial(client, arm, task, port, structured)
+                        row = await trial(client, arm, task, port, structured, fixed)
                         print(json.dumps(row), file=f, flush=True)
 
 
@@ -105,6 +110,8 @@ if __name__ == "__main__":
     parser.add_argument("connection", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--port", type=int, default=19385)
-    parser.add_argument("--structured", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--structured", action="store_true")
+    mode.add_argument("--fixed", action="store_true")
     args = parser.parse_args()
-    asyncio.run(run(args.connection, args.port, args.output, args.structured))
+    asyncio.run(run(args.connection, args.port, args.output, args.structured, args.fixed))
