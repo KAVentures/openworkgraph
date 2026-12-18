@@ -10256,3 +10256,15 @@ def test_parking_permits_and_personal_insurance_hide_the_holder():
                   "Car insurance - Liberty Mutual"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_transcripts_and_enrollment_papers_hide_the_student():
+    for title in ("Transcript - Ylvi Brennecke", "Academic transcript - Ylvi Brennecke",
+                  "Enrollment confirmation - Ylvi Brennecke", "Studieintyg Ylvi Brennecke", "Betygsutdrag Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out, out
+    for title in ("Transcript - Meeting notes", "Transcript - Weekly Sync", "Transcript - Q3 Earnings Call",
+                  "Transcript - Customer Interview", "Enrollment confirmation - Course 101", "Studieintyg - beställ",
+                  "Transcript: All Hands", "Podcast Episode 12"):
+        for out in _both(title):
+            assert out == title, out
