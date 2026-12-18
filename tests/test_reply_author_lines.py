@@ -10612,3 +10612,14 @@ def test_icelandic_finnish_and_hungarian_names_are_recognised():
     for title in ("Góður fundur", "Þingvellir trip plan", "Reykjavík office move", "Snorri Sturluson museum"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_maghrebi_and_haitian_names_are_recognised():
+    for title, names in (("Notes - Meriem Bouazza", ("Meriem", "Bouazza")), ("Meeting Yacine Boudiaf", ("Yacine", "Boudiaf")),
+                         ("Re: Guerline Exantus", ("Guerline", "Exantus")), ("Draft for Mackenson Dorvil", ("Mackenson", "Dorvil")),
+                         ("Re: Jean-Baptiste Pierre-Louis", ("Baptiste", "Louis")), ("Re: Imane Chraibi", ("Imane", "Chraibi"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Vacances de la Toussaint", "Saint-Jean-Baptiste parade", "Etienne Street office", "Celestin Hotel booking"):
+        for out in _both(title):
+            assert out == title, out
