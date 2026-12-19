@@ -1793,6 +1793,8 @@ _DOTTED_NAME_RE = re.compile(r"(?<![A-Za-z0-9.@])([A-Za-z]{2,})\.([A-Za-z]{2,})(
 # "anna_svensson", "John_Smith": a handle or slug joining a given name and surname with "_".
 _UNDERSCORE_NAME_RE = re.compile(r"(?<![\w.@/-])([A-Za-z]{2,})_([A-Za-z]{2,})(?![\w@-])")
 # "JohnSmith", "@AnnaSvensson": a given name and surname written together.
+# "notes from anna svensson": a listed given name and surname, both in lower case.
+_LOWER_PAIR_RE = re.compile(r"(?<![\w@./'-])(?P<f>[a-zà-öø-ÿ]{3,})(?= (?P<l>[a-zà-öø-ÿ]{3,})(?![\w@'-]))")
 _CAMEL_NAME_RE = re.compile(r"(?<![\w./-])(?<!\w@)([A-Z][a-z]{1,})([A-Z][a-z]{2,})(?![\w@-]|\.\w)")
 # A handle in a person's place: "assigned to @qhabermehl", "@ylvi.b mentioned
 # you", "review requested from @ybrennecke". Package scopes and CSS at-rules
@@ -2312,6 +2314,7 @@ class Detector:
             if "_" in text:
                 text = _UNDERSCORE_NAME_RE.sub(self._underscore_name, text)
             text = _CAMEL_NAME_RE.sub(self._underscore_name, text)
+            text = self._lowercase_full_names(text)
             out = self._redact_once(text)
             return self._repeat_mentions(out, _NAMES_SEEN.names)
         finally:
@@ -2322,6 +2325,27 @@ class Detector:
         if self._first(first) and not self._ambiguous(first) and self._surname(last):
             return self.person_token(f"{first} {last}")
         return m.group(0)
+
+    def _lowercase_full_names(self, text: str) -> str:
+        """Tokenise "anna svensson" when both words are listed and neither is a word.
+
+        A surname that is also a given name ("james wilson", "morgan stanley")
+        or an everyday word ("emma brown", "mark price") stays as written.
+        """
+        pieces: list[str] = []
+        pos = 0
+        for m in _LOWER_PAIR_RE.finditer(text):
+            first, last = m.group("f"), m.group("l")
+            if m.start() < pos or first not in FIRST_NAMES or last not in SURNAMES or last in FIRST_NAMES:
+                continue
+            if any(w in STOPWORDS or w in LOWERCASE_COMMON_WORDS or w in COMMON_TITLE_WORDS or w in _WORD_SURNAMES
+                   or w in AMBIGUOUS_NAMES or w in ORGANIZATIONS or w in PLACE_ORG_NOUNS or w in self._never_words
+                   for w in (first, last)):
+                continue
+            end = m.start() + len(first) + 1 + len(last)
+            pieces += [text[pos:m.start()], self.person_token(f"{first.capitalize()} {last.capitalize()}")]
+            pos = end
+        return "".join(pieces) + text[pos:] if pieces else text
 
     def _repeat_mentions(self, out: str, names: list[str]) -> str:
         """Later bare mentions of a person found in this text get that person's token.

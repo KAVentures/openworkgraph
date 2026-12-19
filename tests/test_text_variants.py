@@ -163,3 +163,43 @@ def test_product_names_and_plus_signs_stay_as_written(typed, tmp_path, monkeypat
     from server.ai_context import redact_contextually
 
     assert redact_contextually(typed) == typed
+
+
+@pytest.mark.parametrize("typed", ["Budget notes anna svensson draft", "call with john smith re budget", "from priya patel: invoice"])
+def test_lowercase_full_names_are_tokenised(typed, tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    from gateway.plugin_redaction import PublicRedactor
+    from server.ai_context import redact_contextually
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+
+    outputs = (
+        redact_contextually(typed),
+        PublicRedactor(secret="x" * 32, principal="p").text(typed),
+        protect_titles_at_rest({"app": "Notes", "window_title": typed})["window_title"],
+    )
+    for out in outputs:
+        assert "PERSON_" in out, (typed, out)
+        for part in ("svensson", "smith", "patel"):
+            assert part not in out, (typed, out)
+
+
+@pytest.mark.parametrize("typed", [
+    "emma brown and james wilson", "mark price list", "grace hopper day", "sales forecast", "grant access to will",
+    "rose gold case", "paris hilton hotel", "victoria station",
+])
+def test_lowercase_word_pairs_stay_as_written(typed, tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    from server.ai_context import redact_contextually
+
+    assert redact_contextually(typed) == typed
+
+
+def test_never_redact_names_stay_readable_in_every_spelling():
+    from server.contextual_redaction import Detector, Settings
+
+    detector = Detector(
+        token=lambda kind, value: f"{kind}_X", is_learned=lambda key: False, learned_token=lambda key: None,
+        settings=Settings(never_redact=("Anna Svensson",)),
+    )
+    text = "notes anna svensson, AnnaSvensson and anna_svensson"
+    assert detector.redact(text) == text
