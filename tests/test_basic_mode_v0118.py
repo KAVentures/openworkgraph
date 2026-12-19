@@ -77,7 +77,7 @@ print(json.dumps(json.loads(open(c._config_path(), encoding="utf-8").read())))
 
 
 def test_never_record_applies_to_incoming_desktop_activity_without_a_recorder_restart(tmp_path):
-    (tmp_path / "config.json").write_text(json.dumps({"excluded_apps": ["Signal"], "excluded_title_patterns": ["medical"]}), encoding="utf-8")
+    (tmp_path / "config.json").write_text(json.dumps({"excluded_apps": ["ReviewDesk"], "excluded_title_patterns": ["medical"]}), encoding="utf-8")
     out = _run(r'''
 from server.capture_exclusions import apply_to_desktop_event
 from server.main import _runtime_config
@@ -85,24 +85,29 @@ cfg = _runtime_config()
 def ev(app, title, **extra):
     return {"event_id": "e", "app": app, "window_title": title, "event_type": "screen_click",
             "metadata": {"source": "desktop", "target": {"label": "Send to Anna"}, "activity": {"engaged_seconds": 3}}, **extra}
-hit = apply_to_desktop_event(ev("Signal", "Chat with Anna"), cfg)
+hit = apply_to_desktop_event(ev("ReviewDesk", "Chat with Anna"), cfg)
 assert hit["app"] == "Excluded" and hit["window_title"] == "" and "target" not in hit["metadata"], hit
 assert hit["metadata"]["excluded"] is True and hit["metadata"]["activity"] == {"engaged_seconds": 3}
+# Default personal chat exclusions are stricter than a configurable aggregate exclusion.
+private = apply_to_desktop_event(ev("Signal", "Chat with Anna"), cfg)
+assert private["app"] == "Excluded" and private["window_title"] == ""
+assert private["metadata"]["excluded_by"] == "personal_chat_default"
+assert "activity" not in private["metadata"] and "target" not in private["metadata"]
 title_hit = apply_to_desktop_event(ev("Preview", "Medical results.pdf"), cfg)
 assert title_hit["app"] == "Excluded"
 miss = apply_to_desktop_event(ev("Mail", "Q4 pipeline"), cfg)
 assert miss["app"] == "Mail" and miss["metadata"]["target"]["label"] == "Send to Anna"
-agent = apply_to_desktop_event({"app": "Signal", "window_title": "x", "source": "agent", "event_type": "agent_tool_call", "metadata": {}}, cfg)
-assert agent["app"] == "Signal"  # agent evidence has its own allowlists
-browser = apply_to_desktop_event({"app": "Signal", "window_title": "x", "event_type": "browser_click", "metadata": {"source": "browser_extension"}}, cfg)
-assert browser["app"] == "Signal"  # browser events go through the browser privacy path
+agent = apply_to_desktop_event({"app": "ReviewDesk", "window_title": "x", "source": "agent", "event_type": "agent_tool_call", "metadata": {}}, cfg)
+assert agent["app"] == "ReviewDesk"  # agent evidence has its own allowlists
+browser = apply_to_desktop_event({"app": "ReviewDesk", "window_title": "x", "event_type": "browser_click", "metadata": {"source": "browser_extension"}}, cfg)
+assert browser["app"] == "ReviewDesk"  # browser events go through the browser privacy path
 
 # And through the real ingest route.
 from server.db import init_db, connect
 from server.main import EventBatch, ingest
 init_db()
 batch = EventBatch(events=[{"event_id": "x1", "observed_at": "2026-10-03T10:00:00+00:00", "device_id": "d", "session_id": "s",
-                            "app": "Signal", "window_title": "Chat with Anna", "event_type": "focus_span", "duration_seconds": 30,
+                            "app": "ReviewDesk", "window_title": "Chat with Anna", "event_type": "focus_span", "duration_seconds": 30,
                             "metadata": {"source": "desktop"}}])
 ingest(batch)
 with connect() as conn:
@@ -152,17 +157,21 @@ def test_live_never_record_reloads_before_collector_local_persistence(tmp_path, 
     cfg = collector.load_config(config)
     cache: dict = {}
 
-    visible = collector._live_public_window(config, cfg, cache, SimpleNamespace(app="Signal", title="Secret medical chat"))
+    visible = collector._live_public_window(config, cfg, cache, SimpleNamespace(app="ReviewDesk", title="Secret medical chat"))
     assert visible["excluded"] is False
+    # A default personal-chat surface is excluded even before the live edit.
+    personal = collector._live_public_window(config, cfg, cache, SimpleNamespace(app="Signal", title="Personal conversation"))
+    assert personal["excluded"] is True
+    assert personal["excluded_by"] == "personal_chat_default"
 
     # This is what PUT /v1/capture-exclusions changes while the collector keeps
     # running. The next foreground/interaction snapshot must see it immediately.
     config.write_text(json.dumps({
-        "excluded_apps": ["Signal"],
+        "excluded_apps": ["ReviewDesk"],
         "excluded_title_patterns": [],
         "interaction_screenshots_enabled": True,
     }), encoding="utf-8")
-    excluded = collector._live_public_window(config, cfg, cache, SimpleNamespace(app="Signal", title="Secret medical chat"))
+    excluded = collector._live_public_window(config, cfg, cache, SimpleNamespace(app="ReviewDesk", title="Secret medical chat"))
     assert excluded["excluded"] is True
     assert excluded["app"] == "Excluded" and excluded["window_title"] == ""
 
@@ -208,7 +217,7 @@ def test_live_never_record_reloads_before_collector_local_persistence(tmp_path, 
     assert names.index("refresh_live_exclusions") < names.index("_interaction_snapshot")
     monkeypatch.setattr(collector, "capture_business_context",
                         lambda *_: pytest.fail("Interaction snapshot must not perform native lookup"))
-    state = collector._interaction_snapshot(SimpleNamespace(app="Signal", title="Secret medical chat"), cfg)
+    state = collector._interaction_snapshot(SimpleNamespace(app="ReviewDesk", title="Secret medical chat"), cfg)
     assert state["excluded"] and state["window_title"] == ""
     assert state["business_context"] == {}
     assert "_foreground_guard" not in state

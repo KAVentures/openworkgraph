@@ -335,7 +335,8 @@ def test_rehardening_generation_rolls_back_with_rewrite(db):
     generation = db.evidence_rehardening_generation("acme")
     with pytest.raises(RuntimeError, match="abort fixture"):
         with db.connect() as conn:
-            assert db._reharden_rows(conn, [("acme", "legacy", title, raw, "Chrome")]) == 1
+            row = ("acme", "legacy", title, raw, "Chrome", "browser_navigation_started", "browser")
+            assert db._reharden_rows(conn, [row]) == 1
             raise RuntimeError("abort fixture")
     assert db.evidence_rehardening_generation("acme") == generation
     assert db.trace_rows(organization_id="acme", actor_id="alice")[0]["window_title"] == title

@@ -140,10 +140,23 @@ def write_new(path: Path, packet: dict) -> None:
     # directory; no claim of protection against same-user malware or backups.
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(path, flags, 0o600)
-    with os.fdopen(fd, "wb") as target:
-        target.write(raw)
-        target.flush()
-        os.fsync(target.fileno())
+    created = None
+    try:
+        with os.fdopen(fd, "wb") as target:
+            created = os.fstat(target.fileno())
+            if target.write(raw) != len(raw):
+                raise OSError("incomplete declaration write")
+            target.flush()
+            os.fsync(target.fileno())
+    except OSError:
+        # Close before unlinking on Windows. Do not remove a replacement
+        # file if the original name changed during error recovery.
+        try:
+            if created is not None and os.path.samestat(created, path.lstat()):
+                path.unlink()
+        except FileNotFoundError:
+            pass
+        raise
 
 
 def main(argv=None) -> int:

@@ -181,6 +181,12 @@ def test_ai_access_defaults_off_and_secure_runtime_honours_explicit_choices(v49_
     # New installs are OFF until the person turns AI access on, even though
     # this runtime is in observe mode (capture authorized).
     assert state == {"enabled": False, "resets_on_restart": False}
+    for raw in ('{"enabled":"false"}', '{"enabled":1}', '{"enabled":true,"enabled":false}',
+                '{"enabled":true,"reset_on_restart":"false"}'):
+        invalid = httpx.post(v49_api["base"] + "/v1/ai-access", content=raw,
+                             headers=v49_api["dashboard_headers"])
+        assert invalid.status_code == 400
+    assert httpx.get(v49_api["base"] + "/v1/ai-access", headers=v49_api["headers"]).json() == state
     code = "from mcp_server.secure_runtime import authorize_tool; authorize_tool('get_workflow_trace')"
     initial = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=v49_api["env"], capture_output=True, text=True)
     assert initial.returncode != 0 and "AI access is OFF" in (initial.stderr + initial.stdout)

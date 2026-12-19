@@ -29,11 +29,11 @@ def test_x11_active_window_and_idle(monkeypatch):
         calls.append(args)
         return {("xdotool", "getactivewindow"): "10",
                 ("xdotool", "getwindowpid", "10"): "123",
-                ("xdotool", "getwindowname", "10"): "x" * 300,
+                ("xdotool", "getwindowname", "10"): "Synthetic " + "x" * 300,
                 ("xprintidle",): "12500"}[args]
 
     monkeypatch.setattr(platform, "_linux_command", command)
-    assert platform.active_window() == platform.ActiveWindow("editor", "x" * 240)
+    assert platform.active_window() == platform.ActiveWindow("editor", "Synthetic")
     assert platform.system_idle_seconds() == 12.5
     assert calls.count(("xdotool", "getactivewindow")) == 2
 
@@ -71,3 +71,54 @@ def test_switch_race_and_failed_idle_are_unknown(monkeypatch):
     for bad in ("-10", "NaN", "1.5", "1" * 16):
         monkeypatch.setattr(platform, "_linux_command", lambda *args: bad)
         assert platform.system_idle_seconds() is None
+
+
+def test_hyprland_explicit_opt_in_lock_and_switches(monkeypatch):
+    import json
+    import os
+    import psutil
+
+    setup_x11(monkeypatch)
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-1")
+    monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
+    monkeypatch.setenv("HYPRLAND_INSTANCE_SIGNATURE", "fixture")
+    monkeypatch.delenv("OWG_WAYLAND_BACKEND", raising=False)
+    calls = []
+    unlocked = "Active=yes\nLockedHint=no"
+    window = {"address": "0xabc", "mapped": True, "hidden": False,
+              "pid": os.getpid(), "title": "Synthetic " + "a" * 300}
+    events = []
+
+    def command(*args):
+        calls.append(args)
+        assert args in {("loginctl", "show-session", "self", "-p", "Active", "-p", "LockedHint"),
+                        ("hyprctl", "-j", "activewindow")}
+        return events.pop(0)
+
+    monkeypatch.setattr(platform, "_linux_command", command)
+    unknown = platform.ActiveWindow("Unknown", "")
+    assert platform.active_window() == unknown and not calls
+    monkeypatch.setenv("OWG_WAYLAND_BACKEND", "hyprland")
+    for state in ("Active=no\nLockedHint=no", "Active=yes\nLockedHint=yes", "Active=yes"):
+        events.append(state)
+        assert platform.active_window() == unknown
+    assert all(call[0] == "loginctl" for call in calls)
+    for bad in ({"mapped": False}, {"hidden": True}, {"pid": True}, {"pid": 0}, {"title": None}):
+        events.extend([unlocked, json.dumps({**window, **bad})])
+        assert platform.active_window() == unknown
+    events.extend([unlocked, json.dumps(window), json.dumps({**window, "address": "0xdef"})])
+    assert platform.active_window() == unknown
+    events.extend([unlocked, json.dumps(window), json.dumps(window), "LockedHint=yes"])
+    assert platform.active_window() == unknown
+    events.extend([unlocked, json.dumps(window), json.dumps(window), unlocked])
+    assert platform.active_window() == platform.ActiveWindow(psutil.Process().name(), "Synthetic")
+    assert platform.system_idle_seconds() is None
+    assert not events
+
+
+def test_linux_lock_state_unknown_on_missing_service(monkeypatch):
+    setup_x11(monkeypatch)
+    def unavailable(*args):
+        raise subprocess.TimeoutExpired(args, 1)
+    monkeypatch.setattr(platform, "_linux_command", unavailable)
+    assert platform.screen_locked() is None

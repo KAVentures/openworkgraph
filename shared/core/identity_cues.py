@@ -139,6 +139,8 @@ _MEETING_PARTICIPANT = re.compile(
     # Absence status after a name: "Quirin Habermehl OOO", "… sjuk", "… krank", "… ist nicht im Büro".
     r"(?:ooo|wfh|ledig|sjuk|sjukskriven|krank|krankgeschrieben|im\s+urlaub|på\s+semester|on\s+leave|out\s+sick|off\s+sick|sick|on\s+(?:vacation|holiday|pto)|(?:parental|maternity|paternity|sick)\s+leave|föräldraledig|elternzeit)\s*$|"
     r"ist\s+nicht\s+im\s+büro|är\s+inte\s+på\s+kontoret|"
+    # The same status in brackets: "Quirin Habermehl (OOO until Monday)", "Ylvi Brennecke (ledig v. 32)".
+    r"\((?i:ooo|out\s+of\s+(?:the\s+)?office|on\s+leave|ledig|sjuk|krank|im\s+urlaub|på\s+semester|on\s+(?:vacation|holiday|pto))\b[^()\n]{0,40}\)\s*$|"
     # Social notices: messages, reactions, shares, profile views and birthdays.
     r"hat\s+(?:dir\s+|Ihnen\s+)?eine\s+(?:nachricht|sprachnachricht)\s+hinterlassen|hat\s+auf\s+(?:deine|Ihre|deinen|Ihren|dein|Ihr)\s+\S+\s+reagiert|"
     r"delade\s+(?:ditt|din|dina)|hat\s+(?:dein|Ihr)\s+profil\s+(?:angesehen|besucht)|har\s+(?:besökt|tittat\s+på)\s+din\s+profil|"
@@ -554,6 +556,10 @@ _DATING_CUE = re.compile(
     r"(?<!due[ \t])(?<!end[ \t])(?<!start[ \t])(?<!close[ \t])(?<!target[ \t])(?<!release[ \t])(?<!expiry[ \t])(?<!payment[ \t])date[ \t]+with|dejt[ \t]+med|dejta)[ \t]+)(?P<name2>" + _DATING_NAME + r")(?=[ \t]*(?:$|[!.,|(\-–—]))"
     r"|(?<![\w'’@-])(?P<name3>" + _DATING_NAME + r")(?=[ \t]+(?i:sent[ \t]+you[ \t]+a[ \t]+(?:like|super[ \t]*like|rose)|"
     r"(?:super[ \t]*)?liked[ \t]+you|gillar[ \t]+dig|vill[ \t]+matcha))"
+    # The app first: "Bumble - Quirin Habermehl"; a named date: "Dinner date - Ylvi Brennecke".
+    r"|(?:^|(?<=[\n|]))[ \t]*(?i:(?:tinder|hinge|bumble|grindr|happn|badoo|okcupid|feeld|raya|match\.com)[ \t]*[-–—|:]|"
+    r"(?:dinner|lunch|coffee|blind)[ \t]+date[ \t]*[-–—:])[ \t]*"
+    r"(?P<name4>" + _DATING_NAME + r")(?=[ \t]*(?:$|[\n|(]))"
 )
 # Shared locations place one person: "Ylvi is at Home", "Quirin arrived at
 # Work", "Find My - Ylvi", "Life360 - Quirin", "Ylvi is 2 km away".
@@ -577,7 +583,8 @@ _DATING_NON_NAMES = frozenset(
     "raya match group premium gold platinum plus login sign profile settings safety help center blog stories "
     "spark sparks pattern patterns regex regexp rule rules exact filter filters query criteria condition conditions "
     "record records entry entries result results keyword keywords expression string value values row rows partial "
-    "fuzzy wildcard selector".split()
+    "fuzzy wildcard selector restaurant restaurants bar bars cafe café venue venues outfit outfits tips questions spots "
+    "plan plans reservation reservations booking".split()
 )
 _HEALTH_NON_NAMES = frozenset(
     "policy policies guidelines guide rules overview info information form forms template templates request requests "
@@ -627,8 +634,8 @@ _GENERIC_GREETING = frozenset(
 # arbitrary capitalized words as people without this grammatical context.
 _SOCIAL_ACTIVITY = re.compile(
     r"(?<!\w)([A-ZÅÄÖ][a-zåäö]{2,40})"
-    r"(?=\s+(?i:kommenterade|gillade|delade|reagerade|svarade|"
-    r"skrev|commented|liked|shared|replied|har\s+lagt\s+till|"
+    r"(?=\s+(?i:kommenterade|gillade|delade(?!\s+av\b)|reagerade|svarade|"
+    r"skrev|commented|liked|shared(?!\s+(?:by|via)\b)|replied|har\s+lagt\s+till|"
     r"är\s+frånvarande|is\s+absent|is\s+away)\b)"
 )
 # Bots and integrations comment and reply too ("Dependabot commented",
@@ -949,7 +956,7 @@ def redact_explicit_person_cues(
         lambda m: m.group(0) if m.group("name").casefold() in _HR_SINGLE_NON_NAMES else child_care(m), text)
 
     def dating(match: re.Match[str]) -> str:
-        key = "name" if match.group("name") else "name2" if match.group("name2") else "name3"
+        key = next(k for k in ("name", "name2", "name3", "name4") if match.group(k))
         name = match.group(key)
         if any(w.casefold() in blocked() or w.casefold() in _GENERIC_GREETING or w.casefold() in _MEETING_TOPIC_WORDS
                or w.casefold() in _HEALTH_NON_NAMES or w.casefold() in _SYSTEM_SPEAKERS

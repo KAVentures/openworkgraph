@@ -5,8 +5,12 @@ from typing import Iterable
 
 
 def should_exclude(app: str, title: str, excluded_apps: Iterable[str], title_patterns: Iterable[str]) -> bool:
+    from shared.core.personal_chat_privacy import personal_chat_surface
     from shared.core.private_browsing import private_browser_window
-    if private_browser_window(app, title):
+
+    # Legacy configuration files may not include the current never-capture
+    # defaults. Classify before screenshot, business-context or AX capture.
+    if private_browser_window(app, title) or personal_chat_surface(app=app, title=title):
         return True
     app_lower = (app or "").lower()
     if any(x.lower() in app_lower for x in excluded_apps if x):

@@ -21,3 +21,8 @@ from server.local_auth import create_dashboard_session, ensure_api_token  # noqa
 (scratch/'session.txt').write_text(create_dashboard_session(),encoding='utf-8')
 # The local AI bearer, so the test can act as a connected agent from Node (never from the page).
 (scratch/'token.txt').write_text(ensure_api_token(),encoding='utf-8')
+
+# Route only this disposable test process to the synthetic model server.
+if os.environ.get("OWG_TEST_MODEL_PORT"):
+    from shared.local_model_readiness import PORTS
+    PORTS["ollama"] = int(os.environ["OWG_TEST_MODEL_PORT"])

@@ -33,8 +33,21 @@ with TestClient(app) as client:
     out["initial"] = client.get("/v1/ai-access", headers=person).json().get("enabled")
     out["agent_before"] = client.get("/v1/process-intelligence/logs", headers=agent).status_code
     out["agent_cannot_enable"] = client.post("/v1/ai-access", headers=agent, json={"enabled": True}).status_code
+    from unittest.mock import patch
+    path = "/v1/connections/local-model"
+    with patch("shared.local_model_readiness.discover", return_value=["example"]) as discover:
+        assert client.post(path, headers=agent, json={"runtime": "ollama"}).status_code == 403
+        for invalid in ({"port": 5555}, {"model": "example"}, {"model": "example", "confirm_synthetic_probe": 1},
+                        {"model": "example", "confirm_synthetic_probe": True, "prompt": "custom"}):
+            assert client.post(path, headers=person, json={"runtime": "ollama", **invalid}).status_code == 400
+        discover.assert_not_called()
+        catalog = client.post(path, headers=person, json={"runtime": "ollama"})
+        assert catalog.json()["models"] == ["example"]
+        assert catalog.headers["cache-control"] == "no-store"
+        discover.assert_called_once_with(port=11434, timeout=3)
     out["still_off"] = client.get("/v1/ai-access", headers=person).json().get("enabled")
     out["person_enables"] = client.post("/v1/ai-access", headers=person, json={"enabled": True}).status_code
+    assert client.post(path, headers=agent, json={"runtime": "llama.cpp"}).status_code == 403
     out["agent_after"] = client.get("/v1/process-intelligence/logs", headers=agent).status_code
 print("RESULT " + json.dumps(out))
 '''

@@ -13,7 +13,12 @@ present, then reinstall the new project. A mixed installation is handled by
 removing the legacy distribution before reinstalling the new one. The
 launchers do not delete the data/configuration/auth directories, OS app
 identifiers, browser extension pairing, database filenames or the existing
-WORKFLOW_OBSERVER_* compatibility environment variables. Fresh bundled
+WORKFLOW_OBSERVER_* compatibility environment variables. On every later
+upgrade, the macOS launcher reinstalls the package into its private .venv
+when pyproject.toml changed since the last successful install (it keeps a
+hash in .venv/.owg-deps-stamp). New or raised dependencies therefore arrive
+with the upgrade. The Windows launcher checks dependencies on every start.
+Fresh bundled
 runtimes use the new distribution directly. The standalone SDK has its
 own identity and is unchanged.
 
