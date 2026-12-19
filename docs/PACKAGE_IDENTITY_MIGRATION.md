@@ -58,7 +58,11 @@ same events, settings and AI access, an unchanged `config.json` and every
 private data file. Finally it starts `server.enterprise_runner` and opens a
 real MCP stdio session: the tool list, `openworkgraph://index`, the current
 work context, and a saved-history trace that must return the evidence
-recorded before the upgrade.
+recorded before the upgrade. Client configurations saved before the upgrade
+are checked as well. One is the launcher file that client installers write
+(`<install>/.venv/bin/python <install>/mcp_server/launcher.py`), started from
+another directory. The other is the legacy `mcp_server.secure_stdio` entry
+point. Each must start and return the same pre-upgrade evidence.
 
 A second leg installs the new tree from scratch in its own directory. It
 turns capture on, delivers desktop events through `POST /v1/events` as the
@@ -81,9 +85,11 @@ patterns: rsync applies `data/` and `config.json` at any depth, so such a
 file would never reach an existing installation.
 
 Result on Linux (x86_64, Python 3.12 private environment), 2026-12-19, from
-`20133e873^` to `origin/main` at `cc02efadb`: every check passed.
+`20133e873^` to this branch on `origin/main` at `cc02efadb`: every check passed.
 
 - The package state went from `legacy` to `current`, with only `openworkgraph` installed and product version 0.123.1.
 - All 40 events, the never/always-redact settings, the detail setting and AI access were kept. The database path, `config.json` and the private data files were unchanged.
 - `server.enterprise_runner` became healthy. MCP listed 21 tools and served `openworkgraph://index`, and the saved-history trace returned the evidence recorded before the upgrade.
+- Saved client configurations kept working. The launcher file listed 21 tools and the legacy `mcp_server.secure_stdio` entry point listed 24. Both returned the pre-upgrade evidence.
+- A fresh install of the same tree started with AI access off while capture was recording. The API reported it off, and the local bearer was refused (403) when it tried to switch it on. `get_current_work_context` was refused with "AI access is OFF", without echoing captured titles. After AI access was switched on, the tool returned the work captured in that run.
 - The first `get_current_work_context` call after the upgrade was refused with "could not confirm a consistent history authorization state". The retry five seconds later succeeded. On the first start after an upgrade, stored evidence is re-protected under the new rules. The effective detail setting reports that work as in progress, and the overview fence fails closed when that changes between its reads. An agent that sees this message right after an upgrade should retry rather than reinstall. The script records the number of attempts (`current_context_attempts`).

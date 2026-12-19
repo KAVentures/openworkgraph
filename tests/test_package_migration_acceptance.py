@@ -60,3 +60,12 @@ def test_fresh_install_leg_checks_ai_access_defaults_off():
     for key in ("fresh_ai_access_default_off", "fresh_capture_stored_while_ai_off", "fresh_bearer_cannot_enable_ai_access",
                 "fresh_tool_refused_while_off", "fresh_tool_ok_after_enable"):
         assert f'"{key}"' in acceptance.FRESH
+
+
+def test_live_leg_drives_saved_client_configurations():
+    # The launcher file is what client installers save; secure_stdio is the
+    # legacy entry point kept for configurations from before v0.87.
+    assert '"mcp_server", "launcher.py"' in acceptance.LIVE
+    assert '"mcp_server.secure_stdio"' in acceptance.LIVE
+    assert (ROOT / "mcp_server" / "launcher.py").is_file()
+    assert (ROOT / "mcp_server" / "secure_stdio.py").is_file()

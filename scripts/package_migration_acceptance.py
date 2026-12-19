@@ -15,7 +15,9 @@ Reproduces the desktop launcher's upgrade on this machine, end to end:
 5. Starts the production entry point (``server.enterprise_runner``) and opens
    a real MCP stdio session: tool listing, ``openworkgraph://index``, and a
    saved-history trace that must return the evidence recorded before the
-   upgrade.
+   upgrade. Saved client configurations keep working too: the launcher file
+   that client installers write, started from another directory, and the
+   legacy ``mcp_server.secure_stdio`` entry point.
 6. Installs the new tree from scratch in a second directory, turns capture
    on and records evidence, and checks that AI access is off by default: the
    API reports it off, the local bearer cannot switch it on, and the MCP
@@ -166,6 +168,31 @@ try:
                     "trace_returns_pre_upgrade_evidence": "Forecast" in text or "budget.py" in text,
                 }
     out.update(asyncio.run(session()))
+
+    async def saved_client(args, cwd, prefix):
+        # Client configurations saved before the upgrade keep their command
+        # line; they must still start and reach the same evidence.
+        params = StdioServerParameters(command=python, args=args, cwd=cwd)
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as mcp:
+                await mcp.initialize()
+                tools = [t.name for t in (await mcp.list_tools()).tools]
+                trace = await mcp.call_tool("get_workflow_trace", {
+                    "since": "2026-12-10T00:00:00Z", "until": "2026-12-11T00:00:00Z"})
+                text = "".join(getattr(c, "text", "") for c in trace.content)
+                return {
+                    f"{prefix}_tool_count": len(tools),
+                    f"{prefix}_trace_returns_pre_upgrade_evidence": (
+                        not trace.is_error and ("Forecast" in text or "budget.py" in text)),
+                }
+
+    import os
+    root = os.getcwd()
+    # The saved-config shape written by every release: absolute interpreter
+    # plus the installation's launcher file, started from another directory.
+    out.update(asyncio.run(saved_client([os.path.join(root, "mcp_server", "launcher.py")], "/", "saved_launcher")))
+    # The legacy 24-tool entry point kept for configurations from before v0.87.
+    out.update(asyncio.run(saved_client(["-m", "mcp_server.secure_stdio"], root, "legacy_secure_stdio")))
 finally:
     api.terminate()
     try:
