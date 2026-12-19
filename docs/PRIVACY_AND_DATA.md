@@ -142,7 +142,8 @@ The Privacy tab has separate, individually controlled permissions:
   that authority. See `docs/CLOUD_WORK_TEXT_SYNC.md`.
 
 Text filtering runs locally before the separate work-text SQLite store is
-written. Authentication/banking/payment/health-oriented pages and the existing
+written. Authentication/banking/payment/health-oriented pages, personal chat
+sites (such as `web.whatsapp.com` and `messenger.com`) and the existing
 Never record website/title filters are blocked; these controls are necessarily
 heuristic and **cannot guarantee** removal of every secret, private message,
 medical detail or regulated data. Browser private mode is disabled by the
@@ -1032,6 +1033,8 @@ This is a deliberate utility/privacy tradeoff. A rich export should be reviewed 
 Configured excluded applications/title patterns and excluded browser contexts are handled specially. Excluded rows can retain timing/activity evidence while omitting sensitive content labels/titles.
 
 Since v0.118 the lists are visible and editable in the dashboard (**Privacy → Never record**: apps, websites, and words in a window title). They are stored in the local `config.json` (`excluded_apps`, `excluded_browser_host_patterns`, `excluded_title_patterns`). The desktop recorder re-reads all three lists while it runs, and the server applies them again when desktop activity arrives. The websites list also covers browser windows that the desktop recorder observes directly (on Windows it reads the active page address), not only the browser extension: a window on a listed website is recorded as excluded, without its title or page. A website entry such as `example.com`, `.example.com` or `*.example.com` covers that site and its subdomains. Entries written as a regular expression or a word keep matching as before. The same rule decides for browser activity, desktop browser windows and work text, so a page cannot be excluded from one and kept by another. Activity captured or queued just before a change, or sent by an older recorder, is therefore blanked too. An excluded event keeps only its time, duration, interaction counts and other structural fields. Its title, UI labels (including a drag's drop target), file and message references, page details and screen-capture summary are not stored. Changes apply to new activity; already recorded activity is not rewritten (use **Delete recorded activity**). The default list (1Password, Bitwarden, KeePass, Keychain Access; titles containing password, private, incognito or bank) can be restored at any time.
+
+Personal chat is excluded without being on any list: the WhatsApp, Signal, Telegram, Messages and iMessage apps, their web versions (`web.whatsapp.com`, `web.telegram.org`, `messages.google.com`, `messenger.com`, `web.signal.org`) and a window titled after one of these apps, also with an unread counter in front (`(3) WhatsApp`). This holds for browser activity, desktop windows and opt-in work text alike: the visible text of a personal chat page is never saved as work text.
 
 This lets broad effort timing remain useful without preserving content from deliberately excluded surfaces. v0.114 checks these exclusions before a Rich enterprise resource locator enters the browser retry queue and again at server ingest.
 

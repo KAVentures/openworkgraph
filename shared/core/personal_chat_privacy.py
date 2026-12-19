@@ -19,7 +19,9 @@ _TITLE_CHAT = re.compile(
     # Signal and Messages are also ordinary work vocabulary. A title alone
     # needs a complete application label, rather than a leading prose word.
     # Exact app and hostname checks remain authoritative.
-    r"(?:^|\s[-–—|·:]\s)(?:(?:WhatsApp|Telegram|iMessage)(?=\s|$|[-–—|·:])|"
+    # A leading unread counter, as in WhatsApp Web's "(3) WhatsApp", counts
+    # as the start of the title.
+    r"(?:^(?:\(\d{1,5}\+?\)\s*)?|\s[-–—|·:]\s)(?:(?:WhatsApp|Telegram|iMessage)(?=\s|$|[-–—|·:])|"
     r"(?:Signal|Messages)(?=\s*(?:$|[-–—|·:])))",
     re.IGNORECASE,
 )
