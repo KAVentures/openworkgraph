@@ -10,6 +10,7 @@ const companions={
   'event-log-signals-v1':{path:'dashboard/event_log_signals.js',global:'owgEventLogSignals',sections:['signalSection']},
   'event-log-predictions-v1':{path:'dashboard/event_log_predictions.js',global:'owgEventLogPredictions',sections:['predictionSection','nextActivitySection']},
   'event-log-domain-packs-v1':{path:'dashboard/event_log_domain_packs.js',global:'owgEventLogDomainPacks',sections:['domainPackSection']},
+  'event-log-object-review-v1':{path:'dashboard/event_log_object_review.js',global:'owgEventLogObjectReview',sections:['objectMapSection','objectRelationshipSection']},
 };
 const declaredKit=source=>JSON.parse(source.match(/const KIT=(\[[^\]]*\]);/)[1]);
 
