@@ -124,7 +124,12 @@ def _protect_text(text: Any) -> str:
             text = contextual_text_redactor()(text)
             return redact_for_display_now(text)
 
-        value = run(_split_joined_words(raw, run))
+        from .text_variants import detect_on_plain
+
+        # The whole pass runs on a plain copy, so a fullwidth "@" or a
+        # non-breaking hyphen cannot split an address or number before it is
+        # recognised; text with nothing to hide keeps its original spelling.
+        value = detect_on_plain(raw, lambda text: run(_split_joined_words(text, run)))
     except Exception:
         return ""
     return value if isinstance(value, str) else ""

@@ -1,0 +1,80 @@
+"""Unicode spacing, dash, width and digit variants must not hide names, emails or numbers."""
+from __future__ import annotations
+
+import pytest
+
+from shared.core.text_variants import detect_on_plain, plain_for_detection
+
+
+@pytest.mark.parametrize(("typed", "plain"), [
+    ("Anna\u00a0Svensson", "Anna Svensson"),
+    ("Anna\tSvensson", "Anna Svensson"),
+    ("Anna   Svensson", "Anna Svensson"),
+    ("An\u200bna", "Anna"),
+    ("\uff21\uff4e\uff4e\uff41", "Anna"),
+    ("Jo\u0308nsson", "J\u00f6nsson"),
+    ("19850101\u20111234", "19850101-1234"),
+    ("070\u2012123", "070-123"),
+    ("4111\u00a01111\u202f1111", "4111 1111 1111"),
+    ("\u0660\u0667\u0660", "070"),
+    ("anna\uff20example\u3002com", "anna@example.com"),
+])
+def test_variants_become_plain(typed, plain):
+    assert plain_for_detection(typed) == plain
+
+
+@pytest.mark.parametrize("text", [
+    "plain ascii title", "    indented code", "a|  aligned  |b", "2024\u20132025 plan", "9:00\u201317:00",
+    "\u5b8c\u6210\u3002\u4e0b\u4e00\u6b65",
+])
+def test_ranges_indentation_and_sentence_punctuation_are_not_rewritten(text):
+    # Indentation, aligned columns, en-dash ranges and CJK full stops are not
+    # spacing or width variants of a name or number.
+    assert detect_on_plain(text, lambda t: t) == text
+    assert plain_for_detection(text).startswith(text[:2])
+
+
+def test_text_with_nothing_found_keeps_its_original_spelling():
+    typed = "Budget\u00a0\u00a0Q3 \uff32\uff45\uff50\uff4f\uff52\uff54"
+    assert detect_on_plain(typed, lambda t: t) == typed
+    assert detect_on_plain(typed, lambda t: t.replace("Report", "X")) == "Budget Q3 X"
+
+
+VARIANTS = [
+    ("Personnummer 19850101\u20111234 form", "PERSONNUMMER_", "19850101"),
+    ("Card 4111\u00a01111\u00a01111\u00a01111 receipt", "PAYMENT_CARD_", "4111"),
+    ("IBAN SE45\u00a05000\u00a00000\u00a00583\u00a09825\u00a07466 payment", "IBAN_", "5000"),
+    ("SSN 123\u201145\u20116789 form", "SENSITIVE_NUMBER_", "6789"),
+    ("Call 070\u2011123\u00a045\u00a067 re invoice", "PHONE_", "070"),
+    ("Call \uff10\uff17\uff10-\uff11\uff12\uff13 \uff14\uff15 \uff16\uff17 re invoice", "PHONE_", "\uff10\uff17"),
+    ("Mail anna.svensson\uff20example.com today", "EMAIL_", "svensson"),
+    ("Mail anna.svensson\u200b@example.com today", "EMAIL_", "svensson"),
+    ("Mail anna.svensson@example\u3002com today", "EMAIL_", "svensson"),
+]
+
+
+@pytest.mark.parametrize(("typed", "token", "leak"), VARIANTS)
+def test_identifier_variants_are_tokenised_in_every_pipeline(typed, token, leak, tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    from gateway.plugin_redaction import PublicRedactor
+    from server.ai_context import redact_contextually
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+
+    outputs = (
+        redact_contextually(typed),
+        PublicRedactor(secret="x" * 32, principal="p").text(typed),
+        protect_titles_at_rest({"app": "Notes", "window_title": typed})["window_title"],
+    )
+    for out in outputs:
+        assert token in out and leak not in out, (typed, out)
+
+
+def test_a_variant_spelling_gets_the_same_token_as_the_plain_one(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+
+    def stored(title):
+        return protect_titles_at_rest({"app": "Notes", "window_title": title})["window_title"]
+
+    assert stored("Mail anna.svensson\uff20example.com today") == stored("Mail anna.svensson@example.com today")
+    assert stored("Personnummer 19850101\u20111234 form") == stored("Personnummer 19850101-1234 form")
