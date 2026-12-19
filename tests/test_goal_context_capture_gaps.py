@@ -1,13 +1,16 @@
 """Goal context says where the considered evidence is silent, so an AI does not read a gap as absent work."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from gateway.goal_context import _capture_gaps, build_goal_context
 from tests.test_goal_context import event
 
 
 def test_capture_gaps_list_longest_silences_first():
-    rows = [event("a", "Customer quotation", minute=-600), event("b", "Salesforce", minute=-590),
-            event("c", "Quotation sent", minute=-300), event("d", "Quotation approved", minute=0)]
+    now = datetime.now(timezone.utc)
+    rows = [event("a", "Customer quotation", minute=-600, now=now), event("b", "Salesforce", minute=-590, now=now),
+            event("c", "Quotation sent", minute=-300, now=now), event("d", "Quotation approved", minute=0, now=now)]
     gaps = _capture_gaps(rows)
     assert gaps["gaps_total"] == 2
     assert [g["seconds"] for g in gaps["gaps"]] == [290 * 60.0, 300 * 60.0][::-1]
