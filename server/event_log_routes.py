@@ -2702,6 +2702,11 @@ def event_log_analysis_script():
     return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_analysis.js",media_type="application/javascript")
 
 
+@router.get("/event-log-temporal.js")
+def event_log_temporal_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_temporal.js",media_type="application/javascript")
+
+
 @router.get("/prediction-calibration.js")
 def prediction_calibration_script():
     return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"prediction_calibration.js",media_type="application/javascript")
