@@ -49,6 +49,29 @@ Dependencies are reinstalled whenever `pyproject.toml` changes (tracked by a
 SHA-256 stamp in `.deps-stamp`), so an upgrade that adds a dependency never
 starts with a stale environment.
 
+## Local AI
+
+If the installed release includes the local model readiness check, the
+installer lists the models a local Ollama (`127.0.0.1:11434`) or llama.cpp
+server (`127.0.0.1:8080`) offers, through
+`owg_connect.py local-model --runtime ollama|llama.cpp`. By default it only reads model
+lists: nothing is downloaded or probed, no captured evidence is sent and AI
+access is left as it was. Set `OWG_OLLAMA_PORT` or `OWG_LLAMACPP_PORT` for other
+ports, or `OWG_INSTALL_NO_LOCAL_AI=1` to skip the check. To test a specific model during installation,
+run the downloaded installer with all three options, substituting an exact
+catalog ID and either `ollama` or `llama.cpp`.
+
+```bash
+OWG_INSTALL_RUNTIME=ollama OWG_INSTALL_MODEL=qwen2.5:7b \
+  OWG_INSTALL_CONFIRM_SYNTHETIC_PROBE=1 bash install_linux.sh
+```
+
+This checks only the selected runtime. A matching catalog entry permits one
+fixed synthetic completion. The printed JSON reports compatibility or failure.
+The test neither saves a model preference nor grants access to work data.
+A failed probe leaves the demo available. Loopback alone cannot establish
+where the server runs inference.
+
 ## Uninstall
 
 Quit OpenWorkGraph, then run:

@@ -72,6 +72,48 @@ DESKTOP
   echo "OpenWorkGraph menu entry installed in $APPLICATIONS_DIR."
 fi
 
+# Local AI readiness: list models of a local Ollama or llama.cpp server on
+# loopback, if the installed release ships the readiness check. By default:
+# no model is downloaded or probed, no captured evidence is sent, and AI access
+# is left exactly as it was (the person changes it in the dashboard).
+if [ "${OWG_INSTALL_NO_LOCAL_AI:-0}" != "1" ] && [ -f "$INSTALL_DIR/shared/local_model_readiness.py" ]; then
+  if [ "${OWG_INSTALL_CONFIRM_SYNTHETIC_PROBE:-0}" = "1" ]; then
+    case "${OWG_INSTALL_RUNTIME:-}" in
+      ollama) PORT="${OWG_OLLAMA_PORT:-11434}" ;;
+      llama.cpp) PORT="${OWG_LLAMACPP_PORT:-8080}" ;;
+      *) PORT="" ;;
+    esac
+    if [[ -n "$PORT" && -n "${OWG_INSTALL_MODEL:-}" ]]; then
+      echo "Testing the selected model with synthetic data. AI access remains unchanged."
+      if ! "$INSTALL_DIR/.venv/bin/python" "$INSTALL_DIR/owg_connect.py" local-model \
+        --runtime "$OWG_INSTALL_RUNTIME" --port "$PORT" --timeout 30 \
+        --model="$OWG_INSTALL_MODEL" --confirm-synthetic-probe; then
+        echo "Local AI readiness failed. Check the server port and exact model ID." >&2
+      fi
+    else
+      echo "Probe skipped. Set OWG_INSTALL_RUNTIME to ollama or llama.cpp and OWG_INSTALL_MODEL to a catalog ID." >&2
+    fi
+  else
+    for RUNTIME in ollama llama.cpp; do
+      if [ "$RUNTIME" = "ollama" ]; then PORT="${OWG_OLLAMA_PORT:-11434}"; else PORT="${OWG_LLAMACPP_PORT:-8080}"; fi
+      CATALOG="$("$INSTALL_DIR/.venv/bin/python" "$INSTALL_DIR/owg_connect.py" local-model \
+        --runtime "$RUNTIME" --port "$PORT" --timeout 3 2>/dev/null || true)"
+      printf '%s' "$CATALOG" | "$INSTALL_DIR/.venv/bin/python" -c '
+import json, sys
+try:
+    result = json.loads(sys.stdin.read() or "{}")
+except ValueError:
+    sys.exit(0)
+if result.get("status") == "catalog_available":
+    models = [str(m) for m in result.get("models") or []][:8]
+    print("Local AI: %s on 127.0.0.1:%s offers %s." % (result.get("runtime"), result.get("port"), ", ".join(models)))
+' || true
+    done
+    echo "Local AI check: only model lists were read; no data was sent and AI access was not changed."
+    echo "For an optional synthetic test during setup, see docs/LINUX_INSTALL.md."
+  fi
+fi
+
 rm -rf "$TMP"
 trap - EXIT
 echo "Starting OpenWorkGraph..."
