@@ -199,17 +199,21 @@ def delete_observed_before(cutoff: datetime | None) -> int:
     with _LOCK:
         if not _DB.exists():
             return 0
-        with _conn() as db:
-            if cutoff is None:
-                cursor = db.execute("DELETE FROM work_text")
-            else:
-                cursor = db.execute("DELETE FROM work_text WHERE observed_at < ?",
-                                    (cutoff.astimezone(timezone.utc).isoformat(),))
-            count = max(0, int(cursor.rowcount or 0))
+        db = _conn()
+        try:
+            with db:
+                if cutoff is None:
+                    cursor = db.execute("DELETE FROM work_text")
+                else:
+                    cursor = db.execute("DELETE FROM work_text WHERE observed_at < ?",
+                                        (cutoff.astimezone(timezone.utc).isoformat(),))
+                count = max(0, int(cursor.rowcount or 0))
             if count:
-                db.commit()
                 db.execute("VACUUM")
             return count
+        finally:
+            # Release the file now; an open handle blocks deletion on Windows.
+            db.close()
 
 
 def set_policy(payload: Any) -> dict[str, Any]:

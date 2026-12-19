@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-PRELUDE = r'''
+IMPORTS = r'''
 from datetime import datetime, timedelta, timezone
 from server import work_text_capture as wt
 from server.db import init_db
@@ -21,6 +21,9 @@ from shared.history_policy import update_retention
 
 init_db()
 now = datetime.now(timezone.utc)
+'''
+
+PRELUDE = IMPORTS + r'''
 
 def snapshot(days_ago, title):
     observed = (now - timedelta(days=days_ago)).isoformat()
@@ -40,7 +43,7 @@ snapshot(0.1, "fresh")
 '''
 
 
-def _run(code: str, tmp_path: Path) -> None:
+def _run(code: str, tmp_path: Path, prelude: str = PRELUDE) -> None:
     env = os.environ.copy()
     env.update({
         "WORKFLOW_OBSERVER_DATA": str(tmp_path / "data"),
@@ -48,7 +51,7 @@ def _run(code: str, tmp_path: Path) -> None:
         "WORKFLOW_OBSERVER_CONFIG": str(tmp_path / "config.json"),
         "PYTHONPATH": str(ROOT),
     })
-    result = subprocess.run([sys.executable, "-c", PRELUDE + code], cwd=ROOT, env=env,
+    result = subprocess.run([sys.executable, "-c", prelude + code], cwd=ROOT, env=env,
                             text=True, capture_output=True, timeout=180)
     assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
 
@@ -82,13 +85,16 @@ assert titles() == []
 
 
 def test_no_work_text_database_is_created_by_retention(tmp_path):
+    # Never create the database here: deleting a just-written SQLite file can
+    # fail on Windows while another process (such as a scanner) holds it.
     _run(r'''
-import os
-os.unlink(wt._DB)
+assert not wt._DB.exists()
 update_retention(human_mode="days", human_days=1, agent_mode="forever", agent_days=None)
 assert cleanup_expired_history(startup=False)["work_text_pruned"] == 0
+update_retention(human_mode="ephemeral", human_days=None, agent_mode="forever", agent_days=None)
+assert cleanup_expired_history(startup=True)["work_text_pruned"] == 0
 assert not wt._DB.exists()
-''', tmp_path)
+''', tmp_path, prelude=IMPORTS)
 
 
 def test_ephemeral_session_end_clears_work_text(tmp_path):
