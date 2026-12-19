@@ -15,6 +15,7 @@ never captured, and pausing the recorder stops capture.
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -90,6 +91,8 @@ def capture_all_monitors(
     manifest: dict[str, Any] = {
         "mode": "full",
         "event_id": event_id,
+        # Lets a span clipped by a later deletion drop the captures after its end.
+        "captured_at": datetime.now(timezone.utc).isoformat(),
         "monitor_count": len(images),
         "images": images,
         "ocr_status": ocr_status,
