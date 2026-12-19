@@ -207,7 +207,7 @@
           <div class="pv-control"><button type="button" role="switch" class="sw" aria-label="Experimental Open Work AI tools" id="pvOpenWorkMcpSwitch" aria-checked="false"></button></div>
         </div>
         <div class="pv-row" id="pvScreenCaptureRow">
-          <div><h3>Full screen capture</h3><div class="muted">Off by default. When on, the desktop recorder saves every monitor at full resolution when you switch windows, on each click or scroll, and every <span id="pvScreenInterval">20</span> seconds. Everything visible is captured, including other people's messages and personal content. Images stay on this computer. Apps, sites and title words in Never record below are still skipped, and Pause stops capture.</div></div>
+          <div><h3>Full screen capture</h3><div class="muted">Off by default. When on, the desktop recorder saves every monitor at full resolution when you switch windows, on each click or scroll, and every <span id="pvScreenInterval">20</span> seconds. Everything visible is captured, including other people's messages and personal content. Images stay on this computer. Never record still applies: nothing is captured while a never-record app, site or title is focused, and on macOS, Windows and X11 never-record app and title windows elsewhere on screen are blacked out before saving and text recognition (Wayland cannot list other windows). Pause stops capture.</div></div>
           <div class="pv-control"><button type="button" class="sw" role="switch" id="pvScreenCaptureSwitch" aria-checked="false" aria-label="Full screen capture"></button></div>
         </div>
         <div class="pv-row pv-sub" id="pvScreenOcrRow">
