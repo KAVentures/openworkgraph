@@ -445,6 +445,19 @@ def _parse_toml(text: str, path: Path) -> dict[str, Any]:
         raise ConfigConflict(f"{path} is not valid TOML; fix it or use manual setup") from exc
 
 
+def _parse_generated_toml(text: str, path: Path, what: str) -> dict[str, Any]:
+    """Parse a candidate file; the original already parsed, so a failure is ours to explain."""
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        # E.g. "mcp_servers = { ... }" written inline: TOML forbids adding a
+        # [mcp_servers.<name>] table to it, so appending would break the file.
+        raise ConfigConflict(
+            f"{path} is valid, but {what} cannot be added to it safely (a table it needs may be "
+            "defined inline); nothing was changed. Add it manually instead."
+        ) from exc
+
+
 def codex_status() -> dict[str, Any]:
     path = codex_config_path()
     text = path.read_text(encoding="utf-8") if path.exists() else ""
@@ -479,7 +492,7 @@ def codex_connect(snippet: str) -> dict[str, Any]:
     block = f"{CODEX_BLOCK_START}\n{snippet.strip()}\n{CODEX_BLOCK_END}\n"
     body = remainder.rstrip("\n")
     updated = (body + "\n\n" if body else "") + block
-    parsed = _parse_toml(updated, path)
+    parsed = _parse_generated_toml(updated, path, "OpenWorkGraph's [otel] block")
     otel = parsed.get("otel") or {}
     if not isinstance(otel, dict) or "exporter" not in otel or "trace_exporter" not in otel:
         raise ConfigConflict("Generated Codex configuration did not validate; use manual setup")

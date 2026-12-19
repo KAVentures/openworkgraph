@@ -491,7 +491,8 @@ def _codex_mcp_install() -> dict[str, Any]:
     ])
     body = remainder.rstrip("\n")
     updated = (body + "\n\n" if body else "") + block
-    if SERVER_NAME not in (writer._parse_toml(updated, path).get("mcp_servers") or {}):
+    generated = writer._parse_generated_toml(updated, path, f"the [mcp_servers.{SERVER_NAME}] entry")
+    if SERVER_NAME not in (generated.get("mcp_servers") or {}):
         raise writer.ConfigConflict("Generated Codex MCP configuration did not validate; use manual setup")
     if updated == original:
         return {"path": str(path), "backup": None}

@@ -75,3 +75,15 @@ def test_connecting_codex_keeps_a_backup_of_the_untouched_config(home, monkeypat
     backups = [p.read_text() for p in config.parent.glob("config.toml.owg-backup-*")]
     assert original in backups
     assert len(backups) == 2
+
+
+def test_a_valid_inline_mcp_table_is_not_reported_as_invalid_toml(home):
+    config = home / ".codex" / "config.toml"
+    config.parent.mkdir()
+    original = 'mcp_servers = { other = { command = "/usr/bin/other" } }\n'
+    config.write_text(original)
+    with pytest.raises(writer.ConfigConflict) as refused:
+        connections.change("codex", "on", ("mcp",))
+    assert "is valid" in str(refused.value) and "not valid TOML" not in str(refused.value)
+    assert config.read_text() == original
+    assert not list(config.parent.glob("config.toml.owg-backup-*"))
