@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from collector.privacy import should_exclude
-from shared.core.browser_privacy import reharden_synced_browser_event
+from shared.core.browser_privacy import host_is_excluded, reharden_synced_browser_event
 from shared.core.private_browsing import browser_or_explicit_exclusion_reason
 
 DEFAULTS: dict[str, list[str]] = {
@@ -143,6 +143,17 @@ def _discard_capture(event: dict[str, Any], source: str) -> None:
         return
 
 
+def _desktop_page_host(meta: dict[str, Any]) -> str:
+    """The browser page host a desktop recorder observed, if any."""
+    for field in ("page", "resource_reference"):
+        value = meta.get(field)
+        if isinstance(value, dict):
+            host = value.get("hostname") or value.get("host")
+            if isinstance(host, str) and host:
+                return host.strip().lower().rstrip(".")
+    return ""
+
+
 def apply_to_desktop_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     """Blank an incoming desktop event the way the recorder would have.
 
@@ -166,7 +177,7 @@ def apply_to_desktop_event(event: dict[str, Any], config: dict[str, Any]) -> dic
         str(event.get("window_title") or ""),
         config.get("excluded_apps") or [],
         config.get("excluded_title_patterns") or [],
-    ):
+    ) and not host_is_excluded(_desktop_page_host(meta), config):
         return event
     out = dict(event)
     out["app"] = "Excluded"
