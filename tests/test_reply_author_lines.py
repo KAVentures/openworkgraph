@@ -10634,3 +10634,15 @@ def test_kurdish_and_afghan_names_are_recognised():
     for title in ("Wardak province report", "Durrani Street office", "Avesta reading group", "Hotak dynasty lecture"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_khmer_and_lao_names_are_recognised():
+    for title, names in (("Notes - Sokha Chann", ("Sokha", "Chann")), ("Meeting Bopha Chea", ("Bopha", "Chea")),
+                         ("Re: Souksavanh Phommachanh", ("Souksavanh", "Phommachanh")),
+                         ("Draft for Thandar Aung", ("Thandar", "Aung")), ("Feedback Vannak Heng", ("Vannak", "Heng")),
+                         ("Re: Rithy Pich", ("Rithy", "Pich"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Sok Street office", "Keo Hotel booking", "Heng Long rice order", "Aung San Road office"):
+        for out in _both(title):
+            assert out == title, out
