@@ -1198,6 +1198,19 @@ def test_hosted_workflow_evidence_proposal_request_and_review_round_trip(public_
     assert call('get_workflow_evidence', {'include_proposal_request': True}).get('isError') is True
 
 
+def test_hosted_agent_runs_economics_only_with_prices(public_client):
+    client, mint = public_client
+    plain = rpc(client, mint(), 'tools/call', {'name':'get_agent_runs','arguments':{}}).json()['result']['structuredContent']
+    assert 'economics' not in plain
+    priced = rpc(client, mint(), 'tools/call', {'name':'get_agent_runs','arguments':{
+        'token_prices': {'m1': {'input_per_million': 3, 'output_per_million': 15}}}}).json()['result']['structuredContent']
+    eco = priced['economics']
+    assert eco['runs'] == 0 and eco['allocation']['totals_are'] == 'unavailable'
+    assert eco['estimate_not_bill'] is True and eco['runs_limited_to_this_page'] is True
+    bad = rpc(client, mint(), 'tools/call', {'name':'get_agent_runs','arguments':{'token_prices': {'m1': {}}}}).json()
+    assert bad['result'].get('isError') or 'error' in bad
+
+
 def test_hosted_search_skips_seen_event_ids(public_client):
     from datetime import datetime, timedelta, timezone
     from gateway.auth import Principal
