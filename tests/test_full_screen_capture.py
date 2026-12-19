@@ -78,7 +78,7 @@ def test_mode_defaults_off_and_rejects_unknown_values():
 
 def test_collector_screenshot_uses_full_capture_only_in_full_mode(monkeypatch, tmp_path):
     calls = []
-    monkeypatch.setattr(screen_capture, "capture_all_monitors", lambda event_id, directory, ocr=False: calls.append(
+    monkeypatch.setattr(screen_capture, "capture_all_monitors", lambda event_id, directory, ocr=False, **_: calls.append(
         (event_id, ocr)) or {"event_id": event_id, "monitor_count": 2, "ocr_status": "disabled", "text_characters": 0,
                              "images": [{"path": str(tmp_path / "a.jpg")}]})
     path = collector._capture("ev-1", {"screen_capture_mode": "full", "screen_text_ocr_enabled": True})
