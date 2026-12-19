@@ -97,26 +97,27 @@ def update(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _discard_capture(event: dict[str, Any], source: str) -> None:
-    # A stale collector may have recorded the entire monitor set before exclusion.
+    # A stale collector may have recorded the entire monitor set before
+    # exclusion, plus further interval captures listed only in the metadata.
     if source not in {"desktop", "collector"}:
         return
-    raw = event.get("screenshot_path")
-    if not isinstance(raw, str) or Path(raw).suffix.lower() not in {".jpg", ".jpeg", ".png"}:
-        return
-    from .evidence_delete import DATA_DIR, remove_local_screenshots
+    from .evidence_delete import DATA_DIR, event_capture_paths, remove_local_screenshots
 
-    try:
-        path = Path(raw).expanduser()
-        if path.is_symlink():
-            return
-        parent = path.parent.resolve()
-        root = DATA_DIR.resolve()
-        # Current captures may have only OCR or manifest files left. For legacy
-        # root-level captures require a real image before deriving sibling names.
-        if parent == root / "screenshots" or (parent == root and path.is_file()):
-            remove_local_screenshots([str(path)])
-    except (OSError, ValueError, RuntimeError):
-        return
+    root = DATA_DIR.resolve()
+    for raw in event_capture_paths(event.get("screenshot_path"), event.get("metadata")):
+        if Path(raw).suffix.lower() not in {".jpg", ".jpeg", ".png"}:
+            continue
+        try:
+            path = Path(raw).expanduser()
+            if path.is_symlink():
+                continue
+            parent = path.parent.resolve()
+            # Current captures may have only OCR or manifest files left. For legacy
+            # root-level captures require a real image before deriving sibling names.
+            if parent == root / "screenshots" or (parent == root and path.is_file()):
+                remove_local_screenshots([str(path)])
+        except (OSError, ValueError, RuntimeError):
+            continue
 
 
 def apply_to_desktop_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:

@@ -301,7 +301,7 @@ or document span starts, on each click and scroll, and every `screenshot_interva
 each image.
 
 - Off by default; turning it on needs the explicit acknowledgement above.
-- Deleting a time range, history retention, Discovery purge and a server-side never-record match remove the whole capture: every monitor's image, the manifest and the recognized-text file, not only the first monitor's image stored on the event.
+- Deleting a time range, history retention, Discovery purge and a server-side never-record match remove the whole capture: every monitor's image, the manifest and the recognized-text file, not only the first monitor's image stored on the event. They also remove every interval capture taken while the span was open, which the event lists by id in `screen_capture.capture_ids`.
 - Images, recognized text and a per-capture manifest (`<id>.json`) stay in the local
   screenshots folder. Events only carry a `screen_capture` summary: capture ids, monitor
   count, OCR status and whether text was recognized. They never carry paths or text.

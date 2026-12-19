@@ -527,7 +527,9 @@ def _focus_span_event(
     capture_summary = screen_capture.event_summary(captures[0]) if captures else {}
     if capture_summary:
         capture_summary["screen_capture"]["capture_count"] = len(captures)
-        capture_summary["screen_capture"]["capture_ids"] = [item["event_id"] for item in captures[:50]]
+        # Every capture is listed: deleting or expiring the span finds its
+        # interval captures only through these ids. Checkpoints bound the count.
+        capture_summary["screen_capture"]["capture_ids"] = [item["event_id"] for item in captures]
     return {
         "event_id": str(uuid.uuid4()),
         "observed_at": started_at,

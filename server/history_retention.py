@@ -23,7 +23,7 @@ from . import analytics, run_memory
 from .agent_execution_traces import agent_execution_traces
 from .context_layers import factual_context_timeline
 from .db import DATA_DIR, connect
-from .evidence_delete import remove_local_screenshots
+from .evidence_delete import event_capture_paths, remove_local_screenshots
 from .local_reference_lookup import forget_references
 
 _ACTIVITY_BREAK_SECONDS = 30 * 60
@@ -155,7 +155,10 @@ def delete_sessions(kind: str, session_ids: list[str], *, reason: str) -> dict[s
         chosen_events = [_event(row) for row in chosen]
         event_ids = [str(row["event_id"]) for row in chosen]
         local_ids = [int(row["id"]) for row in chosen]
-        screenshots = [str(row["screenshot_path"]) for row in chosen if row["screenshot_path"]]
+        screenshots = [
+            path for row in chosen
+            for path in event_capture_paths(row["screenshot_path"], row["metadata_json"])
+        ]
         candidate_references: set[str] = set()
         for row in chosen:
             candidate_references.update(
@@ -294,8 +297,7 @@ def _cleanup_expired_rows(cutoffs: dict[str, datetime]) -> dict[str, Any]:
                     _delete_ids(conn, table, ids)
                 for row in selected:
                     references.update(_LOCAL_REFERENCE_RE.findall(str(row["metadata_json"] or "")))
-                    if row["screenshot_path"]:
-                        screenshots.append(str(row["screenshot_path"]))
+                    screenshots.extend(event_capture_paths(row["screenshot_path"], row["metadata_json"]))
                 local_ids = [int(r["id"]) for r in selected]
         if selected:
             # Do not upload any deleted local row if the user enrolled a
