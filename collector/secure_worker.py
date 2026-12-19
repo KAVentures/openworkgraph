@@ -35,11 +35,14 @@ def _recording() -> bool:
         return False
 
 
-def _controlled_persist(event, outbox):
+def _controlled_persist(event, outbox, **kwargs):
+    # Forward keyword options (the capture-health counters) unchanged: the
+    # collector loop passes them on every call, and a narrower wrapper made
+    # each persist raise in the app's capture worker.
     prepared = prepare_recordable_event(event)
     if prepared is None:
-        return
-    return _real_persist(prepared, outbox)
+        return False
+    return _real_persist(prepared, outbox, **kwargs)
 
 
 def _controlled_screenshot(event_id: str, *args, **kwargs):
