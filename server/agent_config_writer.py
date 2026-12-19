@@ -6,6 +6,8 @@ The dashboard owner clicks Connect/Disconnect; nothing here runs automatically.
 Every write is conservative:
 
 * the existing file is backed up before the first change of each write;
+  backups never overwrite each other, and the oldest copy (the file before
+  OpenWorkGraph first changed it) is kept alongside the newest ones;
 * only OpenWorkGraph-owned entries are added or removed, everything else is
   preserved byte-for-byte (TOML) or key-for-key (JSON);
 * files that cannot be parsed, or that already contain a foreign
@@ -50,21 +52,54 @@ def codex_config_path() -> Path:
     return (Path(codex_home) if codex_home else _home() / ".codex") / "config.toml"
 
 
+BACKUPS_KEPT = 3
+
+
+def _backup_order(candidate: Path) -> tuple[str, int]:
+    # "<name>.owg-backup-YYYYmmdd-HHMMSS[-N]": order by the creation stamp in
+    # the name, then the same-second counter. File mtimes are no guide:
+    # copy2 keeps the source file's mtime.
+    stamp = candidate.name.rsplit(".owg-backup-", 1)[-1]
+    parts = stamp.split("-")
+    counter = int(parts[2]) if len(parts) == 3 and parts[2].isdigit() else 1
+    return "-".join(parts[:2]), counter
+
+
 def _backup(path: Path) -> str | None:
     if not path.exists():
         return None
-    backup = path.with_name(f"{path.name}.owg-backup-{time.strftime('%Y%m%d-%H%M%S')}")
-    shutil.copy2(path, backup)
-    # Some AI-client configs contain bearer credentials. A backup must never
-    # inherit world-readable permissions from a legacy config.
+    stamp = f"{path.name}.owg-backup-{time.strftime('%Y%m%d-%H%M%S')}"
+    # One change often writes the same file twice within a second (MCP entry,
+    # then hooks). Never overwrite an earlier backup: it may be the only copy
+    # of the file as it was before OpenWorkGraph changed it.
+    # Continue after the highest counter in use: a counter freed by retention
+    # must not be reused, or the newer copy would sort as an older one.
+    second = stamp.rsplit(".owg-backup-", 1)[-1]
+    counter = max((count + 1 for when, count in map(_backup_order, path.parent.glob(f"{path.name}.owg-backup-*"))
+                   if when == second), default=1)
+    while True:
+        backup = path.with_name(stamp if counter == 1 else f"{stamp}-{counter}")
+        try:
+            # Some AI-client configs contain bearer credentials. A backup must
+            # never inherit world-readable permissions from a legacy config.
+            fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            counter += 1
+            continue
+        break
     try:
+        with os.fdopen(fd, "wb") as handle, path.open("rb") as source:
+            shutil.copyfileobj(source, handle)
+        shutil.copystat(path, backup)
         os.chmod(backup, 0o600)
-    except OSError:
-        pass
+    except BaseException:
+        backup.unlink(missing_ok=True)
+        raise
     # Bounded retention of OWG-generated copies; do not touch user backups.
-    backups = sorted(path.parent.glob(f"{path.name}.owg-backup-*"),
-                     key=lambda candidate: candidate.stat().st_mtime, reverse=True)
-    for stale in backups[3:]:
+    # The oldest copy is kept as well: it is the file as it was before
+    # OpenWorkGraph first changed it, which uninstall cannot restore otherwise.
+    backups = sorted(path.parent.glob(f"{path.name}.owg-backup-*"), key=_backup_order)
+    for stale in backups[1:-BACKUPS_KEPT]:
         try:
             stale.unlink()
         except OSError:
