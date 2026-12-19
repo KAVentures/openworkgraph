@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const scope={window:{},document:{}};
-vm.runInNewContext(fs.readFileSync(new URL('../../dashboard/event_log_workspace.js',import.meta.url),'utf8'),scope);
-const {predictionSpec}=scope.window.__owgEventLogModel;
+vm.runInNewContext(fs.readFileSync(new URL('../../dashboard/event_log_predictions.js',import.meta.url),'utf8'),scope);
+const {predictionSpec}=scope.window.__owgEventLogPredictionModel;
 
 test('the censoring-aware estimator is opt-in and validated',()=>{
   assert.equal(predictionSpec({ends:['Close']}).estimator,undefined);

@@ -75,6 +75,8 @@ MANIFESTS = (
             ("/event-log-quality-trends.js", "dashboard/event_log_quality_trends.js"),
             ("/event-log-case-mix.js", "dashboard/event_log_case_mix.js"),
             ("/prediction-calibration.js", "dashboard/prediction_calibration.js"),
+            ("/event-log-signals.js", "dashboard/event_log_signals.js"),
+            ("/event-log-predictions.js", "dashboard/event_log_predictions.js"),
         ),
     ),
     ModuleManifest(

@@ -2672,6 +2672,16 @@ async def event_log_evaluate_prediction_snapshot(request: Request, log_id: str, 
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
+@router.get("/event-log-signals.js")
+def event_log_signals_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_signals.js",media_type="application/javascript")
+
+
+@router.get("/event-log-predictions.js")
+def event_log_predictions_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_predictions.js",media_type="application/javascript")
+
+
 @router.get("/prediction-calibration.js")
 def prediction_calibration_script():
     return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"prediction_calibration.js",media_type="application/javascript")
