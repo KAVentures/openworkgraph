@@ -21,6 +21,7 @@ from pydantic import ValidationError, BaseModel, ConfigDict, Field
 from .process_model import ProcessModel
 from .process_rule_conditions import RulePredicate
 from .process_decision_tables import DecisionTable, ID
+from .structural_label import is_structural_label
 
 MAX_BYTES = 128 * 1024
 BPMN = 'http://www.omg.org/spec/BPMN/20100524/MODEL'
@@ -31,9 +32,8 @@ DIAGRAM_NAMESPACES = {
 }
 TASKS = {'task','userTask','manualTask','serviceTask','sendTask','receiveTask','businessRuleTask'}
 FLOW_NODES = TASKS | {'startEvent','endEvent','exclusiveGateway','parallelGateway','inclusiveGateway'}
-_LABEL = re.compile(r'^[A-Za-z][A-Za-z0-9 _-]{0,63}$')
 _MANUAL = re.compile(r'^UNEVALUATED manual review \((decision_point|exception_condition)\): '
-    r'([A-Za-z][A-Za-z0-9 _-]{0,63}); response: '
+    r'([^;\n]{1,64}); response: '
     r'(pause_for_review|request_source_recheck|escalate_to_owner)\. No automatic branch is authorized\.$')
 _RESPONSIBILITY = re.compile(r'^User-declared responsibility: (.+)\. '
     r'Descriptive only; not verified identity or review/execution authority\.$')
@@ -486,6 +486,7 @@ def import_bpmn(raw: bytes, *, process_id: str | None = None, expected_source_sh
                 if subtag=='documentation' and (descendant.text or '').strip():
                     note=descendant.text.strip()
                     manual=_MANUAL.fullmatch(note);responsibility=_RESPONSIBILITY.fullmatch(note)
+                    if manual and not is_structural_label(manual.group(2)):manual=None
                     if note.startswith('OWG decision table'):
                         if not note.startswith('OWG decision table v1:') or child.get('id','') in table_by_source:
                             raise BPMNImportError('Use one complete supported decision-table declaration per decision')
@@ -545,7 +546,7 @@ def import_bpmn(raw: bytes, *, process_id: str | None = None, expected_source_sh
     label_corrections=[]
     for index,node in enumerate(nodes,1):
         tag=_name(node);identifier=node.get('id');label=(node.get('name') or '').strip()
-        if not _LABEL.fullmatch(label):
+        if not is_structural_label(label):
             label_corrections.append({'activity_id':mapping[identifier],'source_label':label[:240],
                                       'source_label_truncated':len(label)>240})
             label='Imported step '+str(index)
@@ -677,7 +678,7 @@ def import_bpmn(raw: bytes, *, process_id: str | None = None, expected_source_sh
         'lowered_constructs':[{'kind':item['kind']} for item in lowered][:40],
         'message_flow_count':sum(item['kind']=='message_flow' for item in applied),
         'lane_responsibility_count':sum(item['kind']=='lane' for item in applied),
-        'inlined_subprocesses':[{'label':label if _LABEL.fullmatch(label) else '',
+        'inlined_subprocesses':[{'label':label if is_structural_label(label) else '',
             'activity_ids':[mapping[member] for member in members if member in mapping]}
             for _,label,members in inlined],
         'label_corrections':label_corrections,
