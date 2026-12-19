@@ -10623,3 +10623,14 @@ def test_maghrebi_and_haitian_names_are_recognised():
     for title in ("Vacances de la Toussaint", "Saint-Jean-Baptiste parade", "Etienne Street office", "Celestin Hotel booking"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_kurdish_and_afghan_names_are_recognised():
+    for title, names in (("Notes - Rojda Barzani", ("Rojda", "Barzani")), ("Meeting Gulalai Wardak", ("Gulalai", "Wardak")),
+                         ("Re: Hamidullah Ahmadzai", ("Hamidullah", "Ahmadzai")), ("Draft for Nilofar Bayat", ("Nilofar", "Bayat")),
+                         ("Feedback Shvan Talabani", ("Shvan", "Talabani")), ("Re: Mursal Hotak", ("Mursal", "Hotak"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Wardak province report", "Durrani Street office", "Avesta reading group", "Hotak dynasty lecture"):
+        for out in _both(title):
+            assert out == title, out
