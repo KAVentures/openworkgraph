@@ -172,7 +172,7 @@ with TestClient(app) as client:
 
 
 def test_dashboard_has_filter_drilldown_and_no_approval_controls():
-    js = (ROOT / "dashboard/event_log_workspace.js").read_text(encoding="utf-8")
+    js = (ROOT / "dashboard/event_log_signals.js").read_text(encoding="utf-8")
     routes = (ROOT / "server/event_log_routes.py").read_text(encoding="utf-8")
     assert "owgSignalTimelineFilter" in js
     assert "owgSignalTimelineResults" in js
