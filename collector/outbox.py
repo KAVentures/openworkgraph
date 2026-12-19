@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import math
@@ -142,8 +143,10 @@ class EventOutbox:
         except sqlite3.DatabaseError as exc:
             if not _is_damaged(exc):
                 raise
-            # A damaged file would otherwise stop capture at every start.
-            self.recovered = self._replace_damaged_file(exc)
+            # A damaged file would otherwise stop capture at every start. The
+            # traceback keeps the failed pass's connection open, and Windows
+            # cannot move a file while any handle to it is open.
+            self.recovered = self._replace_damaged_file(exc.with_traceback(None))
             self._create_schema()
             self._sanitize_existing_pending()
 
@@ -155,12 +158,21 @@ class EventOutbox:
         re-validated by the normal startup pass, so unreadable ones stay blocked.
         """
         aside = self.path.with_name(f"{self.path.name}.damaged-{os.getpid()}-{time.time_ns()}")
-        try:
-            os.replace(self.path, aside)
-        except FileNotFoundError:
-            # Another process replaced it first; open the fresh file it made.
-            return 0
-        except OSError:
+        for _attempt in range(40):
+            try:
+                os.replace(self.path, aside)
+                break
+            except FileNotFoundError:
+                # Another process replaced it first; open the fresh file it made.
+                return 0
+            except OSError:
+                # Windows refuses while a handle is open: one of ours awaiting
+                # collection, or another process that is replacing it right now.
+                gc.collect()
+                if self._file_is_healthy():
+                    return 0
+                time.sleep(0.05)
+        else:
             raise exc from None
         for suffix in ("-wal", "-shm"):
             try:
@@ -195,6 +207,18 @@ class EventOutbox:
         log.warning("The recorder's offline queue was damaged (%s); %d queued events were recovered.",
                     getattr(exc, "sqlite_errorname", "damaged"), copied)
         return copied
+
+    def _file_is_healthy(self) -> bool:
+        try:
+            conn = sqlite3.connect(self.path, timeout=1)
+        except sqlite3.Error:
+            return False
+        try:
+            return conn.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+        except sqlite3.Error:
+            return False
+        finally:
+            conn.close()
 
     def _create_schema(self) -> None:
         conn = self._connect()

@@ -126,3 +126,35 @@ def test_two_processes_opening_a_damaged_queue_together_both_start(tmp_path):
     EventOutbox(path).enqueue(_event(7))
     assert [event["event_id"] for event in EventOutbox(path).pending()] == ["evt_0007"]
     assert _siblings(path) == []
+
+
+@pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="needs /proc to see open handles")
+def test_recovery_works_where_an_open_file_cannot_be_moved(tmp_path, monkeypatch):
+    # Windows refuses to move a file while any handle to it is open, including
+    # the connection of the startup pass that just found the damage.
+    import os
+
+    import collector.outbox as outbox_module
+
+    real_replace = os.replace
+
+    def windows_like_replace(src, dst):
+        target = os.path.realpath(src)
+        for fd in os.listdir("/proc/self/fd"):
+            try:
+                if os.path.realpath(os.readlink(f"/proc/self/fd/{fd}")) == target:
+                    raise PermissionError(13, "The process cannot access the file", str(src))
+            except OSError as exc:
+                if isinstance(exc, PermissionError):
+                    raise
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(outbox_module.os, "replace", windows_like_replace)
+    path = tmp_path / "collector_outbox.db"
+    _filled(path, 400)
+    data = bytearray(path.read_bytes())
+    data[40960:60000] = b"\xab" * (60000 - 40960)
+    path.write_bytes(bytes(data))
+    outbox = EventOutbox(path)
+    assert outbox.recovered and outbox.recovered > 300
+    assert _siblings(path) == []
