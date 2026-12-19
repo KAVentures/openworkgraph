@@ -173,3 +173,33 @@ def test_legacy_single_screenshot_is_masked_too(tmp_path, monkeypatch):
     # Monitor 1 is 2x: the window covers pixels 40..119 x 20..59.
     assert _dark(image.getpixel((80, 40))) and not _dark(image.getpixel((10, 10)))
     assert json.dumps({"path": path})  # saved locally as before
+
+
+def test_xdotool_fallback_keeps_windows_without_a_pid(monkeypatch):
+    import subprocess
+
+    def run(*args):
+        if args[0] == "wmctrl":
+            raise FileNotFoundError("wmctrl")
+        if args[1] == "search":
+            return "11\n12\n"
+        if args[1] == "getwindowgeometry":
+            return "WINDOW=%s\nX=10\nY=20\nWIDTH=300\nHEIGHT=200\nSCREEN=0\n" % args[3]
+        if args[1] == "getwindowname":
+            return {"11": "Payroll - salaries", "12": "Notes"}[args[2]]
+        raise subprocess.CalledProcessError(1, args)  # no _NET_WM_PID
+
+    monkeypatch.setattr(visible_windows, "_run", run)
+    windows = visible_windows._x11()
+    assert [w.title for w in windows] == ["Payroll - salaries", "Notes"]
+    chosen = visible_windows.never_record_windows({"excluded_title_patterns": ["salar"]}, windows)
+    assert [w.title for w in chosen] == ["Payroll - salaries"]
+
+
+def test_process_names_are_cached_only_within_one_listing(monkeypatch):
+    calls = []
+    monkeypatch.setattr(visible_windows, "_process_name", lambda pid: calls.append(pid) or f"app{pid}")
+    first = visible_windows._names()
+    assert [first(7), first(7), first(8)] == ["app7", "app7", "app8"] and calls == [7, 8]
+    visible_windows._names()(7)
+    assert calls == [7, 8, 7]

@@ -90,6 +90,18 @@ def _process_name(pid: int) -> str:
         return f"pid:{pid}"
 
 
+def _names():
+    """Process names cached for one listing only: a pid can be reused later."""
+    cache: dict[int, str] = {}
+
+    def name(pid: int) -> str:
+        if pid not in cache:
+            cache[pid] = _process_name(pid)
+        return cache[pid]
+
+    return name
+
+
 def _macos() -> list[VisibleWindow]:
     import Quartz  # type: ignore
 
@@ -102,6 +114,7 @@ def _windows() -> list[VisibleWindow]:
 
     user32 = ctypes.windll.user32
     found: list[VisibleWindow] = []
+    process_name = _names()
 
     @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
     def visit(hwnd, _lparam):
@@ -117,7 +130,7 @@ def _windows() -> list[VisibleWindow]:
         user32.GetWindowTextW(hwnd, buffer, length + 1)
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        item = _window(_process_name(int(pid.value)), buffer.value, rect.left, rect.top,
+        item = _window(process_name(int(pid.value)), buffer.value, rect.left, rect.top,
                        rect.right - rect.left, rect.bottom - rect.top)
         if item is not None:
             found.append(item)
@@ -132,8 +145,9 @@ def _run(*args: str) -> str:
 
 
 def _x11() -> list[VisibleWindow]:
+    process_name = _names()
     try:
-        return parse_wmctrl(_run("wmctrl", "-lpGx"), _process_name)
+        return parse_wmctrl(_run("wmctrl", "-lpGx"), process_name)
     except (OSError, subprocess.SubprocessError):
         pass
     windows: list[VisibleWindow] = []
@@ -143,11 +157,15 @@ def _x11() -> list[VisibleWindow]:
         try:
             geometry = dict(line.split("=", 1) for line in _run("xdotool", "getwindowgeometry", "--shell", wid).split()
                             if "=" in line)
-            pid = _run("xdotool", "getwindowpid", wid).strip()
             title = _run("xdotool", "getwindowname", wid).strip()
         except (OSError, subprocess.SubprocessError, ValueError):
             continue
-        item = _window(_process_name(int(pid)) if pid.isdecimal() else "", title,
+        try:
+            # Many X clients publish no pid; keep the window for title matching.
+            pid = _run("xdotool", "getwindowpid", wid).strip()
+        except (OSError, subprocess.SubprocessError):
+            pid = ""
+        item = _window(process_name(int(pid)) if pid.isdecimal() else "", title,
                        geometry.get("X"), geometry.get("Y"), geometry.get("WIDTH"), geometry.get("HEIGHT"))
         if item is not None:
             windows.append(item)
