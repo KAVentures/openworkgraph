@@ -18,6 +18,7 @@
     ['event-log-domain-packs-v1', ['event-log', ['bind']]],
     ['event-log-object-review-v1', ['event-log', ['bind']]],
     ['event-log-conformance-v1', ['event-log', ['bind']]],
+    ['event-log-analysis-v1', ['event-log', ['bind']]],
     ['process-designer-v1', ['process-mining', ['open','reset','hasDraft','reviewedDraft']]],
     ['process-design-model-v1', ['process-mining', ['validateRules']]],
     ['decision-ledger-v1', ['process-mining', ['render']]],
