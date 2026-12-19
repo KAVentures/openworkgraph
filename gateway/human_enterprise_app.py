@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from typing import Any
 from contextlib import asynccontextmanager
 
@@ -11,6 +12,7 @@ from .enterprise_app import _take_get_endpoint, create_enterprise_app
 from .hardening import HardeningSettings, PooledGatewayDB
 from .human_access import HumanAccessSettings, install_human_access
 from .identity_routes import install_roster_mapping
+from .policy import deployment_contributor_floor
 from .settings import PRODUCT_VERSION, GatewaySettings
 from .module_registry import (
     ENTERPRISE_MODULES, HUMAN_MODULES, parse_disabled_human_modules, validate_disabled_human_modules,
@@ -42,6 +44,10 @@ def create_human_enterprise_app(
     settings = settings or GatewaySettings.from_env()
     hardening = hardening or HardeningSettings.from_env()
     human_access = human_access or HumanAccessSettings.from_env()
+    # An injected human-access configuration cannot relax a deployment floor.
+    floor = deployment_contributor_floor()
+    if human_access.aggregate_min_actors < floor:
+        human_access = replace(human_access, aggregate_min_actors=floor)
     db = db or PooledGatewayDB(
         settings.database_url,
         pool_min_size=hardening.postgres_pool_min_size,

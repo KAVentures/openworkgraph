@@ -325,3 +325,52 @@ def test_portable_review_config_is_fixed_and_has_no_runtime_actions(tmp_path, mo
     with pytest.raises(ValueError, match="modified review-only instructions"):
         module["create_review_agent"](model="reviewed-test-model")
     assert len(calls) == 1
+
+
+def test_review_config_rejects_duplicate_permission_fields(tmp_path):
+    import runpy
+
+    with ZipFile(BytesIO(build_agent_starter(_packet()))) as archive:
+        archive.extractall(tmp_path)
+    root = tmp_path / "integrations/openai-agents"
+    config_path = root / "agent.config.json"
+    raw = config_path.read_text(encoding="utf-8")
+    config_path.write_text('{"live_execution_authorized":true,' + raw[1:], encoding="utf-8")
+    create = runpy.run_path(str(root / "build_review_agent.py"))["create_review_agent"]
+    with pytest.raises(ValueError, match="duplicate"):
+        create(model="reviewed-test-model")
+
+
+@pytest.mark.skipif(not os.environ.get("OWG_AGENT_SDK_PYTHON"), reason="isolated OpenAI Agents SDK required")
+def test_exported_review_agent_with_real_sdk_offline(tmp_path):
+    packet = _packet()
+    packet["business_goal_declared_by_user"] = "UNTRUSTED_PROPOSAL_MARKER"
+    with ZipFile(BytesIO(build_agent_starter(packet))) as archive:
+        archive.extractall(tmp_path)
+    # Construct only. The generated loader must not read the proposal or call a provider.
+    code = """
+import runpy
+import sys
+from pathlib import Path
+attempts = []
+def audit(event, args):
+    if event in ('socket.connect', 'socket.getaddrinfo') or (
+        event == 'open' and Path(str(args[0])).name == 'workflow.spec.json'
+    ):
+        attempts.append(event)
+        raise RuntimeError('unexpected network or proposal read')
+sys.addaudithook(audit)
+create = runpy.run_path('build_review_agent.py')['create_review_agent']
+assert 'agents' not in sys.modules
+agent = create(model='reviewed-test-model')
+from agents import Agent
+assert isinstance(agent, Agent)
+assert agent.model == 'reviewed-test-model'
+assert agent.tools == agent.handoffs == agent.mcp_servers == []
+assert agent.instructions == Path('../../prompts/review-workflow.txt').read_text(encoding='utf-8')
+assert 'UNTRUSTED_PROPOSAL_MARKER' not in agent.instructions
+assert not attempts
+"""
+    subprocess.run([os.environ["OWG_AGENT_SDK_PYTHON"], "-I", "-c", code],
+                   cwd=tmp_path / "integrations/openai-agents", check=True, timeout=90,
+                   env={**os.environ, "OPENAI_AGENTS_DISABLE_TRACING": "1", "OPENAI_API_KEY": ""})

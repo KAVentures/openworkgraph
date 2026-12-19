@@ -35,6 +35,7 @@ from .business_context import capture_business_context
 from .instance_lock import EXIT_ALREADY_RUNNING, CollectorLock
 from .permissions import missing as missing_permissions, sensor_permissions
 from shared.core.browser_utils import is_browser_app, normalized_browser_title
+from shared.core.browser_privacy import host_is_excluded
 from shared.core.private_browsing import excluded_evidence_record, explicit_surface_exclusion_reason
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
 from shared.evidence_deletion import (
@@ -97,6 +98,7 @@ def load_config(path: Path) -> dict:
         "upload_screenshots": False,
         "excluded_apps": ["1Password", "Bitwarden", "KeePass", "Keychain Access", "Messages", "iMessage", "WhatsApp", "Signal", "Telegram"],
         "excluded_title_patterns": ["password", "private", "incognito", "bank"],
+        "excluded_browser_host_patterns": [],
         "window_title_mode": "full",
         "screen_interactions_enabled": True,
         "capture_clicks": True,
@@ -119,7 +121,7 @@ def load_config(path: Path) -> dict:
 
 
 
-_LIVE_EXCLUSION_KEYS = ("excluded_apps", "excluded_title_patterns")
+_LIVE_EXCLUSION_KEYS = ("excluded_apps", "excluded_title_patterns", "excluded_browser_host_patterns")
 # Full screen capture is a user choice that must also stop immediately when
 # turned off, so it hot-reloads with the exclusions.
 _LIVE_CAPTURE_KEYS = ("screen_capture_mode", "screen_text_ocr_enabled")
@@ -435,6 +437,21 @@ def _identity_fields(cfg: dict, *, source: str = "desktop") -> dict:
     }
 
 
+# Browser windows whose page host matched the never-record websites list,
+# keyed by (app, title hash). Interaction snapshots do not look up the page,
+# so they reuse the decision made when the window was last polled. Never
+# persisted; reset whenever the websites list changes.
+_HOST_EXCLUDED_WINDOWS: dict = {"patterns": (), "windows": {}}
+_HOST_EXCLUDED_LIMIT = 256
+
+
+def _host_excluded_windows(cfg: dict) -> dict:
+    patterns = tuple(cfg.get("excluded_browser_host_patterns") or ())
+    if _HOST_EXCLUDED_WINDOWS["patterns"] != patterns:
+        _HOST_EXCLUDED_WINDOWS.update(patterns=patterns, windows={})
+    return _HOST_EXCLUDED_WINDOWS["windows"]
+
+
 def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> dict:
     reason = explicit_surface_exclusion_reason({"app": w.app, "window_title": w.title})
     excluded = reason is not None or should_exclude(
@@ -443,6 +460,24 @@ def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> di
         cfg["excluded_apps"],
         cfg["excluded_title_patterns"],
     )
+    context: dict = {}
+    if not excluded and cfg.get("excluded_browser_host_patterns"):
+        remembered = _host_excluded_windows(cfg)
+        window_key = f"{w.app or ''}\0{title_for_mode(w.title or '', 'hash')}"
+        if window_key in remembered:
+            excluded = True
+        elif include_business_context:
+            # The page host is only known once the browser is asked for it;
+            # the answer is used for this decision and never stored.
+            context = capture_business_context(w.app or "", w.title or "")
+            page = context.get("page") if isinstance(context.get("page"), dict) else {}
+            if host_is_excluded(str(page.get("hostname") or ""), cfg):
+                excluded, context = True, {}
+                if len(remembered) >= _HOST_EXCLUDED_LIMIT:
+                    remembered.pop(next(iter(remembered)))
+                remembered[window_key] = True
+    elif not excluded and include_business_context:
+        context = capture_business_context(w.app or "", w.title or "")
     mode = cfg.get("window_title_mode", "full")
     return {
         "app": "Excluded" if excluded else (w.app or "Unknown"),
@@ -455,7 +490,7 @@ def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> di
         "document_key": "" if excluded or mode == "none" else document_key(w.title),
         # Additive local business context. Excluded windows never invoke native
         # app/browser automation, and no email/file/page contents are read.
-        "business_context": {} if excluded or not include_business_context else capture_business_context(w.app or "", w.title or ""),
+        "business_context": {} if excluded else context,
     }
 
 

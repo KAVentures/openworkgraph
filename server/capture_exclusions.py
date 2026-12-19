@@ -4,9 +4,10 @@ from __future__ import annotations
 
 The lists live in the local config file next to the other capture settings
 (``excluded_apps``, ``excluded_browser_host_patterns``,
-``excluded_title_patterns``). The desktop recorder reads them when it starts;
-the server applies them again when activity arrives, so a change made in the
-dashboard takes effect immediately without restarting the recorder. Browser
+``excluded_title_patterns``). The desktop recorder re-reads the app and title
+lists while it runs; the server applies them again when activity arrives, so
+evidence captured or queued before a change, or sent by an older recorder, is
+blanked too. An excluded event keeps only structural metadata. Browser
 events are filtered by the existing browser privacy path, which reads the same
 config on every request.
 """
@@ -19,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from collector.privacy import should_exclude
-from shared.core.browser_privacy import reharden_synced_browser_event
+from shared.core.browser_privacy import host_is_excluded, reharden_synced_browser_event
 from shared.core.private_browsing import browser_or_explicit_exclusion_reason
 
 DEFAULTS: dict[str, list[str]] = {
@@ -31,8 +32,31 @@ _PUBLIC = {"apps": "excluded_apps", "title_words": "excluded_title_patterns", "h
 MAX_ENTRIES = 100
 MAX_LENGTH = 120
 _LOCK = threading.Lock()
-# Desktop metadata that can carry visible text from the excluded window.
-_TEXT_METADATA = ("target", "target_observation_phase", "page", "ui", "document", "label")
+# Structural desktop metadata an excluded event keeps: counts, enums and
+# linkage the recorder itself produces. Everything else is dropped, so new or
+# unlisted fields (drop targets, file and message references, page context,
+# screen-capture summaries) cannot carry text out of an excluded window.
+_STRUCTURAL_METADATA = frozenset({
+    "source", "change_detection", "focus_boundary", "activity", "privacy",
+    "button", "dx", "dy", "end_x", "end_y", "completion", "coordinates", "payload_kinds",
+    "target_observation_status", "destination_target_observation_status",
+    "screenshot_observation_status", "post_interaction_context_status",
+    "clipboard_change_token", "clipboard_transfer_id", "linked_copy_event_id",
+    "clipboard_link_basis", "clipboard_link_age_seconds",
+})
+
+
+def _structural_value(value: Any) -> bool:
+    if value is None or isinstance(value, (bool, int, float)):
+        return True
+    if isinstance(value, str):
+        return len(value) <= 64
+    if isinstance(value, list):
+        return all(isinstance(item, str) and len(item) <= 32 for item in value[:16]) and len(value) <= 16
+    if isinstance(value, dict):
+        # activity (interaction counts) and privacy (flags): scalar values only.
+        return all(isinstance(item, (bool, int, float)) for item in value.values())
+    return False
 
 
 def _config_path() -> Path:
@@ -119,6 +143,17 @@ def _discard_capture(event: dict[str, Any], source: str) -> None:
         return
 
 
+def _desktop_page_host(meta: dict[str, Any]) -> str:
+    """The browser page host a desktop recorder observed, if any."""
+    for field in ("page", "resource_reference"):
+        value = meta.get(field)
+        if isinstance(value, dict):
+            host = value.get("hostname") or value.get("host")
+            if isinstance(host, str) and host:
+                return host.strip().lower().rstrip(".")
+    return ""
+
+
 def apply_to_desktop_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     """Blank an incoming desktop event the way the recorder would have.
 
@@ -142,14 +177,14 @@ def apply_to_desktop_event(event: dict[str, Any], config: dict[str, Any]) -> dic
         str(event.get("window_title") or ""),
         config.get("excluded_apps") or [],
         config.get("excluded_title_patterns") or [],
-    ):
+    ) and not host_is_excluded(_desktop_page_host(meta), config):
         return event
     out = dict(event)
     out["app"] = "Excluded"
     out["window_title"] = ""
     _discard_capture(event, source)
     out["screenshot_path"] = None
-    safe = {k: v for k, v in meta.items() if k not in _TEXT_METADATA}
+    safe = {k: v for k, v in meta.items() if k in _STRUCTURAL_METADATA and _structural_value(v)}
     safe["excluded"] = True
     safe["excluded_by"] = "never_record_list"
     out["metadata"] = safe

@@ -452,6 +452,8 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/owg-agent-sdk"
           "$RUNNER_TEMP/owg-agent-sdk/bin/python" -m pip install openai-agents==0.24.0
+      - name: Construct the exported review agent offline with the isolated SDK
+        run: OWG_AGENT_SDK_PYTHON="$RUNNER_TEMP/owg-agent-sdk/bin/python" python -m pytest -q tests/test_process_agent_starter_v0139.py -k exported_review_agent_with_real_sdk_offline
       - name: Verify customer MCP implementation and independent source readback
         run: OWG_AGENT_SDK_PYTHON="$RUNNER_TEMP/owg-agent-sdk/bin/python" python -m pytest -q tests/test_process_customer_runtime.py tests/test_process_decision_runtime.py tests/test_shared_opportunity_projects.py
 

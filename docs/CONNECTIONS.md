@@ -55,7 +55,7 @@ OpenWorkGraph has one list of AI apps, on the dashboard's **Connect** tab under 
 ## How the switches behave
 
 - **First time on.** OpenWorkGraph adds its entry to the app's config file. The app picks it up when it next starts or reloads; the dashboard says which.
-  - It writes a timestamped `*.owg-backup-*` copy first.
+  - It writes a timestamped `*.owg-backup-*` copy first, readable only by you. Backups never overwrite each other. OpenWorkGraph keeps the oldest copy, which is the file as it was before OpenWorkGraph first changed it, plus the three newest. Uninstalling removes OpenWorkGraph's entries but leaves these copies, so you can restore or delete them yourself.
   - It keeps every other setting and server.
   - It never duplicates its own entry.
   - It refuses (and changes nothing) if the file is not valid JSON/TOML, or if you already have a hand-written entry it should not overwrite.
