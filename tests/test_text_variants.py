@@ -25,6 +25,7 @@ def test_variants_become_plain(typed, plain):
 
 @pytest.mark.parametrize("text", [
     "plain ascii title", "    indented code", "a|  aligned  |b", "2024\u20132025 plan", "9:00\u201317:00",
+    "Roadmap 2024\u20132025\u20132026\u20132027", "0.001\u2013525600",
     "\u5b8c\u6210\u3002\u4e0b\u4e00\u6b65",
 ])
 def test_ranges_indentation_and_sentence_punctuation_are_not_rewritten(text):
@@ -43,6 +44,8 @@ def test_text_with_nothing_found_keeps_its_original_spelling():
 VARIANTS = [
     ("Personnummer 19850101\u20111234 form", "PERSONNUMMER_", "19850101"),
     ("Card 4111\u00a01111\u00a01111\u00a01111 receipt", "PAYMENT_CARD_", "4111"),
+    ("Card 4111\u20131111\u20131111\u20131111 receipt", "PAYMENT_CARD_", "4111"),
+    ("Paid 5555\u20144444\u20143333\u20141111 yesterday", "PAYMENT_CARD_", "5555"),
     ("IBAN SE45\u00a05000\u00a00000\u00a00583\u00a09825\u00a07466 payment", "IBAN_", "5000"),
     ("SSN 123\u201145\u20116789 form", "SENSITIVE_NUMBER_", "6789"),
     ("Call 070\u2011123\u00a045\u00a067 re invoice", "PHONE_", "070"),

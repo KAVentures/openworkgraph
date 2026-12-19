@@ -33,12 +33,19 @@ _DIGIT_GAP = re.compile(rf"(?<=\d){_SPACING}+(?=\d)")
 # dash, minus and small hyphen-minus. En and em dashes are left alone: between
 # digits they usually mark a range ("2024\u20132025", "9:00\u201317:00").
 _DIGIT_DASH = re.compile("(?<=\\d)[\u2010-\u2012\u2212\ufe63](?=\\d)")
+# A card number grouped with en or em dashes ("4111\u20131111\u20131111\u20131111")
+# is not a range: three or more dashes join four-digit groups.
+_CARD_DASHES = re.compile("(?<![\\d\u2013\u2014-])\\d{4}(?:[\u2013\u2014]\\d{4}){2,3}[\u2013\u2014]\\d{1,7}(?![\\d\u2013\u2014])")
 # Ideographic full stops inside an ASCII address ("example\u3002com").
 _ADDRESS_DOT = re.compile("(?<=[A-Za-z0-9])[\u3002\uff61](?=[A-Za-z])")
 
 
 def _single_space(match: re.Match[str]) -> str:
     return " "
+
+
+def _plain_card_dashes(match: re.Match[str]) -> str:
+    return re.sub("[\u2013\u2014]", "-", match.group())
 
 
 def plain_for_detection(text: str) -> str:
@@ -53,6 +60,7 @@ def plain_for_detection(text: str) -> str:
                 for ch in text
             )
             text = _ADDRESS_DOT.sub(".", _DIGIT_DASH.sub("-", text))
+            text = _CARD_DASHES.sub(_plain_card_dashes, text)
     text = _DIGIT_GAP.sub(_single_space, text)
     return _LETTER_GAP.sub(_single_space, text)
 
