@@ -397,6 +397,17 @@ def policy_damage(*, policy: dict[str, Any] | None = None) -> dict[str, Any] | N
     return dict(marker) if isinstance(marker, dict) else None
 
 
+def retention_deletion_paused(*, policy: dict[str, Any] | None = None) -> bool:
+    """True while retention must not delete anything automatically.
+
+    While the policy is damaged the effective retention is the protective
+    "Don't keep after session" fallback, not the person's choice. Stores that
+    derive their own expiry from retention consult this before deleting: they
+    may hide items, but deleting waits until retention is saved again.
+    """
+    return policy_damage(policy=policy) is not None
+
+
 def update_retention(
     *,
     human_mode: str,
@@ -595,6 +606,7 @@ __all__ = [
     "PolicyUnreadable",
     "UNDECIDED_RETENTION_GRACE_DAYS",
     "policy_damage",
+    "retention_deletion_paused",
     "run_memory_policy",
     "update_run_memory",
     "active_ai_history_access",

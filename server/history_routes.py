@@ -9,7 +9,7 @@ from fastapi import HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from shared.evidence import rich_evidence_row
-from shared.history_policy import active_ai_history_access, ai_history_snapshot, policy_damage, read_policy, set_ai_history_access, update_retention, update_run_memory
+from shared.history_policy import active_ai_history_access, ai_history_snapshot, policy_damage, read_policy, retention_deletion_paused, set_ai_history_access, update_retention, update_run_memory
 from .continuity_history_response import history_state_fingerprint
 from shared.lifespan import extend_lifespan
 from .db import connect
@@ -57,7 +57,8 @@ def _retention_loop() -> None:
             # saved reviewer labels refer to. Purge those labels as well;
             # otherwise they could survive until the next manual review read.
             cleanup_expired_history(startup=False)
-            clear_saved_reconstruction_review()
+            if not retention_deletion_paused():
+                clear_saved_reconstruction_review()
         except Exception:
             import logging
             logging.getLogger(__name__).exception("hourly local retention cleanup failed")
@@ -79,7 +80,10 @@ def _history_shutdown() -> None:
         _retention_thread.join(timeout=2)
     cleanup_expired_history(startup=True)
     # Startup/shutdown retention cleanup must not strand stale reviewer labels.
-    clear_saved_reconstruction_review()
+    # While the policy is damaged that cleanup deletes nothing older, so the
+    # labels are kept too.
+    if not retention_deletion_paused():
+        clear_saved_reconstruction_review()
 
 
 extend_lifespan(app, startup=_history_startup, shutdown=_history_shutdown)
@@ -167,7 +171,8 @@ def run_history_cleanup()->dict[str,Any]:
     result = cleanup_expired_history(startup=False)
     # Cleanup may remove source observations; never retain labels whose
     # source evidence may no longer exist.
-    clear_saved_reconstruction_review()
+    if not retention_deletion_paused():
+        clear_saved_reconstruction_review()
     return result
 
 @app.get("/v1/history/export-json")

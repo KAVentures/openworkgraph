@@ -180,3 +180,96 @@ assert hp.policy_damage(policy=value) is None
 assert value["human_retention"]["mode"] == "forever"
 assert not hp.policy_path().exists()
 ''', tmp_path)
+
+
+# Feature stores derive their own expiry from history retention. While the
+# policy is damaged they may hide items but must not delete them; after an
+# explicit save they expire as usual.
+
+def _store_setup() -> str:
+    return r'''
+from shared.history_policy import update_retention, retention_deletion_paused
+now = datetime.now(timezone.utc)
+def keep(days):
+    update_retention(human_mode="days", human_days=days, agent_mode="days", agent_days=days)
+def damage():
+    truncate(hp.policy_path()); assert retention_deletion_paused()
+keep(30)
+'''
+
+
+def test_open_work_review_survives_open_while_damaged(tmp_path):
+    _run(_store_setup() + r'''
+from server import open_work_reviews as reviews
+ref = "owg:w:" + "a" * 32
+reviews.save_review_intention(ref, "assess_follow_up", provider_candidate_currently_open=True,
+                              now=now - timedelta(days=3))
+damage()
+assert reviews.list_review_intentions()["items"] == []
+assert reviews._path().exists()
+keep(30)
+assert [i["work_item_ref"] for i in reviews.list_review_intentions()["items"]] == [ref]
+keep(1)
+assert reviews.list_review_intentions()["items"] == []
+''', tmp_path)
+
+
+def test_case_declaration_survives_open_while_damaged(tmp_path):
+    _run(_store_setup() + r'''
+from server import open_work_reviews as reviews
+from server import open_work_case_declarations as facts
+ref, scope = "owg:w:" + "b" * 32, "owg:scope:" + "1" * 32
+at = now - timedelta(days=3)
+reviews.save_review_intention(ref, "assess_follow_up", provider_candidate_currently_open=True, now=at)
+facts.save_case_declaration(ref, scope, goal_code="review_source_state",
+                            expected_outcome_code="source_state_rechecked", now=at)
+damage()
+assert facts.list_case_declarations(scope)["items"] == []
+assert facts._path().exists() and reviews._path().exists()
+keep(30)
+assert [i["work_item_ref"] for i in facts.list_case_declarations(scope)["items"]] == [ref]
+keep(1)
+assert facts.list_case_declarations(scope)["items"] == []
+''', tmp_path)
+
+
+def test_offline_day_survives_open_while_damaged(tmp_path):
+    _run(_store_setup() + r'''
+from server import offline_work_store as store
+day = (now - timedelta(days=3)).date().isoformat()
+store.save_day(day=day, zone="UTC", confirm_self_report=True, intervals=[
+    {"category": "meeting", "started_at": day + "T09:00:00+00:00", "ended_at": day + "T10:00:00+00:00"}])
+damage()
+listing = store.list_days()
+assert listing["days"] == [] and listing["storage_allowed"] is False
+assert store.prune() == 0
+assert len(store._files()) == 1
+keep(30)
+assert [d["local_day"] for d in store.list_days()["days"]] == [day]
+keep(1)
+assert store.list_days()["days"] == [] and store._files() == []
+''', tmp_path)
+
+
+def test_saved_reconstruction_review_survives_open_and_cleanup_while_damaged(tmp_path):
+    _run(_store_setup() + r'''
+from server import reconstruction_review_store as store
+from server.history_routes import run_history_cleanup
+grant, generation = hp.set_ai_history_access(mode="all_saved", expires_minutes=60), hp.history_generation()
+digest = "a" * 64
+store.save_reconstruction_review(grant, generation, {"evidence_sha256": digest, "annotations": [{"label": "x"}]})
+assert store._path().exists()
+damage()
+# Callers pass the current grant, which the damaged policy turned off.
+current, current_generation = hp.ai_history_snapshot()
+assert current["mode"] == "off"
+assert store.read_saved_reconstruction_review(current, current_generation, digest) is None
+run_history_cleanup()
+assert store._path().exists()
+keep(30)
+# After an explicit save the normal rule applies again: no all-saved grant,
+# so the next open removes the saved labels.
+current, current_generation = hp.ai_history_snapshot()
+assert store.read_saved_reconstruction_review(current, current_generation, digest) is None
+assert not store._path().exists()
+''', tmp_path)

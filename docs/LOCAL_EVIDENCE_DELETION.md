@@ -88,10 +88,14 @@ I delete":
   keep" to that history would delete every saved session, which cannot be
   undone. Sessions recorded entirely after the damage was found do follow
   "Don't keep". Stores with their own consent (process logs, communications
-  review) keep expiring on their own schedule. Feature stores that read the
-  retention when opened (Open Work reviews and case declarations, saved
-  reconstruction review, offline days) apply the session-only rule to their
-  own saved items, as they would after a real "Don't keep" choice.
+  review) keep expiring on their own schedule. Feature stores that derive
+  their own expiry from history retention (Open Work reviews and case
+  declarations, the saved reconstruction review, offline days) consult the
+  same guard, `retention_deletion_paused()`: while the policy is damaged they
+  hide their saved items but do not delete them, and the hourly, shutdown and
+  manual cleanup passes keep the saved reconstruction review too. After an
+  explicit retention save they expire as usual under the new choice.
+  Deletions the person asks for still happen.
 - `GET /v1/history-policy` returns `policy_damaged: true` with the copy's
   name, and the History tab asks the person to choose again. Other policy
   writes (deletions, AI access, run memory) keep the damaged marker; only an

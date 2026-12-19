@@ -17,7 +17,7 @@ from typing import Any
 from shared import offline_work_log as contract
 from shared.evidence_deletion import (DeletionStateUnavailable, _registry_writer,
                                       event_intersects_deleted_range, event_overlaps_range, read_state)
-from shared.history_policy import policy_path, read_policy
+from shared.history_policy import policy_path, read_policy, retention_deletion_paused
 
 from .local_auth import auth_dir
 
@@ -152,7 +152,8 @@ def _eligible(packet: dict, cutoff: datetime | None, now: datetime, boundary: di
 
 def _prune(now: datetime) -> int:
     paths = _files()
-    if not paths:
+    if not paths or retention_deletion_paused():
+        # Days stay hidden (no cutoff) but are not deleted while damaged.
         return 0
     cutoff, boundary = _cutoff(now), read_state()
     removed = 0
@@ -172,7 +173,8 @@ def list_days() -> dict:
     with _journal():
         now = datetime.now(timezone.utc)
         _prune(now)
-        return {"days": [_read(path) for path in reversed(_files())],
+        hidden = retention_deletion_paused()
+        return {"days": [] if hidden else [_read(path) for path in reversed(_files())],
                 "storage_allowed": _cutoff(now) is not None,
                 "max_retention_days": _MAX_DAYS,
                 "provenance": "explicit_user_self_report_unverified"}
