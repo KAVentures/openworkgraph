@@ -338,6 +338,30 @@ def _cleanup_expired_rows(cutoffs: dict[str, datetime]) -> dict[str, Any]:
     return {"events_deleted": deleted, "active_sessions_preserved": True}
 
 
+def _remove_expired_capture_files(now: datetime, cutoff: datetime | None, ephemeral: bool) -> int:
+    """Screen captures on disk never outlive the person's history retention.
+
+    Rows and the captures they list are deleted above. This also removes
+    capture files that no row lists, for example ones an earlier version
+    left behind. Captures are human activity, so the human retention applies.
+    An hour's margin keeps captures of events that are still within
+    retention; under ephemeral history, captures from the last ten minutes
+    are kept because a running collector may not have delivered their
+    events yet.
+    """
+    if cutoff is not None:
+        before = cutoff - timedelta(hours=1)
+    elif ephemeral:
+        before = now - timedelta(minutes=10)
+    else:
+        return 0
+    from shared.capture_files import remove_captures_before
+    try:
+        return remove_captures_before(DATA_DIR / "screenshots", before)
+    except Exception:
+        return 0
+
+
 def cleanup_expired_history(*, startup: bool = False) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     results: list[dict[str, Any]] = []
@@ -363,6 +387,9 @@ def cleanup_expired_history(*, startup: bool = False) -> dict[str, Any]:
         changed = _cleanup_expired_rows(cutoffs)
         if changed["events_deleted"]:
             results.append({"kind": "mixed", **changed})
+    captures_removed = _remove_expired_capture_files(now, cutoffs.get("human"), "human" in ephemeral)
+    if captures_removed:
+        results.append({"kind": "human", "reason": "retention_expired", "captures_removed": captures_removed})
     try:
         memory_pruned = run_memory.prune(now=now)
     except Exception:

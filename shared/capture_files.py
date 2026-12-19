@@ -116,7 +116,74 @@ def captured_at(capture_dir: Path, capture_id: str) -> datetime | None:
         return None
 
 
+def _capture_of(name: str) -> str | None:
+    """The capture id a screenshots-folder file belongs to, if it is a capture file."""
+    match = FULL_CAPTURE_IMAGE_RE.match(name)
+    stem, _, suffix = name.rpartition(".")
+    capture = match.group("capture") if match else stem
+    if suffix not in {"jpg", "txt", "json"} or not CAPTURE_ID_RE.match(capture):
+        return None
+    return capture
+
+
+def remove_captures_before(capture_dir: Path, before: datetime) -> int:
+    """Delete every capture set in ``capture_dir`` taken before ``before``.
+
+    History retention deletes captures with the events that list them. This
+    also removes capture files no event lists any more, such as interval
+    captures that earlier versions left behind when their span was deleted.
+    A capture's time is its manifest's stamp, else the newest of its files'
+    modification times. Only capture-named regular files directly in the
+    folder are touched. Returns the number of capture sets removed.
+    """
+    if before.tzinfo is None:
+        raise ValueError("before must be timezone-aware")
+    groups: dict[str, list[Path]] = {}
+    try:
+        entries = list(capture_dir.iterdir())
+    except OSError:
+        return 0
+    for entry in entries:
+        capture = _capture_of(entry.name)
+        if capture is None:
+            continue
+        try:
+            if entry.is_symlink() or not entry.is_file():
+                continue
+        except OSError:
+            continue
+        groups.setdefault(capture, []).append(entry)
+    removed = 0
+    for capture, files in groups.items():
+        stamp = None
+        if (capture_dir / f"{capture}.json") in files:
+            try:
+                manifest = json.loads((capture_dir / f"{capture}.json").read_text(encoding="utf-8"))
+                parsed = datetime.fromisoformat(str(manifest.get("captured_at")).replace("Z", "+00:00"))
+                stamp = parsed if parsed.tzinfo is not None else None
+            except (OSError, TypeError, ValueError, AttributeError):
+                stamp = None
+        if stamp is None:
+            try:
+                stamp = max(datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc) for path in files)
+            except (OSError, ValueError, OverflowError):
+                continue
+        if stamp >= before:
+            continue
+        gone = False
+        for path in files:
+            try:
+                path.unlink()
+                gone = True
+            except FileNotFoundError:
+                continue
+            except OSError:
+                continue
+        removed += gone
+    return removed
+
+
 __all__ = [
     "CAPTURE_ID_RE", "FULL_CAPTURE_IMAGE_RE", "capture_ids", "capture_set", "captured_at",
-    "event_capture_paths", "remove_capture_files",
+    "event_capture_paths", "remove_capture_files", "remove_captures_before",
 ]
