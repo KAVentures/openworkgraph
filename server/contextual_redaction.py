@@ -1793,8 +1793,9 @@ _DOTTED_NAME_RE = re.compile(r"(?<![A-Za-z0-9.@])([A-Za-z]{2,})\.([A-Za-z]{2,})(
 # "anna_svensson", "John_Smith": a handle or slug joining a given name and surname with "_".
 _UNDERSCORE_NAME_RE = re.compile(r"(?<![\w.@/-])([A-Za-z]{2,})_([A-Za-z]{2,})(?![\w@-])")
 # "JohnSmith", "@AnnaSvensson": a given name and surname written together.
-# "notes from anna svensson": a listed given name and surname, both in lower case.
-_LOWER_PAIR_RE = re.compile(r"(?<![\w@./'-])(?P<f>[a-zà-öø-ÿ]{3,})(?= (?P<l>[a-zà-öø-ÿ]{3,})(?![\w@'-]))")
+# "notes from anna svensson", "anna-svensson": a listed given name and surname,
+# both in lower case, apart or joined by a hyphen.
+_LOWER_PAIR_RE = re.compile(r"(?<![\w@./'-])(?P<f>[a-zà-öø-ÿ]{3,})(?=[ -](?P<l>[a-zà-öø-ÿ]{3,})(?![\w@'-]))")
 _CAMEL_NAME_RE = re.compile(r"(?<![\w./-])(?<!\w@)([A-Z][a-z]{1,})([A-Z][a-z]{2,})(?![\w@-]|\.\w)")
 # A handle in a person's place: "assigned to @qhabermehl", "@ylvi.b mentioned
 # you", "review requested from @ybrennecke". Package scopes and CSS at-rules
