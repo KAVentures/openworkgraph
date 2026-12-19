@@ -159,7 +159,8 @@ Work text keeps its own retention, 7 days by default (maximum 30 days and 500
 rows); setting a shorter retention prunes the store. It never outlives the main
 history retention: when your history is kept for fewer days, snapshots older
 than that are deleted with it, and with "delete when the session ends" saved
-work text is cleared at startup together with the rest of history.
+work text is cleared when the session ends (and at startup) together with the
+rest of history.
 The recorder's Pause/Stop state also blocks new text snapshots.
 
 Automatic Gateway text synchronization is **disabled by default** on both the

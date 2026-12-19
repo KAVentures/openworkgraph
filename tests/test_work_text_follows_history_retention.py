@@ -89,3 +89,16 @@ update_retention(human_mode="days", human_days=1, agent_mode="forever", agent_da
 assert cleanup_expired_history(startup=False)["work_text_pruned"] == 0
 assert not wt._DB.exists()
 ''', tmp_path)
+
+
+def test_ephemeral_session_end_clears_work_text(tmp_path):
+    _run(r'''
+from server.history_retention import cleanup_ephemeral_session
+update_retention(human_mode="days", human_days=30, agent_mode="ephemeral", agent_days=None)
+assert "work_text_pruned" not in cleanup_ephemeral_session("human", "s1")
+assert "work_text_pruned" not in cleanup_ephemeral_session("agent", "a1")
+assert titles() == ["five-days-old", "fresh"]
+update_retention(human_mode="ephemeral", human_days=None, agent_mode="forever", agent_days=None)
+assert cleanup_ephemeral_session("human", "s1")["work_text_pruned"] == 2
+assert titles() == []
+''', tmp_path)

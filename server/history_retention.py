@@ -385,7 +385,12 @@ def cleanup_ephemeral_session(kind: str, session_id: str) -> dict[str, Any]:
     retention = retention_for_kind(kind)
     if retention.get("mode") != "ephemeral" or not str(session_id or ""):
         return {"kind": kind, "sessions_deleted": 0, "events_deleted": 0}
-    return delete_sessions(kind, [session_id], reason="ephemeral_session_closed")
+    result = delete_sessions(kind, [session_id], reason="ephemeral_session_closed")
+    if kind == "human":
+        # Ephemeral history keeps nothing past the session, page text included.
+        from .work_text_capture import delete_observed_before
+        result["work_text_pruned"] = delete_observed_before(None)
+    return result
 
 
 def _activity_blocks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
