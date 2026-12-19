@@ -100,6 +100,26 @@ only module keys and counts; marked v2 stores migrate transactionally on the
 next successful write, preserving previous totals. Read-only export of a
 v2 store does not modify it.
 
+After a successful interaction report, the card offers an optional **Was
+this useful?** question. A trusted Yes or No click sends the fixed header
+`X-OWG-Utility` with `helpful` or `unhelpful` to the same local endpoint.
+This increments only that response counter. No free text, event identifier,
+timestamp or link to a particular interaction is recorded. Ignoring the
+question records no rating. The browser allows one response per card per
+loaded page. Reloads and authenticated clients can submit more responses.
+
+The first accepted rating adds a v4 table transactionally. The local report
+then includes `reported_dashboard_utility` with helpful and unhelpful counts
+for each responding module. Existing interaction, API and MCP totals remain
+separate. Older readers reject the v4 database, so use the current CLI to
+inspect it. Unsetting the environment variable and restarting stops collection.
+
+Report both counts and the number of submitted responses. Silence is unknown.
+These voluntary responses are self-selected and can repeat. They measure
+reported usefulness, without establishing business outcomes, unique users
+or a representative adoption rate. Keep these local counters separate from
+company reporting and do not publish low-volume breakdowns.
+
 To fully modularize the dashboard, inventory global dependencies, move module
 layout and event handling behind explicit interfaces, and test the original
 screens before moving scripts or enabling feature switches.

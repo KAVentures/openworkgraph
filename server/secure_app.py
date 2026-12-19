@@ -714,7 +714,13 @@ async def record_dashboard_module_interaction(request: Request, module: str):
     async for chunk in request.stream():
         if chunk:
             return _json_error("dashboard usage accepts no body", 422)
-    if _module_usage.configured_db() is not None:
+    ratings = request.headers.getlist("x-owg-utility")
+    if ratings:
+        if len(ratings) != 1 or ratings[0] not in ("helpful", "unhelpful"):
+            return _json_error("unknown utility response", 422)
+        if not await _to_thread(_module_usage.record_dashboard_utility, module, ratings[0]):
+            return _json_error("local feedback unavailable", 503)
+    elif _module_usage.configured_db() is not None:
         await _to_thread(_module_usage.record_dashboard_interaction, module)
     return Response(status_code=204)
 
