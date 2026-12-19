@@ -348,7 +348,7 @@ Regenerate: `python -m server.module_registry --write`.
 - Routers: existing registrar; dashboard-only inventory
 - Dashboard assets: [dashboard/process_catalog.js](../dashboard/process_catalog.js)
 - Dashboard script: /process-catalog.js
-- Dashboard companions: /process-graph.js ([gateway/process_graph.js](../gateway/process_graph.js)), /process-rule-editor.js ([gateway/process_rule_editor.js](../gateway/process_rule_editor.js)), /process-decision-editor.js ([gateway/process_decision_editor.js](../gateway/process_decision_editor.js))
+- Dashboard companions: /process-graph.js ([gateway/process_graph.js](../gateway/process_graph.js)), /process-rule-editor.js ([gateway/process_rule_editor.js](../gateway/process_rule_editor.js)), /process-decision-editor.js ([gateway/process_decision_editor.js](../gateway/process_decision_editor.js)), /process-catalog-workforce.js ([dashboard/process_catalog_workforce.js](../dashboard/process_catalog_workforce.js))
 - Auxiliary static routes: none inventoried
 - Dashboard mount: panel-evidence/owgProcessCatalog
 - Local startup disable: not yet supported
