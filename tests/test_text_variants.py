@@ -104,3 +104,33 @@ def test_version_pins_and_short_domains_are_not_addresses(text):
     from server.presentation import EMAIL_RE
 
     assert EMAIL_RE.search(text) is None
+
+
+@pytest.mark.parametrize("typed", ["Re: John_Smith notes", "Anna_Svensson - Slack", "DM from anna_svensson"])
+def test_names_joined_by_an_underscore_are_tokenised_whole(typed, tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    from gateway.plugin_redaction import PublicRedactor
+    from server.ai_context import redact_contextually
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+
+    outputs = (
+        redact_contextually(typed),
+        PublicRedactor(secret="x" * 32, principal="p").text(typed),
+        protect_titles_at_rest({"app": "Slack", "window_title": typed})["window_title"],
+    )
+    for out in outputs:
+        assert "PERSON_" in out, (typed, out)
+        for part in ("John", "Smith", "Svensson", "svensson", "Anna", "anna"):
+            assert part not in out, (typed, out)
+    spaced = redact_contextually(typed.replace("_", " "))
+    assert redact_contextually(typed) == spaced
+
+
+@pytest.mark.parametrize("typed", ["snake_case", "Read_Me.md", "user_name = 3", "max_length", "mark_price", "Sales_Report"])
+def test_code_identifiers_joined_by_an_underscore_stay_as_written(typed, tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    from server.ai_context import redact_contextually
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+
+    assert redact_contextually(typed) == typed
+    assert protect_titles_at_rest({"app": "Code", "window_title": typed})["window_title"] == typed

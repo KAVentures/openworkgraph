@@ -1790,6 +1790,8 @@ _PEOPLE_PAGE_SLUG_RE = re.compile(
     r"(?P<slug>[a-zà-öø-ÿ]{2,}(?:-[a-zà-öø-ÿ]{2,}){1,2})(?=[/?#\s]|$)"
 )
 _DOTTED_NAME_RE = re.compile(r"(?<![A-Za-z0-9.@])([A-Za-z]{2,})\.([A-Za-z]{2,})(?![A-Za-z0-9@])")
+# "anna_svensson", "John_Smith": a handle or slug joining a given name and surname with "_".
+_UNDERSCORE_NAME_RE = re.compile(r"(?<![\w.@/-])([A-Za-z]{2,})_([A-Za-z]{2,})(?![\w@-])")
 # A handle in a person's place: "assigned to @qhabermehl", "@ylvi.b mentioned
 # you", "review requested from @ybrennecke". Package scopes and CSS at-rules
 # (`@types/node`, `@media`) never sit there.
@@ -2305,10 +2307,18 @@ class Detector:
         outer = getattr(_NAMES_SEEN, "names", None)
         _NAMES_SEEN.names = []
         try:
+            if "_" in text:
+                text = _UNDERSCORE_NAME_RE.sub(self._underscore_name, text)
             out = self._redact_once(text)
             return self._repeat_mentions(out, _NAMES_SEEN.names)
         finally:
             _NAMES_SEEN.names = outer
+
+    def _underscore_name(self, m: re.Match[str]) -> str:
+        first, last = m.group(1).capitalize(), m.group(2).capitalize()
+        if self._first(first) and not self._ambiguous(first) and self._surname(last):
+            return self.person_token(f"{first} {last}")
+        return m.group(0)
 
     def _repeat_mentions(self, out: str, names: list[str]) -> str:
         """Later bare mentions of a person found in this text get that person's token.

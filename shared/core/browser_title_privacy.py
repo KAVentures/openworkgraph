@@ -136,7 +136,11 @@ def _protect_text(text: Any) -> str:
 
 
 # File names and slugs join words with "_" or "-" ("Offer_Letter_Priya_Raman.pdf").
-_JOINED_WORDS_RE = re.compile(r"(?<![\w-])[A-Za-z][A-Za-z0-9]*(?:([_-])[A-Za-z0-9]+)(?:\1[A-Za-z0-9]+)+")
+# Two words joined by "_" are a handle or slug as well ("anna_svensson"); two
+# joined by "-" are left to the hyphenated-name rules ("Anna-Karin").
+_JOINED_WORDS_RE = re.compile(
+    r"(?<![\w-])[A-Za-z][A-Za-z0-9]*(?:(?:(-)[A-Za-z0-9]+)(?:-[A-Za-z0-9]+)+|(?:(_)[A-Za-z0-9]+)+)(?![\w-])"
+)
 _PERSON_TOKEN_RE = re.compile(r"\bPERSON_[0-9A-F]{6}\b")
 
 
@@ -159,7 +163,7 @@ def _split_joined_words(text: str, run: Any) -> str:
     """Tokenize names inside joined words; other joined words stay as written."""
     text = _split_dotted_names(text, run)
     def repl(m: re.Match[str]) -> str:
-        sep = m.group(1)
+        sep = m.group(1) or m.group(2)
         spaced = m.group(0).replace(sep, " ")
         protected = run(spaced)
         if not isinstance(protected, str) or not _PERSON_TOKEN_RE.search(protected):
