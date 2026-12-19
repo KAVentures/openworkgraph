@@ -155,10 +155,12 @@ When capture is disabled, future snapshots are rejected and saved work-text
 rows are deleted using SQLite secure deletion and VACUUM, subject to normal
 filesystem backup and snapshot limitations. The dashboard's Delete recorded
 activity action also deletes work-text snapshots inside the selected time range.
-The separate work-text retention setting still defaults to 7 days and does not
-follow the main history-retention selector; this should be surfaced more clearly
-before general availability. The default retention is 7 days
-(maximum 30 days and 500 rows); setting a shorter retention prunes the store.
+Work text keeps its own retention, 7 days by default (maximum 30 days and 500
+rows); setting a shorter retention prunes the store. It never outlives the main
+history retention: when your history is kept for fewer days, snapshots older
+than that are deleted with it, and with "delete when the session ends" saved
+work text is cleared when the session ends (and at startup) together with the
+rest of history.
 The recorder's Pause/Stop state also blocks new text snapshots.
 
 Automatic Gateway text synchronization is **disabled by default** on both the
