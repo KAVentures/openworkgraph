@@ -33,7 +33,9 @@ from collector.platform import ActiveWindow
 from shared.capture_control import set_state
 from server.local_auth import ensure_api_token
 
-window = {"value": ActiveWindow(app="Notes", title="Quarterly plan review")}
+first = ActiveWindow(app="Browser", title="Supplier comparison") if phase == "recover_new" else ActiveWindow(
+    app="Notes", title="Quarterly plan review")
+window = {"value": first}
 base.active_window = lambda: window["value"]
 base.screen_locked = lambda: False
 base.system_idle_seconds = lambda: 0.0
@@ -83,11 +85,39 @@ def recover():
         result["api"] = api
 
 
+def start_api():
+    api = subprocess.Popen([sys.executable, "-m", "server.enterprise_runner", "--host", "127.0.0.1",
+                            "--port", str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(240):
+        try:
+            if httpx.get(f"http://127.0.0.1:{port}/health", timeout=2).status_code == 200:
+                break
+        except httpx.HTTPError:
+            time.sleep(0.5)
+    return api
+
+
 set_state("start")
 if phase == "offline":
+    from datetime import datetime, timezone
+    began = datetime.now(timezone.utc).isoformat()
     threading.Thread(target=offline, daemon=True).start()
     base.run(config)  # signal handlers need the main thread
-    print(json.dumps({"queued_after_stop": queued()}))
+    print(json.dumps({"queued_after_stop": queued(), "since": began,
+                      "until": datetime.now(timezone.utc).isoformat()}))
+elif phase == "delete":
+    api = start_api()
+    try:
+        auth = {"Authorization": f"Bearer {ensure_api_token()}"}
+        httpx.put(f"http://127.0.0.1:{port}/v1/history-policy",
+                  json={"human_mode": "forever", "agent_mode": "forever", "onboarding_complete": True},
+                  headers=auth, timeout=10).raise_for_status()
+        deleted = httpx.post(f"http://127.0.0.1:{port}/v1/evidence/delete", headers=auth, timeout=60,
+                             json={"since": sys.argv[4], "until": sys.argv[5]})
+        print(json.dumps({"status": deleted.status_code, "queued_after_delete": queued()}))
+    finally:
+        api.terminate()
+        api.wait(timeout=20)
 else:
     result["queued_at_start"] = queued()
     threading.Thread(target=recover, daemon=True).start()
@@ -110,7 +140,7 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-def _phase(tmp_path: Path, port: int, phase: str) -> dict:
+def _phase(tmp_path: Path, port: int, phase: str, *extra: str) -> dict:
     env = dict(
         os.environ,
         WORKFLOW_OBSERVER_DATA=str(tmp_path / "data"),
@@ -118,7 +148,7 @@ def _phase(tmp_path: Path, port: int, phase: str) -> dict:
         PYTHONPATH=str(ROOT),
     )
     done = subprocess.run(
-        [sys.executable, "-c", HARNESS, str(tmp_path), str(port), phase],
+        [sys.executable, "-c", HARNESS, str(tmp_path), str(port), phase, *extra],
         cwd=ROOT, env=env, capture_output=True, text=True, timeout=240,
     )
     assert done.returncode == 0, done.stderr[-4000:]
@@ -143,3 +173,20 @@ def test_capture_while_api_is_down_survives_a_restart_and_is_delivered(tmp_path)
     assert recovered["queued_after_recovery"] == 0
     stored = {(app, title) for kind, app, title in recovered["stored"] if kind == "focus_span"}
     assert {("Notes", "Quarterly plan review"), ("Terminal", "deploy checklist")} <= stored
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="exercises the Linux collector path")
+def test_deleting_a_range_while_its_capture_is_queued_keeps_it_deleted(tmp_path):
+    port = _free_port()
+    offline = _phase(tmp_path, port, "offline")
+    assert offline["queued_after_stop"] >= 2
+
+    deleted = _phase(tmp_path, port, "delete", offline["since"], offline["until"])
+    assert deleted["status"] == 200
+    assert deleted["queued_after_delete"] == 0
+
+    recovered = _phase(tmp_path, port, "recover_new")
+    assert recovered["queued_after_recovery"] == 0
+    stored = {(app, title) for kind, app, title in recovered["stored"] if kind == "focus_span"}
+    assert ("Browser", "Supplier comparison") in stored
+    assert not stored & {("Notes", "Quarterly plan review"), ("Terminal", "deploy checklist")}
