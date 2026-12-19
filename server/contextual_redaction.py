@@ -1792,6 +1792,8 @@ _PEOPLE_PAGE_SLUG_RE = re.compile(
 _DOTTED_NAME_RE = re.compile(r"(?<![A-Za-z0-9.@])([A-Za-z]{2,})\.([A-Za-z]{2,})(?![A-Za-z0-9@])")
 # "anna_svensson", "John_Smith": a handle or slug joining a given name and surname with "_".
 _UNDERSCORE_NAME_RE = re.compile(r"(?<![\w.@/-])([A-Za-z]{2,})_([A-Za-z]{2,})(?![\w@-])")
+# "JohnSmith", "@AnnaSvensson": a given name and surname written together.
+_CAMEL_NAME_RE = re.compile(r"(?<![\w./-])(?<!\w@)([A-Z][a-z]{1,})([A-Z][a-z]{2,})(?![\w@-]|\.\w)")
 # A handle in a person's place: "assigned to @qhabermehl", "@ylvi.b mentioned
 # you", "review requested from @ybrennecke". Package scopes and CSS at-rules
 # (`@types/node`, `@media`) never sit there.
@@ -2309,6 +2311,7 @@ class Detector:
         try:
             if "_" in text:
                 text = _UNDERSCORE_NAME_RE.sub(self._underscore_name, text)
+            text = _CAMEL_NAME_RE.sub(self._underscore_name, text)
             out = self._redact_once(text)
             return self._repeat_mentions(out, _NAMES_SEEN.names)
         finally:

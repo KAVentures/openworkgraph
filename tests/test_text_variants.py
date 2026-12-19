@@ -134,3 +134,32 @@ def test_code_identifiers_joined_by_an_underscore_stay_as_written(typed, tmp_pat
 
     assert redact_contextually(typed) == typed
     assert protect_titles_at_rest({"app": "Code", "window_title": typed})["window_title"] == typed
+
+
+@pytest.mark.parametrize("typed", [
+    "Chat with JohnSmith", "DM @AnnaSvensson", "Notes Anna%20Svensson draft", "Notes Anna+Svensson draft",
+])
+def test_names_written_together_or_url_encoded_are_tokenised(typed, tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    from gateway.plugin_redaction import PublicRedactor
+    from server.ai_context import redact_contextually
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+
+    outputs = (
+        redact_contextually(typed),
+        PublicRedactor(secret="x" * 32, principal="p").text(typed),
+        protect_titles_at_rest({"app": "Slack", "window_title": typed})["window_title"],
+    )
+    for out in outputs:
+        assert "PERSON_" in out, (typed, out)
+        assert "Smith" not in out and "Svensson" not in out, (typed, out)
+
+
+@pytest.mark.parametrize("typed", [
+    "JavaScript notes", "PowerPoint - Deck", "GitHub MacBook", "YouTube PayPal", "C++ and Ctrl+Shift notes", "LeBron",
+])
+def test_product_names_and_plus_signs_stay_as_written(typed, tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    from server.ai_context import redact_contextually
+
+    assert redact_contextually(typed) == typed

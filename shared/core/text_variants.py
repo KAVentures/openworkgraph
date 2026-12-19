@@ -36,6 +36,8 @@ _DIGIT_DASH = re.compile("(?<=\\d)[\u2010-\u2012\u2212\ufe63](?=\\d)")
 # A card number grouped with en or em dashes ("4111\u20131111\u20131111\u20131111")
 # is not a range: three or more dashes join four-digit groups.
 _CARD_DASHES = re.compile("(?<![\\d\u2013\u2014-])\\d{4}(?:[\u2013\u2014]\\d{4}){2,3}[\u2013\u2014]\\d{1,7}(?![\\d\u2013\u2014])")
+# URL-encoded spaces between words ("Anna%20Svensson", "Anna+Svensson").
+_ENCODED_SPACE = re.compile("(?<=[^\\W\\d_])(?:%20|\\+)(?=[^\\W\\d_])")
 # Ideographic full stops inside an ASCII address ("example\u3002com").
 _ADDRESS_DOT = re.compile("(?<=[A-Za-z0-9])[\u3002\uff61](?=[A-Za-z])")
 
@@ -50,8 +52,10 @@ def _plain_card_dashes(match: re.Match[str]) -> str:
 
 def plain_for_detection(text: str) -> str:
     """The same text with spacing, invisible, width and digit variants made plain."""
-    if text.isascii() and "\t" not in text and "  " not in text:
+    if text.isascii() and "\t" not in text and "  " not in text and "%20" not in text and "+" not in text:
         return text
+    if "%20" in text or "+" in text:
+        text = _ENCODED_SPACE.sub(_single_space, text)
     if not text.isascii():
         text = unicodedata.normalize("NFC", text).translate(_TABLE)
         if not text.isascii():
