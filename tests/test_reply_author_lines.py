@@ -10646,3 +10646,14 @@ def test_khmer_and_lao_names_are_recognised():
     for title in ("Sok Street office", "Keo Hotel booking", "Heng Long rice order", "Aung San Road office"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_basque_catalan_and_galician_names_are_recognised():
+    for title, names in (("Notes - Itziar Etxeberria", ("Itziar", "Etxeberria")), ("Meeting Iñaki Arrieta", ("Iñaki", "Arrieta")),
+                         ("Re: Jordi Casals", ("Jordi", "Casals")), ("Draft for Núria Soler", ("Núria", "Soler")),
+                         ("Feedback Uxía Seoane", ("Uxía", "Seoane")), ("Re: Amaia Larrañaga", ("Amaia", "Larrañaga"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Montserrat day trip", "Pau train tickets", "Serra da Estrela hike", "Ferrer Street office"):
+        for out in _both(title):
+            assert out == title, out
