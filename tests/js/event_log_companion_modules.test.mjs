@@ -12,6 +12,7 @@ const companions={
   'event-log-domain-packs-v1':{path:'dashboard/event_log_domain_packs.js',global:'owgEventLogDomainPacks',sections:['domainPackSection']},
   'event-log-object-review-v1':{path:'dashboard/event_log_object_review.js',global:'owgEventLogObjectReview',sections:['objectMapSection','objectRelationshipSection']},
   'event-log-analysis-v1':{path:'dashboard/event_log_analysis.js',global:'owgEventLogAnalysis',sections:['analysisSection']},
+  'event-log-comparison-v1':{path:'dashboard/event_log_comparison.js',global:'owgEventLogComparison',sections:['impactSection','breakdownSection','clusterSection','rootCauseSection']},
   'event-log-temporal-v1':{path:'dashboard/event_log_temporal.js',global:'owgEventLogTemporal',sections:['timePatternSection','waitingSection','dueDatesSection','driftSection']},
   'event-log-conformance-v1':{path:'dashboard/event_log_conformance.js',global:'owgEventLogConformance',sections:['modelChangeSection','modelQualitySection','footprintsSection','petriReplaySection','temporalProfileSection']},
 };
