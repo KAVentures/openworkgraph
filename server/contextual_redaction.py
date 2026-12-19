@@ -1895,6 +1895,26 @@ _NORDIC_LETTERS = frozenset("åäöæøÅÄÖÆØ")
 _UNDECOMPOSABLE = str.maketrans({"ł": "l", "Ł": "L", "ı": "i", "đ": "d", "Đ": "D", "ħ": "h", "ð": "d", "Ð": "D", "þ": "th", "Þ": "Th"})
 
 
+# Characters that are invisible or only change spacing. Invisible ones are
+# removed; between two letters, any run of spacing becomes one plain space, so
+# indentation and aligned columns elsewhere stay as they are.
+_INVISIBLE = dict.fromkeys(map(ord, "\u200b\u2060\u00ad\ufeff"), None)
+# Fullwidth ASCII (U+FF01..U+FF5E), typed by East Asian input methods.
+_FULLWIDTH = {code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}
+_NORMALIZE = {**_INVISIBLE, **_FULLWIDTH}
+_LETTER_GAP = re.compile(
+    r"(?<=[^\W\d_])[ \t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]+(?=[^\W\d_])")
+
+
+def _normalize_for_detection(text: str) -> str:
+    """The same text with spacing, invisible and width variants made plain."""
+    if text.isascii() and "\t" not in text and "  " not in text:
+        return text
+    import unicodedata
+    text = unicodedata.normalize("NFC", text).translate(_NORMALIZE)
+    return _LETTER_GAP.sub(lambda m: " " if m.group(0) != " " else m.group(0), text)
+
+
 def _possessive_base(word: str) -> str:
     low = _base(word)
     for suffix in ("'s", "’s"):
@@ -2293,6 +2313,17 @@ class Detector:
     def redact(self, text: str) -> str:
         if not text or not any(ch.isalpha() or ch.isdigit() for ch in text):
             return text
+        normalized = _normalize_for_detection(text)
+        if normalized != text:
+            # Unusual spacing, invisible characters, decomposed accents or
+            # fullwidth letters must not hide a name ("Anna\u00a0Svensson",
+            # "Jo\u0308nsson" from macOS file names). Text with nothing to hide
+            # is returned exactly as typed.
+            out = self._redact_text(normalized)
+            return text if out == normalized else out
+        return self._redact_text(text)
+
+    def _redact_text(self, text: str) -> str:
         outer = getattr(_NAMES_SEEN, "names", None)
         _NAMES_SEEN.names = []
         try:

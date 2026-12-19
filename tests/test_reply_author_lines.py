@@ -10669,3 +10669,24 @@ def test_malagasy_and_lusophone_names_are_recognised():
     for title in ("Albuquerque office move", "Monteiro Street office", "Tavares beach trip", "Fortes market visit"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_spacing_invisible_and_width_variants_do_not_hide_names():
+    import unicodedata
+
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+
+    variants = ("Offer for Anna\u00a0Svensson", "Offer for Anna\tSvensson", "Offer for Anna  Svensson",
+                "Offer for Anna\u2009Svensson", "Offer for Anna\u3000Svensson", "Offer for An\u200bna Svensson",
+                "Offer for \uff21\uff4e\uff4e\uff41 \uff33\uff56\uff45\uff4e\uff53\uff53\uff4f\uff4e",
+                unicodedata.normalize("NFD", "Offer for Björn Jönsson"))
+    for title in variants:
+        for out in _both(title):
+            assert "PERSON_" in out and not any(n in out for n in ("Svens", "Anna", "\uff21", "nsson")), (title, out)
+        stored = protect_titles_at_rest({"app": "Microsoft Word", "window_title": title})["window_title"]
+        assert stored.startswith("Offer for PERSON_"), (title, stored)
+    # Nothing to hide: kept exactly as typed, odd spacing and all.
+    for title in ("Budget\u00a0\u00a0Q3  draft", "Release\tnotes", "\uff32\uff45\uff50\uff4f\uff52\uff54 draft",
+                  "    indented code line"):
+        for out in _both(title):
+            assert out == title, (title, out)
