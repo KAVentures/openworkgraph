@@ -15,6 +15,7 @@ data/
 # Local configuration / secrets
 .env
 config.json
+.config.json.lock
 browser_extension/pairing.json
 
 # OS / logs

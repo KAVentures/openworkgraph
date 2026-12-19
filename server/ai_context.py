@@ -33,12 +33,12 @@ An organization can force Redacted through Gateway policy
 
 import contextvars
 import json
-import os
 import re
-import threading
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
+
+from shared.config_file import update_config
 
 from . import presentation as _presentation
 from .contextual_redaction import CachedRedactor, Detector, Settings
@@ -52,7 +52,6 @@ MAX_LIST_ITEMS = 200
 MAX_PHRASE_LENGTH = 120
 
 _AI_REQUEST: contextvars.ContextVar[bool] = contextvars.ContextVar("owg_ai_context_request", default=False)
-_CONFIG_LOCK = threading.RLock()
 _REDACTOR = CachedRedactor()
 _REGISTRY_CACHE: dict[str, Any] = {"key": None, "data": {}}
 
@@ -137,9 +136,8 @@ def save_user_settings(
 ) -> dict[str, Any]:
     if detail is not None and detail not in DETAILS:
         raise ValueError("detail must be 'redacted' or 'full'")
-    with _CONFIG_LOCK:
-        path = config_path()
-        cfg = _read_config()
+
+    def apply(cfg: dict[str, Any]) -> None:
         section = cfg.get("ai_context") if isinstance(cfg.get("ai_context"), dict) else {}
         section = dict(section)
         if detail is not None:
@@ -149,14 +147,9 @@ def save_user_settings(
         if always_redact is not None:
             section["always_redact"] = _phrases(always_redact)
         cfg["ai_context"] = section
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        try:
-            os.chmod(tmp, 0o600)
-        except Exception:
-            pass
-        os.replace(tmp, path)
+
+    # Shared lock with every other config.json writer; refuses a damaged file.
+    update_config(config_path(), apply)
     return effective_detail()
 
 

@@ -7,6 +7,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from shared.config_file import update_config
+
 from .config import load_device_token, load_gateway_settings
 from .state import SyncState
 
@@ -69,17 +71,6 @@ def _read_root(config_path: Path) -> dict[str, Any]:
         return {}
 
 
-def _write_root(config_path: Path, value: dict[str, Any]) -> None:
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = config_path.with_name(config_path.name + ".tmp")
-    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    try:
-        os.chmod(tmp, 0o600)
-    except Exception:
-        pass
-    os.replace(tmp, config_path)
-
-
 def local_agent_sharing(config_path: Path) -> dict[str, Any]:
     root = _read_root(config_path)
     gateway = root.get("gateway") if isinstance(root.get("gateway"), dict) else {}
@@ -97,15 +88,16 @@ def local_agent_sharing(config_path: Path) -> dict[str, Any]:
 
 
 def set_local_agent_sharing(config_path: Path, enabled: bool) -> dict[str, Any]:
-    root = _read_root(config_path)
-    gateway = root.get("gateway") if isinstance(root.get("gateway"), dict) else {}
-    gateway = dict(gateway)
-    policy = gateway.get("local_policy") if isinstance(gateway.get("local_policy"), dict) else {}
-    policy = dict(policy)
-    policy["allow_agent_events"] = bool(enabled)
-    gateway["local_policy"] = policy
-    root["gateway"] = gateway
-    _write_root(config_path, root)
+    def apply(root: dict[str, Any]) -> None:
+        gateway = root.get("gateway") if isinstance(root.get("gateway"), dict) else {}
+        gateway = dict(gateway)
+        policy = gateway.get("local_policy") if isinstance(gateway.get("local_policy"), dict) else {}
+        policy = dict(policy)
+        policy["allow_agent_events"] = bool(enabled)
+        gateway["local_policy"] = policy
+        root["gateway"] = gateway
+
+    update_config(config_path, apply)
     return local_agent_sharing(config_path)
 
 

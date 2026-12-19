@@ -13,13 +13,11 @@ config on every request.
 """
 
 import json
-import os
-import tempfile
-import threading
 from pathlib import Path
 from typing import Any
 
 from collector.privacy import should_exclude
+from shared.config_file import update_config
 from shared.core.browser_privacy import host_is_excluded, reharden_synced_browser_event
 from shared.core.private_browsing import browser_or_explicit_exclusion_reason
 
@@ -31,7 +29,6 @@ DEFAULTS: dict[str, list[str]] = {
 _PUBLIC = {"apps": "excluded_apps", "title_words": "excluded_title_patterns", "hosts": "excluded_browser_host_patterns"}
 MAX_ENTRIES = 100
 MAX_LENGTH = 120
-_LOCK = threading.Lock()
 # Structural desktop metadata an excluded event keeps: counts, enums and
 # linkage the recorder itself produces. Everything else is dropped, so new or
 # unlisted fields (drop targets, file and message references, page context,
@@ -102,21 +99,10 @@ def current() -> dict[str, Any]:
 def update(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("expected an object")
-    path = _config_path()
-    with _LOCK:
-        cfg = _read(path)
-        for public, key in _PUBLIC.items():
-            if public in payload:
-                cfg[key] = _clean(payload[public], host=public == "hosts")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".config-", suffix=".json")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(cfg, handle, indent=2, ensure_ascii=False)
-            os.replace(tmp, path)
-        except Exception:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+    changes = {key: _clean(payload[public], host=public == "hosts")
+               for public, key in _PUBLIC.items() if public in payload}
+    # Shared lock with every other config.json writer; refuses a damaged file.
+    update_config(_config_path(), lambda cfg: cfg.update(changes))
     return current()
 
 
