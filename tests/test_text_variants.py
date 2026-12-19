@@ -78,3 +78,26 @@ def test_a_variant_spelling_gets_the_same_token_as_the_plain_one(tmp_path, monke
 
     assert stored("Mail anna.svensson\uff20example.com today") == stored("Mail anna.svensson@example.com today")
     assert stored("Personnummer 19850101\u20111234 form") == stored("Personnummer 19850101-1234 form")
+
+
+@pytest.mark.parametrize("typed", [
+    "Mail \u00e5sa.str\u00f6m@f\u00f6retag.se today",
+    "Mail bj\u00f6rn.j\u00f6nsson@example.se today",
+    "Mail anna.svensson@ex\u00e4mple.se today",
+])
+def test_international_email_addresses_are_tokenised_in_every_pipeline(typed, tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    from gateway.plugin_redaction import PublicRedactor
+    from server.ai_context import redact_contextually
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+
+    for out in (redact_contextually(typed), PublicRedactor(secret="x" * 32, principal="p").text(typed),
+                protect_titles_at_rest({"app": "Notes", "window_title": typed})["window_title"]):
+        assert out.startswith("Mail EMAIL_") and out.endswith(" today") and "@" not in out, (typed, out)
+
+
+@pytest.mark.parametrize("text", ["employee_onboarding@1.0.0", "pkg@\u00e4.b", "see x@a.b"])
+def test_version_pins_and_short_domains_are_not_addresses(text):
+    from server.presentation import EMAIL_RE
+
+    assert EMAIL_RE.search(text) is None
