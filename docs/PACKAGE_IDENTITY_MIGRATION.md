@@ -72,6 +72,12 @@ refused when it tries to switch it on. `get_current_work_context` must be
 refused without echoing captured titles. After AI access is switched on, the
 same tool must return the work captured in that run.
 
+A last leg connects Claude Code, Codex and Cursor to the upgraded
+installation in a private home directory that already holds unrelated MCP
+servers and hooks, then runs `uninstall.sh --yes`. The installation and every
+OpenWorkGraph entry must be gone, and the unrelated settings must be
+unchanged.
+
 It needs `git`, `uv`, network access to the package index and a free port
 8787. The JSON report is written to
 `<work>/report.json`.
@@ -92,4 +98,5 @@ Result on Linux (x86_64, Python 3.12 private environment), 2026-12-19, from
 - `server.enterprise_runner` became healthy. MCP listed 21 tools and served `openworkgraph://index`, and the saved-history trace returned the evidence recorded before the upgrade.
 - Saved client configurations kept working. The launcher file listed 21 tools and the legacy `mcp_server.secure_stdio` entry point listed 24. Both returned the pre-upgrade evidence.
 - A fresh install of the same tree started with AI access off while capture was recording. The API reported it off, and the local bearer was refused (403) when it tried to switch it on. `get_current_work_context` was refused with "AI access is OFF", without echoing captured titles. After AI access was switched on, the tool returned the work captured in that run.
+- Uninstall removed the installation and the OpenWorkGraph entries from all three clients, and left the unrelated MCP servers, hooks and settings unchanged. Only 1 or 2 of the 4 untouched original files remained in an `*.owg-backup-*` copy, depending on timing across runs. Turning a client on often writes the same file twice within a second, and then the second backup overwrote the first. That is fixed separately (backups no longer overwrite each other, and the oldest copy is kept); with the fix applied, all 4 originals remained.
 - The first `get_current_work_context` call after the upgrade was refused with "could not confirm a consistent history authorization state". The retry five seconds later succeeded. On the first start after an upgrade, stored evidence is re-protected under the new rules. The effective detail setting reports that work as in progress, and the overview fence fails closed when that changes between its reads. An agent that sees this message right after an upgrade should retry rather than reinstall. The script records the number of attempts (`current_context_attempts`).

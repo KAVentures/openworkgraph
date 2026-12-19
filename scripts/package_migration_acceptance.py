@@ -23,6 +23,11 @@ Reproduces the desktop launcher's upgrade on this machine, end to end:
    API reports it off, the local bearer cannot switch it on, and the MCP
    evidence tool is refused. After AI access is switched on, the same tool
    returns the captured work.
+7. Connects Claude Code, Codex and Cursor to the upgraded installation in a
+   private home directory that already holds unrelated MCP servers and hooks,
+   then runs ``uninstall.sh --yes``. The installation and every OpenWorkGraph
+   entry must be gone and the unrelated settings unchanged. The report also
+   counts how many untouched originals remain in ``*.owg-backup-*`` copies.
 
     python scripts/package_migration_acceptance.py [--old-ref REF] [--new-ref REF] [--work DIR]
 
@@ -37,10 +42,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,7 +57,8 @@ DEFAULT_OLD_REF = "20133e873^"
 # A pattern without a leading slash matches at any depth, as in rsync.
 LAUNCHER_EXCLUDES = (".venv/", ".runtime/", ".pytest_cache/", "__pycache__/", "data/", "config.json")
 # Files the launcher copies from their source-checkout location to the root.
-ROOT_COPIES = ("apps/desktop/start.py", "apps/desktop/config.example.json")
+ROOT_COPIES = ("apps/desktop/start.py", "apps/desktop/config.example.json",
+               "integrations/agents/owg_connect.py", "platform/distribution/installers/uninstall.sh")
 
 SEED = r"""
 import json, sys
@@ -356,6 +364,60 @@ def launcher_copy(source: Path, target: Path) -> None:
             shutil.copy2(target / name, target / Path(name).name)
 
 
+# Unrelated AI-client settings a person already had; uninstall must keep them.
+CLIENT_FILES = {
+    ".claude.json": '{"mcpServers": {"other-tool": {"command": "/usr/bin/other", "args": []}}, "theme": "dark"}',
+    ".claude/settings.json": ('{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": '
+                              '[{"type": "command", "command": "/usr/bin/my-own-hook"}]}]}, "model": "opus"}'),
+    ".codex/config.toml": 'model = "x"\n\n[mcp_servers.other]\ncommand = "/usr/bin/other"\n',
+    ".cursor/mcp.json": '{"mcpServers": {"other": {"command": "/usr/bin/other"}}}',
+}
+UNINSTALL_CLIENTS = ("claude_code", "codex", "cursor")
+
+
+def _parsed(relative: str, text: str) -> object:
+    return tomllib.loads(text) if relative.endswith(".toml") else json.loads(text)
+
+
+def uninstall_leg(python: Path, install: Path, work: Path) -> dict[str, object]:
+    """Connect AI clients in a private home, then run the uninstaller with --yes."""
+    home = work / "home"
+    for relative, text in CLIENT_FILES.items():
+        (home / relative).parent.mkdir(parents=True, exist_ok=True)
+        (home / relative).write_text(text, encoding="utf-8")
+    env = {**os.environ, "HOME": str(home)}
+    for client in UNINSTALL_CLIENTS:
+        # The dashboard's Connections switch: MCP context and observation.
+        subprocess.run([str(python), "owg_connect.py", "on", client], cwd=install, env=env,
+                       capture_output=True, check=True, timeout=300)
+    connected = all(str(install) in (home / relative).read_text(encoding="utf-8")
+                    for relative in (".claude.json", ".claude/settings.json", ".codex/config.toml", ".cursor/mcp.json"))
+    for name in ("apps", "system-apps"):
+        (work / name).mkdir(exist_ok=True)
+    done = subprocess.run(["bash", str(install / "uninstall.sh"), "--yes"], cwd=work, capture_output=True, text=True,
+                          timeout=600, env={**env, "OWG_UNINSTALL_INSTALL_DIR": str(install),
+                                            "OWG_APPLICATIONS_DIR": str(work / "apps"),
+                                            "OWG_SYSTEM_APPLICATIONS_DIR": str(work / "system-apps")})
+    leftovers = [relative for relative in CLIENT_FILES
+                 if "openworkgraph" in (home / relative).read_text(encoding="utf-8").lower()
+                 or str(install) in (home / relative).read_text(encoding="utf-8")]
+    restored = [relative for relative, text in CLIENT_FILES.items()
+                if _parsed(relative, (home / relative).read_text(encoding="utf-8")) == _parsed(relative, text)]
+    originals_backed_up = sum(
+        any(candidate.read_text(encoding="utf-8") == CLIENT_FILES[relative]
+            for candidate in (home / relative).parent.glob(Path(relative).name + ".owg-backup-*"))
+        for relative in CLIENT_FILES)
+    return {
+        "uninstall_clients_connected": connected,
+        "uninstall_exit_ok": done.returncode == 0,
+        "uninstall_removed_installation": not install.exists(),
+        "uninstall_removed_client_integrations": not leftovers,
+        "uninstall_kept_unrelated_client_settings": len(restored) == len(CLIENT_FILES),
+        # Informational: how many untouched originals remain in *.owg-backup-* copies.
+        "uninstall_original_configs_in_backups": f"{originals_backed_up}/{len(CLIENT_FILES)}",
+    }
+
+
 def _run(command: list[str], cwd: Path) -> str:
     done = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=1800)
     if done.returncode != 0:
@@ -426,6 +488,8 @@ def main() -> int:
     _run([uv, "venv", "--python", "3.12", ".venv"], fresh)
     _run([uv, "pip", "install", "--python", str(fresh_python), "-e", "."], fresh)
     report.update(json.loads(_run([str(fresh_python), "-c", FRESH], fresh).splitlines()[-1]))
+    # Last: uninstall removes the upgraded installation and its AI-client entries.
+    report.update(uninstall_leg(python, install, work))
     failed = [k for k, v in report.items() if v is False]
     report["passed"] = not failed
     (work / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")

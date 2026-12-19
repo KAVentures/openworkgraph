@@ -69,3 +69,12 @@ def test_live_leg_drives_saved_client_configurations():
     assert '"mcp_server.secure_stdio"' in acceptance.LIVE
     assert (ROOT / "mcp_server" / "launcher.py").is_file()
     assert (ROOT / "mcp_server" / "secure_stdio.py").is_file()
+
+
+def test_uninstall_leg_inputs_are_valid_and_the_launcher_copies_its_scripts():
+    for relative, text in acceptance.CLIENT_FILES.items():
+        assert acceptance._parsed(relative, text)
+    launcher = LAUNCHER.read_text(encoding="utf-8")
+    for name in acceptance.ROOT_COPIES:
+        assert (ROOT / name).is_file()
+        assert f'cp "$SOURCE_DIR/{name}" "$INSTALL_DIR/{Path(name).name}"' in launcher
