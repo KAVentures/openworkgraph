@@ -16,6 +16,11 @@ Reproduces the desktop launcher's upgrade on this machine, end to end:
    a real MCP stdio session: tool listing, ``openworkgraph://index``, and a
    saved-history trace that must return the evidence recorded before the
    upgrade.
+6. Installs the new tree from scratch in a second directory, turns capture
+   on and records evidence, and checks that AI access is off by default: the
+   API reports it off, the local bearer cannot switch it on, and the MCP
+   evidence tool is refused. After AI access is switched on, the same tool
+   returns the captured work.
 
     python scripts/package_migration_acceptance.py [--old-ref REF] [--new-ref REF] [--work DIR]
 
@@ -170,6 +175,118 @@ finally:
 print(json.dumps(out))
 """
 
+FRESH = r"""
+import asyncio, json, subprocess, sys, time
+from datetime import datetime, timedelta, timezone
+import httpx
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from server import db
+from server.ai_access import ai_access_enabled
+from server.local_auth import ensure_api_token
+from shared.capture_control import read_state, set_state
+
+python = sys.executable
+db.init_db()
+set_state("start")
+out = {
+    "fresh_capture_recording": read_state().get("state") == "recording",
+    "fresh_ai_access_default_off": ai_access_enabled() is False,
+}
+
+
+def capture(auth, prefix):
+    # Delivered the way the desktop recorder delivers: POST /v1/events with
+    # the local bearer, after the server (and so the current run) started.
+    # Timestamps stay inside the current run: it began when the server started.
+    time.sleep(2)
+    now = datetime.now(timezone.utc)
+    events = [{
+        "event_id": f"{prefix}-{i:02d}", "observed_at": (now - timedelta(seconds=(10 - i) / 10)).isoformat(),
+        "schema_version": "1.0", "organization_id": "local", "actor_id": "local", "device_id": "device",
+        "sensor_id": "desktop", "source": "desktop_collector", "session_id": "s1", "app": "Visual Studio Code",
+        "window_title": "fresh_install.py - acceptance", "event_type": "app_focus", "duration_seconds": 3.0,
+        "screenshot_path": None, "metadata": {},
+    } for i in range(10)]
+    response = httpx.post("http://127.0.0.1:8787/v1/events", json={"events": events}, headers=auth, timeout=10)
+    stored = db.rows("SELECT event_id FROM events WHERE event_id LIKE ?", (prefix + "-%",))
+    return response.status_code == 200 and len(stored) == 10
+
+
+def serve():
+    api = subprocess.Popen([python, "-m", "server.enterprise_runner", "--host", "127.0.0.1", "--port", "8787"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(240):
+        try:
+            if httpx.get("http://127.0.0.1:8787/health", timeout=2).status_code == 200:
+                return api
+        except httpx.HTTPError:
+            pass
+        if api.poll() is not None:
+            break
+        time.sleep(0.5)
+    stop(api)
+    raise RuntimeError("API did not become healthy")
+
+
+def stop(api):
+    api.terminate()
+    try:
+        api.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        api.kill()
+
+
+async def context_call():
+    params = StdioServerParameters(command=python, args=["-m", "mcp_server.compact_stdio"])
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as mcp:
+            await mcp.initialize()
+            result = await mcp.call_tool("get_current_work_context", {})
+            return result.is_error, "".join(getattr(c, "text", "") for c in result.content)
+
+
+auth = {"Authorization": f"Bearer {ensure_api_token()}"}
+api = serve()
+try:
+    policy = httpx.put("http://127.0.0.1:8787/v1/history-policy", headers=auth, timeout=10, json={
+        "human_mode": "forever", "agent_mode": "forever", "onboarding_complete": True})
+    out["fresh_history_policy_saved"] = policy.status_code == 200
+    out["fresh_capture_stored_while_ai_off"] = capture(auth, "fresh-off")
+    out["fresh_api_reports_ai_access_off"] = httpx.get(
+        "http://127.0.0.1:8787/v1/ai-access", headers=auth, timeout=10).json().get("enabled") is False
+    # The local MCP/API bearer must not be able to switch AI access on.
+    widen = httpx.post("http://127.0.0.1:8787/v1/ai-access", json={"enabled": True}, headers=auth, timeout=10)
+    out["fresh_bearer_cannot_enable_ai_access"] = widen.status_code in (401, 403)
+    refused, text = asyncio.run(context_call())
+    out["fresh_tool_refused_while_off"] = refused
+    out["fresh_refusal_text"] = text[:300]
+    out["fresh_refusal_leaks_no_title"] = "fresh_install.py" not in text
+finally:
+    stop(api)
+
+# The person turns AI access on (the dashboard switch persists the same state).
+subprocess.run([python, "-c", "from server.ai_access import set_ai_access; set_ai_access(True)"], check=True)
+api = serve()
+try:
+    out["fresh_api_reports_ai_access_on"] = httpx.get(
+        "http://127.0.0.1:8787/v1/ai-access", headers=auth, timeout=10).json().get("enabled") is True
+    out["fresh_capture_stored_after_enable"] = capture(auth, "fresh-on")
+    attempts = 0
+    while True:
+        attempts += 1
+        refused, text = asyncio.run(context_call())
+        if not refused or attempts >= 12:
+            break
+        time.sleep(5)
+    out["fresh_tool_ok_after_enable"] = not refused
+    out["fresh_tool_attempts_after_enable"] = attempts
+    out["fresh_tool_sees_capture"] = "fresh_install.py" in text or "Visual Studio Code" in text
+finally:
+    stop(api)
+print(json.dumps(out))
+"""
+
 
 def excluded(relative: str, *, is_dir: bool) -> bool:
     """Whether the launcher's rsync excludes skip this path (and, for a directory, its contents)."""
@@ -273,6 +390,15 @@ def main() -> int:
 
     report.update(json.loads(_run([str(python), "-c", VERIFY, str(work / "baseline.json")], install).splitlines()[-1]))
     report.update(json.loads(_run([str(python), "-c", LIVE], install).splitlines()[-1]))
+
+    # A fresh install of the new tree: AI access starts off even with capture on.
+    fresh = work / "fresh"
+    fresh_python = fresh / ".venv" / "bin" / "python"
+    launcher_copy(work / "new", fresh)
+    shutil.copy2(fresh / "config.example.json", fresh / "config.json")
+    _run([uv, "venv", "--python", "3.12", ".venv"], fresh)
+    _run([uv, "pip", "install", "--python", str(fresh_python), "-e", "."], fresh)
+    report.update(json.loads(_run([str(fresh_python), "-c", FRESH], fresh).splitlines()[-1]))
     failed = [k for k, v in report.items() if v is False]
     report["passed"] = not failed
     (work / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")

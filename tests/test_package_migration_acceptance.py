@@ -47,3 +47,16 @@ def test_launcher_copy_keeps_private_state_and_removes_stale_files(tmp_path):
     assert not (target / "server" / "removed.py").exists()
     for private in ("data/workflow_observer.db", ".venv/bin/python", "config.json", "server/__pycache__/x.pyc"):
         assert (target / private).read_text() == "keep"
+
+
+def test_embedded_acceptance_scripts_compile():
+    # The seed, verify, live and fresh-install legs run in the private
+    # installation's interpreter; a syntax error would only show there.
+    for name in ("SEED", "VERIFY", "LIVE", "FRESH"):
+        compile(getattr(acceptance, name), f"<{name}>", "exec")
+
+
+def test_fresh_install_leg_checks_ai_access_defaults_off():
+    for key in ("fresh_ai_access_default_off", "fresh_capture_stored_while_ai_off", "fresh_bearer_cannot_enable_ai_access",
+                "fresh_tool_refused_while_off", "fresh_tool_ok_after_enable"):
+        assert f'"{key}"' in acceptance.FRESH

@@ -58,8 +58,18 @@ same events, settings and AI access, an unchanged `config.json` and every
 private data file. Finally it starts `server.enterprise_runner` and opens a
 real MCP stdio session: the tool list, `openworkgraph://index`, the current
 work context, and a saved-history trace that must return the evidence
-recorded before the upgrade. It needs `git`, `uv`, network access to the
-package index and a free port 8787. The JSON report is written to
+recorded before the upgrade.
+
+A second leg installs the new tree from scratch in its own directory. It
+turns capture on, delivers desktop events through `POST /v1/events` as the
+recorder does, and checks that AI access is off by default, independently of
+capture. The API must report it off and the local MCP/API bearer must be
+refused when it tries to switch it on. `get_current_work_context` must be
+refused without echoing captured titles. After AI access is switched on, the
+same tool must return the work captured in that run.
+
+It needs `git`, `uv`, network access to the package index and a free port
+8787. The JSON report is written to
 `<work>/report.json`.
 
 The script runs the launcher's commands on the current operating system. It
