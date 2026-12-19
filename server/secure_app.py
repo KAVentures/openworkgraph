@@ -810,20 +810,23 @@ extend_lifespan(app, shutdown=stop_optional_http_mcp)
 
 # Agent execution is an additive machine-evidence source over the same local app.
 # Route-level authentication remains bearer-only inside agent_routes.
-from .agent_routes import router as _agent_router
-app.include_router(_agent_router)
+from .core_module_registry import AGENT_MODULES, agent_router_modules, include_core_routers
+include_core_routers(app, AGENT_MODULES, agent_router_modules())
 
 
 # Register authenticated workflow-evidence/record-graph routes for the
 # production secure API as well as unit-test imports. This must run before
 # the AI-context middleware import that transforms all MCP-visible JSON.
-from .workflow_evidence_routes import router as _workflow_evidence_router  # noqa: E402
-app.include_router(_workflow_evidence_router)
-from .local_source_routes import router as _local_source_router  # noqa: E402
-app.include_router(_local_source_router)
+from .core_module_registry import EVIDENCE_MODULES, evidence_router_modules  # noqa: E402
+include_core_routers(app, EVIDENCE_MODULES, evidence_router_modules())
+from .core_module_registry import (  # noqa: E402
+    CORE_MODULES, SOURCE_MODULES, DECLARATION_MODULES,
+    source_router_modules, declaration_router_modules, validate_core_manifests,
+)
+validate_core_manifests(CORE_MODULES)
+include_core_routers(app, SOURCE_MODULES, source_router_modules())
 # Explicit local human-reviewed Open Work declarations; no MCP/AI bearer rights.
-from .open_work_declaration_routes import router as _open_work_declaration_router  # noqa: E402
-app.include_router(_open_work_declaration_router)
+include_core_routers(app, DECLARATION_MODULES, declaration_router_modules())
 from .module_registry import ModuleRegistry, parse_disabled_modules  # noqa: E402
 from .module_composition import LEGACY_LOCAL_ROUTERS, local_router_modules  # noqa: E402
 
@@ -855,12 +858,18 @@ async def local_module_usage(request: Request, call_next):
 
 # AI context detail (Redacted/Full) for MCP requests. Imported last so its
 # middleware wraps every route registered above.
-from . import discovery_routes as _discovery_routes  # noqa: E402,F401
-from . import ai_context_routes as _ai_context_routes  # noqa: E402,F401
+from .core_module_registry import DISCOVERY_MODULES, discovery_router_modules  # noqa: E402
+from .discovery_routes import install_discovery_lifecycle  # noqa: E402
+install_discovery_lifecycle(app)
+include_core_routers(app, DISCOVERY_MODULES, discovery_router_modules())
+from .ai_context_routes import install_ai_context  # noqa: E402
+install_ai_context(app, _api_authenticated)
 
 # Catch accidental direct registration of an inventoried disabled route.
 # Default startup is unaffected; permissions remain in the existing guards.
 _module_registry.assert_disabled_routes_absent(app.routes, _disabled_local_modules)
 _module_registry.assert_enabled_routes_present(app.routes, _disabled_local_modules)
+from .core_module_registry import assert_core_routes_present  # noqa: E402
+assert_core_routes_present(app)
 
 __all__ = ["app"]

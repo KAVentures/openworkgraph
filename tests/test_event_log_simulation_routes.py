@@ -23,7 +23,7 @@ CASES = (
 def test_simulation_route_ownership():
     expected = {(BASE + "{log_id}/" + path, method) for method, path, _, _ in CASES}
     assert {(route.path, method) for route in routes.router.routes for method in route.methods} == (
-        expected | {("/event-log-simulation.js", "GET")}
+        expected | {("/event-log-simulation.js", "GET"), ("/simulation-report-compare.js", "GET")}
     )
     registry = ModuleRegistry()
     registry.claim("event-log-simulation", "server.event_log_simulation_routes", routes.router)
@@ -129,3 +129,18 @@ def test_enabled_simulation_extension_serves_javascript():
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["x-content-type-options"] == "nosniff"
     assert "owgEventLogSimulation" in response.text
+
+
+def test_simulation_assets_are_served_only_with_simulation_router():
+    for enabled in (False, True):
+        app = FastAPI()
+        if enabled:
+            app.include_router(routes.router)
+        with TestClient(app) as client:
+            for path in ("/event-log-simulation.js", "/simulation-report-compare.js"):
+                response = client.get(path)
+                assert response.status_code == (200 if enabled else 404)
+                if enabled:
+                    assert response.headers["cache-control"] == "no-store"
+                    assert response.headers["x-content-type-options"] == "nosniff"
+                    assert "javascript" in response.headers["content-type"]

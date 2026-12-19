@@ -10,7 +10,7 @@ import re
 import zipfile
 from typing import Any
 
-from fastapi import HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from shared.discovery_package import build_brief_markdown, observed_tools_inventory
 from shared.discovery_scope import (
@@ -49,9 +49,9 @@ from .procedural_feedback import (
     _safe_event_action,
     _safe_event_surface,
 )
-from .secure_app import app
 from .workflow_evidence import build_workflow_evidence, list_workflow_evidence_candidates
 
+router = APIRouter()
 ROOT = Path(__file__).resolve().parents[1]
 _LOCAL_REFERENCE_RE = re.compile(r"owg:(?:r:[0-9a-f]{32}|f:[0-9a-f]{24})")
 
@@ -223,7 +223,10 @@ def _startup_discovery_cleanup() -> None:
         pass
 
 
-extend_lifespan(app, startup=_startup_discovery_cleanup)
+def install_discovery_lifecycle(app) -> None:
+    if not getattr(app.state, "owg_discovery_lifecycle_installed", False):
+        extend_lifespan(app, startup=_startup_discovery_cleanup)
+        app.state.owg_discovery_lifecycle_installed = True
 
 
 async def _payload(request: Request) -> dict[str, Any]:
@@ -352,7 +355,7 @@ def _package(state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@app.get("/v1/discovery")
+@router.get("/v1/discovery")
 def get_discovery() -> dict[str, Any]:
     _purge_discovery_evidence(force=False)
     state = public_state()
@@ -389,7 +392,7 @@ def get_discovery() -> dict[str, Any]:
     return state
 
 
-@app.post("/v1/discovery/start")
+@router.post("/v1/discovery/start")
 async def start_discovery(request: Request) -> dict[str, Any]:
     body = await _payload(request)
     if read_state().get("enabled"):
@@ -444,7 +447,7 @@ async def start_discovery(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=503, detail=f"could not establish Discovery sharing guard: {exc}") from exc
 
 
-@app.post("/v1/discovery/finish")
+@router.post("/v1/discovery/finish")
 def finish_discovery() -> dict[str, Any]:
     return finish_session()
 
@@ -467,7 +470,7 @@ def _seal_discovery_gateway_history(before: dict[str, Any]) -> None:
         )
 
 
-@app.post("/v1/discovery/deactivate")
+@router.post("/v1/discovery/deactivate")
 def deactivate_discovery() -> dict[str, Any]:
     before = read_state()
     # Persist the exclusion even for a device not yet enrolled in a company.
@@ -484,7 +487,7 @@ def deactivate_discovery() -> dict[str, Any]:
     return result
 
 
-@app.post("/v1/discovery/selection")
+@router.post("/v1/discovery/selection")
 async def update_discovery_selection(request: Request) -> dict[str, Any]:
     body = await _payload(request)
     values = body.get("excluded_execution_ids")
@@ -498,7 +501,7 @@ async def update_discovery_selection(request: Request) -> dict[str, Any]:
     return state
 
 
-@app.post("/v1/discovery/implementation-context")
+@router.post("/v1/discovery/implementation-context")
 async def update_discovery_implementation_context(request: Request) -> dict[str, Any]:
     body = await _payload(request)
     return set_implementation_context(
@@ -507,7 +510,7 @@ async def update_discovery_implementation_context(request: Request) -> dict[str,
     )
 
 
-@app.post("/v1/discovery/handoff-purpose")
+@router.post("/v1/discovery/handoff-purpose")
 async def update_discovery_handoff_purpose(request: Request) -> dict[str, Any]:
     body = await _payload(request)
     try:
@@ -516,7 +519,7 @@ async def update_discovery_handoff_purpose(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@app.post("/v1/discovery/questions")
+@router.post("/v1/discovery/questions")
 async def create_discovery_question(request: Request) -> dict[str, Any]:
     body = await _payload(request)
     try:
@@ -531,7 +534,7 @@ async def create_discovery_question(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@app.post("/v1/discovery/questions/{question_id}")
+@router.post("/v1/discovery/questions/{question_id}")
 async def update_discovery_answer(question_id: str, request: Request) -> dict[str, Any]:
     body = await _payload(request)
     try:
@@ -540,7 +543,7 @@ async def update_discovery_answer(question_id: str, request: Request) -> dict[st
         raise HTTPException(status_code=404 if "not found" in str(exc) else 422, detail=str(exc)) from exc
 
 
-@app.post("/v1/discovery/approve-share")
+@router.post("/v1/discovery/approve-share")
 def approve_discovery_share() -> dict[str, Any]:
     try:
         return approve_share()
@@ -548,7 +551,7 @@ def approve_discovery_share() -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@app.post("/v1/discovery/purge")
+@router.post("/v1/discovery/purge")
 async def purge_discovery(request: Request) -> dict[str, Any]:
     body = await _payload(request)
     if str(body.get("confirm") or "") != "DELETE DISCOVERY":
@@ -560,7 +563,7 @@ async def purge_discovery(request: Request) -> dict[str, Any]:
     return _purge_discovery_evidence(force=True)
 
 
-@app.get("/v1/discovery/package")
+@router.get("/v1/discovery/package")
 def preview_discovery_package(representation: str = "redacted") -> dict[str, Any]:
     state = public_state()
     if not state.get("enabled"):
@@ -577,7 +580,7 @@ def preview_discovery_package(representation: str = "redacted") -> dict[str, Any
     raise HTTPException(status_code=422, detail="representation must be redacted or stored")
 
 
-@app.get("/v1/discovery/export")
+@router.get("/v1/discovery/export")
 def export_discovery_package(representation: str = "redacted") -> Response:
     state = public_state()
     if not state.get("enabled"):
@@ -628,9 +631,16 @@ def export_discovery_package(representation: str = "redacted") -> Response:
     )
 
 
-@app.get("/discovery-mode.js")
+@router.get("/discovery-mode.js")
 def discovery_mode_script() -> Response:
     return Response((ROOT / "dashboard" / "discovery_mode.js").read_text(encoding="utf-8"), media_type="application/javascript")
 
 
 __all__ = ["get_discovery", "preview_discovery_package"]
+
+
+def __getattr__(name):
+    if name == "app":
+        from .secure_app import app
+        return app
+    raise AttributeError(name)

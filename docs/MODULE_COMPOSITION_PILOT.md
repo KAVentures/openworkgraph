@@ -642,3 +642,102 @@ when enabled. The retained inventory API reports `can_write: false`
 when authoring is disabled, without changing its existing deletion or
 read permission calculations. The compatibility complete-router builder
 continues to expose both groups for older callers.
+
+
+## Optional companion asset ownership
+
+Simulation's comparison-script endpoint now belongs to the simulation
+router, rather than the mandatory core application. Optional modules
+with a single router must register every declared companion script in
+that router. The final disabled-route guard checks companion URLs as
+well as root and auxiliary URLs, so a direct core registration cannot
+silently leave an optional asset exposed. Existing required modules can
+retain their split static registrars during migration. The production
+secure application retains the same enabled script URL and no-store
+response; the disabled variant omits both simulation scripts.
+
+
+## Explicit dashboard contract consumers
+
+The six migrated consumer scripts now resolve versioned interfaces through
+an asset-specific declaration. The registry checks both the consumer's
+feature availability and its declared interface list before returning the
+provider's frozen API. The declaration is late-bound, so historical script
+order and intentional mutual runtime references are preserved. Static tests
+join consumer declarations to manifest-owned source assets, reject direct
+unscoped resolutions from those assets and require exact coverage. The
+older resolveContract method remains for fixture/diagnostic compatibility;
+this is an architectural boundary, not a browser security sandbox.
+
+
+## Connector route deduplication
+
+The mandatory enterprise connector registrar contained a trailing block of
+19 duplicate decorators and handler definitions. Each repeated body was
+identical to its earlier definition; the first registration already won
+HTTP route selection. The duplicate suffix is removed, preserving the
+67 distinct method/path pairs and their order. The JSON reader now comes
+from its neutral shared HTTP helper instead of importing the event-log
+feature's private alias. Source and runtime regression tests prevent a
+return of the duplicate registrations.
+
+
+## Mandatory agent route composition
+
+The production secure application now composes ten mandatory agent and
+context routers independently instead of mounting the aggregate agent
+router as an opaque block. The core inventory declares 26 exact
+method/path pairs and rejects route drift, conflicting claims and
+out-of-order composition before registration. The legacy aggregate is
+retained for standalone callers. This does not alter authorization,
+startup disable switches or opt-in usage counter labels; mandatory
+recovery and policy handlers cannot be disabled through the optional
+module settings.
+
+
+### Mandatory source and declaration composition
+
+Seven further mandatory route groups cover local sources, retained Jira,
+scheduling, Open Work handoff, connector OAuth, enterprise connectors and
+reviewed Open Work declarations. They add 176 distinct method/path
+pairs to the mandatory inventory (202 across 17 core groups).
+Production mounts these explicit slices; standalone source-router callers
+retain the historical combined surface. The prefixed Jira router retains
+its router-level authorization dependency. Disconnect, deletion, grant
+revocation and OAuth callback routes remain mandatory. No usage counters
+or optional disable labels are added for these groups.
+
+
+### Explicit workflow evidence and Discovery Mode routers
+
+Workflow evidence no longer registers against an imported secure application.
+Its original direct handlers are exposed as two ordered router slices around
+the existing policy-window router. A compatibility aggregate preserves the
+old sequence for standalone callers. Discovery Mode similarly exposes an
+explicit router and an idempotent cleanup-lifecycle installer. The secure
+composition root mounts those groups at their historical positions and
+still installs AI-context redaction last. These four mandatory groups add
+103 exact route pairs, for 305 across 21 mandatory groups.
+An explicit legacy app attribute is lazy for compatibility; normal module
+imports no longer mutate the application or its startup lifecycle.
+
+
+### Final mandatory boundary and validation
+
+AI-context settings and redaction middleware now have an explicit idempotent
+installer that takes the existing secure application's authentication guard.
+The composition root still installs this middleware last. The two settings
+routes join the mandatory inventory (307 method/path pairs across 22 groups).
+After all optional and mandatory routes are included, the secure application
+checks that each mandatory template occurs exactly once. This detects a
+later registrar that accidentally shadows a previously checked core route.
+No authorization, redaction level, sharing setting, retention or counter
+policy is widened. The inventory still does not cover every direct core
+handler or semantic overlap of different path templates.
+
+
+The mandatory inventory has its own generated [core module index](CORE_MODULE_INDEX.md),
+including exact route templates and source links. The optional module registry
+now rejects repeated exact templates within a router, across routers of the
+same module, and in the final enabled application. These checks complement
+rather than replace the separate security and permission tests.

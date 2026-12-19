@@ -26,6 +26,16 @@
     ['process-decision-editor-v1', ['process-catalog', ['render','summary']]],
     ['opportunity-review-v1', ['process-mining', ['render','reset']]]
   ]);
+  // Dependency declarations are scoped to inventoried source assets. These
+  // are late-bound interface dependencies, not import/startup dependencies.
+  const consumerSpecs = new Map([
+    ['process-designer', ['process-mining', ['decision-ledger-v1','process-catalog-v1','agent-starter-v1']]],
+    ['process-decisions', ['process-mining', ['process-design-model-v1']]],
+    ['process-case-join', ['process-mining', ['process-mining-v1','process-csv-mapping-v1']]],
+    ['process-mining', ['process-mining', ['process-csv-mapping-v1','process-case-join-v1','process-graph-v1','opportunity-review-v1','process-designer-v1','process-catalog-v1']]],
+    ['process-catalog', ['process-catalog', ['process-graph-v1','process-rule-editor-v1','process-decision-editor-v1','process-designer-v1','process-mining-v1']]],
+    ['event-log-workspace', ['event-log', ['process-graph-v1','process-catalog-v1']]]
+  ]);
   const contracts = new Map();
 
   function publishContract(owner, name, api) {
@@ -43,6 +53,12 @@
   function resolveContract(name) {
     const spec = contractSpecs.get(name);
     return spec && featureEnabled(spec[0]) ? contracts.get(name) : undefined;
+  }
+
+  function consumeContract(asset, name) {
+    const consumer = consumerSpecs.get(asset);
+    if (!consumer || !featureEnabled(consumer[0]) || !consumer[1].includes(name)) return undefined;
+    return resolveContract(name);
   }
   let bodyObserver;
 
@@ -125,5 +141,5 @@
     if (!Object.prototype.hasOwnProperty.call(config, 'features')) return true;
     return Object.prototype.hasOwnProperty.call(config.features || {}, key) && config.features[key] === true;
   }
-  window.owgDashboardModules = Object.freeze({register, registerExtension, enabled, featureEnabled, publishContract, resolveContract});
+  window.owgDashboardModules = Object.freeze({register, registerExtension, enabled, featureEnabled, publishContract, resolveContract, consumeContract});
 })();

@@ -3,12 +3,12 @@
  */
 (() => {
   'use strict';
-  const decisionLedger=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('decision-ledger-v1'):window.owgDecisionLedger;
-  const catalogContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-catalog-v1'):window.owgProcessCatalog;
-  const agentStarter=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('agent-starter-v1'):window.owgAgentStarter;
+  const decisionLedger=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-designer','decision-ledger-v1'):window.owgDecisionLedger;
+  const catalogContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-designer','process-catalog-v1'):window.owgProcessCatalog;
+  const agentStarter=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-designer','agent-starter-v1'):window.owgAgentStarter;
 
   const FORMAT='openworkgraph.proposed-process-design.v1';
   const MAX_STEPS=40;
