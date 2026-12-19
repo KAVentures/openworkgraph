@@ -82,6 +82,25 @@ review/retry the purge before resuming sharing. The verifier is not a
 single atomic snapshot across every store or a forensic disk-erasure
 certificate.
 
+## History retention and the recorder's raw copies
+
+History retention (a number of days) checks the recorder's queue
+(`collector_outbox.db`) and its raw copies (`events.jsonl`, `events.jsonl.1`)
+on every cleanup, separately from the database. Those copies can hold
+observations the database never received: rows the local API rejected or
+could not read, rows still waiting for delivery, and lines whose database row
+an earlier cleanup already removed. A queued row or raw line observed before
+the retention cutoff for its kind (person or agent) is deleted, delivered or
+not. A queued row whose time or identity cannot be read is deleted once it was
+queued before both cutoffs; if either kind keeps history forever it is kept,
+because its kind is unknown. Unreadable raw lines are kept byte for byte, as
+with range deletion. A raw file is rewritten only when something in it has
+expired, under the same lock the recorder uses to append and rotate it.
+
+Under "Don't keep after session", the queue and raw files are cleaned per
+session when a session is removed; queue rows of the session still being
+recorded are not touched at startup.
+
 ## AI conversation messages
 
 The confirmation includes **Also delete AI conversation messages and agent
@@ -121,4 +140,5 @@ established. An explicit full local evidence deletion is the way to remove
 an unreadable outbox without relying on range attribution.
 
 Tests: `tests/test_v057_evidence_deletion.py`,
+`tests/test_retention_covers_queue_and_raw_copies.py`,
 `tests/test_evidence_deletion_receipt.py` and `tests/js/evidence_delete.test.mjs`.
