@@ -23,11 +23,17 @@ from . import analytics, run_memory
 from .agent_execution_traces import agent_execution_traces
 from .context_layers import factual_context_timeline
 from .db import DATA_DIR, connect
-from .evidence_delete import event_capture_paths, remove_local_screenshots
+from .evidence_delete import remove_local_screenshots
 from .local_reference_lookup import forget_references
 
 _ACTIVITY_BREAK_SECONDS = 30 * 60
 _LOCAL_REFERENCE_RE = re.compile(r"owg:(?:r:[0-9a-f]{32}|f:[0-9a-f]{24})")
+
+
+def event_capture_paths(screenshot_path: Any, metadata: Any) -> list[str]:
+    from .evidence_delete import event_capture_paths as paths
+
+    return paths(screenshot_path, metadata)
 
 
 def _parse(value: Any) -> datetime | None:
@@ -300,8 +306,12 @@ def _cleanup_expired_rows(cutoffs: dict[str, datetime]) -> dict[str, Any]:
                     _delete_ids(conn, table, ids)
                 for row in selected:
                     references.update(_LOCAL_REFERENCE_RE.findall(str(row["metadata_json"] or "")))
-                    screenshots.extend(event_capture_paths(row["screenshot_path"], row["metadata_json"]))
+                    if row["screenshot_path"]:
+                        screenshots.append(str(row["screenshot_path"]))
                 local_ids = [int(r["id"]) for r in selected]
+                # Interval captures are listed only in the span's metadata.
+                screenshots.extend(path for row in selected
+                                   for path in event_capture_paths(row["screenshot_path"], row["metadata_json"]))
         if selected:
             # Do not upload any deleted local row if the user enrolled a
             # Gateway and synchronization has not caught up yet.
