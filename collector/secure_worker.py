@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import threading
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
 
 from server.local_auth import ensure_api_token
-from shared.capture_control import prepare_recordable_event, read_state
+from shared.capture_control import prepare_recordable_event as _prepare_recordable, read_state
+from shared.capture_files import capture_ids, captured_at, event_capture_paths, remove_capture_files
 
 _real_post = httpx.post
 
@@ -26,6 +29,52 @@ from . import main as base  # noqa: E402
 _real_persist = base.persist_event
 _real_screenshot = base.screenshot
 _real_activity_record = base.ActivityTracker.record
+
+
+def prepare_recordable_event(event):
+    """Capture-control boundaries, without leaving dropped evidence's captures on disk.
+
+    A span that began inside a range the user deleted is dropped, and one that
+    crosses into it is clipped. Its screenshots, recognized text and manifests
+    were already written while it was open, so remove the captures of a dropped
+    event and those a clipped span took after its new end.
+    """
+    prepared = _prepare_recordable(event)
+    try:
+        return _settle_captures(event, prepared)
+    except Exception:
+        return prepared
+
+
+def _settle_captures(event, prepared):
+    capture_dir, root = Path(base.S_SCREEN), Path(base.LOCAL_DIR)
+    if prepared is None:
+        remove_capture_files(event_capture_paths(event.get("screenshot_path"), event.get("metadata"), capture_dir), root)
+        return None
+    duration = float(prepared.get("duration_seconds") or 0.0)
+    if duration >= float(event.get("duration_seconds") or 0.0):
+        return prepared
+    ids = capture_ids(prepared.get("metadata"))
+    start = datetime.fromisoformat(str(prepared.get("observed_at")).replace("Z", "+00:00"))
+    end = start + timedelta(seconds=duration)
+    dropped = set()
+    for capture_id in ids:
+        taken = captured_at(capture_dir, capture_id)
+        if taken is not None and taken >= end:
+            dropped.add(capture_id)
+    if not dropped:
+        return prepared
+    remove_capture_files([str(capture_dir / f"{capture_id}-m1.jpg") for capture_id in dropped], root)
+    out = copy.deepcopy(prepared)
+    capture = dict(out["metadata"]["screen_capture"])
+    kept = [value for value in capture.get("capture_ids") or [] if value not in dropped]
+    capture["capture_ids"], capture["capture_count"] = kept, len(kept)
+    if capture.get("capture_id") in dropped:
+        out["screenshot_path"] = None
+    out["metadata"]["screen_capture"] = capture
+    if not kept:
+        out["metadata"].pop("screen_capture", None)
+    return out
 
 
 def _recording() -> bool:

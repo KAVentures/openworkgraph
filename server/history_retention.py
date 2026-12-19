@@ -191,7 +191,10 @@ def delete_sessions(kind: str, session_ids: list[str], *, reason: str) -> dict[s
 
     jsonl_removed = _rewrite_jsonl_sessions(selected, ids)
     outbox = EventOutbox(DATA_DIR / "collector_outbox.db")
-    outbox_removed = outbox.prune_sessions(selected, sorted(ids))
+    queued: list[dict[str, Any]] = []
+    outbox_removed = outbox.prune_sessions(selected, sorted(ids), removed_events=queued)
+    screenshots.extend(path for event in queued
+                       for path in event_capture_paths(event.get("screenshot_path"), event.get("metadata")))
     state = SyncState(DATA_DIR / "gateway_sync_state.db")
     skipped_gateway = state.add_skip_ids(local_ids, f"history_{reason}") if local_ids else 0
     screenshots_removed = remove_local_screenshots(screenshots)

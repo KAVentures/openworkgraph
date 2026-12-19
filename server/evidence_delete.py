@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-import glob
 import json
 import os
-import re
 import tempfile
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
+from shared import capture_files
 from shared.evidence_deletion import (
     event_overlaps_range, event_intersects_deleted_range,
     local_evidence_write_lock, normalize_range,
@@ -118,58 +116,9 @@ def rewrite_jsonl_range(since: str, until: str) -> int:
     return removed
 
 
-_FULL_CAPTURE_IMAGE_RE = re.compile(r"^(?P<capture>.+)-m\d+\.jpg$")
-
-
-def _capture_set(path: Path) -> list[Path]:
-    """The stored screenshot plus the rest of its full-screen capture set.
-
-    Full screen capture stores ``<event>-m1.jpg`` on the event, but also writes
-    one image per further monitor, a manifest and, with OCR, the recognized
-    screen text. Deleting the event must remove all of them.
-    """
-    match = _FULL_CAPTURE_IMAGE_RE.match(path.name)
-    if not match:
-        return [path]
-    capture = match.group("capture")
-    siblings = [p for p in path.parent.glob(f"{glob.escape(capture)}-m*.jpg") if _FULL_CAPTURE_IMAGE_RE.match(p.name)
-                and _FULL_CAPTURE_IMAGE_RE.match(p.name).group("capture") == capture]
-    return [path, *siblings, path.parent / f"{capture}.txt", path.parent / f"{capture}.json"]
-
-
-_CAPTURE_ID_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z_-]{0,63}$")
-
-
 def event_capture_paths(screenshot_path: Any, metadata: Any) -> list[str]:
-    """Every local screen capture an event refers to.
-
-    A focus span stores its first capture in ``screenshot_path``, but full
-    screen capture keeps taking captures on an interval while the span stays
-    open. Those are referenced only by ``metadata.screen_capture.capture_ids``
-    and live in the same directory, so deleting the event must reach them too.
-    """
-    paths: list[str] = []
-    if isinstance(screenshot_path, str) and screenshot_path:
-        paths.append(screenshot_path)
-    if isinstance(metadata, str):
-        try:
-            metadata = json.loads(metadata or "{}")
-        except (TypeError, ValueError):
-            metadata = {}
-    capture = metadata.get("screen_capture") if isinstance(metadata, dict) else None
-    if not isinstance(capture, dict):
-        return paths
-    ids = capture.get("capture_ids")
-    ids = list(ids) if isinstance(ids, list) else []
-    if isinstance(capture.get("capture_id"), str):
-        ids.append(capture["capture_id"])
-    # Ids only ever name files inside a capture directory, never the data root.
-    stored = Path(paths[0]).expanduser().parent if paths else None
-    directory = stored if stored is not None and stored.name == "screenshots" else DATA_DIR / "screenshots"
-    for capture_id in ids:
-        if isinstance(capture_id, str) and _CAPTURE_ID_RE.match(capture_id):
-            paths.append(str(directory / f"{capture_id}-m1.jpg"))
-    return list(dict.fromkeys(paths))
+    """Every local screen capture an event refers to, interval captures included."""
+    return capture_files.event_capture_paths(screenshot_path, metadata, DATA_DIR / "screenshots")
 
 
 def remove_local_screenshots(paths: list[str]) -> int:
@@ -178,27 +127,7 @@ def remove_local_screenshots(paths: list[str]) -> int:
     Returns the number of screenshot images removed; a full-capture set's
     manifest and recognized-text file go with it.
     """
-    root = DATA_DIR.resolve()
-    removed = 0
-    seen: set[Path] = set()
-    for raw in paths:
-        try:
-            path = Path(raw).expanduser().resolve()
-            path.relative_to(root)
-        except Exception:
-            continue
-        for item in _capture_set(path):
-            if item in seen:
-                continue
-            seen.add(item)
-            try:
-                if item.is_file():
-                    item.unlink()
-                    if item.suffix == ".jpg":
-                        removed += 1
-            except Exception:
-                continue
-    return removed
+    return capture_files.remove_capture_files(paths, DATA_DIR)
 
 
 def delete_agent_conversations_range(since: str, until: str) -> dict[str, int]:
