@@ -552,9 +552,28 @@ def sanitize_browser_page(page: dict[str, Any] | None) -> dict[str, Any]:
     return out
 
 
+def _host_pattern_matches(host: str, pattern: str) -> bool:
+    # A website entry is a domain ("example.com", "*.example.com" or
+    # ".example.com") covering its subdomains, or a regular expression /
+    # substring as earlier versions matched it. Either rule excludes, so no
+    # entry matches less than it did before. "*.example.com" is not a valid
+    # regular expression, and its literal text never occurs in a hostname.
+    domain = pattern.strip().casefold().removeprefix("*.").lstrip(".")
+    if domain and (host == domain or host.endswith("." + domain)):
+        return True
+    return _matches_any(host, [pattern])
+
+
 def host_is_excluded(hostname: str, config: dict[str, Any]) -> bool:
-    """Whether a hostname matches the never-record websites list."""
-    return bool(hostname) and _matches_any(hostname, config.get("excluded_browser_host_patterns") or [])
+    """Whether a hostname matches the never-record websites list.
+
+    Every capture path (browser extension, desktop recorder, work text) uses
+    this one rule, so a website cannot be excluded from one and kept by another.
+    """
+    host = str(hostname or "").strip().casefold().rstrip(".")
+    return bool(host) and any(
+        _host_pattern_matches(host, str(pattern))
+        for pattern in config.get("excluded_browser_host_patterns") or [] if pattern)
 
 
 def browser_event_is_excluded(*, app: str, title: str, hostname: str, config: dict[str, Any]) -> bool:
@@ -567,7 +586,7 @@ def browser_event_is_excluded(*, app: str, title: str, hostname: str, config: di
         config.get("excluded_title_patterns") or [],
     ):
         return True
-    return _matches_any(hostname, config.get("excluded_browser_host_patterns") or [])
+    return host_is_excluded(hostname, config)
 
 
 _URL_TITLE_RE = re.compile(

@@ -160,3 +160,48 @@ def test_recorder_reloads_the_websites_list_while_running(tmp_path):
     cfg, cache = {"excluded_browser_host_patterns": []}, {}
     assert recorder.refresh_live_exclusions(config, cfg, cache)
     assert cfg["excluded_browser_host_patterns"] == ["northwind-bank.example"]
+
+
+def test_one_website_rule_for_every_capture_path(monkeypatch):
+    # "*.example.com" is the natural way to list a site with subdomains. It is
+    # not a valid regular expression, and its literal text never occurs in a
+    # hostname, so the browser path used to keep every page on the site. A bare
+    # word excluded browser events but not work-text capture of page contents.
+    from unittest import mock
+
+    from server import capture_exclusions, work_text_capture
+    from shared.core.browser_privacy import harden_browser_event, host_is_excluded
+
+    cases = [
+        ("*.northwind.example", "app.northwind.example", True),
+        ("*.northwind.example", "northwind.example", True),
+        (".northwind.example", "app.northwind.example", True),
+        ("northwind.example", "app.northwind.example", True),
+        ("northwind", "app.northwind.example", True),
+        ("northwind.example", "northwind.example.org", True),  # earlier substring rule still applies
+        ("northwind.example", "docs.example.org", False),
+    ]
+    for pattern, host, expected in cases:
+        saved = capture_exclusions._clean([pattern], host=True)
+        config = {"excluded_browser_host_patterns": saved}
+        assert host_is_excluded(host, config) is expected, (pattern, host)
+        with mock.patch.object(capture_exclusions, "current",
+                               lambda saved=saved: {"hosts": saved, "title_words": [], "apps": []}):
+            assert work_text_capture._host_allowed(host, "Quarterly plan", "/doc") is not expected, (pattern, host)
+        event = {"event_id": "b1", "observed_at": "2026-12-19T10:00:00+00:00", "source": "browser_extension",
+                 "app": "Google Chrome", "window_title": "Quarterly plan - Northwind", "event_type": "browser_click",
+                 "metadata": {"page": {"hostname": host, "pathname": "/doc", "title": "Quarterly plan - Northwind"},
+                              "target": {"label": "Approve"}}}
+        out = harden_browser_event(event, {**config, "excluded_apps": [], "excluded_title_patterns": []})
+        assert ("Quarterly plan" not in json.dumps(out)) is expected, (pattern, host)
+
+
+def test_work_text_title_words_use_the_same_pattern_rule(monkeypatch):
+    from unittest import mock
+
+    from server import capture_exclusions, work_text_capture
+
+    with mock.patch.object(capture_exclusions, "current",
+                           lambda: {"hosts": [], "title_words": ["pay(roll|slip)"], "apps": []}):
+        assert not work_text_capture._host_allowed("hr.example.com", "Payslip December", "/doc")
+        assert work_text_capture._host_allowed("hr.example.com", "Team calendar", "/doc")
