@@ -248,12 +248,16 @@ def _host_allowed(hostname: str, title: str, pathname: str) -> bool:
     if path_parts & sensitive_parts or _SENSITIVE_PATH.search(str(pathname)) or _SENSITIVE_TITLE.search(str(title)):
         return False
     exclusions = current()
-    if any(host == (pattern or "").lower().lstrip("*.") or
-           host.endswith("." + (pattern or "").lower().lstrip("*."))
-           for pattern in exclusions["hosts"] if pattern):
+    # The same website and title-word rules as browser and desktop evidence:
+    # page text must never be kept for a page whose activity is excluded.
+    from collector.privacy import should_exclude
+    from shared.core.browser_privacy import host_is_excluded
+    if host_is_excluded(host, {"excluded_browser_host_patterns": exclusions["hosts"]}):
         return False
     if any(str(word).casefold() in str(title).casefold()
            for word in exclusions["title_words"] if word):
+        return False
+    if should_exclude("", str(title), [], exclusions["title_words"]):
         return False
     return True
 
