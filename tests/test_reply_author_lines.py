@@ -10657,3 +10657,15 @@ def test_basque_catalan_and_galician_names_are_recognised():
     for title in ("Montserrat day trip", "Pau train tickets", "Serra da Estrela hike", "Ferrer Street office"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_malagasy_and_lusophone_names_are_recognised():
+    for title, names in (("Notes - Rindra Rakotomalala", ("Rindra", "Rakotomalala")),
+                         ("Meeting Fanja Razafindrakoto", ("Fanja", "Razafindrakoto")), ("Re: Odair Semedo", ("Odair", "Semedo")),
+                         ("Draft for Djamila Tavares", ("Djamila", "Tavares")), ("Feedback Kleber Medeiros", ("Kleber", "Medeiros")),
+                         ("Re: Joelma Siqueira", ("Joelma", "Siqueira"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Albuquerque office move", "Monteiro Street office", "Tavares beach trip", "Fortes market visit"):
+        for out in _both(title):
+            assert out == title, out
