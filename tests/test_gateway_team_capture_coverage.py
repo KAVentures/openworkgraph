@@ -14,9 +14,9 @@ def _seeded(tmp_path):
     app = _app(tmp_path)
     client = TestClient(app)
     client.__enter__()
-    for index in range(5):                       # 5 engineers, 4 sync evidence
+    for index in range(10):                      # 6 sync, 4 do not
         _assign(client, app, f"eng-{index}", ["engineering"])
-        if index < 4:
+        if index < 6:
             _work(app, f"eng-{index}", INVOICE)
     for index in range(7):                       # 7 in finance, 3 sync evidence
         _assign(client, app, f"fin-{index}", ["finance"])
@@ -40,8 +40,8 @@ def test_representative_and_thin_teams_without_identifying_people(tmp_path):
     teams = {t["team_id"]: t for t in report["teams"]}
     assert set(teams) == {"engineering", "finance"} and report["suppressed_teams"] == ["ops"]
     eng, fin = teams["engineering"], teams["finance"]
-    assert eng["coverage"] == "representative" and eng["contributing_share"] == 0.8
-    assert eng["contributing_members"] == 3 and eng["assigned_members"] == 5    # 4 reported as the floor
+    assert eng["coverage"] == "representative" and eng["contributing_share"] == 0.6
+    assert eng["contributing_members"] == 5 and eng["assigned_members"] == 10
     assert eng["regular_contributors"] == 3                                     # floor value, never fewer
     assert fin["coverage"] == "thin" and fin["contributing_share"] == 0.4
     assert fin["regular_contributors"] is None
@@ -58,7 +58,7 @@ def test_work_before_assignment_does_not_count_as_coverage(tmp_path):
     for index in range(7):
         _assign(client, app, f"fin-{index}", ["finance"], at="2026-09-20T00:00:00.000000Z")
     teams = {t["team_id"]: t for t in client.get(PATH, headers=ADMIN, params=WINDOW).json()["teams"]}
-    assert teams["finance"]["coverage"] == "none_synced" and teams["finance"]["contributing_members"] is None
+    assert teams["finance"]["coverage"] == "suppressed" and teams["finance"]["contributing_members"] is None
     client.__exit__(None, None, None)
 
 
@@ -79,6 +79,62 @@ def test_team_patterns_carry_their_coverage(tmp_path):
     app, client = _seeded(tmp_path)
     report = client.get("/v1/admin/team-insights/acme", headers=ADMIN, params=WINDOW).json()
     teams = {t["team_id"]: t for t in report["teams"]}
-    assert teams["engineering"]["capture_coverage"] == {"coverage": "representative", "contributing_share": 0.8}
+    assert teams["engineering"]["capture_coverage"] == {"coverage": "representative", "contributing_share": 0.6}
     assert teams["finance"]["capture_coverage"]["coverage"] == "thin"
     client.__exit__(None, None, None)
+
+
+def test_small_and_complementary_cells_are_indistinguishable_across_routes(tmp_path):
+    app = _app(tmp_path)
+    with TestClient(app) as client:
+        for index in range(10):
+            _assign(client, app, f"member-{index}", ["engineering"])
+        app.state.db.set_policy("acme", {"aggregate_min_contributors": 4})
+
+        def coverage():
+            reports = []
+            for prefix, headers, patterns in (
+                ("/v1/admin/", ADMIN, False),
+                ("/v1/human/aggregate/", _headers("aggregate-manager"), False),
+                ("/v1/admin/", ADMIN, True),
+                ("/v1/human/aggregate/", _headers("aggregate-manager"), True),
+            ):
+                admin = headers == ADMIN
+                route = ("team-insights" if admin else "team-patterns") if patterns else "team-coverage"
+                response = client.get(prefix + route + ("/acme" if admin else ""), headers=headers, params=WINDOW)
+                assert response.status_code == 200, response.text
+                report = response.json()
+                assert report["minimum_contributors"] == 4
+                team, = report["teams"]
+                reports.append(team["capture_coverage"] if patterns else team)
+            assert reports[0] == reports[1]
+            assert reports[2] == reports[3] == {key: reports[0][key] for key in ("coverage", "contributing_share")}
+            return reports[0]
+
+        hidden = coverage()
+        assert hidden["coverage"] == "suppressed"
+        for key in ("contributing_members", "contributing_below_minimum", "contributing_share", "regular_contributors"):
+            assert hidden[key] is None
+        for index in range(10):
+            _work(app, f"member-{index}", INVOICE)
+            if index + 1 in (1, 3, 7, 9, 10):
+                assert coverage() == hidden
+            elif index + 1 in (4, 6):
+                visible = coverage()
+                assert visible["contributing_share"] == (index + 1) / 10
+                assert visible["coverage"] == ("thin" if index == 3 else "representative")
+
+
+def test_regular_count_hidden_when_only_one_contributor_is_occasional(tmp_path):
+    app, client = _seeded(tmp_path)
+    try:
+        # Six contributors in ten. Make five regular, leaving only one occasional.
+        for index in (3, 4):
+            for day in (7, 8, 9, 10, 11, 14, 16, 17):
+                _work(app, f"eng-{index}", INVOICE, day=datetime(2026, 9, day, tzinfo=timezone.utc))
+        report = client.get(PATH, headers=ADMIN, params={**WINDOW, "team": "engineering"}).json()
+        team, = report["teams"]
+        assert team["contributing_share"] == 0.6
+        assert team["regular_contributors"] is None
+    finally:
+        client.__exit__(None, None, None)
