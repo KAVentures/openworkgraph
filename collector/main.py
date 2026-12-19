@@ -652,6 +652,8 @@ DEGRADATION_KEYS = (
     "clipboard_queue_dropped",
     "active_window_unavailable",
     "persistence_errors",
+    # Screenshots were turned on but none was saved (full disk, no display).
+    "screen_capture_failures",
 )
 HEALTH_REPEAT_SECONDS = 600.0
 
@@ -1222,6 +1224,16 @@ def _run_locked(config_path: Path) -> None:
             boundary_reason=reason,
         ), outbox, health=capture_health)
 
+    def capture_screen(capture_id: str) -> str | None:
+        # A full disk or unavailable display must not stop the recorder.
+        try:
+            path = _capture(capture_id, cfg)
+        except Exception:
+            path = None
+        if not path:
+            capture_health["screen_capture_failures"] += 1
+        return path
+
     def clear_pending() -> None:
         nonlocal pending_doc, pending_count, pending_wall, pending_mono, pending_state
         pending_doc, pending_count, pending_wall, pending_mono, pending_state = None, 0, "", 0.0, None
@@ -1237,7 +1249,7 @@ def _run_locked(config_path: Path) -> None:
         current_captures = []
         if (cfg.get("screenshots_enabled") or screen_capture.full_mode(cfg)) and not state["excluded"]:
             capture_id = str(uuid.uuid4())
-            current_screenshot = _capture(capture_id, cfg)
+            current_screenshot = capture_screen(capture_id)
             manifest = take_screen_manifest(capture_id)
             if manifest:
                 current_captures.append(manifest)
@@ -1384,7 +1396,7 @@ def _run_locked(config_path: Path) -> None:
                 and screen_capture.full_mode(cfg)
                 and now_mono - last_capture_mono >= screen_capture.interval_seconds(cfg)):
             capture_id = str(uuid.uuid4())
-            if _capture(capture_id, cfg):
+            if capture_screen(capture_id):
                 manifest = take_screen_manifest(capture_id)
                 if manifest:
                     current_captures.append(manifest)
@@ -1418,7 +1430,12 @@ def _run_locked(config_path: Path) -> None:
             heartbeat_activity["diagnostics"] = dict(diagnostics)
             heartbeat_activity["permissions"] = dict(permissions)
             heartbeat_activity["away"] = away
-            outbox_counts = outbox.status_counts(include_breakdown=True)
+            try:
+                outbox_counts = outbox.status_counts(include_breakdown=True)
+            except (OSError, sqlite3.Error):
+                # An unreadable queue must not stop recording. Say so rather
+                # than report an empty queue.
+                outbox_counts = {"unavailable": True}
             heartbeat_activity["outbox"] = outbox_counts
             post_heartbeat(
                 {
@@ -1433,7 +1450,7 @@ def _run_locked(config_path: Path) -> None:
                     "focus_elapsed_seconds": round(max(0.0, now_mono - (away_started_mono if away else current_started_mono)), 3),
                     "activity": heartbeat_activity,
                     "keyboard_sensor": keyboard_receiving(),
-                    "outbox_pending": outbox_counts["total"],
+                    "outbox_pending": outbox_counts.get("total", 0),
                 },
                 cfg["backend_url"],
             )

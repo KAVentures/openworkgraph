@@ -14,6 +14,7 @@ never captured, and pausing the recorder stops capture.
 """
 from __future__ import annotations
 
+import glob
 import json
 from pathlib import Path
 from typing import Any
@@ -84,6 +85,7 @@ def capture_all_monitors(
                     if text:
                         texts.append(f"[monitor {index}]\n{text}")
     except Exception:
+        _discard_partial(event_id, directory)
         return None
     if not images:
         return None
@@ -97,14 +99,33 @@ def capture_all_monitors(
         "text_characters": 0,
         "stored": "local_only",
     }
-    if texts:
-        text_path = directory / f"{event_id}.txt"
-        body = "\n\n".join(texts)
-        text_path.write_text(body, encoding="utf-8")
-        manifest["text_path"] = str(text_path)
-        manifest["text_characters"] = len(body)
-    (directory / f"{event_id}.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    try:
+        if texts:
+            text_path = directory / f"{event_id}.txt"
+            body = "\n\n".join(texts)
+            text_path.write_text(body, encoding="utf-8")
+            manifest["text_path"] = str(text_path)
+            manifest["text_characters"] = len(body)
+        (directory / f"{event_id}.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    except OSError:
+        # A full disk must not stop the recorder or leave untracked files.
+        _discard_partial(event_id, directory)
+        return None
     return manifest
+
+
+def _discard_partial(event_id: str, directory: Path) -> None:
+    """Remove what a failed capture already wrote.
+
+    A capture without its manifest is referenced by no event, so retention and
+    deletion could never find it again.
+    """
+    stem = glob.escape(event_id)
+    for path in (*directory.glob(f"{stem}-m*.jpg"), directory / f"{event_id}.txt", directory / f"{event_id}.json"):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def event_summary(manifest: dict[str, Any] | None) -> dict[str, Any]:
