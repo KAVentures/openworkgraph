@@ -2692,6 +2692,11 @@ def event_log_object_review_script():
     return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_object_review.js",media_type="application/javascript")
 
 
+@router.get("/event-log-conformance.js")
+def event_log_conformance_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_conformance.js",media_type="application/javascript")
+
+
 @router.get("/prediction-calibration.js")
 def prediction_calibration_script():
     return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"prediction_calibration.js",media_type="application/javascript")
