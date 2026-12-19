@@ -367,8 +367,17 @@ def cleanup_expired_history(*, startup: bool = False) -> dict[str, Any]:
         communications_retention_checked = False
     from .offline_work_store import prune as prune_offline_work
     offline_days_pruned = prune_offline_work()
+    # Opted-in browser page text has its own, shorter-by-default retention,
+    # but never outlives the person's history retention.
+    from .work_text_capture import delete_observed_before as prune_work_text
+    work_text_pruned = 0
+    if "human" in ephemeral:
+        work_text_pruned = prune_work_text(None)
+    elif "human" in cutoffs:
+        work_text_pruned = prune_work_text(cutoffs["human"])
     return {"startup": startup, "cleanups": results, "run_memory_pruned": memory_pruned,
             "process_logs_pruned": process_logs_pruned, "offline_days_pruned": offline_days_pruned,
+            "work_text_pruned": work_text_pruned,
             "communications_retention_checked": communications_retention_checked}
 
 
