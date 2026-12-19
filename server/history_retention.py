@@ -15,6 +15,7 @@ from connector.state import SyncState
 from shared.history_policy import (
     add_session_tombstones,
     initialize_policy,
+    policy_damage,
     read_policy,
     retention_for_kind,
 )
@@ -309,7 +310,63 @@ def _cleanup_expired_rows(cutoffs: dict[str, datetime]) -> dict[str, Any]:
     return {"events_deleted": deleted, "active_sessions_preserved": True}
 
 
+def _sessions_recorded_after(since: str, session_ids: set[str] | None = None) -> dict[str, list[str]]:
+    """Sessions whose every event was observed at or after ``since``, by kind."""
+    with connect() as conn:
+        found = [str(row[0]) for row in conn.execute(
+            "SELECT session_id FROM events WHERE COALESCE(session_id, '') != '' "
+            "GROUP BY session_id HAVING COUNT(*) = COUNT(julianday(observed_at)) "
+            "AND MIN(julianday(observed_at)) >= julianday(?)", (since,),
+        ).fetchall()]
+        chosen = sorted(sid for sid in found if session_ids is None or sid in session_ids)
+        kinds: dict[str, set[str]] = {"human": set(), "agent": set()}
+        for offset in range(0, len(chosen), 400):
+            chunk = chosen[offset:offset + 400]
+            placeholders = ",".join("?" for _ in chunk)
+            for row in conn.execute(
+                f"SELECT session_id, source, metadata_json FROM events WHERE session_id IN ({placeholders})",
+                tuple(chunk),
+            ).fetchall():
+                kinds["agent" if _is_agent(_event(row)) else "human"].add(str(row["session_id"]))
+    return {kind: sorted(ids) for kind, ids in kinds.items()}
+
+
+def _skip_cleanup_while_policy_damaged(startup: bool, damage: dict[str, Any]) -> dict[str, Any]:
+    """Delete nothing saved under the unknown choice while the policy is damaged.
+
+    The protective fallback is "don't keep after session". Applied to older
+    history it would delete every saved session at startup, which cannot be
+    undone, so expiry of older history, run memory and offline days waits until
+    the person saves retention again. Sessions recorded entirely after the
+    damage was found follow the fallback, as they would after a normal session.
+    Stores with their own separate consent still expire on their own schedule.
+    """
+    results: list[dict[str, Any]] = []
+    detected = str(damage.get("detected_at") or "")
+    if startup and detected:
+        for kind, ids in _sessions_recorded_after(detected).items():
+            if ids:
+                results.append(delete_sessions(kind, ids, reason="retention_expired"))
+    try:
+        from .process_log_store import ProcessLogStore
+        process_logs_pruned = ProcessLogStore().prune()
+    except Exception:
+        process_logs_pruned = 0
+    try:
+        from .communications_review import prune_expired
+        prune_expired()
+        communications_retention_checked = True
+    except Exception:
+        communications_retention_checked = False
+    return {"startup": startup, "cleanups": results, "skipped": "history_policy_damaged",
+            "policy_damaged": damage, "process_logs_pruned": process_logs_pruned,
+            "communications_retention_checked": communications_retention_checked}
+
+
 def cleanup_expired_history(*, startup: bool = False) -> dict[str, Any]:
+    damage = policy_damage()
+    if damage is not None:
+        return _skip_cleanup_while_policy_damaged(startup, damage)
     now = datetime.now(timezone.utc)
     results: list[dict[str, Any]] = []
     cutoffs: dict[str, datetime] = {}
@@ -359,6 +416,16 @@ def cleanup_expired_history(*, startup: bool = False) -> dict[str, Any]:
 
 
 def cleanup_ephemeral_session(kind: str, session_id: str) -> dict[str, Any]:
+    damage = policy_damage()
+    if damage is not None and str(session_id or ""):
+        # "Don't keep" is only the damaged-policy fallback here, not a choice:
+        # it applies to a session recorded after the damage was found, never
+        # to one that also holds history kept under the person's own choice.
+        selected = "agent" if str(kind).lower() == "agent" else "human"
+        newer = _sessions_recorded_after(str(damage.get("detected_at") or ""), {str(session_id)})
+        if str(session_id) not in newer[selected]:
+            return {"kind": kind, "sessions_deleted": 0, "events_deleted": 0,
+                    "skipped": "history_policy_damaged"}
     retention = retention_for_kind(kind)
     if retention.get("mode") != "ephemeral" or not str(session_id or ""):
         return {"kind": kind, "sessions_deleted": 0, "events_deleted": 0}

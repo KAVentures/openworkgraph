@@ -9,9 +9,12 @@ server layer. The state file contains policy/bookkeeping only, never work text.
 
 import copy
 import json
+import logging
 import os
+import re
 import tempfile
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -22,6 +25,11 @@ _MAX_SESSION_TOMBSTONES = 5000
 _RETENTION_MODES = {"ephemeral", "days", "forever"}
 _AI_ACCESS_MODES = {"off", "selected_range", "all_saved"}
 UNDECIDED_RETENTION_GRACE_DAYS = 7
+# The shortest retention the History settings offer ("Don't keep after session").
+# A damaged policy file falls back to it until the person saves a choice again.
+PROTECTIVE_RETENTION_MODE = "ephemeral"
+DAMAGED_POLICY_SUFFIX = ".unreadable-"
+_LOGGER = logging.getLogger(__name__)
 
 
 def _now_dt() -> datetime:
@@ -132,11 +140,32 @@ def _normalize(value: dict[str, Any]) -> dict[str, Any]:
         except Exception:
             result[key] = _retention("ephemeral")
 
+    damage = result.get("policy_damaged")
+    if isinstance(damage, dict):
+        try:
+            recovered = max(0, int(damage.get("tombstones_recovered") or 0))
+        except (TypeError, ValueError):
+            recovered = 0
+        # Until the person saves a retention choice again, only the most
+        # protective retention applies, whatever else is written meanwhile.
+        result["policy_damaged"] = {
+            "detected_at": str(damage.get("detected_at") or _now())[:80],
+            "reason": str(damage.get("reason") or "unreadable")[:120],
+            "kept_aside_as": str(damage.get("kept_aside_as") or "")[:200] or None,
+            "tombstones_recovered": recovered,
+        }
+        result["onboarding_complete"] = False
+        result["human_retention"] = _retention(PROTECTIVE_RETENTION_MODE)
+        result["agent_retention"] = _retention(PROTECTIVE_RETENTION_MODE)
+    else:
+        result.pop("policy_damaged", None)
+
     # v0.109 new installs could still be undecided with the old ephemeral default.
     # Migrate only that genuinely undecided state. Explicit "don't keep" choices
     # have onboarding_complete=true and therefore remain ephemeral.
     if (
         not result["onboarding_complete"]
+        and "policy_damaged" not in result
         and not bool(result.get("upgrade_preserved_existing_history"))
         and all(
             str((result.get(key) or {}).get("mode") or "ephemeral") == "ephemeral"
@@ -226,18 +255,146 @@ def initialize_policy(*, has_existing_evidence: bool) -> dict[str, Any]:
         return _write_unlocked(_default(has_existing_evidence=has_existing_evidence))
 
 
+class PolicyUnreadable(ValueError):
+    """The saved policy file exists but cannot be trusted."""
+
+
+def _check_shape(value: Any) -> dict[str, Any]:
+    """Reject a policy whose saved choices cannot be read exactly.
+
+    _normalize quietly repairs odd values, which is right for values this
+    module wrote, but a wrong-typed retention or tombstone list means the
+    person's choice or their deletions are no longer known.
+    """
+    if not isinstance(value, dict):
+        raise PolicyUnreadable("not_an_object")
+    for key in ("human_retention", "agent_retention"):
+        raw = value.get(key)
+        if not isinstance(raw, dict):
+            raise PolicyUnreadable(f"{key}_missing_or_wrong_type")
+        try:
+            _retention(str(raw.get("mode") or ""), raw.get("days"))
+        except (TypeError, ValueError) as exc:
+            raise PolicyUnreadable(f"{key}_invalid") from exc
+    for key, kind in (("session_tombstones", list), ("ai_history_access", dict),
+                      ("run_memory", dict), ("policy_damaged", dict)):
+        if key in value and not isinstance(value[key], kind):
+            raise PolicyUnreadable(f"{key}_wrong_type")
+    generation = value.get("history_generation", 1)
+    if isinstance(generation, bool) or not isinstance(generation, int):
+        raise PolicyUnreadable("history_generation_wrong_type")
+    return value
+
+
+_TOMBSTONE_RE = re.compile(r'"kind"\s*:\s*"(human|agent)"\s*,\s*"session_id"\s*:\s*"((?:[^"\\]|\\.)*)"')
+_GENERATION_RE = re.compile(r'"history_generation"\s*:\s*(\d{1,12})')
+
+
+def _salvage(raw: bytes) -> tuple[list[dict[str, str]], int | None]:
+    """Recover session deletions still legible in a damaged file.
+
+    Only tombstones (which can only narrow what is kept) are recovered.
+    Retention and AI access are never read back from a damaged file.
+    """
+    text = raw.decode("utf-8", errors="replace")
+    tombstones: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for kind, encoded in _TOMBSTONE_RE.findall(text):
+        try:
+            session_id = str(json.loads(f'"{encoded}"')).strip()
+        except ValueError:
+            continue
+        if session_id and (kind, session_id) not in seen:
+            seen.add((kind, session_id))
+            tombstones.append({"kind": kind, "session_id": session_id[:240],
+                               "deleted_at": _now(), "reason": "recovered_from_damaged_policy"})
+    generations = [int(x) for x in _GENERATION_RE.findall(text)]
+    return tombstones[-_MAX_SESSION_TOMBSTONES:], (max(generations) if generations else None)
+
+
+def _damaged_state(raw: bytes, *, reason: str, kept_aside_as: str | None) -> dict[str, Any]:
+    tombstones, generation = _salvage(raw)
+    value = _default(has_existing_evidence=False)
+    value["run_memory"] = _run_memory(False, RUN_MEMORY_DEFAULT_DAYS)
+    value["session_tombstones"] = tombstones
+    # A changed generation makes cached history views and pulse cursors start over.
+    value["history_generation"] = (generation + 1) if generation else int(time.time())
+    value["last_history_change_reason"] = "history_policy_damaged"
+    value["policy_damaged"] = {
+        "detected_at": _now(),
+        "reason": reason,
+        "kept_aside_as": kept_aside_as,
+        "tombstones_recovered": len(tombstones),
+    }
+    return _normalize(value)
+
+
+def _keep_damaged_file_aside(raw: bytes) -> str:
+    """Copy the damaged bytes next to the policy; never delete or overwrite them."""
+    path = policy_path()
+    stamp = _now_dt().strftime("%Y%m%dT%H%M%S%fZ")
+    for attempt in range(100):
+        name = f"{path.name}{DAMAGED_POLICY_SUFFIX}{stamp}" + (f"-{attempt}" if attempt else "")
+        try:
+            fd = os.open(str(path.parent / name), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            continue
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        return name
+    raise OSError("could not choose a name for the damaged history policy copy")
+
+
+def _handle_damaged_unlocked(raw: bytes | None, reason: str) -> dict[str, Any]:
+    if raw is None:
+        # The file exists but cannot even be read: use the protective policy
+        # in memory and leave the file exactly as it is.
+        return _damaged_state(b"", reason=reason, kept_aside_as=None)
+    try:
+        kept = _keep_damaged_file_aside(raw)
+    except OSError:
+        _LOGGER.warning("history policy is unreadable and could not be copied aside")
+        return _damaged_state(raw, reason=reason, kept_aside_as=None)
+    state = _damaged_state(raw, reason=reason, kept_aside_as=kept)
+    try:
+        # Only now that the bytes are safe elsewhere is the policy path
+        # replaced, and with the damaged marker, never with defaults.
+        state = _write_unlocked(state)
+    except OSError:
+        pass
+    _LOGGER.warning(
+        "history policy was unreadable (%s); kept it as %s and using the most protective policy "
+        "until retention is saved again", reason, kept,
+    )
+    return state
+
+
 def read_policy() -> dict[str, Any]:
     with _LOCK:
         try:
-            value = json.loads(policy_path().read_text(encoding="utf-8"))
-            if not isinstance(value, dict):
-                raise ValueError("history policy must be an object")
-            return _normalize(value)
-        except Exception:
+            raw = policy_path().read_bytes()
+        except FileNotFoundError:
             # History has not been initialized by the owning runtime yet. Keep
             # legacy/direct callers non-destructive; production initialization
             # writes the explicit new-install or upgrade policy before use.
             return _uninitialized_fallback()
+        except OSError:
+            return _handle_damaged_unlocked(None, "file_not_readable")
+        try:
+            value = _check_shape(json.loads(raw.decode("utf-8")))
+            return _normalize(value)
+        except PolicyUnreadable as exc:
+            return _handle_damaged_unlocked(raw, str(exc))
+        except (ValueError, TypeError, RecursionError):
+            return _handle_damaged_unlocked(raw, "not_valid_json")
+
+
+def policy_damage(*, policy: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """The damaged-policy marker, or None while the saved policy is healthy."""
+    marker = (policy or read_policy()).get("policy_damaged")
+    return dict(marker) if isinstance(marker, dict) else None
 
 
 def update_retention(
@@ -250,8 +407,13 @@ def update_retention(
 ) -> dict[str, Any]:
     with _LOCK:
         value = read_policy()
-        value["human_retention"] = _retention(human_mode, human_days)
-        value["agent_retention"] = _retention(agent_mode, agent_days)
+        human = _retention(human_mode, human_days)
+        agent = _retention(agent_mode, agent_days)
+        # Saving retention is the person's explicit choice: it replaces a
+        # damaged policy. Every other write keeps the damaged marker.
+        value.pop("policy_damaged", None)
+        value["human_retention"] = human
+        value["agent_retention"] = agent
         value["onboarding_complete"] = bool(onboarding_complete)
         value["updated_at"] = _now()
         return _write_unlocked(value)
@@ -342,6 +504,15 @@ def prepare_recordable_event(event: dict[str, Any], *, now: datetime | None = No
     session_id = str(event.get("session_id") or "").strip()
     if session_is_tombstoned(kind, session_id, policy=value):
         return None
+    damage = policy_damage(policy=value)
+    if damage is not None:
+        # Deletions recorded in the damaged file may be lost. Accept nothing
+        # observed before the damage was found, so late or replayed delivery
+        # cannot bring a deleted session back.
+        observed = _parse(event.get("observed_at"))
+        detected = _parse(damage.get("detected_at"))
+        if observed is None or detected is None or observed < detected:
+            return None
     retention = retention_for_kind(kind, policy=value)
     if retention.get("mode") == "days":
         observed = _parse(event.get("observed_at"))
@@ -419,7 +590,11 @@ def active_ai_history_access(*, now: datetime | None = None) -> dict[str, Any]:
 
 
 __all__ = [
+    "DAMAGED_POLICY_SUFFIX",
+    "PROTECTIVE_RETENTION_MODE",
+    "PolicyUnreadable",
     "UNDECIDED_RETENTION_GRACE_DAYS",
+    "policy_damage",
     "run_memory_policy",
     "update_run_memory",
     "active_ai_history_access",

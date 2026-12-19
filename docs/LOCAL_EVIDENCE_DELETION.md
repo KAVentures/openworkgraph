@@ -63,6 +63,41 @@ which intervals were deleted. A missing conversation registry without another
 record of prior opt-in deletions cannot be distinguished from a fresh one;
 backups and coordinated upgrades are therefore important.
 
+## Damaged history policy
+
+`history_policy.json` holds the history retention choice, saved-history AI
+access and the session deletion tombstones. If the file exists but cannot be
+read, is not valid JSON, or holds a wrong-typed retention, tombstone list or
+generation, OpenWorkGraph fails closed instead of falling back to "keep until
+I delete":
+
+- The damaged bytes are copied, unchanged, to
+  `history_policy.json.unreadable-<UTC time>` next to it. The policy file is
+  then replaced by a marked damaged state, never by defaults.
+- Until the person saves a retention choice again, both human and agent
+  retention are "Don't keep after session" (the shortest choice offered),
+  saved-history AI access and run memory are off, and the choice counts as
+  not yet made. Session tombstones still legible in the damaged text are
+  recovered; retention and AI access are never read back from it.
+- Because some tombstones may be lost, no observation dated before the damage
+  was found is stored, so late or replayed delivery cannot bring a deleted
+  session back.
+- Automatic cleanup deletes nothing that was saved under the unknown choice:
+  startup and hourly expiry of older history, run memory and offline days is
+  skipped and reported as `skipped: history_policy_damaged`. Applying "Don't
+  keep" to that history would delete every saved session, which cannot be
+  undone. Sessions recorded entirely after the damage was found do follow
+  "Don't keep". Stores with their own consent (process logs, communications
+  review) keep expiring on their own schedule. Feature stores that read the
+  retention when opened (Open Work reviews and case declarations, saved
+  reconstruction review, offline days) apply the session-only rule to their
+  own saved items, as they would after a real "Don't keep" choice.
+- `GET /v1/history-policy` returns `policy_damaged: true` with the copy's
+  name, and the History tab asks the person to choose again. Other policy
+  writes (deletions, AI access, run memory) keep the damaged marker; only an
+  explicit retention save replaces it. The damaged copy is left for the
+  person to inspect or delete. A missing policy file is not treated as damage.
+
 ## Auxiliary recording files and uncertain verification
 
 The recorder serializes append/rotation of `events.jsonl` and
