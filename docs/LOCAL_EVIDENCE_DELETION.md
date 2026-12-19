@@ -120,5 +120,17 @@ matching rows, including blocked rows where the relevant scope can be
 established. An explicit full local evidence deletion is the way to remove
 an unreadable outbox without relying on range attribution.
 
+### Damaged outbox file
+
+If the outbox file itself is damaged (SQLite reports it as not a database or
+as malformed, for example after a power loss or a disk fault), the recorder
+does not stop. When the queue is next opened, the file is moved aside and
+every queued row SQLite can still read is copied into a fresh outbox, where
+the normal startup check validates it again. The damaged copy is then
+deleted, so no evidence is left outside the reach of deletion requests and
+retention. Rows stored on the damaged pages are lost. A busy, locked or
+read-only outbox is never treated as damaged. Tests:
+`tests/test_collector_outbox_damaged_file.py`.
+
 Tests: `tests/test_v057_evidence_deletion.py`,
 `tests/test_evidence_deletion_receipt.py` and `tests/js/evidence_delete.test.mjs`.

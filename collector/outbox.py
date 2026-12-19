@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
+import os
 import sqlite3
 import threading
 import time
@@ -19,6 +21,15 @@ _BLOCKED = "unreadable_local_payload"
 _PAGE_SIZE = 256
 _RETRY_REASONS = {"server_validation_rejected", "server_payload_too_large"}
 _RETRY_SECONDS = 300
+# SQLite result codes that mean the file itself is damaged. Busy, locked,
+# read-only and permission errors never count: the queue is left as it is.
+_DAMAGED_PREFIXES = ("SQLITE_NOTADB", "SQLITE_CORRUPT")
+
+log = logging.getLogger(__name__)
+
+
+def _is_damaged(exc: sqlite3.DatabaseError) -> bool:
+    return str(getattr(exc, "sqlite_errorname", "") or "").startswith(_DAMAGED_PREFIXES)
 
 
 def _decode_identity(event_id: str | bytes, payload: str | bytes) -> dict[str, Any]:
@@ -68,6 +79,49 @@ def _protect_explicit_exclusion(event: dict[str, Any]) -> dict[str, Any]:
     return safe
 
 
+def _readable_rows(path: Path) -> list[tuple[Any, Any]]:
+    """Every queued row a damaged file still yields, in row order.
+
+    Rows are read in small row-id ranges, and one by one inside a range that
+    fails, so a damaged page loses only the rows stored on it.
+    """
+    select = "SELECT CAST(event_id AS BLOB), CAST(payload_json AS BLOB) FROM pending_events "
+    rows: list[tuple[Any, Any]] = []
+    try:
+        source = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=1)
+    except sqlite3.Error:
+        return rows
+    try:
+        try:
+            last = int(source.execute("SELECT max(rowid) FROM pending_events").fetchone()[0] or 0)
+        except sqlite3.Error:
+            last = None
+        if last is None:
+            # Without the row-id range, keep what one scan reads before the damage.
+            try:
+                for row in source.execute(select):
+                    rows.append(row)
+            except sqlite3.Error:
+                pass
+            return rows
+        for start in range(1, last + 1, _PAGE_SIZE):
+            end = min(start + _PAGE_SIZE - 1, last)
+            try:
+                rows.extend(source.execute(select + "WHERE rowid BETWEEN ? AND ? ORDER BY rowid",
+                                           (start, end)).fetchall())
+                continue
+            except sqlite3.Error:
+                pass
+            for rowid in range(start, end + 1):
+                try:
+                    rows.extend(source.execute(select + "WHERE rowid = ?", (rowid,)).fetchall())
+                except sqlite3.Error:
+                    continue
+    finally:
+        source.close()
+    return rows
+
+
 class EventOutbox:
     """Small durable queue between local capture and the local API.
 
@@ -80,36 +134,102 @@ class EventOutbox:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        with self._connect() as conn:
-            conn.executescript(
-                """
-                PRAGMA journal_mode=WAL;
-                CREATE TABLE IF NOT EXISTS pending_events (
-                  event_id TEXT PRIMARY KEY,
-                  payload_json TEXT NOT NULL,
-                  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                  attempts INTEGER NOT NULL DEFAULT 0,
-                  last_error TEXT,
-                  blocked_reason TEXT,
-                  retry_after INTEGER
-                );
-                CREATE INDEX IF NOT EXISTS idx_pending_created
-                  ON pending_events(created_at);
-                """
-            )
-            # Existing outboxes are migrated in place. Serialize the schema
-            # check with other collector/server processes opening this store.
-            conn.execute("BEGIN IMMEDIATE")
-            columns = {row["name"] for row in conn.execute("PRAGMA table_info(pending_events)")}
-            if "blocked_reason" not in columns:
-                conn.execute("ALTER TABLE pending_events ADD COLUMN blocked_reason TEXT")
-            if "retry_after" not in columns:
-                conn.execute("ALTER TABLE pending_events ADD COLUMN retry_after INTEGER")
-            conn.execute("""CREATE INDEX IF NOT EXISTS idx_pending_retry
-                ON pending_events(retry_after) WHERE retry_after IS NOT NULL""")
-            conn.execute("""CREATE INDEX IF NOT EXISTS idx_pending_deliverable
-                ON pending_events(created_at) WHERE blocked_reason IS NULL""")
-        self._sanitize_existing_pending()
+        #: Rows copied out of a damaged queue file at startup, else None.
+        self.recovered: int | None = None
+        try:
+            self._create_schema()
+            self._sanitize_existing_pending()
+        except sqlite3.DatabaseError as exc:
+            if not _is_damaged(exc):
+                raise
+            # A damaged file would otherwise stop capture at every start.
+            self.recovered = self._replace_damaged_file(exc)
+            self._create_schema()
+            self._sanitize_existing_pending()
+
+    def _replace_damaged_file(self, exc: sqlite3.DatabaseError) -> int:
+        """Start a fresh queue, keeping every row SQLite can still read.
+
+        The damaged file is moved aside, read, and deleted: a copy kept on disk
+        would escape deletion requests and history retention. Copied rows are
+        re-validated by the normal startup pass, so unreadable ones stay blocked.
+        """
+        aside = self.path.with_name(f"{self.path.name}.damaged-{os.getpid()}-{time.time_ns()}")
+        try:
+            os.replace(self.path, aside)
+        except FileNotFoundError:
+            # Another process replaced it first; open the fresh file it made.
+            return 0
+        except OSError:
+            raise exc from None
+        for suffix in ("-wal", "-shm"):
+            try:
+                os.replace(f"{self.path}{suffix}", f"{aside}{suffix}")
+            except OSError:
+                pass
+        rows = _readable_rows(aside)
+        self._create_schema()
+        copied = 0
+        conn = self._connect()
+        try:
+            with conn:
+                for event_id, payload in rows:
+                    try:
+                        key = bytes(event_id).decode("utf-8")
+                        text = bytes(payload).decode("utf-8")
+                    except (TypeError, UnicodeDecodeError):
+                        continue
+                    if key:
+                        copied += conn.execute(
+                            "INSERT OR IGNORE INTO pending_events(event_id, payload_json) VALUES (?, ?)",
+                            (key, text)).rowcount
+        finally:
+            conn.close()
+        for leftover in (aside, Path(f"{aside}-wal"), Path(f"{aside}-shm")):
+            try:
+                leftover.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError:
+                log.warning("Could not delete a damaged recorder queue file: %s", leftover.name)
+        log.warning("The recorder's offline queue was damaged (%s); %d queued events were recovered.",
+                    getattr(exc, "sqlite_errorname", "damaged"), copied)
+        return copied
+
+    def _create_schema(self) -> None:
+        conn = self._connect()
+        try:
+            with conn:
+                conn.executescript(
+                    """
+                    PRAGMA journal_mode=WAL;
+                    CREATE TABLE IF NOT EXISTS pending_events (
+                      event_id TEXT PRIMARY KEY,
+                      payload_json TEXT NOT NULL,
+                      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                      attempts INTEGER NOT NULL DEFAULT 0,
+                      last_error TEXT,
+                      blocked_reason TEXT,
+                      retry_after INTEGER
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_pending_created
+                      ON pending_events(created_at);
+                    """
+                )
+                # Existing outboxes are migrated in place. Serialize the schema
+                # check with other collector/server processes opening this store.
+                conn.execute("BEGIN IMMEDIATE")
+                columns = {row["name"] for row in conn.execute("PRAGMA table_info(pending_events)")}
+                if "blocked_reason" not in columns:
+                    conn.execute("ALTER TABLE pending_events ADD COLUMN blocked_reason TEXT")
+                if "retry_after" not in columns:
+                    conn.execute("ALTER TABLE pending_events ADD COLUMN retry_after INTEGER")
+                conn.execute("""CREATE INDEX IF NOT EXISTS idx_pending_retry
+                    ON pending_events(retry_after) WHERE retry_after IS NOT NULL""")
+                conn.execute("""CREATE INDEX IF NOT EXISTS idx_pending_deliverable
+                    ON pending_events(created_at) WHERE blocked_reason IS NULL""")
+        finally:
+            conn.close()
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=10)
