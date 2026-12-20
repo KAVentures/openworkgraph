@@ -15,3 +15,22 @@ These checks require a Developer ID-signed .app and .pkg installed on a **fresh 
 - Signed Apple TCC permission behavior is application/child-executable sensitive. A successful unsigned/dev run does **not** replace a clean signed test.
 - Native AppKit plus Accessibility are used for foreground capture and document pointers. The business-context helper also avoids Apple Events; no Automation entitlement or `NSAppleEventsUsageDescription` is needed. Denial of Accessibility must leave optional pointers empty without affecting app-level focus.
 - Publishing to the Chrome Web Store and implementing Sparkle require separate distribution credentials, review and release controls; no surprise auto-update or browser access grants have been added in this PR.
+
+## Reproducible retention check
+
+Run `python scripts/bench_history_retention.py --events 300000` from the
+repository root. The script creates disposable storage, seeds SQLite directly
+and writes a matching JSONL journal. Half of one active session is 30 days
+old and half is current. The older half has 5,000 distinct references, of
+which 2,500 also appear in fresh events. The script checks deletion counts,
+the three evidence tables and every surviving journal ID after cleanup and
+database reinitialization. A failure exits nonzero.
+
+A single shared Linux CPU environment run with temporary storage on tmpfs
+(`TMPDIR=/dev/shm`, nice level 19, concurrent inference) removed 150,000
+expired events in 10.405 seconds. Reopening the database with `init_db()`
+and running startup cleanup in the same process took 0.308 seconds. This
+excludes process launch, UI, outbox load, screenshots and cold disk I/O.
+The earlier timings used a different environment, so no speedup is inferred.
+Repeat on the signed macOS installation with representative disk storage
+and measure full application startup separately.

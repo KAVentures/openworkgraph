@@ -258,5 +258,6 @@
     const host=document.querySelector('main')||document.body;
     new MutationObserver(ensure).observe(host,{childList:true,subtree:true});
   }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
+  if(globalThis.window?.owgDashboardModules?.registerExtension)window.owgDashboardModules.registerExtension('event-log','prediction-triage-policy',start);
+  else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();

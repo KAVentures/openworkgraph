@@ -45,7 +45,9 @@ def test_chatgpt_skill_routes_implicit_and_explicit_owg_intent():
 def test_chatgpt_personal_path_exposes_rich_workflow_tools():
     compact = Path("mcp_server/compact_http_app.py").read_text(encoding="utf-8")
     skill = Path("integrations/chatgpt/SKILL.md").read_text(encoding="utf-8")
-    assert "register_workflow_evidence_tools" in compact
+    assert "from .compact_composition import mcp" in compact
+    compact = Path("mcp_server/compact_composition.py").read_text(encoding="utf-8")
+    assert "register_workflow_evidence_tools(mcp, _secure_runtime)" in compact
     assert "register_history_tools" in compact
     assert "find_repeated_workflows" in skill
     assert "get_workflow_evidence" in skill

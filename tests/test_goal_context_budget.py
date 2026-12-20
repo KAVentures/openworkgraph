@@ -1,6 +1,8 @@
 """Goal context reports how much smaller it is than the raw evidence, and which exceptions it left out."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from gateway.goal_context import CHARS_PER_TOKEN_ESTIMATE, build_goal_context, context_budget
 from tests.test_goal_context import event
 
@@ -145,9 +147,10 @@ def test_search_work_names_the_fields_each_hit_matched(monkeypatch):
 
 
 def test_examples_report_observed_cross_app_transitions_without_inferring_handoffs():
-    rows = [event("a", "Customer quotation draft", minute=1, app="Microsoft Excel"),
-            event("b", "Customer quotation email", minute=2, app="Microsoft Outlook"),
-            event("c", "Customer quotation record", minute=3, app="Salesforce")]
+    now = datetime.now(timezone.utc)
+    rows = [event("a", "Customer quotation draft", minute=1, app="Microsoft Excel", now=now),
+            event("b", "Customer quotation email", minute=2, app="Microsoft Outlook", now=now),
+            event("c", "Customer quotation record", minute=3, app="Salesforce", now=now)]
     example = build_goal_context("Prepare a customer quotation", rows, max_examples=1)["examples"][0]
     transitions = example["app_transitions"]
     assert transitions["causal_handoff_inferred"] is False

@@ -59,6 +59,7 @@ def test_agent_calls_are_recorded_owner_calls_are_not(tmp_path):
 from io import BytesIO
 from fastapi.testclient import TestClient
 from server.secure_app import app
+from server.ai_access import set_ai_access; set_ai_access(True)  # the person turned AI access on
 from server import local_auth, event_log_workspace as workspace, event_log_agent_sharing as sharing
 rows = ["case,activity,time"] + [f"c{i},{a},2024-03-0{1+i}T0{j}:00:00Z" for i in range(6) for j, a in enumerate("AB")]
 log = workspace.import_log(BytesIO("\n".join(rows).encode()), name="q", source_format="csv",
@@ -89,6 +90,7 @@ def test_a_failing_tool_is_recorded_as_error(tmp_path):
 from io import BytesIO
 from fastapi.testclient import TestClient
 from server.secure_app import app
+from server.ai_access import set_ai_access; set_ai_access(True)  # the person turned AI access on
 from server import local_auth, event_log_workspace as workspace, event_log_agent_sharing as sharing
 rows = ["case,activity,time"] + [f"c{i},A,2024-03-0{1+i}T00:00:00Z" for i in range(6)]
 log = workspace.import_log(BytesIO("\n".join(rows).encode()), name="q", source_format="csv",

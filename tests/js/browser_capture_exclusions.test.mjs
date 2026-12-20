@@ -45,7 +45,7 @@ function extensionHarness(initial = {}) {
   return {stored, listeners, ext};
 }
 
-test('local Never record patterns match full hosts and subdomains but never lookalikes', async () => {
+test('local Never record patterns follow the server rule for hosts and titles', async () => {
   const fixture = extensionHarness({
     openworkgraph_work_text_exclusions_v1: {
       hosts:['*.private.example.com', 'bank.example'], titles:['salary', 'patient']
@@ -58,8 +58,13 @@ test('local Never record patterns match full hosts and subdomains but never look
   assert.equal(policy.isExcluded('private.example.com', 'Dashboard'), true);
   assert.equal(policy.isExcluded('docs.private.example.com', 'Dashboard'), true);
   assert.equal(policy.isExcluded('bank.example', 'Home'), true);
-  assert.equal(policy.isExcluded('bank.example.attacker.com', 'Home'), false);
-  assert.equal(policy.isExcluded('mybank.example', 'Home'), false);
+  // As on the server, an entry also matches as a pattern, so lookalikes that
+  // contain it are dropped here instead of being queued for the server to drop.
+  assert.equal(policy.isExcluded('bank.example.attacker.com', 'Home'), true);
+  assert.equal(policy.isExcluded('mybank.example', 'Home'), true);
+  assert.equal(policy.isExcluded('bankxexample.com', 'Home'), true);
+  assert.equal(policy.isExcluded('example.bank', 'Home'), false);
+  assert.equal(policy.isExcluded('notprivate.example.org', 'Home'), false);
   assert.equal(policy.isExcluded('work.example.com', 'Patient follow up'), true);
   assert.equal(policy.isExcluded('work.example.com', 'Quarterly results'), false);
   await fixture.ext.storage.local.set({
@@ -285,4 +290,35 @@ test('browser-only Never record also blocks optional page/draft text delivery af
   await delay(50);
   assert.equal(posts.filter(p=>p.path==='/v1/work-text/ingest').length,1,
     'restoring browser-only block immediately prevents subsequent text ingest');
+});
+
+test('host and title matching agree with entries written the ways people write them', async () => {
+  const fixture = extensionHarness({
+    openworkgraph_work_text_exclusions_v1: {
+      hosts:['northwind', '.contoso.example', '^hr\\.', 'payroll(', 'Fabrikam.Example'],
+      titles:['\\bQ[1-4] bonus\\b', 'salary [', 'Anna \\S+']
+    }
+  });
+  const context = vm.createContext({browser:fixture.ext});
+  vm.runInContext(exclusions, context);
+  const policy = context.OWGBrowserExclusions;
+  await policy.ready;
+  // A bare word matches as a substring, a leading dot as a domain, a regular
+  // expression as one, and an invalid expression as plain text.
+  assert.equal(policy.isExcluded('crm.northwind.example', ''), true);
+  assert.equal(policy.isExcluded('contoso.example', ''), true);
+  assert.equal(policy.isExcluded('mail.contoso.example', ''), true);
+  assert.equal(policy.isExcluded('hr.example.com', ''), true);
+  assert.equal(policy.isExcluded('ehr.example.com', ''), false);
+  assert.equal(policy.isExcluded('payroll(.example', ''), true);
+  assert.equal(policy.isExcluded('payroll.example', ''), false);
+  assert.equal(policy.isExcluded('FABRIKAM.example.', ''), true);
+  assert.equal(policy.isExcluded('work.example', 'Draft q3 BONUS letter'), true);
+  assert.equal(policy.isExcluded('work.example', 'Q5 bonus'), false);
+  assert.equal(policy.isExcluded('work.example', 'Salary [draft]'), true);
+  // Entry case is kept, so \\S stays "not whitespace" instead of becoming \\s.
+  assert.equal(policy.isExcluded('work.example', 'Note for Anna Svensson'), true);
+  assert.equal(policy.isExcluded('work.example', 'Anna  '), false);
+  assert.equal(policy.matchesHost('a.contoso.example', ['*.contoso.example']), true);
+  assert.equal(policy.matchesText('Quarterly', []), false);
 });

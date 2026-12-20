@@ -14,6 +14,7 @@ from typing import Any
 
 from .continuity.scoring import _exact_identifier, _jsonl, aggregate, decision
 from .paired_statistics import compare_arms
+from .product_value_effort import paired_effort
 
 
 ARMS = ("control", "raw", "goal")
@@ -122,6 +123,7 @@ def report(
         "metrics": metrics,
         "comparisons": comparisons,
         "paired_statistics": paired_statistics,
+        "execution_effort": paired_effort(arms, list(truth)),
         "product_decision": (comparisons["goal_vs_no_owg"]["decision"]
                              if ready else "insufficient_reviewed_real_episodes"),
         "limitations": [

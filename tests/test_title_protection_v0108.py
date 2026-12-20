@@ -181,11 +181,11 @@ with connect() as c:
 # Interrupt after the first batch: progress is checkpointed and the next run resumes.
 real = db._row_to_event
 calls = {"n": 0}
-def flaky(row):
+def flaky(row, **kwargs):
     calls["n"] += 1
     if calls["n"] == 4:
         raise RuntimeError("closed midway")
-    return real(row)
+    return real(row, **kwargs)
 db._row_to_event = flaky
 try:
     db.protect_existing_titles(batch_size=3)

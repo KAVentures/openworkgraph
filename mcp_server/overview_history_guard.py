@@ -43,6 +43,13 @@ def read_overview_history_fence(get: Callable[..., Any]) -> OverviewHistoryFence
 def require_unchanged_overview_history(
     original: OverviewHistoryFence, get: Callable[..., Any],
 ) -> None:
-    current = read_overview_history_fence(get)
+    # The original marker was confirmed. A recheck the service now rejects or
+    # cannot answer means the state moved on (for example the first start after
+    # an upgrade finishing its evidence re-protection), so tell the caller to
+    # retry instead of suggesting the service needs updating.
+    try:
+        current = read_overview_history_fence(get)
+    except ToolError:
+        raise ToolError(_CHANGED) from None
     if current != original:
         raise ToolError(_CHANGED)

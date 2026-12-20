@@ -83,7 +83,7 @@ def test_real_connector_browser_sites_and_cross_day_work_are_top_rank(tmp_path):
         owner, _totp = bootstrap_owner(client)
         endpoint = "/v1/admin/manager-insights/acme"
         assert client.get(endpoint).status_code == 401
-        for person in range(3):
+        for person in range(5):
             employee = add_employee(client, owner, f"worker{person}@acme.se")
             invite = personal_invite(client, owner, employee["employee_id"])
             joined = enroll(client, invite["token"], f"worker-device-{person}")
@@ -103,15 +103,16 @@ def test_real_connector_browser_sites_and_cross_day_work_are_top_rank(tmp_path):
 
             report = client.get(endpoint, headers=owner)
             assert report.status_code == 200, report.text
-            if person < 2:
+            assert report.json()["overview"]["minimum_contributors"] == 5
+            if person < 4:
                 assert report.json()["workflows"] == []
             else:
                 result = report.json()
                 assert result["workflows"], result
                 top = result["workflows"][0]
                 assert top["apps"] == ["Gmail", "Excel", "Fortnox", "Gmail"], result
-                assert top["contributing_people"] == 3
-                assert top["observed_sessions"] == 6
+                assert top["contributing_people"] == 5
+                assert top["observed_sessions"] == 10
                 assert top["automation_candidate"] is True
                 assert result["privacy"]["suppresses_groups_below_threshold"]
                 for forbidden in ("PRIVATE_", "worker-device-", "worker0@acme.se",
