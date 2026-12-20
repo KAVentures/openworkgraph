@@ -14,6 +14,12 @@ Turn it on in **Privacy → AI help with grouping work**, or with
 - `api_key_env` is the **name** of an environment variable that holds the key.
   The key itself is never stored by OWG.
 
+The linker also needs the master **AI access** switch (Connections) to be on.
+While AI access is off, including on a fresh install and after a launch that
+resets AI access, nothing is sent to the model: discovery reports
+`semantic_link_suggestions.unavailable` instead. The switch is checked on every
+request, so turning it off stops sending at once.
+
 Then request suggestions with discovery: `GET /v1/workflow-evidence/candidates?semantic_links=true`
 (also `label_topics=true` to see the label-topic items they build on). The
 response gains `semantic_link_suggestions`.

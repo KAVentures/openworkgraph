@@ -74,15 +74,31 @@ product acceptance.
 ## Evidence-free endpoint readiness
 
 In the local dashboard, open **Connections → Check a local AI model**.
-Select Ollama on port 11434 or llama.cpp on port 8080, then choose
-**List models**. Select an exact model ID and click **Send synthetic test**
-to run one check. The dashboard rechecks availability before sending the
-fixed prompt. Changing servers clears the selection. Reloading the page
-clears it too.
+Select Ollama (usual port 11434) or llama.cpp (usual port 8080). Leave
+**Port** empty for the usual port, or enter the port your server uses.
+Then choose **List models**. Select an exact model ID and click **Send
+synthetic test** to run one check. The dashboard rechecks availability
+before sending the fixed prompt. Changing the server or port clears the
+selection. Reloading the page clears it too. Every check goes to
+127.0.0.1 only.
 
 Only a local dashboard session can run the check. It leaves AI access,
-capture settings and MCP connections unchanged. If the catalog is empty,
-load a model on the chosen server first. For a custom port use the CLI.
+capture settings and MCP connections unchanged. OpenWorkGraph does not
+install a runtime or download a model.
+
+What the check reports:
+
+| Situation | Message |
+|---|---|
+| Nothing answers and the runtime was not found on this computer | Install it, start it, then list models again |
+| Nothing answers but the runtime was found | Start it, or enter the port it uses |
+| The server is still downloading or loading a model (HTTP 503, as llama-server answers while loading) | Wait a moment and try again |
+| The server answers too slowly (3 s for the list, 30 s for the test) | Check the server; the first reply can take longer while a model loads |
+| The server has no models (including Ollama before v0.40.25, which reports an empty list as `null`) | Load a model on the server and list again |
+| The chosen model cannot answer a chat request (for example an embedding model) | Try another model |
+
+"Not found" is a hint only: OpenWorkGraph looks on its own PATH and a few
+usual install locations, which can differ from your terminal's PATH.
 
 Before sending any selected evidence to an operator-controlled Ollama or
 llama.cpp OpenAI-compatible endpoint, run the synthetic probe:

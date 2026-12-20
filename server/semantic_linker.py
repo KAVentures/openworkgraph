@@ -79,7 +79,7 @@ def settings() -> dict[str, Any]:
             "api_key_env": data.get("api_key_env") or "", "acknowledgement_version": ACK_VERSION,
             "sends": "app names and short screen labels of already-linked items",
             "never_sends": "URLs, record IDs, clipboard contents, raw metadata",
-            "suggestions_are_merged_automatically": False}
+            "suggestions_are_merged_automatically": False, "requires_ai_access": True}
 
 
 def _endpoint_ok(url: str) -> bool:
@@ -443,9 +443,16 @@ def http_completion(base_url: str, model: str, api_key: str | None, *, timeout: 
 
 
 def configured_completion() -> Completion:
+    from .ai_access import ai_access_enabled
+
     current = settings()
     if not current["enabled"]:
         raise SemanticLinkerError("the semantic linker is switched off")
+    # The master AI access switch gates every path that sends work data to a
+    # model, including this one. Checked on each request, so turning AI access
+    # off (or a reset-on-restart launch) stops sending immediately.
+    if not ai_access_enabled():
+        raise SemanticLinkerError("AI access is off; turn it on in Connections to use AI help with grouping work")
     key = os.environ.get(current["api_key_env"]) if current["api_key_env"] else None
     if current["api_key_env"] and not key:
         raise SemanticLinkerError(f"environment variable {current['api_key_env']} is not set")
