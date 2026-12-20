@@ -70,7 +70,8 @@ $Connect = Join-Path $InstallDir "owg_connect.py"
 if (Test-Path -LiteralPath $Connect) {
     $Python = Find-OwgPython
     if (-not $Python) {
-        throw "Cannot clean up AI app integrations: OpenWorkGraph's Python was not found. Nothing was removed."
+        [Console]::Error.WriteLine("Cannot clean up AI app integrations: OpenWorkGraph's Python was not found. Nothing was removed.")
+        exit 1
     }
     Write-Host "Removing only OpenWorkGraph-managed AI integrations..."
     foreach ($ClientId in @("claude_code", "claude_desktop", "codex", "cursor", "vscode", "windsurf", "gemini_cli", "copilot_cli", "kiro", "amazon_q")) {
