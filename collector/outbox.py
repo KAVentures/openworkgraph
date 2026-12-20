@@ -14,7 +14,12 @@ from typing import Any
 
 from shared.core.private_browsing import excluded_evidence_record, browser_or_explicit_exclusion_reason
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
-from shared.evidence_deletion import event_overlaps_range, normalize_range
+from shared.evidence_deletion import (
+    DeletionStateUnavailable,
+    _registry_writer,
+    event_overlaps_range,
+    normalize_range,
+)
 from shared.history_policy import event_kind
 
 
@@ -151,6 +156,19 @@ class EventOutbox:
             self._sanitize_existing_pending()
 
     def _replace_damaged_file(self, exc: sqlite3.DatabaseError) -> int:
+        # The collector and the local server can both open a damaged queue at
+        # once; only one may move it aside, and the other uses the result.
+        try:
+            with _registry_writer(self.path, timeout=30.0):
+                gc.collect()
+                if self._file_is_healthy():
+                    return 0
+                return self._move_aside_and_salvage(exc)
+        except DeletionStateUnavailable:
+            # Another process held the recovery lock for too long.
+            raise exc from None
+
+    def _move_aside_and_salvage(self, exc: sqlite3.DatabaseError) -> int:
         """Start a fresh queue, keeping every row SQLite can still read.
 
         The damaged file is moved aside, read, and deleted: a copy kept on disk
@@ -166,11 +184,9 @@ class EventOutbox:
                 # Another process replaced it first; open the fresh file it made.
                 return 0
             except OSError:
-                # Windows refuses while a handle is open: one of ours awaiting
-                # collection, or another process that is replacing it right now.
+                # Windows refuses while a handle is open, such as one of ours
+                # still awaiting collection or another process's reader.
                 gc.collect()
-                if self._file_is_healthy():
-                    return 0
                 time.sleep(0.05)
         else:
             raise exc from None
