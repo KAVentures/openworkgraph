@@ -101,6 +101,17 @@ def _load_model() -> dict[str, Any] | None:
     return model
 
 
+def prune_expired() -> None:
+    """Apply existing review/model expiry without opening the dashboard.
+
+    No consent, model training, provider calls or evidence export is performed.
+    Both loaders only rewrite/delete existing expired material.
+    """
+    with _LOCK:
+        _load()
+        _load_model()
+
+
 def _require_enabled(data: dict[str, Any]) -> None:
     if not data["settings"].get("enabled"):
         raise ReviewError("turn on review examples first")

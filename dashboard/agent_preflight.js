@@ -121,6 +121,8 @@
     row.append(file,run);card.append(row,status,result);
     panel.appendChild(card);
   }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);
-  else install();
+  const build=install;
+  if(globalThis.window?.owgDashboardModules?.register)window.owgDashboardModules.register('agent-preflight',build);
+  else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build,{once:true});
+  else build();
 })();

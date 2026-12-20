@@ -251,7 +251,7 @@ def manager_insights(
     event_limit: int = 25000,
     min_contributors: int = MIN_CONTRIBUTORS,
 ) -> dict[str, Any]:
-    threshold = max(MIN_CONTRIBUTORS, min(100, int(min_contributors)))
+    threshold = max(MIN_CONTRIBUTORS, int(min_contributors))
     bounded = max(100, min(25000, int(event_limit)))
     rows = load_gateway_evidence(
         db, organization_id=organization_id, actor_id=None,

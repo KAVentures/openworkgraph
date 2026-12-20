@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+from dataclasses import replace
 from typing import Any
 from contextlib import asynccontextmanager
 
@@ -10,7 +12,12 @@ from .enterprise_app import _take_get_endpoint, create_enterprise_app
 from .hardening import HardeningSettings, PooledGatewayDB
 from .human_access import HumanAccessSettings, install_human_access
 from .identity_routes import install_roster_mapping
+from .policy import deployment_contributor_floor
 from .settings import PRODUCT_VERSION, GatewaySettings
+from .module_registry import (
+    ENTERPRISE_MODULES, HUMAN_MODULES, parse_disabled_human_modules, validate_disabled_human_modules,
+)
+from .route_inventory import assert_route_inventory
 
 GATEWAY_VERSION = PRODUCT_VERSION
 
@@ -27,10 +34,20 @@ def create_human_enterprise_app(
     human_access: HumanAccessSettings | None = None,
     db: PooledGatewayDB | None = None,
     verifier: Any | None = None,
+    disabled_modules: frozenset[str] | None = None,
 ) -> FastAPI:
+    disabled = (parse_disabled_human_modules(os.getenv("OWG_GATEWAY_DISABLED_HUMAN_MODULES", ""))
+                if disabled_modules is None else validate_disabled_human_modules(disabled_modules))
+    comparison_enabled = "analysis-revision-comparison" not in disabled
+    query_authoring_enabled = "analysis-case-query-authoring" not in disabled
+    process_reporting_enabled = "process-portfolio-reporting" not in disabled
     settings = settings or GatewaySettings.from_env()
     hardening = hardening or HardeningSettings.from_env()
     human_access = human_access or HumanAccessSettings.from_env()
+    # An injected human-access configuration cannot relax a deployment floor.
+    floor = deployment_contributor_floor()
+    if human_access.aggregate_min_actors < floor:
+        human_access = replace(human_access, aggregate_min_actors=floor)
     db = db or PooledGatewayDB(
         settings.database_url,
         pool_min_size=hardening.postgres_pool_min_size,
@@ -40,6 +57,7 @@ def create_human_enterprise_app(
 
     app = create_enterprise_app(settings=settings, hardening=hardening, db=db)
     app.version = GATEWAY_VERSION
+    registry = app.state.gateway_module_registry
 
     def require_admin(authorization: str | None) -> None:
         if not env_token_matches(_bearer(authorization), settings.admin_token):
@@ -57,15 +75,24 @@ def create_human_enterprise_app(
 
     from shared.lifespan import extend_lifespan
     from .process_collaboration import OrganizationProcessStore
-    from .process_collaboration_routes import build_process_router
+    from .process_collaboration_routes import (
+        build_process_router, build_process_extension_routers, build_process_reporting_router,
+    )
     process_store = OrganizationProcessStore(db)
     extend_lifespan(app, startup=process_store.initialize)
     from .process_signin import ProcessSessionStore, build_process_signin_router
     process_sessions = ProcessSessionStore(db,human_access)
     extend_lifespan(app,startup=process_sessions.initialize)
     sign_in_router, process_human = build_process_signin_router(app,process_sessions,human_access,app.state.human_principal_dependency)
-    app.include_router(sign_in_router)
-    app.include_router(build_process_router(process_store, process_human))
+    registry.include(app, "process-signin", sign_in_router)
+    registry.include(app, "process-collaboration", build_process_router(
+        process_store, process_human, include_extensions=False, include_reporting=False,
+        reporting_enabled=process_reporting_enabled))
+    if process_reporting_enabled:
+        registry.include(app, "process-portfolio-reporting",
+                         build_process_reporting_router(process_store, process_human))
+    for key, router in build_process_extension_routers(process_store, process_human):
+        registry.include(app, key, router)
     app.state.organization_process_store = process_store
     from .analysis_publications import AnalysisPublications
     from .analysis_publication_routes import build_router, retention_hooks
@@ -76,19 +103,27 @@ def create_human_enterprise_app(
     analysis_sessions = AnalysisSessionStore(db,human_access)
     extend_lifespan(app,startup=analysis_sessions.initialize)
     analysis_signin, analysis_human = build_analysis_signin_router(app,analysis_sessions,human_access,app.state.human_principal_dependency)
-    app.include_router(analysis_signin)
-    app.include_router(build_router(analysis_store, analysis_human))
-    from .analysis_revision_comparison_routes import build_router as build_comparison_router
-    app.include_router(build_comparison_router(analysis_store, analysis_human))
+    registry.include(app, "analysis-signin", analysis_signin)
+    registry.include(app, "analysis-publications", build_router(
+        analysis_store, analysis_human, comparison_enabled=comparison_enabled,
+        query_authoring_enabled=query_authoring_enabled))
+    if comparison_enabled:
+        from .analysis_revision_comparison_routes import build_router as build_comparison_router
+        registry.include(app, "analysis-revision-comparison", build_comparison_router(analysis_store, analysis_human))
     app.state.analysis_publications = analysis_store
     from .analysis_case_data import CaseData
     from .analysis_case_routes import build_router as build_case_router
     app.state.analysis_case_data = CaseData(analysis_store)
-    app.include_router(build_case_router(app.state.analysis_case_data, analysis_human))
+    registry.include(app, "analysis-case-data", build_case_router(app.state.analysis_case_data, analysis_human))
     from .analysis_case_queries import CaseQueries
-    from .analysis_case_query_routes import build_router as build_query_router
+    from .analysis_case_query_routes import build_retained_router
     app.state.analysis_case_queries = CaseQueries(app.state.analysis_case_data)
-    app.include_router(build_query_router(app.state.analysis_case_queries, analysis_human))
+    registry.include(app, "analysis-case-queries", build_retained_router(
+        app.state.analysis_case_queries, analysis_human, authoring_enabled=query_authoring_enabled))
+    if query_authoring_enabled:
+        from .analysis_case_query_authoring_routes import build_router as build_authoring_router
+        registry.include(app, "analysis-case-query-authoring",
+                         build_authoring_router(app.state.analysis_case_queries, analysis_human))
 
     previous_health = _take_get_endpoint(app, "/health")
     previous_capabilities = _take_get_endpoint(app, "/v1/capabilities")
@@ -106,6 +141,8 @@ def create_human_enterprise_app(
         payload = dict(previous_capabilities() if previous_capabilities else {})
         payload["human_access"] = {
             "shared_analyses": {
+                "revision_comparison_enabled": comparison_enabled,
+                "case_query_authoring_enabled": query_authoring_enabled,
                 "explicit_group_scopes_required": True,
                 "explicit_view_membership_required": True,
                 "minimized_numeric_snapshots_only": True,
@@ -116,6 +153,7 @@ def create_human_enterprise_app(
                 "retention_cleanup_interval_seconds": 60,
             },
             "process_collaboration": {
+                "portfolio_reporting_enabled": process_reporting_enabled,
                 "explicit_group_scopes_required": True,
                 "personal_evidence_published_automatically": False,
                 "independent_revision_review": True,
@@ -176,6 +214,9 @@ def create_human_enterprise_app(
         app.state.conversation_mcp = remote_mcp
         app.mount("/", transport)
 
+    registry.assert_present(app, set((ENTERPRISE_MODULES | HUMAN_MODULES) - disabled))
+    assert_route_inventory(app, "human", disabled=disabled)
+    app.state.gateway_disabled_human_modules = disabled
     return app
 
 

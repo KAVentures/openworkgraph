@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const scope={window:{},document:{}};
-vm.runInNewContext(fs.readFileSync(new URL('../../dashboard/event_log_workspace.js',import.meta.url),'utf8'),scope);
-const {objectRule}=scope.window.__owgEventLogModel;
+vm.runInNewContext(fs.readFileSync(new URL('../../dashboard/event_log_object_review.js',import.meta.url),'utf8'),scope);
+const {objectRule}=scope.window.__owgEventLogObjectModel;
 const plain=x=>JSON.parse(JSON.stringify(x));
 
 test('each object rule template keeps only its own fields',()=>{

@@ -328,9 +328,9 @@ def _ai_access_action() -> dict[str, Any]:
     return {
         "kind": "ai_access",
         "instruction": (
-            "OpenWorkGraph AI access is OFF because the person previously disabled it or configured it to reset OFF on restart. "
-            "Turn AI access on in the local dashboard, then rerun the same bootstrap command. "
-            "New installations normally start ON at Redacted."
+            "OpenWorkGraph AI access is OFF. It stays OFF until the person explicitly turns it on, "
+            "independently of whether they authorized capture. Ask the person whether to turn AI access on "
+            "in the local dashboard (it starts at Redacted), then rerun the same bootstrap command."
         ),
     }
 

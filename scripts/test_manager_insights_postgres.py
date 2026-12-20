@@ -32,7 +32,7 @@ def main():
     else:
         raise AssertionError("insights must require admin auth")
     apps=("Gmail","Microsoft Excel","Fortnox","Gmail")
-    for person in range(3):
+    for person in range(5):
         device=request("POST","/v1/devices/enroll",{
             "organization_id":"ci-manager",
             "actor_id":f"ci-employee-{person}",
@@ -56,18 +56,18 @@ def main():
         uploaded=request("POST","/v1/evidence/batch",{"events":events},device["token"])
         assert len(uploaded["acknowledged_event_ids"])==4,uploaded
         results=request("GET",path,token=ADMIN)
-        if person<2:
+        if person<4:
             assert results["workflows"]==[],results
         else:
             rows=results["workflows"]
             assert len(rows)==1,results
             top=rows[0]
             assert top["apps"]==["Gmail","Excel","Fortnox","Gmail"],top
-            assert top["contributing_people"]==3,top
-            assert top["observed_sessions"]==3,top
+            assert top["contributing_people"]==5,top
+            assert top["observed_sessions"]==5,top
             assert top["automation_candidate"] is True
             assert top["observed_duration_hours"]>0,top
-            assert results["overview"]["minimum_contributors"]==3
+            assert results["overview"]["minimum_contributors"]==5
             for prohibited in ("ci-employee-","ci-manager-device-",
                 "ci-manager-session-","CONFIDENTIAL_CLIENT","NOT_FOR_MANAGER",
                 "ignored-spoofed-actor"):
@@ -83,7 +83,7 @@ def main():
         ("Google Chrome", "mail.google.com"),
     ]
     browser_path="/v1/admin/manager-insights/ci-browser-real"
-    for person in range(3):
+    for person in range(5):
         device=request("POST","/v1/devices/enroll",{
             "organization_id":"ci-browser-real",
             "actor_id":f"ci-browser-person-{person}",
@@ -109,17 +109,17 @@ def main():
             uploaded=request("POST","/v1/evidence/batch",{"events":records},device["token"])
             assert len(uploaded["acknowledged_event_ids"])==len(records),uploaded
         response=request("GET",browser_path,token=ADMIN)
-        if person<2:
+        if person<4:
             assert response["workflows"]==[],response
         else:
             top=response["workflows"][0]
             assert top["apps"]==["Gmail","Excel","Fortnox","Gmail"],response
-            assert top["contributing_people"]==3,top
-            assert top["observed_sessions"]==6,top
+            assert top["contributing_people"]==5,top
+            assert top["observed_sessions"]==10,top
             for secret in ("PRIVATE_CLIENT","MUST_NOT","ci-browser-person","long-recording-session"):
                 assert secret not in str(response),secret
-    print("PostgreSQL manager browser-shaped insights: site attribution, long sessions, noise, k=3 PASS")
-    print("PostgreSQL manager insights: 401, <3 suppression, 3-person summary, no text leakage PASS")
+    print("PostgreSQL manager browser-shaped insights: site attribution, long sessions, noise, k=5 PASS")
+    print("PostgreSQL manager insights: 401, <5 suppression, 5-person summary, no text leakage PASS")
 
 
 if __name__=="__main__":

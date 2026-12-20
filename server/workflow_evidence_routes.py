@@ -8,7 +8,7 @@ import re
 import zipfile
 from typing import Any, Literal
 
-from fastapi import HTTPException, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StrictBool
 
@@ -19,7 +19,6 @@ from .agent_plan_preflight import MAX_BYTES as MAX_PREFLIGHT_BYTES, AgentPreflig
 from .local_auth import dashboard_session_valid
 from .ai_context import redact_contextually
 from shared import external_ai_proposal
-from .secure_app import app
 from .record_graph import record_graph
 from .business_case_context import observed_business_case_context
 from .open_work_outcomes import source_operation_receipt
@@ -28,6 +27,8 @@ from .workflow_evidence import (
     build_workflow_evidence,
     list_workflow_evidence_candidates,
 )
+
+router = APIRouter()
 
 
 def _bool(value: bool | str) -> bool:
@@ -63,7 +64,7 @@ def _build(
 
 
 
-@app.get("/process-mining.js")
+@router.get("/process-mining.js")
 def process_mining_script() -> Response:
     """Static local dashboard script; does not enable background collection."""
     return FileResponse(
@@ -72,34 +73,34 @@ def process_mining_script() -> Response:
     )
 
 
-@app.get('/process-csv-mapping.js')
+@router.get('/process-csv-mapping.js')
 def process_csv_mapping_script() -> Response:
     return FileResponse(ROOT / 'dashboard' / 'process_csv_mapping.js', media_type='application/javascript')
 
 
-@app.get('/process-case-join.js')
+@router.get('/process-case-join.js')
 def process_case_join_script() -> Response:
     return FileResponse(ROOT / 'dashboard' / 'process_case_join.js', media_type='application/javascript')
 
 
-@app.get('/workflow-groupings.js')
+@router.get('/workflow-groupings.js')
 def workflow_groupings_script():
     return FileResponse(ROOT/'dashboard'/'workflow_groupings.js',media_type='application/javascript')
 
 
-@app.get("/opportunity-review.js")
+@router.get("/opportunity-review.js")
 def opportunity_review_script() -> Response:
     """Static, local-only explicit-assumption process improvement UI."""
     return FileResponse(ROOT / "dashboard" / "opportunity_review.js", media_type="application/javascript")
 
 
-@app.get("/process-decisions.js")
+@router.get("/process-decisions.js")
 def process_decision_script() -> Response:
     """Optional local human-review ledger; never runs business decisions."""
     return FileResponse(ROOT / "dashboard" / "process_decisions.js", media_type="application/javascript")
 
 
-@app.get("/process-designer.js")
+@router.get("/process-designer.js")
 def process_designer_script() -> Response:
     """Static optional UI for reviewable proposed processes."""
     return FileResponse(
@@ -126,7 +127,7 @@ async def _process_csv_body(request: Request) -> bytes:
     return bytes(payload)
 
 
-@app.post("/v1/process-mining/preview")
+@router.post("/v1/process-mining/preview")
 async def process_mining_csv_preview(
     request: Request, workflow_id: str | None = Query(default=None, pattern=r'^[a-zA-Z0-9_-]{1,80}$'),
     revision: int | None = Query(default=None, ge=1),
@@ -190,7 +191,7 @@ def _log_response(operation, *args, **kwargs):
         raise HTTPException(422, str(exc)) from None
 
 
-@app.post('/v1/process-mining/datasets')
+@router.post('/v1/process-mining/datasets')
 async def retain_process_log(request: Request, retention_days: int = Query(ge=1, le=30)):
     _require_process_log_dashboard(request)
     if request.headers.get('x-owg-retention-confirmed') != 'true':
@@ -202,13 +203,13 @@ async def retain_process_log(request: Request, retention_days: int = Query(ge=1,
                          participant_labels_authorized=authorized,case_links_authorized=case_links_authorized)
 
 
-@app.get('/v1/process-mining/datasets')
+@router.get('/v1/process-mining/datasets')
 def retained_process_logs(request: Request):
     _require_process_log_dashboard(request)
     return _log_response(_process_logs.inventory)
 
 
-@app.get('/v1/process-mining/datasets/report')
+@router.get('/v1/process-mining/datasets/report')
 def retained_process_report(request: Request, dataset_id: str = Query(pattern=_LOG_ID),
                             workflow_id: str | None = Query(default=None, pattern=r'^[a-zA-Z0-9_-]{1,80}$'),
                             revision: int | None = Query(default=None, ge=1)):
@@ -221,7 +222,7 @@ def retained_process_report(request: Request, dataset_id: str = Query(pattern=_L
         reference={key:reference[key] for key in ('workflow_id','revision','content_sha256')} if reference else None)
 
 
-@app.get('/v1/process-mining/datasets/cases')
+@router.get('/v1/process-mining/datasets/cases')
 def retained_process_cases(request: Request, dataset_id: str = Query(pattern=_LOG_ID),
                            after: int = Query(default=0, ge=0), limit: int = Query(default=25, ge=1, le=100),
                            activity: str | None = Query(default=None, max_length=64),
@@ -245,7 +246,7 @@ def retained_process_cases(request: Request, dataset_id: str = Query(pattern=_LO
         label_dimension=label_dimension,label_value=label_value,label_missing=label_missing)
 
 
-@app.get('/v1/process-mining/datasets/cohort')
+@router.get('/v1/process-mining/datasets/cohort')
 def retained_process_cohort(request: Request, dataset_id: str = Query(pattern=_LOG_ID),
         contains_activity: str | None = Query(default=None, min_length=1, max_length=64),
         variant_id: str | None = Query(default=None, pattern=r'^variant_[0-9]{1,4}$'),
@@ -267,7 +268,7 @@ def retained_process_cohort(request: Request, dataset_id: str = Query(pattern=_L
         reference={key:reference[key] for key in ('workflow_id','revision','content_sha256')} if reference else None)
 
 
-@app.get('/v1/process-mining/datasets/compare')
+@router.get('/v1/process-mining/datasets/compare')
 def compare_retained_process_logs(request: Request,
         baseline_id: str = Query(pattern=_LOG_ID), current_id: str = Query(pattern=_LOG_ID),
         comparability_confirmed: bool = Query(default=False),
@@ -304,7 +305,7 @@ class ProcessCohortComparison(BaseModel):
     revision: int | None = Field(default=None, ge=1, strict=True)
 
 
-@app.post('/v1/process-mining/datasets/cohorts/compare')
+@router.post('/v1/process-mining/datasets/cohorts/compare')
 async def compare_retained_process_cohorts(request: Request):
     from pydantic import ValidationError
     from starlette.concurrency import run_in_threadpool
@@ -325,7 +326,7 @@ async def compare_retained_process_cohorts(request: Request):
         reference={key:reference[key] for key in ('workflow_id','revision','content_sha256')} if reference else None)
 
 
-@app.get('/v1/process-mining/datasets/events')
+@router.get('/v1/process-mining/datasets/events')
 def retained_process_events(request: Request, dataset_id: str = Query(pattern=_LOG_ID),
                             case_number: int = Query(ge=1), after: int = Query(default=0, ge=0),
                             limit: int = Query(default=100, ge=1, le=100)):
@@ -333,7 +334,7 @@ def retained_process_events(request: Request, dataset_id: str = Query(pattern=_L
     return _log_response(_process_logs.events, dataset_id, case_number, after=after, limit=limit)
 
 
-@app.post('/v1/process-mining/datasets/forget')
+@router.post('/v1/process-mining/datasets/forget')
 def forget_process_log(request: Request, dataset_id: str = Query(pattern=_LOG_ID)):
     _require_process_log_dashboard(request)
     if request.headers.get('x-owg-deletion-confirmed') != 'true':
@@ -341,18 +342,18 @@ def forget_process_log(request: Request, dataset_id: str = Query(pattern=_LOG_ID
     return _log_response(_process_logs.forget, dataset_id, confirmed=True)
 
 
-@app.get("/process-graph.js")
+@router.get("/process-graph.js")
 def process_graph_script() -> Response:
     return FileResponse(ROOT / "gateway" / "process_graph.js", media_type="application/javascript")
 
 
-@app.get("/agent-starter.js")
+@router.get("/agent-starter.js")
 def agent_starter_script() -> Response:
     """Static client only; no background agent installation."""
     return FileResponse(ROOT / "dashboard" / "agent_starter.js", media_type="application/javascript")
 
 
-@app.post("/v1/process-design/starter")
+@router.post("/v1/process-design/starter")
 async def process_design_starter(request: Request) -> Response:
     """Explicit, bounded, authenticated download; never deploys or persists."""
     content_type = str(request.headers.get("content-type") or "").lower().split(";", 1)[0].strip()
@@ -389,13 +390,13 @@ async def process_design_starter(request: Request) -> Response:
     )
 
 
-@app.get("/agent-preflight.js")
+@router.get("/agent-preflight.js")
 def agent_preflight_script() -> Response:
     """Local, optional UI for deterministic non-executing plan review."""
     return FileResponse(ROOT / "dashboard" / "agent_preflight.js", media_type="application/javascript")
 
 
-@app.post("/v1/process-design/preflight")
+@router.post("/v1/process-design/preflight")
 async def local_agent_plan_preflight(request: Request) -> Response:
     """Only an explicit local dashboard session may run bounded synthetic checks.
 
@@ -427,7 +428,7 @@ async def local_agent_plan_preflight(request: Request) -> Response:
     return JSONResponse(report, headers={"Cache-Control": "no-store"})
 
 
-@app.get('/v1/record-graph/state-receipt')
+@router.get('/v1/record-graph/state-receipt')
 def get_record_state_receipt(resource_ref: str, source_type: str, confirm_source_read: bool = False):
     """Minimized opt-in source read within the existing AI history boundary."""
     from .process_source_rule_checks import SourceRuleCheck,current_source_state_receipt
@@ -470,7 +471,7 @@ def get_record_state_receipt(resource_ref: str, source_type: str, confirm_source
     return response
 
 
-@app.get("/v1/record-graph/operation-receipt")
+@router.get("/v1/record-graph/operation-receipt")
 def get_record_operation_receipt(
     resource_ref: str, expected_operation: str,
     since: str | None = None, until: str | None = None,
@@ -484,7 +485,7 @@ def get_record_operation_receipt(
         raise HTTPException(status_code=422, detail=str(exc) or "invalid operation receipt request") from None
 
 
-@app.get("/v1/case-context")
+@router.get("/v1/case-context")
 def get_observed_business_case_context(
     resource_ref: str,
     since: str | None = None,
@@ -501,7 +502,7 @@ def get_observed_business_case_context(
         raise HTTPException(status_code=422, detail=str(exc) or "invalid case context request") from None
 
 
-@app.get("/v1/record-graph")
+@router.get("/v1/record-graph")
 def get_record_graph(
     resource_ref: str,
     since: str | None = None,
@@ -524,7 +525,7 @@ def get_record_graph(
         raise HTTPException(status_code=422, detail=str(exc) or "invalid record-graph query") from exc
 
 
-@app.get("/v1/workflow-evidence/families")
+@router.get("/v1/workflow-evidence/families")
 def get_workflow_evidence_families(
     since: str | None = None,
     until: str | None = None,
@@ -562,7 +563,7 @@ def get_workflow_evidence_families(
         raise HTTPException(status_code=422, detail=str(exc) or "invalid workflow-evidence query") from exc
 
 
-@app.get("/v1/workflow-evidence")
+@router.get("/v1/workflow-evidence")
 def get_workflow_evidence(
     family_key: str = "",
     execution_ids: str = "",
@@ -628,7 +629,7 @@ Evidence representation: {representation}
 """
 
 
-@app.get("/v1/workflow-evidence/export")
+@router.get("/v1/workflow-evidence/export")
 def export_workflow_evidence(
     family_key: str = "",
     execution_ids: str = "",
@@ -721,7 +722,7 @@ def export_workflow_evidence(
 PROPOSAL_REVIEW_MAX_BYTES = 16 * 1024 * 1024
 
 
-@app.post("/v1/workflow-evidence/proposal-review")
+@router.post("/v1/workflow-evidence/proposal-review")
 async def review_external_ai_proposal(request: Request):
     """Structurally review an external AI proposal against its pinned evidence export.
 
@@ -753,7 +754,7 @@ from shared.workflow_knowledge import KnowledgeWrite
 from .local_process_catalog import knowledge as _knowledge, catalog as _catalog
 
 
-@app.get("/v1/workflow-knowledge")
+@router.get("/v1/workflow-knowledge")
 def get_workflow_knowledge(workflow_id: str = "", limit: int = 50, include_changes: bool = False,
                            include_freshness: bool = False) -> dict[str, Any]:
     result = _knowledge.list("local", workflow_id, limit)
@@ -799,7 +800,7 @@ def _local_freshness(record: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-@app.post("/v1/workflow-knowledge")
+@router.post("/v1/workflow-knowledge")
 def save_workflow_knowledge(request: KnowledgeWrite) -> dict[str, Any]:
     try:
         return _knowledge.save("local", request)
@@ -811,7 +812,7 @@ class KnowledgeForget(BaseModel):
     workflow_id: str
 
 
-@app.post("/v1/workflow-knowledge/forget")
+@router.post("/v1/workflow-knowledge/forget")
 def forget_workflow_knowledge(request: KnowledgeForget) -> dict[str, Any]:
     try:
         return _knowledge.forget("local", request.workflow_id)
@@ -860,7 +861,7 @@ async def _process_json(request: Request, *, maximum: int = 128 * 1024) -> dict[
     return value
 
 
-@app.get("/v1/workflow-evidence/event-log/source")
+@router.get("/v1/workflow-evidence/event-log/source")
 def observed_execution_log_source(request: Request, log_id: str = Query(pattern=r"^log_[a-f0-9]{16}$")):
     _require_process_log_dashboard(request)
     from . import observed_execution_log as snapshots
@@ -871,7 +872,7 @@ def observed_execution_log_source(request: Request, log_id: str = Query(pattern=
         raise HTTPException(422, str(exc)) from None
 
 
-@app.post("/v1/workflow-evidence/event-log/observations")
+@router.post("/v1/workflow-evidence/event-log/observations")
 async def observed_execution_log_observations(request: Request):
     _require_process_log_dashboard(request)
     from starlette.concurrency import run_in_threadpool
@@ -885,7 +886,7 @@ async def observed_execution_log_observations(request: Request):
         raise HTTPException(422, str(exc)) from None
 
 
-@app.post("/v1/workflow-evidence/event-log/recheck")
+@router.post("/v1/workflow-evidence/event-log/recheck")
 async def observed_execution_log_recheck(request: Request):
     _require_process_log_dashboard(request)
     from starlette.concurrency import run_in_threadpool
@@ -901,7 +902,7 @@ async def observed_execution_log_recheck(request: Request):
         raise HTTPException(422, str(exc)) from None
 
 
-@app.post("/v1/workflow-evidence/event-log/preview")
+@router.post("/v1/workflow-evidence/event-log/preview")
 async def preview_observed_execution_log(request: Request):
     """Preview an explicit local snapshot; no data is retained."""
     _require_process_log_dashboard(request)
@@ -915,7 +916,7 @@ async def preview_observed_execution_log(request: Request):
         raise HTTPException(422, str(exc)) from None
 
 
-@app.post("/v1/workflow-evidence/event-log/create")
+@router.post("/v1/workflow-evidence/event-log/create")
 async def create_observed_execution_log(request: Request):
     """Store the exact reviewed structural snapshot in the local workspace."""
     _require_process_log_dashboard(request)
@@ -955,17 +956,17 @@ def _group_response(request,operation,*args,**kwargs):
         raise HTTPException(409,str(exc)) from None
 
 
-@app.get('/v1/workflow-groupings')
+@router.get('/v1/workflow-groupings')
 def reviewed_groupings(request:Request):
     return _group_response(request,_groupings.inventory)
 
 
-@app.get('/v1/workflow-groupings/revision')
+@router.get('/v1/workflow-groupings/revision')
 def reviewed_grouping(request:Request,workflow_id:str=Query(pattern=GROUP_ID)):
     return _group_response(request,_groupings.get,workflow_id)
 
 
-@app.get('/v1/workflow-groupings/history')
+@router.get('/v1/workflow-groupings/history')
 def reviewed_grouping_history(request:Request,workflow_id:str=Query(pattern=GROUP_ID),
                               before_revision:int|None=Query(default=None,ge=1),limit:int=Query(default=20,ge=1,le=100)):
     return _group_response(request,_groupings.history,workflow_id,before_revision=before_revision,limit=limit)
@@ -979,14 +980,14 @@ async def _group_request(request,model):
     return body
 
 
-@app.post('/v1/workflow-groupings')
+@router.post('/v1/workflow-groupings')
 async def save_reviewed_grouping(request:Request):
     from starlette.concurrency import run_in_threadpool
     body=await _group_request(request,GroupSave)
     return await run_in_threadpool(_group_response,request,_groupings.save,body)
 
 
-@app.post('/v1/workflow-groupings/move')
+@router.post('/v1/workflow-groupings/move')
 async def move_reviewed_grouping(request:Request):
     from starlette.concurrency import run_in_threadpool
     body=await _group_request(request,GroupMove)
@@ -1000,7 +1001,7 @@ class GroupForget(BaseModel):
     user_confirmed:StrictBool=False
 
 
-@app.post('/v1/workflow-groupings/forget')
+@router.post('/v1/workflow-groupings/forget')
 async def forget_reviewed_grouping(request:Request):
     body=await _group_request(request,GroupForget)
     return _group_response(request,_groupings.forget,body.workflow_id,
@@ -1014,7 +1015,7 @@ def _catalog_export(workflow_id: str, revision: int):
         raise HTTPException(status_code=404, detail='process revision not found') from None
 
 
-@app.get('/process-catalog.js')
+@router.get('/process-catalog.js')
 def process_catalog_script() -> Response:
     return FileResponse(ROOT / 'dashboard' / 'process_catalog.js', media_type='application/javascript')
 
@@ -1032,7 +1033,7 @@ async def _bpmn_body(request: Request) -> bytes:
     return bytes(payload)
 
 
-@app.post('/v1/process-catalog/import-bpmn')
+@router.post('/v1/process-catalog/import-bpmn')
 async def import_process_bpmn_draft(
     request: Request, process_id: str | None = Query(default=None, min_length=1, max_length=200),
     expected_source_sha256: str | None = Query(default=None, pattern=r'^[a-f0-9]{64}$'),
@@ -1053,7 +1054,7 @@ async def import_process_bpmn_draft(
     return JSONResponse(result, headers={'Cache-Control':'no-store'})
 
 
-@app.post('/v1/process-catalog/import-bpmn/inspect')
+@router.post('/v1/process-catalog/import-bpmn/inspect')
 async def inspect_process_bpmn(request: Request) -> Response:
     from .local_source_routes import _require_dashboard
     from shared.process_bpmn_import import BPMNImportError, inspect_bpmn
@@ -1081,7 +1082,7 @@ async def _dmn_body(request: Request) -> bytes:
     return bytes(payload)
 
 
-@app.post('/v1/process-catalog/import-dmn')
+@router.post('/v1/process-catalog/import-dmn')
 async def import_process_dmn_preview(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
                                      revision: int = Query(ge=1),
                                      decision_activity_id: str = Query(pattern=r'^[A-Za-z][A-Za-z0-9_-]{0,63}$'),
@@ -1106,7 +1107,7 @@ async def import_process_dmn_preview(request: Request, workflow_id: str = Query(
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
-@app.post('/v1/process-catalog/import-dmn/inspect')
+@router.post('/v1/process-catalog/import-dmn/inspect')
 async def inspect_process_dmn(request: Request) -> Response:
     """List the table choices in a local DMN file."""
     from .local_source_routes import _require_dashboard
@@ -1122,7 +1123,7 @@ async def inspect_process_dmn(request: Request) -> Response:
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
-@app.post('/v1/process-catalog/import-dmn/batch')
+@router.post('/v1/process-catalog/import-dmn/batch')
 async def import_process_dmn_batch_preview(
     request: Request, workflow_id: str = Query(pattern=_PROCESS_ID), revision: int = Query(ge=1),
     document_sha256: str = Query(pattern=r'^[a-f0-9]{64}$'),
@@ -1152,17 +1153,22 @@ async def import_process_dmn_batch_preview(
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
-@app.get('/process-decision-editor.js')
+@router.get('/process-decision-editor.js')
 def process_decision_editor_script() -> Response:
     return FileResponse(ROOT / 'gateway' / 'process_decision_editor.js',media_type='application/javascript')
 
 
-@app.get('/process-rule-editor.js')
+@router.get('/process-catalog-workforce.js')
+def process_catalog_workforce_script() -> Response:
+    return FileResponse(ROOT / 'dashboard' / 'process_catalog_workforce.js',media_type='application/javascript')
+
+
+@router.get('/process-rule-editor.js')
 def process_rule_editor_script() -> Response:
     return FileResponse(ROOT / 'gateway' / 'process_rule_editor.js',media_type='application/javascript')
 
 
-@app.post('/v1/process-catalog/check-rules')
+@router.post('/v1/process-catalog/check-rules')
 async def check_declared_process_rules(request: Request,
         workflow_id: str = Query(pattern=r'^[A-Za-z0-9_-]{1,80}$'),revision: int = Query(ge=1)) -> Response:
     from .local_source_routes import _require_dashboard
@@ -1180,7 +1186,7 @@ async def check_declared_process_rules(request: Request,
     return JSONResponse(result,headers={'Cache-Control':'no-store'})
 
 
-@app.post('/v1/process-catalog/check-current-source-rules')
+@router.post('/v1/process-catalog/check-current-source-rules')
 async def check_current_source_process_rules(request: Request,
         workflow_id: str = Query(pattern=r'^[A-Za-z0-9_-]{1,80}$'),revision: int = Query(ge=1)) -> Response:
     from .local_source_routes import _require_dashboard
@@ -1202,7 +1208,7 @@ async def check_current_source_process_rules(request: Request,
     return JSONResponse(result,headers={'Cache-Control':'no-store'})
 
 
-@app.get('/v1/process-catalog')
+@router.get('/v1/process-catalog')
 def list_process_catalog(after: str = Query(default='', max_length=80), limit: int = Query(default=20, ge=1, le=100)) -> Response:
     page = _knowledge.page('local', after=after, limit=limit)
     summaries = []
@@ -1217,7 +1223,7 @@ def list_process_catalog(after: str = Query(default='', max_length=80), limit: i
     return JSONResponse({'processes': summaries, 'has_more': page['has_more'], 'next_after': page['next_after']}, headers={'Cache-Control': 'no-store'})
 
 
-@app.post('/v1/process-catalog/policy-regression')
+@router.post('/v1/process-catalog/policy-regression')
 async def process_policy_regression(request: Request,
         workflow_id: str = Query(pattern=_PROCESS_ID),
         before_revision: int = Query(ge=1), after_revision: int = Query(ge=1),
@@ -1250,7 +1256,7 @@ async def process_policy_regression(request: Request,
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
-@app.post('/v1/process-catalog')
+@router.post('/v1/process-catalog')
 async def save_process_catalog(request: Request) -> Response:
     value = await _process_json(request)
     try:
@@ -1271,7 +1277,7 @@ def _domain_assurance_packet(workflow_id: str, revision: int, digest: str):
     return packet
 
 
-@app.get('/v1/process-catalog/decision-domain/suggestions')
+@router.get('/v1/process-catalog/decision-domain/suggestions')
 def decision_domain_suggestions(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
                                 revision: int = Query(ge=1),
                                 content_sha256: str = Query(pattern=r'^[a-f0-9]{64}$')) -> Response:
@@ -1289,7 +1295,7 @@ def decision_domain_suggestions(request: Request, workflow_id: str = Query(patte
                         headers={'Cache-Control': 'no-store'})
 
 
-@app.post('/v1/process-catalog/decision-domain')
+@router.post('/v1/process-catalog/decision-domain')
 async def decision_domain_coverage(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
                                    revision: int = Query(ge=1),
                                    content_sha256: str = Query(pattern=r'^[a-f0-9]{64}$')) -> Response:
@@ -1308,7 +1314,7 @@ async def decision_domain_coverage(request: Request, workflow_id: str = Query(pa
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
-@app.post('/v1/process-catalog/decision-domain/compare')
+@router.post('/v1/process-catalog/decision-domain/compare')
 async def compare_decision_domains(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
         before_revision: int = Query(ge=1), after_revision: int = Query(ge=1),
         before_sha256: str = Query(pattern=r'^[a-f0-9]{64}$'),
@@ -1334,7 +1340,7 @@ async def compare_decision_domains(request: Request, workflow_id: str = Query(pa
     return JSONResponse(result,headers={'Cache-Control':'no-store'})
 
 
-@app.get('/v1/process-catalog/revision')
+@router.get('/v1/process-catalog/revision')
 def get_process_catalog_revision(workflow_id: str = Query(pattern=_PROCESS_ID), revision: int | None = Query(default=None, ge=1)) -> Response:
     return JSONResponse(_catalog_record(workflow_id, revision), headers={'Cache-Control': 'no-store'})
 
@@ -1346,7 +1352,7 @@ def _token_assurance_packet(workflow_id: str, revision: int, digest: str):
     return packet
 
 
-@app.get('/v1/process-catalog/token-assurance')
+@router.get('/v1/process-catalog/token-assurance')
 def process_token_assurance(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
                             revision: int = Query(ge=1),
                             content_sha256: str = Query(pattern=r'^[a-f0-9]{64}$')) -> Response:
@@ -1363,7 +1369,7 @@ def process_token_assurance(request: Request, workflow_id: str = Query(pattern=_
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
-@app.get('/v1/process-catalog/history')
+@router.get('/v1/process-catalog/history')
 def get_process_catalog_history(workflow_id: str = Query(pattern=_PROCESS_ID), before_revision: int | None = Query(default=None, ge=1), limit: int = Query(default=20, ge=1, le=100)) -> Response:
     _catalog_record(workflow_id)
     return JSONResponse(_knowledge.history('local', workflow_id, before_revision=before_revision, limit=limit), headers={'Cache-Control': 'no-store'})
@@ -1376,7 +1382,7 @@ def _policy_assurance_packet(workflow_id: str, revision: int, digest: str):
     return packet
 
 
-@app.get('/v1/process-catalog/policy-impact')
+@router.get('/v1/process-catalog/policy-impact')
 def compare_process_policy_impact(request: Request,
         workflow_id: str = Query(pattern=_PROCESS_ID),
         before_revision: int = Query(ge=1), after_revision: int = Query(ge=1),
@@ -1397,7 +1403,7 @@ def compare_process_policy_impact(request: Request,
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
-@app.get('/v1/process-catalog/export')
+@router.get('/v1/process-catalog/export')
 def export_process_catalog(workflow_id: str = Query(pattern=_PROCESS_ID), revision: int = Query(ge=1), format: str = Query(default='json', pattern='^(json|bpmn|pdd|dmn)$')) -> Response:
     packet = _catalog_export(workflow_id, revision)
     headers = {'Cache-Control': 'no-store', 'Content-Disposition':
@@ -1429,13 +1435,13 @@ def _local_dependency_response(request, operation, *args):
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
-@app.get('/v1/process-catalog/prerequisites')
+@router.get('/v1/process-catalog/prerequisites')
 def local_process_prerequisites(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID)):
     from . import local_process_dependencies as prerequisites
     return _local_dependency_response(request, prerequisites.detail, workflow_id)
 
 
-@app.post('/v1/process-catalog/prerequisites')
+@router.post('/v1/process-catalog/prerequisites')
 async def save_local_process_prerequisites(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID)):
     from . import local_process_dependencies as prerequisites
     from .local_source_routes import _require_dashboard
@@ -1448,7 +1454,7 @@ async def save_local_process_prerequisites(request: Request, workflow_id: str = 
     return await run_in_threadpool(_local_dependency_response, request, prerequisites.save, workflow_id, body)
 
 
-@app.post('/v1/process-catalog/forget')
+@router.post('/v1/process-catalog/forget')
 async def forget_process_catalog(request: Request) -> Response:
     value = await _process_json(request)
     if set(value) != {'workflow_id', 'user_confirmed'} or value.get('user_confirmed') is not True:
@@ -1467,7 +1473,7 @@ async def forget_process_catalog(request: Request) -> Response:
     return JSONResponse(deleted, headers={'Cache-Control': 'no-store'})
 
 
-@app.get('/v1/process-catalog/agent-project')
+@router.get('/v1/process-catalog/agent-project')
 def export_process_agent_project(workflow_id: str = Query(pattern=_PROCESS_ID), revision: int = Query(ge=1)) -> Response:
     from .process_agent_project import build_runtime_project
     packet=_catalog_export(workflow_id, revision)
@@ -1479,7 +1485,7 @@ def export_process_agent_project(workflow_id: str = Query(pattern=_PROCESS_ID), 
     })
 
 
-@app.get('/v1/semantic-linker')
+@router.get('/v1/semantic-linker')
 def get_semantic_linker(request: Request) -> Response:
     from .local_source_routes import _require_dashboard
     from .semantic_linker import settings
@@ -1487,7 +1493,7 @@ def get_semantic_linker(request: Request) -> Response:
     return JSONResponse(settings(), headers={'Cache-Control': 'no-store'})
 
 
-@app.put('/v1/semantic-linker')
+@router.put('/v1/semantic-linker')
 async def put_semantic_linker(request: Request) -> Response:
     from .local_source_routes import _require_dashboard
     from .semantic_linker import SemanticLinkerError, configure
@@ -1496,7 +1502,7 @@ async def put_semantic_linker(request: Request) -> Response:
     except SemanticLinkerError as exc:raise HTTPException(409, str(exc)) from None
 
 
-@app.post('/v1/process-catalog/clarify')
+@router.post('/v1/process-catalog/clarify')
 async def clarify_process_design(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
                                  revision: int = Query(ge=1)) -> Response:
     """Cited questions and contradictions for one exact revision; documents are not stored."""
@@ -1512,11 +1518,15 @@ async def clarify_process_design(request: Request, workflow_id: str = Query(patt
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
+# Keep the historical insertion point of the dedicated policy-window router.
+before_policy_router = APIRouter()
+before_policy_router.routes.extend(router.routes)
 from .process_policy_window_routes import router as policy_window_router
-app.include_router(policy_window_router)
+router.include_router(policy_window_router)
+after_policy_router = APIRouter()
 
 
-@app.post('/v1/process-catalog/clarify/effective-timeline')
+@after_policy_router.post('/v1/process-catalog/clarify/effective-timeline')
 async def review_effective_policy_timeline(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
                                            revision: int = Query(ge=1)) -> Response:
     from shared.process_effective_policy import Timeline, timeline
@@ -1536,7 +1546,7 @@ async def review_effective_policy_timeline(request: Request, workflow_id: str = 
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
-@app.post('/v1/process-catalog/clarify/effective-date-review')
+@after_policy_router.post('/v1/process-catalog/clarify/effective-date-review')
 async def review_effective_policy_date(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
                                        revision: int = Query(ge=1)) -> Response:
     from shared.process_effective_policy import Review, review
@@ -1556,7 +1566,7 @@ async def review_effective_policy_date(request: Request, workflow_id: str = Quer
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
-@app.post('/v1/process-catalog/clarify/source-revision-review')
+@after_policy_router.post('/v1/process-catalog/clarify/source-revision-review')
 async def review_clarification_sources(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
                                        revision: int = Query(ge=1)) -> Response:
     from shared.process_source_revision import Review, compare
@@ -1576,7 +1586,7 @@ async def review_clarification_sources(request: Request, workflow_id: str = Quer
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
-@app.post('/v1/process-catalog/clarify/decide')
+@after_policy_router.post('/v1/process-catalog/clarify/decide')
 async def decide_process_clarification(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
                                        revision: int = Query(ge=1)) -> Response:
     """Record one human decision; a confirm returns a proposed model change, never applied here."""
@@ -1613,7 +1623,7 @@ async def decide_process_clarification(request: Request, workflow_id: str = Quer
                         headers={'Cache-Control': 'no-store'})
 
 
-@app.get('/v1/process-catalog/clarify/decisions')
+@after_policy_router.get('/v1/process-catalog/clarify/decisions')
 def list_process_clarification_decisions(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID)) -> Response:
     from .local_source_routes import _require_dashboard
     from . import process_clarification_store as ledger
@@ -1632,20 +1642,20 @@ def _rule_library_call(request, operation, *args, **kwargs):
         raise HTTPException(409, str(exc)) from None
 
 
-@app.get('/v1/process-catalog/rule-library')
+@after_policy_router.get('/v1/process-catalog/rule-library')
 def list_rule_library(request: Request) -> Response:
     from . import process_rule_library as library
     return _rule_library_call(request, library.listing)
 
 
-@app.get('/v1/process-catalog/rule-library/set')
+@after_policy_router.get('/v1/process-catalog/rule-library/set')
 def get_rule_library_set(request: Request, rule_set_id: str = Query(pattern=r'^rs_[0-9a-f]{16}$'),
                          revision: int | None = Query(default=None, ge=1)) -> Response:
     from . import process_rule_library as library
     return _rule_library_call(request, library.get, rule_set_id, revision)
 
 
-@app.post('/v1/process-catalog/rule-library')
+@after_policy_router.post('/v1/process-catalog/rule-library')
 async def save_rule_library_set(request: Request) -> Response:
     from . import process_rule_library as library
     from .local_source_routes import _require_dashboard
@@ -1653,7 +1663,7 @@ async def save_rule_library_set(request: Request) -> Response:
     return _rule_library_call(request, library.save, await _process_json(request, maximum=256 * 1024))
 
 
-@app.post('/v1/process-catalog/rule-library/link')
+@after_policy_router.post('/v1/process-catalog/rule-library/link')
 async def link_rule_library_rule(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
                                  revision: int = Query(ge=1)) -> Response:
     """Proposed model where one design rule uses a library rule; the design is not saved."""
@@ -1677,7 +1687,7 @@ async def link_rule_library_rule(request: Request, workflow_id: str = Query(patt
     return _rule_library_call(request, proposal)
 
 
-@app.post('/v1/process-catalog/rule-library/upgrade-review')
+@after_policy_router.post('/v1/process-catalog/rule-library/upgrade-review')
 async def review_rule_library_upgrade(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
                                       revision: int = Query(ge=1)) -> Response:
     """Preview or construct one exact-pin unsaved multi-rule upgrade proposal."""
@@ -1697,7 +1707,7 @@ async def review_rule_library_upgrade(request: Request, workflow_id: str = Query
     return _rule_library_call(request, library.upgrade_review, record, value.get('selections'))
 
 
-@app.get('/v1/process-catalog/rule-library/drift')
+@after_policy_router.get('/v1/process-catalog/rule-library/drift')
 def rule_library_drift(request: Request) -> Response:
     """Latest saved designs that use an outdated or locally edited library rule."""
     from . import process_rule_library as library
@@ -1713,12 +1723,12 @@ def rule_library_drift(request: Request) -> Response:
     return _rule_library_call(request, scan)
 
 
-@app.get('/v1/process-catalog/opportunities')
+@after_policy_router.get('/v1/process-catalog/opportunities')
 def get_process_opportunities(currency: str = Query(default='USD', pattern='^(USD|EUR|GBP|SEK)$')) -> Response:
     return JSONResponse(_catalog.opportunities(currency), headers={'Cache-Control': 'no-store'})
 
 
-@app.post('/v1/process-catalog/shadow-review')
+@after_policy_router.post('/v1/process-catalog/shadow-review')
 async def review_process_shadow_report(request: Request) -> Response:
     from .local_source_routes import _require_dashboard
     from shared.process_shadow_review import ShadowReviewRequest, inspect_shadow_report
@@ -1746,7 +1756,7 @@ class ProcessOutcomeCheck(BaseModel):
     source_reads_confirmed: StrictBool = False
 
 
-@app.post('/v1/process-catalog/check-outcome')
+@after_policy_router.post('/v1/process-catalog/check-outcome')
 async def check_process_outcome(request: Request) -> Response:
     from .local_source_routes import _require_dashboard
     import asyncio
@@ -1774,7 +1784,7 @@ async def check_process_outcome(request: Request) -> Response:
     }, headers={'Cache-Control': 'no-store'})
 
 
-@app.post('/v1/event-logs/{log_id}/process-conformance')
+@after_policy_router.post('/v1/event-logs/{log_id}/process-conformance')
 async def compare_event_log_saved_process(request: Request, log_id: str,
                                           case_type: str | None = Query(default=None, max_length=200)):
     from starlette.concurrency import run_in_threadpool
@@ -1799,3 +1809,16 @@ async def compare_event_log_saved_process(request: Request, log_id: str,
     if current['content_sha256'] != spec.content_sha256:
         raise HTTPException(409, 'Saved process reference changed during comparison')
     return JSONResponse(result, headers={'Cache-Control':'no-store'})
+
+
+# Compatibility aggregate for callers that mount the complete evidence surface.
+router.include_router(after_policy_router)
+
+
+def __getattr__(name):
+    # Older callers may explicitly import the application from this module.
+    # Route declaration itself no longer depends on the application factory.
+    if name == "app":
+        from .secure_app import app
+        return app
+    raise AttributeError(name)
