@@ -81,6 +81,7 @@ def team_capture_coverage(
         "privacy": {
             "actor_identifiers_returned": False,
             "teams_below_minimum_are_suppressed_without_counts": True,
+            "coverage_requires_minimum_on_both_sides": True,
             "work_counts_only_after_team_assignment": True,
             "no_individual_performance_reporting": True,
         },
@@ -119,16 +120,20 @@ def team_capture_coverage(
             if countable and len(days & set(countable)) >= REGULAR_DAY_SHARE * len(countable):
                 regular += 1
         members = len(actors)
+        # A rounded share and a known roster can reconstruct suppressed
+        # counts. Give zero, small and near-unanimous cells the same shape.
+        disclose = contributing >= k and members - contributing >= k
+        disclose_regular = disclose and regular >= k and contributing - regular >= k
         share = contributing / members
         report["teams"].append({
             "team_id": team,
             "assigned_members": _coarse_count(members, minimum=k),
-            "contributing_members": _coarse_count(contributing, minimum=k) if contributing >= k else None,
-            "contributing_below_minimum": 0 < contributing < k,
-            "regular_contributors": _coarse_count(regular, minimum=k) if regular >= k else None,
-            "contributing_share": round(share, 1),
-            "coverage": ("representative" if share >= REPRESENTATIVE_SHARE and contributing >= k
-                         else "thin" if contributing else "none_synced"),
+            "contributing_members": _coarse_count(contributing, minimum=k) if disclose else None,
+            "contributing_below_minimum": False if disclose else None,
+            "regular_contributors": _coarse_count(regular, minimum=k) if disclose_regular else None,
+            "contributing_share": round(share, 1) if disclose else None,
+            "coverage": ("suppressed" if not disclose else
+                         "representative" if share >= REPRESENTATIVE_SHARE else "thin"),
         })
     return report
 

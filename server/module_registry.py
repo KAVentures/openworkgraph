@@ -75,6 +75,12 @@ MANIFESTS = (
             ("/event-log-quality-trends.js", "dashboard/event_log_quality_trends.js"),
             ("/event-log-case-mix.js", "dashboard/event_log_case_mix.js"),
             ("/prediction-calibration.js", "dashboard/prediction_calibration.js"),
+            ("/event-log-signals.js", "dashboard/event_log_signals.js"),
+            ("/event-log-predictions.js", "dashboard/event_log_predictions.js"),
+            ("/event-log-domain-packs.js", "dashboard/event_log_domain_packs.js"),
+            ("/event-log-object-review.js", "dashboard/event_log_object_review.js"),
+            ("/event-log-conformance.js", "dashboard/event_log_conformance.js"),
+            ("/event-log-analysis.js", "dashboard/event_log_analysis.js"),
         ),
     ),
     ModuleManifest(
@@ -336,6 +342,7 @@ MANIFESTS = (
             ("/process-graph.js", "gateway/process_graph.js"),
             ("/process-rule-editor.js", "gateway/process_rule_editor.js"),
             ("/process-decision-editor.js", "gateway/process_decision_editor.js"),
+            ("/process-catalog-workforce.js", "dashboard/process_catalog_workforce.js"),
         ),
     ),
     ModuleManifest(

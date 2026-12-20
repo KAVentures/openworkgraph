@@ -73,6 +73,7 @@ def test_agent_routes(tmp_path):
 from io import BytesIO
 from fastapi.testclient import TestClient
 from server.secure_app import app
+from server.ai_access import set_ai_access; set_ai_access(True)  # the person turned AI access on
 from server import local_auth, event_log_workspace as workspace, event_log_agent_sharing as sharing
 rows = ["case,activity,time"] + [f"c{i},{a},2024-0{1+i//5}-{1+i%5:02d}T0{j}:00:00Z" for i in range(15) for j, a in enumerate(["A","B"] + (["B"] if i%2 else []) + ["C"])]
 log = workspace.import_log(BytesIO("\n".join(rows).encode()), name="q", source_format="csv",

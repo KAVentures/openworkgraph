@@ -43,3 +43,20 @@ def test_server_side_exclusion_removes_the_capture_from_disk(tmp_path, monkeypat
         event, {"excluded_apps": ["Signal"], "excluded_title_patterns": []})
     assert out["screenshot_path"] is None and out["app"] == "Excluded"
     assert not any(p.exists() for p in files)
+
+
+def test_explicit_exclusion_only_discards_desktop_images(tmp_path, monkeypatch):
+    monkeypatch.setattr(evidence_delete, "DATA_DIR", tmp_path)
+    files = _capture_set(tmp_path, "evt-3")
+    event = {"app": "Signal", "window_title": "Chat", "screenshot_path": str(files[0])}
+    for source in ("browser", "agent", "browser_extension"):
+        out = capture_exclusions.apply_to_desktop_event(dict(event, source=source), {})
+        assert out["screenshot_path"] is None
+        assert all(path.exists() for path in files)
+    settings = tmp_path / "config.json"
+    settings.write_text("{}")
+    capture_exclusions.apply_to_desktop_event(dict(event, screenshot_path=str(settings)), {})
+    capture_exclusions.apply_to_desktop_event(dict(event, screenshot_path=str(tmp_path / "config-m1.jpg")), {})
+    assert settings.exists()
+    capture_exclusions.apply_to_desktop_event(dict(event, source="desktop"), {})
+    assert not any(path.exists() for path in files)

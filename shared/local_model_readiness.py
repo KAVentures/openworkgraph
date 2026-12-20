@@ -17,7 +17,7 @@ USER = "Synthetic OpenWorkGraph compatibility check. No real work data."
 
 
 def probe(*, model: str, port: int = 11434, timeout: int = 30,
-          confirm_synthetic_probe: bool = False) -> dict:
+          confirm_synthetic_probe: bool = False, runtime: str | None = None) -> dict:
     adapter._check(confirm_synthetic_probe is True, "explicit synthetic probe confirmation required")
     adapter._check(isinstance(model, str) and adapter.MODEL.fullmatch(model), "invalid model identifier")
     adapter._bounded_integer(port, 1, 65535, "port")
@@ -25,6 +25,10 @@ def probe(*, model: str, port: int = 11434, timeout: int = 30,
     payload = {"model": model, "messages": [
         {"role": "system", "content": SYSTEM}, {"role": "user", "content": USER}],
         "temperature": 0, "max_tokens": 128, "stream": False}
+    # Ollama defaults to thinking for Qwen3. Keep the bounded synthetic
+    # completion for the JSON answer without increasing the token budget.
+    if runtime == "ollama":
+        payload["reasoning_effort"] = "none"
     raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     reply, elapsed_ms, response_bytes = adapter._post_completion(raw, port=port, timeout=timeout)
     adapter._check(isinstance(reply, dict) and reply.get("model") == model, "model identity mismatch")
@@ -65,11 +69,44 @@ def discover(*, port: int, timeout: int) -> list[str]:
     return sorted(models)
 
 
+PORTS = {"ollama": 11434, "llama.cpp": 8080}
+
+
+def check(*, runtime: str, model: str | None = None, port: int | None = None,
+          timeout: int = 30, confirm_synthetic_probe: bool = False) -> dict:
+    """Shared catalog and explicit synthetic check for CLI and local dashboard."""
+    if not isinstance(runtime, str) or runtime not in PORTS:
+        raise ValueError("unsupported runtime")
+    if confirm_synthetic_probe is not (model is not None):
+        raise ValueError("model selection and confirmation must match")
+    if model is not None and (not isinstance(model, str) or not adapter.MODEL.fullmatch(model)):
+        raise ValueError("invalid model identifier")
+    port = PORTS[runtime] if port is None else port
+    result = {"runtime": runtime, "port": port, "captured_evidence_sent": False,
+              "access_changed": False, "execution_authorized": False}
+    stage = "catalog"
+    try:
+        models = discover(port=port, timeout=timeout)
+        result.update(models=models, status="catalog_available" if models else "no_models")
+        if model is not None:
+            if model not in models:
+                result["status"] = "model_unavailable"
+            else:
+                stage = "probe"
+                result.update(probe(model=model, port=port, timeout=timeout, runtime=runtime,
+                                    confirm_synthetic_probe=confirm_synthetic_probe))
+    except (OSError, http.client.HTTPException):
+        result["status"] = stage + "_unreachable"
+    except (ValueError, RecursionError):
+        result["status"] = stage + "_incompatible"
+    return result
+
+
 def setup(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="owg_connect.py local-model",
         description="List compatible loopback model IDs or explicitly test one with synthetic data.")
-    parser.add_argument("--runtime", required=True, choices=["ollama", "llama.cpp"])
+    parser.add_argument("--runtime", required=True, choices=list(PORTS))
     parser.add_argument("--port", type=int, help="Override the local server port")
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--model", help="Exact ID from the local catalog")
@@ -77,37 +114,25 @@ def setup(argv=None) -> int:
     args = parser.parse_args(argv)
     if (args.model is not None) != args.confirm_synthetic_probe:
         parser.error("--model and --confirm-synthetic-probe must be supplied together")
-    port = args.port if args.port is not None else (11434 if args.runtime == "ollama" else 8080)
-    result = {"runtime": args.runtime, "port": port, "captured_evidence_sent": False,
-              "access_changed": False, "execution_authorized": False}
-    stage = "catalog"
-    try:
-        models = discover(port=port, timeout=args.timeout)
-        result.update(models=models, status="catalog_available" if models else "no_models")
-        if args.model is not None:
-            if args.model not in models:
-                result["status"] = "model_unavailable"
-            else:
-                stage = "probe"
-                result.update(probe(model=args.model, port=port, timeout=args.timeout,
-                                    confirm_synthetic_probe=args.confirm_synthetic_probe))
-    except (OSError, http.client.HTTPException):
-        result["status"] = stage + "_unreachable"
-    except (ValueError, RecursionError):
-        result["status"] = stage + "_incompatible"
+    if args.model is not None and not adapter.MODEL.fullmatch(args.model):
+        parser.error("invalid model identifier")
+    result = check(runtime=args.runtime, model=args.model, port=args.port, timeout=args.timeout,
+                   confirm_synthetic_probe=args.confirm_synthetic_probe)
     print(json.dumps(result, sort_keys=True, allow_nan=False))
     return 0 if result["status"] in {"catalog_available", "synthetic_completion_passed"} else 2
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runtime", choices=list(PORTS))
     parser.add_argument("--model", required=True)
-    parser.add_argument("--port", type=int, default=11434)
+    parser.add_argument("--port", type=int)
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--confirm-synthetic-probe", action="store_true")
     args = parser.parse_args(argv)
     try:
-        result = probe(model=args.model, port=args.port, timeout=args.timeout,
+        result = probe(model=args.model, runtime=args.runtime, timeout=args.timeout,
+                       port=args.port if args.port is not None else PORTS.get(args.runtime, 11434),
                        confirm_synthetic_probe=args.confirm_synthetic_probe)
     except (ValueError, OSError, UnicodeError, RecursionError, http.client.HTTPException):
         print("OWG synthetic readiness probe refused or failed; no captured evidence sent.", file=sys.stderr)

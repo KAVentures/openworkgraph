@@ -23,7 +23,7 @@ local SQLite evidence
 
 The AI application does not open the SQLite database itself. The MCP process exposes named tools and translates a tool call into an authenticated request to the local OpenWorkGraph API.
 
-New local installations start with AI access ON at Redacted. Explicit user opt-outs are remembered, and the optional reset-on-restart privacy setting can still force access OFF. Every compact MCP tool reuses the same AI-access gate, authenticated local API transport, activity audit and prompt-injection filtering as the legacy MCP surface.
+New local installations start with AI access OFF until the person turns it on (at Redacted), independently of capture consent. The choice is remembered, and the optional reset-on-restart privacy setting can still force access OFF. Every compact MCP tool reuses the same AI-access gate, authenticated local API transport, activity audit and prompt-injection filtering as the legacy MCP surface.
 
 ### Compact surface for new connections
 

@@ -176,25 +176,28 @@ def test_typical_title_redacts_in_under_a_millisecond(ai):
     detector = Detector(token=_token)
     for text in rows:  # warm-up
         detector.redact(text)
-    # CI runners (especially shared macOS hosts) can be preempted for a
-    # substantial fraction of a single timing loop. Use the median of five
-    # independently warmed samples while retaining the same strict 1ms/title
-    # ceiling; do not silently relax the performance requirement.
-    timings = []
-    for _ in range(5):
-        start = time.perf_counter()
-        for repeat in range(3):
-            for text in rows:
-                detector.redact(text)
-        timings.append((time.perf_counter() - start) / (3 * len(rows)))
-    per_title = statistics.median(timings)
+    # Measure the CPU time this thread spends, not wall time: on a busy runner
+    # (or beside other test workers) wall time also counts the time the
+    # scheduler gives to other processes. Each sample runs long enough for
+    # Windows' ~16ms thread-time resolution, and the median of five samples
+    # keeps the same strict ceilings; do not relax the requirement.
+    def per_title_cpu(redact, repeats: int) -> float:
+        timings = []
+        for _ in range(5):
+            start = time.thread_time()
+            for _repeat in range(repeats):
+                for text in rows:
+                    redact(text)
+            timings.append((time.thread_time() - start) / (repeats * len(rows)))
+        return statistics.median(timings)
+
+    per_title = per_title_cpu(detector.redact, 3)
     print(f"uncached contextual redaction median: {per_title * 1e6:.0f} us/title")
     assert per_title < 0.001
 
     cached = ai.contextual_text_redactor()
     for text in rows:
         cached(text)
-    start = time.perf_counter()
-    for text in rows:
-        cached(text)
-    assert (time.perf_counter() - start) / len(rows) < 0.0001
+    per_cached = per_title_cpu(cached, 20)
+    print(f"cached contextual redaction median: {per_cached * 1e6:.1f} us/title")
+    assert per_cached < 0.0001

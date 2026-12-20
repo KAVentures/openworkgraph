@@ -52,14 +52,14 @@
     if (['accounts.google.com', 'login.microsoftonline.com', 'account.microsoft.com',
          '1177.se', 'paypal.com', 'stripe.com', 'bankid.se', 'bankid.com'].some(
            blocked => host === blocked || host.endsWith('.' + blocked))) return true;
-    const title = String(document.title || "").toLowerCase();
-    if (exclusions.hosts.some(raw => {
-      const input = String(raw || "").toLowerCase().trim();
-      const pattern = input.startsWith("*.") ? input.slice(2) : input;
-      return pattern && (host === pattern || host.endsWith("." + pattern));
-    })) return true;
-    if (exclusions.titles.some(raw => String(raw || "").trim() &&
-        title.includes(String(raw).toLowerCase()))) return true;
+    // The server snapshot again, by the one shared rule; listed entries that
+    // cannot be checked keep the page out.
+    const rules = globalThis.OWGBrowserExclusions;
+    const listed = list => list.filter(raw => String(raw || "").trim());
+    if (!rules?.matchesHost || !rules?.matchesText) {
+      if (listed(exclusions.hosts).length || listed(exclusions.titles).length) return true;
+    } else if (rules.matchesHost(location.hostname, listed(exclusions.hosts)) ||
+        rules.matchesText(document.title, listed(exclusions.titles))) return true;
     if (DENY.test(location.hostname)) return true;
     const components = location.pathname.toLowerCase().split(/[/._-]+/);
     if (components.some(part => [

@@ -15,7 +15,27 @@ APP_ZIP="$ROOT/dist/OpenWorkGraph-macOS-v$VERSION-app-notary.zip"
 : "${APPLE_APP_PASSWORD:?APPLE_APP_PASSWORD is required for notarization}"
 : "${APPLE_TEAM_ID:?APPLE_TEAM_ID is required for notarization}"
 
-if [[ ! -d "$APP" ]]; then
+# notarytool may return a successful process status for a rejected submission.
+# Check the machine-readable result before accepting either staple.
+notarize() {
+  local asset="$1"
+  xcrun notarytool submit "$asset" --apple-id "$APPLE_ID" \
+    --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID" \
+    --wait --output-format json | python3 -c '
+import json, sys, uuid
+result = json.load(sys.stdin)
+if not isinstance(result, dict) or result.get("status") != "Accepted":
+    sys.exit("Apple did not accept the notarization submission")
+print("Apple accepted submission", uuid.UUID(result["id"]))
+'
+}
+
+if [[ ! "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]; then
+  echo "Invalid Apple team identifier" >&2
+  exit 2
+fi
+
+if [[ ! -d "$APP/Contents/Resources/openworkgraph/.runtime/python" ]]; then
   echo "Expected offline app bundle. Run scripts/build_macos_app_bundle.sh first." >&2
   exit 2
 fi
@@ -33,12 +53,13 @@ while IFS= read -r -d '' file_path; do
 done < <(find "$APP/Contents/Resources/openworkgraph/.runtime" -type f -print0)
 
 codesign --force --options runtime --timestamp --deep   --sign "$APPLE_APPLICATION_IDENTITY" "$APP"
-codesign --verify --deep --strict --verbose=2 "$APP"
+codesign --verify --deep --strict --verbose=2 \
+  -R "anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\"" "$APP"
 
 # Notarize and staple the .app itself so direct Gatekeeper assessment after
 # installation does not depend only on the outer installer ticket.
 /usr/bin/ditto -c -k --keepParent "$APP" "$APP_ZIP"
-xcrun notarytool submit "$APP_ZIP"   --apple-id "$APPLE_ID"   --password "$APPLE_APP_PASSWORD"   --team-id "$APPLE_TEAM_ID"   --wait
+notarize "$APP_ZIP"
 xcrun stapler staple "$APP"
 xcrun stapler validate "$APP"
 spctl --assess --type execute --verbose=4 "$APP"
@@ -51,9 +72,10 @@ pkgbuild   --root "$PKG_ROOT"   --ownership recommended   --identifier "com.kinv
 
 productsign --sign "$APPLE_INSTALLER_IDENTITY" "$UNSIGNED" "$SIGNED"
 rm -f "$UNSIGNED"
-pkgutil --check-signature "$SIGNED"
+signature="$(LC_ALL=C pkgutil --check-signature "$SIGNED")"
+printf '%s\n' "$signature" | grep -E "1\. Developer ID Installer: .*\($APPLE_TEAM_ID\)[[:space:]]*$" >/dev/null
 
-xcrun notarytool submit "$SIGNED"   --apple-id "$APPLE_ID"   --password "$APPLE_APP_PASSWORD"   --team-id "$APPLE_TEAM_ID"   --wait
+notarize "$SIGNED"
 xcrun stapler staple "$SIGNED"
 xcrun stapler validate "$SIGNED"
 spctl --assess --type install --verbose=4 "$SIGNED"
