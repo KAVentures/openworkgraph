@@ -78,6 +78,8 @@ MANIFESTS = (
             ("/event-log-signals.js", "dashboard/event_log_signals.js"),
             ("/event-log-predictions.js", "dashboard/event_log_predictions.js"),
             ("/event-log-domain-packs.js", "dashboard/event_log_domain_packs.js"),
+            ("/event-log-object-review.js", "dashboard/event_log_object_review.js"),
+            ("/event-log-conformance.js", "dashboard/event_log_conformance.js"),
         ),
     ),
     ModuleManifest(
