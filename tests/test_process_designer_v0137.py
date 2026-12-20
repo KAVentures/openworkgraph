@@ -61,11 +61,11 @@ def test_process_designer_is_additive_local_no_automatic_upload_or_writes():
     routes=(ROOT/"server/workflow_evidence_routes.py").read_text(encoding="utf-8")
     ci=(ROOT/".github/workflows/tests.yml").read_text(encoding="utf-8")
     assert '<script src="/process-designer.js"></script>' in html
-    assert '@app.get("/process-designer.js")' in routes
+    assert '@router.get("/process-designer.js")' in routes
     assert 'ROOT / "dashboard" / "process_designer.js"' in routes
-    assert "window.owgProcessDesigner.open(report,selected)" in miner
-    assert "window.owgProcessDesigner?.reset?.()" in miner
-    assert "window.owgProcessDesigner?.hasDraft?.()" in miner
+    assert "designerContract().open(report,selected)" in miner
+    assert "designerContract()?.reset?.()" in miner
+    assert "designerContract()?.hasDraft?.()" in miner
     assert "hasDraft:()=>!!state" in script
     assert "file.addEventListener('change'" in miner
     assert 'node --check dashboard/process_designer.js' in ci

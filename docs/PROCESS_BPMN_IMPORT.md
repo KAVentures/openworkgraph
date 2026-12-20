@@ -120,9 +120,12 @@ untrusted descriptive text for human review, never evaluated policy.
 Source XML IDs map to new positional graph identifiers. Original IDs and source
 file hashes are returned only in the ephemeral preview; original IDs are not
 saved or encoded as guessable hashes in the model. Missing or unsupported labels
-receive ASCII structural placeholders, with bounded original labels shown for
-human correction. Arbitrary HTML-looking labels and documentation stay inert
-text, never HTML or agent instructions.
+receive structural placeholders ("Imported step 3"), with bounded original labels
+shown for human correction. Labels in any script are kept as written ("受理",
+"Rechnung prüfen"); labels with punctuation, markup or invisible formatting
+characters such as bidirectional overrides become placeholders. Arbitrary
+HTML-looking labels and documentation stay inert text, never HTML or agent
+instructions.
 
 OWG's own exported, explicitly formatted responsibility labels and unevaluated
 manual-review conditions are preserved through import as descriptive declarations

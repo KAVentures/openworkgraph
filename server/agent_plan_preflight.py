@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from shared.structural_label import is_structural_label
+
 FORMAT = "openworkgraph.agent-plan-preflight.v1"
 SPEC_FORMAT = "openworkgraph.agent-starter.v1"
 CANDIDATE_FORMAT = "openworkgraph.agent-candidate-plan.v1"
@@ -16,7 +18,7 @@ MAX_BYTES = 64 * 1024
 _MAX_CASES = 24
 _MAX_STEPS = 40
 _STEP_ID = re.compile(r"^step_[0-9]{3}$")
-_SCENARIO = re.compile(r"^[A-Za-z][A-Za-z0-9 _-]{0,47}$")
+_SCENARIO_MAX_LENGTH = 48
 _ACTIONS = {"read_only", "draft_only", "manual_review", "write"}
 _EVIDENCE = {"none", "mock_only", "independent_source_readback"}
 _EXCEPTIONS = {"not_configured", "human_escalation", "mock_only"}
@@ -126,7 +128,7 @@ def _simulated_case(case: Any, ids: list[str], index: int) -> dict[str, Any]:
     label = example.get("scenario")
     steps = example.get("mock_steps")
     outcome = example.get("claimed_outcome")
-    if (not isinstance(label, str) or not _SCENARIO.fullmatch(label)
+    if (not isinstance(label, str) or not is_structural_label(label, max_length=_SCENARIO_MAX_LENGTH)
             or not isinstance(steps, list) or len(steps) > _MAX_STEPS
             or not isinstance(outcome, str) or outcome not in _OUTCOME):
         raise AgentPreflightError("invalid synthetic test scenario")

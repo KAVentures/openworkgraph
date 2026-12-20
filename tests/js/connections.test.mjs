@@ -77,3 +77,18 @@ test('Connect lists found apps first and has a Brief column',()=>{
   assert.doesNotThrow(()=>new Function(js));
   for(const needle of ['Recommended:','owgOtherApps','not found on this computer','/v1/agent-brief','data-brief','>Brief</th>'])assert.ok(js.includes(needle),needle);
 });
+
+test('connecting one app never enables reads for all clients',async()=>{
+  const body=source.slice(source.indexOf('async function toggle(clientId'),source.indexOf('async function removeClient'));
+  const requests=[];
+  const toggle=new Function('api','window',`
+    const aiAccess={enabled:false}, busy=new Set(), lastMessage={};
+    const render=()=>{},refresh=async()=>{},describe=()=>({text:'Connected.'});
+    ${body}
+    return toggle;
+  `)(async(path,options)=>{requests.push([path,JSON.parse(options.body)]);return {};},{});
+  await toggle('codex','mcp',true);
+  assert.deepEqual(requests,[['/v1/connections',{client:'codex',kind:'mcp',action:'on'}]]);
+  const secure=fs.readFileSync(path.join(here,'..','..','server','secure_app.py'),'utf8');
+  assert.doesNotMatch(secure,/ensureAiAccess\(|setAiAccess\(true\)/);
+});

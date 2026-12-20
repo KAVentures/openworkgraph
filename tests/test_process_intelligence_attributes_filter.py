@@ -51,6 +51,7 @@ import json
 from io import BytesIO
 from fastapi.testclient import TestClient
 from server.secure_app import app
+from server.ai_access import set_ai_access; set_ai_access(True)  # the person turned AI access on
 from server import local_auth, event_log_workspace as workspace, event_log_agent_sharing as sharing
 rows = ["case,activity,time,who"] + [f"c{i},A,2024-03-01T08:00:00Z,{'eu' if i % 2 else 'us'}" for i in range(20)]
 log = workspace.import_log(BytesIO("\n".join(rows).encode()), name="q", source_format="csv",

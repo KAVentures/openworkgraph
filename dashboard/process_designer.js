@@ -3,6 +3,13 @@
  */
 (() => {
   'use strict';
+  const decisionLedger=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('decision-ledger-v1'):window.owgDecisionLedger;
+  const catalogContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('process-catalog-v1'):window.owgProcessCatalog;
+  const agentStarter=()=>typeof window.owgDashboardModules?.resolveContract==='function'
+    ?window.owgDashboardModules.resolveContract('agent-starter-v1'):window.owgAgentStarter;
+
   const FORMAT='openworkgraph.proposed-process-design.v1';
   const MAX_STEPS=40;
   const MAX_RULES=12;
@@ -10,7 +17,7 @@
   const id='owgProcessDesigner';
 
   function validStep(value) {
-    return typeof value==='string' && /^[A-Za-z][A-Za-z0-9 _-]{0,63}$/.test(value.trim());
+    return typeof value==='string' && /^\p{L}[\p{L}\p{M}\p{N} _-]{0,63}$/u.test(value.trim());
   }
   function safePath(path) {
     if (!Array.isArray(path) || path.length<1 || path.length>MAX_STEPS ||
@@ -43,7 +50,7 @@
          !Number.isInteger(rule.step_index)||rule.step_index<0||rule.step_index>=target.length||
          !validKinds.includes(rule.kind)||!validResponses.includes(rule.response)||
          typeof rule.condition_label!=='string'||
-         !/^[A-Za-z][A-Za-z0-9 _-]{0,63}$/.test(rule.condition_label.trim()))
+         !/^\p{L}[\p{L}\p{M}\p{N} _-]{0,63}$/u.test(rule.condition_label.trim()))
         throw new Error('Decision '+(i+1)+' needs a valid step, condition and safe review action.');
       const condition=rule.condition_label.trim();
       const identity=[rule.step_index,rule.kind,condition.toLowerCase()].join('|');
@@ -199,7 +206,7 @@
     goal.placeholder='What should this process accomplish?';
     goal.addEventListener('input',()=>{state.goal=goal.value;state.reviewed=false;const check=document.getElementById('owgDesignerReviewed');if(check)check.checked=false;});
     host.appendChild(goal);
-    window.owgDecisionLedger?.render?.(state,host,render);
+    decisionLedger()?.render?.(state,host,render);
     const changes=diff(state.baseline,state.target);
     host.appendChild(elem('p','Proposed changes: '+changes.added.length+' added, '+changes.removed.length+' removed'+
       (changes.order_changed?' · order changed':'')+'. Review all process rules and exceptions separately.','muted'));
@@ -212,8 +219,9 @@
     buttons.appendChild(btn('Export reviewed draft as JSON',exportDraft));
     buttons.appendChild(btn('Save reviewed draft to process catalog',async()=>{
       try{
-        if(!window.owgProcessCatalog?.saveDesigner)throw new Error('Process catalog unavailable. Reopen the dashboard.');
-        await window.owgProcessCatalog.saveDesigner();
+        const catalog=catalogContract();
+        if(!catalog?.saveDesigner)throw new Error('Process catalog unavailable. Reopen the dashboard.');
+        await catalog.saveDesigner();
         setMessage('Reviewed design saved locally. Open the process catalog to manage revisions and rules.');
       }catch(error){setMessage(String(error?.message||'Could not save reviewed design.'));}
     }));
@@ -222,9 +230,10 @@
       selected();
       try{
         const output=packet(state.report,state.variant,state.target,state.goal,state.reviewed,state.rules);
-        if(!window.owgAgentStarter?.prepare)throw new Error('Agent starter unavailable. Reopen the local dashboard.');
+        const starter=agentStarter();
+        if(!starter?.prepare)throw new Error('Agent starter unavailable. Reopen the local dashboard.');
         setMessage('Building the non-executable starter locally…');
-        await window.owgAgentStarter.prepare(output);
+        await starter.prepare(output);
         setMessage('Agent starter downloaded. No business action, tool installation or deployment occurred.');
       }catch(error){
         setMessage(String(error?.message||'Review the proposed workflow before downloading.'));
@@ -290,4 +299,6 @@
     }
   };
   window.__owgProcessDesignModel={validStep,diff,packet,validateRules};
+  window.owgDashboardModules?.publishContract?.('process-mining','process-designer-v1',window.owgProcessDesigner);
+  window.owgDashboardModules?.publishContract?.('process-mining','process-design-model-v1',window.__owgProcessDesignModel);
 })();

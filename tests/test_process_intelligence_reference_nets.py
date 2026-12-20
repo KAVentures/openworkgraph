@@ -49,6 +49,7 @@ import sys
 from io import BytesIO
 from fastapi.testclient import TestClient
 from server.secure_app import app
+from server.ai_access import set_ai_access; set_ai_access(True)  # the person turned AI access on
 from server import local_auth, event_log_workspace as workspace, event_log_agent_sharing as sharing
 from server import event_log_reference_nets as nets
 rows = ["case,activity,time"] + [f"c{i},{a},2024-03-{1+i:02d}T0{j}:00:00Z" for i in range(4) for j, a in enumerate("ABC")]

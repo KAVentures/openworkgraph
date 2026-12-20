@@ -22,6 +22,7 @@ from typing import Any, Iterable
 
 from gateway.plugin_redaction import PublicRedactor
 from server.contextual_redaction import ORGANIZATIONS, STOPWORDS
+from shared.core.private_browsing import browser_or_explicit_exclusion_reason, excluded_evidence_record
 
 DEVICE_REDACTION_VERSION = "device-v1"
 # No email bodies, messages, snippets, previews, typed inputs, clipboard or
@@ -311,7 +312,9 @@ class DeviceUploadRedactor:
             raise ValueError("invalid event")
         # Preserve canonical structural ordering/IDs, never original metadata
         # blobs. This is a projection, not a mutation of the local evidence DB.
-        original = copy.deepcopy(event)
+        reason = browser_or_explicit_exclusion_reason(event)
+        original = (excluded_evidence_record(event, reason=reason)
+                    if reason is not None else copy.deepcopy(event))
         result = {k: original[k] for k in (
             "event_id", "observed_at", "schema_version", "source", "session_id",
             "event_type", "duration_seconds", "sensor_id", "device_id",
@@ -319,7 +322,8 @@ class DeviceUploadRedactor:
         for key in ("event_id", "session_id", "sensor_id", "device_id"):
             if key in result and isinstance(result[key], str):
                 result[key] = _opaque_id(result[key], secret=self.secret, kind=key)
-        result["app"] = self.label(original.get("app"))
+        result["app"] = ("Excluded" if original.get("app") == "Excluded"
+                         else self.label(original.get("app")))
         result["window_title"] = self.label(original.get("window_title"))
         raw_meta = original.get("metadata")
         result["metadata"] = self._clean_meta(raw_meta if isinstance(raw_meta, dict) else {})

@@ -491,7 +491,8 @@ def _codex_mcp_install() -> dict[str, Any]:
     ])
     body = remainder.rstrip("\n")
     updated = (body + "\n\n" if body else "") + block
-    if SERVER_NAME not in (writer._parse_toml(updated, path).get("mcp_servers") or {}):
+    generated = writer._parse_generated_toml(updated, path, f"the [mcp_servers.{SERVER_NAME}] entry")
+    if SERVER_NAME not in (generated.get("mcp_servers") or {}):
         raise writer.ConfigConflict("Generated Codex MCP configuration did not validate; use manual setup")
     if updated == original:
         return {"path": str(path), "backup": None}
@@ -932,7 +933,7 @@ def list_connections() -> dict[str, Any]:
         "cli": cli_command(),
         "notes": {
             "on_off": "On/off takes effect immediately; no restart needed once a client is set up.",
-            "mcp_master_switch": "MCP reads also require the dashboard AI-access switch. A new install starts ON at Redacted; afterward the person's choice is remembered unless Privacy is set to reset it on restart.",
+            "mcp_master_switch": "MCP reads also require the dashboard AI-access switch. A new install starts OFF until the person turns it on (at Redacted); afterward the choice is remembered unless Privacy is set to reset it on restart.",
         },
     }
 
@@ -982,9 +983,14 @@ def cli_command() -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["local-model"]:
+        from shared.local_model_readiness import setup
+        return setup(argv[1:])
     parser = argparse.ArgumentParser(
         prog="owg_connect.py",
         description="Connect AI clients to OpenWorkGraph and switch them on/off. Prints JSON.",
+        epilog="For local model discovery and diagnostics: owg_connect.py local-model --help",
     )
     parser.add_argument("action", choices=["list", "setup", "bootstrap", "on", "off", "remove"])
     parser.add_argument("client_pos", nargs="?", choices=sorted(CLIENTS))

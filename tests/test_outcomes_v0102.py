@@ -218,3 +218,30 @@ tool["pr_watch"] = [{"host": "github.com", "owner": "a;rm -rf /", "repo": "b", "
 ingest_agent_payloads(events)
 assert watches() == []
 ''', tmp_path)
+
+
+def test_enterprise_outcome_registration_is_explicit_authenticated_and_off(tmp_path):
+    _run(r'''
+from fastapi.testclient import TestClient
+from server.enterprise_app import app, install_outcome_routes
+from server.local_auth import ensure_api_token
+from server import outcome_routes
+
+path = "/v1/outcome-tracking"
+before = len(app.routes)
+assert len(outcome_routes.router.routes) == 3
+client = TestClient(app, base_url="http://127.0.0.1")
+client.headers["Authorization"] = "Bearer " + ensure_api_token()
+assert client.get(path).status_code == 404
+install_outcome_routes()
+mounted = len(app.routes)
+install_outcome_routes()
+assert len(app.routes) == mounted > before
+assert client.get(path).json()["enabled"] is False
+assert client.post(path + "/check-now").json()["checked"]["checked"] == 0
+del client.headers["Authorization"]
+assert client.get(path).status_code == 401
+assert client.put(path, json={"enabled": True}).status_code == 401
+assert client.post(path + "/check-now").status_code == 401
+assert not ot.enabled()
+''', tmp_path)

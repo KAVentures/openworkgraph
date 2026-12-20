@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const scope={window:{},document:{}};
-vm.runInNewContext(fs.readFileSync(new URL('../../dashboard/event_log_workspace.js',import.meta.url),'utf8'),scope);
-const {newCaseChange}=scope.window.__owgEventLogModel;
+vm.runInNewContext(fs.readFileSync(new URL('../../dashboard/event_log_signals.js',import.meta.url),'utf8'),scope);
+const {newCaseChange}=scope.window.__owgEventLogSignalModel;
 
 test('signal history distinguishes zero new cases from a first check',()=>{
   assert.equal(newCaseChange({new_cases_since_last_evaluation:0}),'0');

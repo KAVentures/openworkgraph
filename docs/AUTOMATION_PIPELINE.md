@@ -328,3 +328,14 @@ The source-check review also distinguishes a matching historical expectation fro
 ## Derive effort from retained event logs
 
 [Retained-log effort measurements](AUTOMATION_RETAINED_EFFORT.md) preview an exact case-start cohort using a reviewed additive event attribute, refuse incomplete or shared effort evidence and record a pinned measurement in the existing benefit store. Elapsed case time is never treated as labor effort.
+
+### Optional scenario analysis
+
+The startup setting `OWG_DISABLED_LOCAL_MODULES=pipeline-analysis` removes
+the optional portfolio budget/resource planning, overlap/readiness and
+dependency reviews, quality/adoption scenarios and investment analysis
+endpoints, including investment stress review. Their dashboard controls
+are hidden. The opportunity register, portfolio summary, export, retained
+measurements, project/source review and deletion remain available. No
+retained object or authorization is changed. The shared dashboard scripts
+remain available; they are not a substitute for the server route boundary.

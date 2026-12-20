@@ -177,3 +177,23 @@ def test_history_architecture_is_registered_and_no_filesystem_sensor_added():
     assert 'FileSystem' not in adapter and 'FileReader' not in adapter
     policy=(ROOT/'shared'/'history_policy.py').read_text(encoding='utf-8')
     assert 'ai_history_access' in policy and 'session_tombstones' in policy and 'UNDECIDED_RETENTION_GRACE_DAYS = 7' in policy
+
+
+def test_dashboard_renders_history_only_with_registered_route(tmp_path):
+    _run(r'''
+from server.secure_app import _dashboard_html, app
+marker = '<script src="/history-retention.js"></script>'
+assert marker not in _dashboard_html()
+import server.history_routes
+from fastapi.testclient import TestClient
+client = TestClient(app, base_url="http://127.0.0.1")
+page = client.get("/")
+assert page.status_code == 200
+html = page.text
+assert html.count(marker) == 1
+assert html.index("discovery-mode.js") < html.index(marker) < html.index("</body>")
+response = client.get("/history-retention.js")
+assert response.status_code == 200 and response.content
+assert response.headers["cache-control"] == "no-store"
+assert response.headers["x-content-type-options"] == "nosniff"
+''', tmp_path)

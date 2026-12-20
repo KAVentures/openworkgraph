@@ -207,8 +207,8 @@ def test_optional_ui_is_not_background_agent_executor():
     js=(ROOT/"dashboard/agent_preflight.js").read_text(encoding="utf-8")
     ci=(ROOT/".github/workflows/tests.yml").read_text(encoding="utf-8")
     assert '<script src="/agent-preflight.js"></script>' in html
-    assert '@app.get("/agent-preflight.js")' in routes
-    assert '@app.post("/v1/process-design/preflight")' in routes
+    assert '@router.get("/agent-preflight.js")' in routes
+    assert '@router.post("/v1/process-design/preflight")' in routes
     assert "dashboard_session_valid" in routes
     assert "node --check dashboard/agent_preflight.js" in ci
     assert "run.addEventListener('click'" in js

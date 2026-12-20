@@ -4,14 +4,23 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator, model_serializer
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator, model_serializer
 
 from .process_opportunities import OpportunityScenario
 from .process_rule_conditions import RulePredicate
 from .process_decision_tables import DecisionTable, validate_tables
+from .structural_label import is_structural_label
 
 Identifier = Annotated[str, Field(pattern=r'^[A-Za-z][A-Za-z0-9_-]{0,63}$')]
-ActivityLabel = Annotated[str, Field(pattern=r'^[A-Za-z][A-Za-z0-9 _-]{0,63}$')]
+
+
+def _structural_label(value: str) -> str:
+    if not is_structural_label(value):
+        raise ValueError('labels must be short structural names')
+    return value
+
+
+ActivityLabel = Annotated[str, AfterValidator(_structural_label)]
 
 
 class StructuralModel(BaseModel):
