@@ -394,7 +394,43 @@ def table_revision(*, operational: bool = False) -> tuple[int, int]:
         return -1, 0
 
 
+class LocalDatabaseDamaged(RuntimeError):
+    """The local evidence store cannot be opened because its file is damaged."""
+
+
+def _damaged_database_message(exc: sqlite3.DatabaseError) -> str:
+    code = str(getattr(exc, "sqlite_errorname", "") or "damaged")
+    latest = ""
+    try:
+        from .local_backup import backup_folder
+
+        folder = backup_folder()
+        archives = sorted(folder.glob("owg-backup-*.zip"), reverse=True) if folder.is_dir() else []
+        latest = (f" The newest backup in {folder} is {archives[0].name}." if archives
+                  else f" No backups were found in {folder}.")
+    except Exception:
+        pass
+    return (
+        f"OpenWorkGraph's local database is damaged ({code}: {exc}) and was left unchanged: {DB_PATH}."
+        f"{latest} Close OpenWorkGraph, then check and restore a backup offline:"
+        " python -m server.local_backup plan <backup.zip> --replace, then"
+        " python -m server.local_backup restore <backup.zip> --replace."
+        " The damaged data is moved aside, not erased. See docs/LOCAL_BACKUP_PREFLIGHT.md."
+    )
+
+
 def init_db() -> None:
+    try:
+        _init_db()
+    except sqlite3.DatabaseError as exc:
+        # Never repair or replace the evidence store automatically: say what
+        # happened and how to restore, instead of a bare SQLite traceback.
+        if not str(getattr(exc, "sqlite_errorname", "") or "").startswith(("SQLITE_NOTADB", "SQLITE_CORRUPT")):
+            raise
+        raise LocalDatabaseDamaged(_damaged_database_message(exc)) from exc
+
+
+def _init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
         _ensure_identity_columns(conn, "events")
