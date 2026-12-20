@@ -1595,7 +1595,8 @@ const path=require('node:path');
    const reviewRow=activityTable.getByRole('row').filter({has:page.getByRole('cell',{name:'Review',exact:true})});
    assert.equal(await reviewRow.count(),1);
    const reviewCells=await reviewRow.getByRole('cell').allTextContents();
-   assert.match(waitingText,/Cohort-wide timestamp coverage:\s*8 \/ 8 processing observations \(100\.0%\);\s*8 \/ 8 waiting observations \(100\.0%\)/);
+   assert.match(waitingText,/Cohort-wide timestamp coverage:\s*8 \/ 8 processing observations \(100\.0%\);\s*4 \/ 8 waiting observations \(50\.0%\)/);
+   // The first activity of each case has no observed preceding end; only the four reviews have a waiting duration.
    assert.match(waitingText,/Coverage is not a measure of data quality or workflow performance/);
    assert.deepEqual(reviewCells.map(value=>value.trim()),['Review','4','4 / 4 (100.0%)','2.0 h','2.0 h','0 s','4 / 4 (100.0%)','2.0 h','2.0 h – 2.0 h','0 s','8.0 h','100.0%'],'Review: observed processing and waiting durations, spread and coverage');
    assert.doesNotMatch(waitingText,/comment|note/);
