@@ -1158,6 +1158,11 @@ def process_decision_editor_script() -> Response:
     return FileResponse(ROOT / 'gateway' / 'process_decision_editor.js',media_type='application/javascript')
 
 
+@router.get('/process-catalog-workforce.js')
+def process_catalog_workforce_script() -> Response:
+    return FileResponse(ROOT / 'dashboard' / 'process_catalog_workforce.js',media_type='application/javascript')
+
+
 @router.get('/process-rule-editor.js')
 def process_rule_editor_script() -> Response:
     return FileResponse(ROOT / 'gateway' / 'process_rule_editor.js',media_type='application/javascript')

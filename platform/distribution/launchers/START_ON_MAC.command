@@ -103,6 +103,11 @@ fi
 
 # Migrate only this installation's private environment. Never uninstall from
 # system Python; do not remove data, auth, settings or browser pairing.
+# An upgrade can add or raise dependencies, so an installed package is refreshed
+# whenever pyproject.toml changed since the last successful install. The stamp
+# lives inside .venv, which the copy above preserves and a rebuild discards.
+DEPS_STAMP=".venv/.owg-deps-stamp"
+DEPS_HASH="$(/usr/bin/shasum -a 256 pyproject.toml | cut -d' ' -f1)"
 PACKAGE_STATE="$(.venv/bin/python -m shared.package_identity)"
 case "$PACKAGE_STATE" in
   legacy)
@@ -114,9 +119,15 @@ case "$PACKAGE_STATE" in
     echo "Installing OpenWorkGraph dependencies…"
     "$UV_BIN" pip install --python .venv/bin/python -e .
     ;;
-  current) ;;
+  current)
+    if [ ! -f "$DEPS_STAMP" ] || [ "$(cat "$DEPS_STAMP")" != "$DEPS_HASH" ]; then
+      echo "Updating OpenWorkGraph dependencies…"
+      "$UV_BIN" pip install --python .venv/bin/python -e .
+    fi
+    ;;
   *) echo "Unexpected package identity state; refusing to start." >&2; exit 2 ;;
 esac
+printf '%s\n' "$DEPS_HASH" > "$DEPS_STAMP"
 
 if [ ! -f config.json ]; then
   cp config.example.json config.json

@@ -188,7 +188,8 @@ def build_runtime_project(packet: dict) -> bytes:
     if spec.get('control_flow_contract') or model.decision_tables:
         files['test_route_parallel.py'] = (_TEMPLATES / 'test_route_parallel.py.txt').read_text(encoding='utf-8')
     files['owg_model/__init__.py'] = '"""Portable OWG process validation; no source or tool execution."""\n'
-    for name in ('process_model.py','process_parallel.py','process_opportunities.py','process_rule_conditions.py','process_decision_tables.py'):
+    for name in ('process_model.py','process_parallel.py','process_opportunities.py','process_rule_conditions.py','process_decision_tables.py',
+                 'structural_label.py'):
         files['owg_model/'+name]=(Path(__file__).parent/name).read_text(encoding='utf-8')
     files['LICENSE'] = (_TEMPLATES / 'LICENSE.txt').read_text(encoding='utf-8')
     files['workflow.spec.json'] = json.dumps(spec, indent=2, ensure_ascii=False) + '\n'

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import math
 import platform as _platform
@@ -82,9 +83,59 @@ def _linux_command(*args: str) -> str:
                                    stderr=subprocess.DEVNULL).strip()
 
 
+def _linux_locked() -> bool | None:
+    """Only trust logind's own session. An inactive session counts as locked."""
+    try:
+        text = _linux_command("loginctl", "show-session", "self", "-p", "Active", "-p", "LockedHint")
+        fields = dict(line.split("=", 1) for line in text.splitlines())
+        if fields.get("Active") == "no" or fields.get("LockedHint") == "yes":
+            return True
+        if fields.get("Active") == "yes" and fields.get("LockedHint") == "no":
+            return False
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def _hyprland_active_window() -> ActiveWindow:
+    """Opt-in Hyprland IPC. Do not query the workspace tree or background tabs."""
+    unknown = ActiveWindow("Unknown", "")
+    if (os.getenv("OWG_WAYLAND_BACKEND") != "hyprland"
+            or os.getenv("XDG_SESSION_TYPE") != "wayland"
+            or not os.getenv("WAYLAND_DISPLAY")
+            or not os.getenv("HYPRLAND_INSTANCE_SIGNATURE")
+            or _linux_locked() is not False):
+        return unknown
+    try:
+        import psutil
+
+        def focused():
+            window = json.loads(_linux_command("hyprctl", "-j", "activewindow"))
+            if not isinstance(window, dict) or window.get("mapped") is not True:
+                return None
+            if window.get("hidden") is not False:
+                return None
+            pid, address, title = window.get("pid"), window.get("address"), window.get("title")
+            if type(pid) is not int or not 0 < pid < 2**31:
+                return None
+            if not isinstance(address, str) or not address or not isinstance(title, str):
+                return None
+            return pid, address, title
+
+        sample = focused()
+        if sample is None:
+            return unknown
+        app = psutil.Process(sample[0]).name()
+        if not app or focused() != sample or _linux_locked() is not False:
+            return unknown
+        return ActiveWindow(app[:240], cut_at_word(sample[2].strip(), 240))
+    except Exception:
+        return unknown
+
+
 def _linux_active_window() -> ActiveWindow:
     if not _linux_x11_session():
-        return ActiveWindow("Unknown", "")
+        return _hyprland_active_window()
     try:
         wid = _linux_command("xdotool", "getactivewindow")
         if not wid.isascii() or not wid.isdecimal() or not 0 < int(wid) <= 2**32 - 1:
@@ -98,7 +149,7 @@ def _linux_active_window() -> ActiveWindow:
             app = psutil.Process(int(pid)).name() or app
         except Exception:
             pass
-        title = _linux_command("xdotool", "getwindowname", wid)[:240]
+        title = cut_at_word(_linux_command("xdotool", "getwindowname", wid), 240)
         # Foreground may have changed between the independent X11 queries.
         if _linux_command("xdotool", "getactivewindow") != wid:
             return ActiveWindow("Unknown", "")
@@ -176,6 +227,8 @@ def system_idle_seconds() -> float | None:
 
 def screen_locked() -> bool | None:
     """True while the session is locked or switched away from the console."""
+    if _platform.system() == "Linux":
+        return _linux_locked()
     if _platform.system() != "Darwin":
         return None
     try:
