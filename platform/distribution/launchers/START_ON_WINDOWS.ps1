@@ -136,8 +136,20 @@ try {
         }
     }
 
+    # Only migrate the managed private environment. Local evidence and auth
+    # paths, launchers, browser pairing and system Python are unchanged.
+    $PackageState = & $Python -m shared.package_identity
+    if ($LASTEXITCODE -ne 0 -or $PackageState -notin @("legacy", "missing", "current")) {
+        Fail "Could not determine private package identity."
+    }
+    $ReinstallArgs = @()
+    if ($PackageState -eq "legacy") {
+        & $UvBin pip uninstall --python $Python workflow-observer
+        if ($LASTEXITCODE -ne 0) { Fail "Private package migration failed." }
+        $ReinstallArgs = @("--reinstall-package", "openworkgraph")
+    }
     Write-Host "Checking OpenWorkGraph dependencies ..."
-    & $UvBin pip install --python $Python -e . --disable-pip-version-check
+    & $UvBin pip install --python $Python @ReinstallArgs -e . --disable-pip-version-check
     if ($LASTEXITCODE -ne 0) {
         Fail "Dependency installation failed."
     }

@@ -136,6 +136,7 @@ import json,os,sqlite3
 from pathlib import Path
 from server.secure_app import app
 from server import local_auth,db,record_graph,stripe_source_evidence
+from server.ai_access import set_ai_access;set_ai_access(True)  # the person turned AI access on
 REF='owg:r:'+'a'*32;UNSEEN='owg:r:'+'c'*32;ID='in_1234567890ABCDEF';ACCOUNT='acct_1234567890ABCDEF'
 calls=[]
 env={'OWG_STRIPE_SOURCE_READ_ENABLED':'true','OWG_STRIPE_ACCOUNT_ID':ACCOUNT,'OWG_STRIPE_RESTRICTED_READ_KEY':'rk_test_synthetic_sample_only'}
@@ -225,6 +226,23 @@ with TestClient(app) as client:
     assert client.get(state_path,params=params,headers=bearer).json()['source_state_verified'] is True
     assert len(calls)==count+4
     from server.ai_access import set_ai_access
+    from shared.history_policy import bump_history_generation
+    from unittest.mock import patch
+    for change in (
+        lambda: set_ai_history_access(mode='off'),
+        lambda: bump_history_generation(reason='history_deleted'),
+        lambda: set_ai_access(False),
+    ):
+        def finish_after_access_change(*args, **kwargs):
+            change()
+            return receipt
+
+        with patch('server.process_source_rule_checks.current_source_state_receipt',
+                   side_effect=finish_after_access_change):
+            response=client.get(state_path,params=params,headers=bearer)
+        assert response.status_code==403 and 'provider_reported_state' not in response.text
+        set_ai_history_access(mode='all_saved')
+        set_ai_access(True)
     set_ai_access(False)
     assert client.get(state_path,params=params,headers=bearer).status_code==403
     assert len(calls)==count+4

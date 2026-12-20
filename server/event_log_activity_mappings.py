@@ -72,7 +72,7 @@ def _describe(mapping_id: str, created, definition: str, applied: bool) -> dict[
     body = json.loads(definition)
     return {"mapping_id": mapping_id, "created_at": created.isoformat() + "Z" if created else None, "applied": bool(applied),
             "definition_sha256": _digest(body), **body,
-            "mapped_activities": sum(len(g["activities"]) for g in body["groups"])}
+            "mapped_activities": len({activity for group in body["groups"] for activity in group["activities"]})}
 
 
 def _with_conn(log_id: str, fn):
@@ -95,6 +95,25 @@ def listing(log_id: str) -> dict[str, Any]:
         return {"log_id": log_id, "mappings": [_describe(*r) for r in rows],
                 "original_activities": [{"activity": a, "events": n} for a, n in activities],
                 "max_mappings": MAX_MAPPINGS_PER_LOG}
+    return _with_conn(log_id, run)
+
+
+def search_original_activities(log_id: str, payload: Any) -> dict[str, Any]:
+    """Look up original event labels, independently of case filters and applied mappings."""
+    from .event_log_activity_lookup import _literal
+    if (not isinstance(payload, dict) or set(payload) - {"search", "after"}
+            or not _literal(payload.get("search"), allow_empty=False)
+            or not _literal(payload.get("after", ""), allow_empty=True)):
+        raise workspace.EventLogWorkspaceError("enter valid activity search text and cursor")
+    search, after = payload["search"], payload.get("after", "")
+
+    def run(conn):
+        rows = conn.execute("""SELECT activity, count(*) FROM events
+            WHERE log_id = ? AND contains(activity, ?) AND activity > ?
+            GROUP BY activity ORDER BY activity LIMIT 101""", [log_id, search, after]).fetchall()
+        return {"activities": [{"activity": label, "events": count} for label, count in rows[:100]],
+                "next_after": rows[99][0] if len(rows) > 100 else None,
+                "limit": 100, "stable_snapshot": False}
     return _with_conn(log_id, run)
 
 
@@ -134,6 +153,36 @@ def preview_template(log_id: str, document: Any) -> dict[str, Any]:
                   for group in mapping.groups]
         return {"format": TEMPLATE_FORMAT, "mapping": definition, "groups": groups,
                 "applied": False}
+    return _with_conn(log_id, run)
+
+
+class MappingConflict(workspace.EventLogWorkspaceError):
+    """The reviewed mapping changed or became active before saving."""
+
+
+def update(log_id: str, mapping_id: str, payload: Any) -> dict[str, Any]:
+    if (not isinstance(payload, dict) or set(payload) != {"expected_sha256", "mapping"}
+            or not isinstance(payload["expected_sha256"], str)
+            or len(payload["expected_sha256"]) != 64
+            or any(c not in "0123456789abcdef" for c in payload["expected_sha256"])):
+        raise workspace.EventLogWorkspaceError("send an expected mapping revision and definition")
+    definition = _parse(payload["mapping"]).model_dump()
+
+    def run(conn):
+        row = conn.execute("SELECT mapping_id, created_at, definition, applied FROM activity_mappings "
+                           "WHERE log_id = ? AND mapping_id = ?", [log_id, mapping_id]).fetchone()
+        if row is None:
+            raise workspace.EventLogWorkspaceError("unknown activity mapping")
+        current = _describe(*row)
+        if current["definition_sha256"] != payload["expected_sha256"]:
+            raise MappingConflict("mapping changed since it was loaded; reload it before saving")
+        if current["applied"]:
+            raise MappingConflict("stop applying this mapping before editing it")
+        known = {r[0] for r in conn.execute("SELECT DISTINCT activity FROM events WHERE log_id = ?", [log_id]).fetchall()}
+        unknown = sorted({a for g in definition["groups"] for a in g["activities"]} - known)
+        conn.execute("UPDATE activity_mappings SET definition = ? WHERE log_id = ? AND mapping_id = ?",
+                     [json.dumps(definition), log_id, mapping_id])
+        return {**_describe(row[0], row[1], json.dumps(definition), False), "activities_not_in_log": unknown[:50]}
     return _with_conn(log_id, run)
 
 
@@ -188,11 +237,13 @@ def apply_to_case_events(conn, log_id: str) -> dict[str, Any] | None:
     described = applied_mapping(conn, log_id)
     if described is None:
         return None
-    pairs = [(a, g["label"]) for g in described["groups"] for a in g["activities"]]
+    # Previously saved definitions can repeat the same activity in groups with
+    # the same label. Keep their definition intact, but never multiply events.
+    pairs = list(dict.fromkeys((a, g["label"]) for g in described["groups"] for a in g["activities"]))
     before = conn.execute("SELECT count(*) FROM ce").fetchone()[0]
     conn.execute("CREATE OR REPLACE TEMP TABLE ce_map AS SELECT unnest(?) AS original, unnest(?) AS label",
                  [[p[0] for p in pairs], [p[1] for p in pairs]])
-    relabeled = conn.execute("SELECT count(*) FROM ce JOIN ce_map m ON ce.activity = m.original").fetchone()[0]
+    relabeled = conn.execute("SELECT count(*) FROM ce JOIN ce_map m ON ce.activity = m.original WHERE ce.activity <> m.label").fetchone()[0]
     conn.execute("UPDATE ce SET activity = m.label FROM ce_map m WHERE ce.activity = m.original")
     collapsed = 0
     if described["collapse_repeats"]:

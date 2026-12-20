@@ -94,6 +94,11 @@ const path=require('node:path');
 
    assert.match(await page.locator('#owgEventLogResults').textContent(),/Receive → Check → Approve → Close/);
    await page.locator('#owgQualityResults table').first().waitFor();
+   const [qualityDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#owgQualityOverviewJson').click()]);
+   assert.equal(qualityDownload.suggestedFilename(),'event-log-quality-overview.json');
+   const qualityExport=JSON.parse(await fs.readFile(await qualityDownload.path(),'utf8'));
+   assert.deepEqual(qualityExport,qualityPayload,'download preserves the displayed snapshot, its bounds and digests');
+   assert.doesNotMatch(JSON.stringify(qualityExport),/C99/,'kept rejected row values are excluded');
    const qualityText=await page.locator('#owgQualityResults').textContent();
    assert.match(qualityText,/Import\s*csv\s*274\s*1 \(1 time without a UTC offset\)/);
    assert.match(qualityText,/Case columncase_id/);assert.match(qualityText,/not known to be complete/);
@@ -295,6 +300,55 @@ const path=require('node:path');
    await page.locator('#owgCatalogOriginResult').getByText('Source data unchanged',{exact:true}).waitFor();
    assert.match(await page.locator('#owgCatalogOriginResult').textContent(),/User-selected reference to an edited graph/);
    assert.match(await page.locator('#owgCatalogOriginResult').textContent(),/"noise": 0/);
+   assert.equal(sourceSnapshot.effective_input.cases,60);
+   assert.equal(sourceSnapshot.effective_input.events,274);
+   assert.match(sourceSnapshot.effective_input.sha256,/^[a-f0-9]{64}$/);
+   await page.locator('#owgCatalogOriginResult').getByRole('button',{name:'Inspect exact discovery cohort',exact:true}).click();
+   const pinnedSource=page.locator('#owgDiscoverySourceInspection');
+   await pinnedSource.getByText('The effective input matches the recorded projection.',{exact:true}).waitFor();
+   await pinnedSource.getByText('Current selected cases: 60. Showing 30 on this page.',{exact:true}).waitFor();
+   await pinnedSource.getByRole('button',{name:'Inspect exact selected case C0',exact:true}).click();
+   await pinnedSource.getByRole('heading',{name:'Selected case C0',exact:true}).waitFor();
+   assert.match(await pinnedSource.textContent(),/Showing 5 of 5 effective events/);
+   await pinnedSource.getByRole('button',{name:'Next selected case page',exact:true}).click();
+   await pinnedSource.getByRole('button',{name:'First selected case page',exact:true}).waitFor();
+   await pinnedSource.getByRole('button',{name:'First selected case page',exact:true}).click();
+   await pinnedSource.getByRole('button',{name:'Inspect exact selected case C0',exact:true}).waitFor();
+   await page.addScriptTag({content:axeSource});
+   const pinnedAudit=await page.evaluate(async()=>window.axe.run(document.querySelector('#owgDiscoverySourceInspection'),{
+     runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']},resultTypes:['violations']}));
+   assert.deepEqual(pinnedAudit.violations.map(v=>v.id),[]);
+   await pinnedSource.getByRole('button',{name:'Close source inspection',exact:true}).click();
+   await pinnedSource.waitFor({state:'detached'});
+   // Rediscover in a separate browser editor so the original reviewed editor
+   // and subsequent test flow remain unchanged.
+   const successor=await browser.newPage();
+   successor.on('pageerror',error=>errors.push(error.message));
+   try{
+     await successor.goto(base+'/#session='+session);
+     await successor.locator('[role=tab][data-tab=evidence]').click();
+     await successor.locator('#owgProcessCatalog').waitFor();
+     await successor.evaluate(saved=>window.owgProcessCatalog.openSaved({
+       workflow_id:saved.workflow_id,revision:saved.revision,content_sha256:saved.content_sha256}),savedDiscovery);
+     await successor.getByRole('button',{name:'Inspect discovery source snapshots',exact:true}).click();
+     await successor.getByRole('button',{name:'Rediscover current data for this selection',exact:true}).click();
+     const refresh=successor.getByRole('region',{name:'Rediscover original process selection'});
+     await refresh.getByText('Fresh proposal ready.',{exact:false}).waitFor();
+     const prepare=refresh.getByRole('button',{name:'Record refreshed source and prepare successor draft',exact:true});
+     assert.equal(await prepare.isDisabled(),true);
+     await refresh.getByRole('checkbox',{name:/I reviewed the fresh model/}).check();
+     successor.once('dialog',dialog=>dialog.accept());
+     await prepare.click();
+     await successor.locator('#owgCatalogRestorationDraft').filter({hasText:'UNSAVED rediscovery successor'}).waitFor();
+     assert.equal(await successor.locator('#owgCatalogEditor').getByRole('textbox',{name:'Business goal',exact:true}).inputValue(),'');
+     assert.equal(await successor.locator('#owgCatalogReviewed').isChecked(),false);
+     assert.equal(await successor.getByRole('button',{name:'Add saved revision to automation pipeline',exact:true}).count(),0);
+     const unchanged=await successor.evaluate(async id=>(await (await fetch('/v1/process-catalog/revision?'+new URLSearchParams({workflow_id:id}))).json()),savedDiscovery.workflow_id);
+     assert.equal(unchanged.revision,savedDiscovery.revision);
+     assert.equal(unchanged.content_sha256,savedDiscovery.content_sha256);
+   }finally{await successor.close();}
+
+
    let heldOrigin,signalOrigin;const originHeld=new Promise(resolve=>{signalOrigin=resolve;});
    await page.route('**/event-log-discovery/process-origin?*',route=>{heldOrigin=route;signalOrigin();});
    await page.getByRole('button',{name:'Inspect discovery source snapshots',exact:true}).click();await originHeld;
@@ -311,6 +365,10 @@ const path=require('node:path');
    await page.locator('#owgPipelineJourney').click();
    await page.locator('#owgPipelineJourneyResult').getByText(/Dataset and cohort → process: source data unchanged/).waitFor();
    assert((await page.locator('#owgPipelineJourneyResult').textContent()).includes(sourceSnapshot.source_content_sha256));
+   await page.locator('#owgPipelineJourneyResult').getByRole('button',{name:'Inspect exact discovery cohort',exact:true}).click();
+   await page.locator('#owgDiscoverySourceInspection').getByText('The effective input matches the recorded projection.',{exact:true}).waitFor();
+   await page.locator('#owgDiscoverySourceInspection').getByRole('button',{name:'Close source inspection',exact:true}).click();
+
    await page.addScriptTag({content:axeSource});
    const discoveryAudit=await page.evaluate(async()=>window.axe.run(document.querySelector('#owgCatalogEditor'),{
      runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']},resultTypes:['violations']}));
@@ -459,7 +517,7 @@ const path=require('node:path');
    assert.match(kpi,/33\.3%/,'rework and SLA breach both cover the 20 slow cases');
    await page.locator('#owgEventLogKpiCohortResource').fill('ann');
    await page.locator('#owgEventLogKpiRun').click();
-   await page.waitForFunction(()=>/\b20\b/.test(document.querySelector('#owgEventLogKpiRun').parentElement.parentElement.querySelector('table tbody tr td').textContent));
+   await page.waitForFunction(()=>/\b20\b/.test(document.querySelector('#owgEventLogKpiRun').parentElement.parentElement.querySelector('table tbody tr td')?.textContent||''));
    const [kpiCsv]=await Promise.all([page.waitForEvent('download'),page.locator('#owgEventLogKpiCsv').click()]);
    const kpiText=await fs.readFile(await kpiCsv.path(),'utf8');
    assert.match(kpiText,/^metric,value\r\ncases,20\r\n/);assert.match(kpiText,/rework_rate,1\r\n/);
@@ -503,6 +561,33 @@ const path=require('node:path');
 
    await page.locator('#owgEventLogSimLoad').click();
    await page.locator('#owgEventLogSimRun').waitFor();
+   // Multi-SLA review uses the same bounded original runs for all deadlines.
+   const servicePanel=page.locator('#owgServiceLevelReview');
+   await servicePanel.locator('summary').first().click();
+   await page.locator('#owgServiceReviewLoad').click();
+   await page.waitForFunction(()=>document.querySelector('#owgServiceReviewLog').options.length>1);
+   await page.locator('#owgServiceReviewLog').selectOption({index:1});
+   await page.locator('#owgServiceReviewGrid').fill(JSON.stringify({
+     format:'openworkgraph.simulation-capacity-grid.v1',baseline:{cases:100,seed:17,distribution:'fixed'},
+     designs:[{label:'Two reviewers',activities:{Check:{resources:2}}}],arrival_rates_per_hour:[.01,.02],
+     replications:2,target:{cycle_time_minutes:240,minimum_completion_share:.9}}));
+   await page.locator('#owgServiceReviewPrepare').click();
+   assert.equal(JSON.parse(await page.locator('#owgServiceReviewPrepared').inputValue()).body.service_review.targets.length,2);
+   await page.locator('#owgServiceReviewShares').fill('50,80,95');
+   assert(await page.locator('#owgServiceReviewRun').isDisabled());
+   await page.locator('#owgServiceReviewPrepare').click();
+   const [serviceResponse]=await Promise.all([page.waitForResponse(r=>r.url().includes('/simulation/capacity-grid')&&r.request().method()==='POST'),
+     page.locator('#owgServiceReviewRun').click()]);
+   assert.equal(serviceResponse.status(),200,await serviceResponse.text());
+   const serviceReport=await serviceResponse.json();
+   assert.equal(serviceReport.simulated_cases,800);
+   assert.equal(serviceReport.service_review.cells.length,4);
+   await page.locator('#owgServiceReviewOutput').getByRole('heading',{name:'Inverse deadline review (all arrivals)'}).waitFor();
+   const [serviceDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#owgServiceReviewJson').click()]);
+   assert.deepEqual(JSON.parse(await fs.readFile(await serviceDownload.path(),'utf8')),serviceReport);
+   const [serviceCsv]=await Promise.all([page.waitForEvent('download'),page.locator('#owgServiceReviewCsv').click()]);
+   assert.match(await fs.readFile(await serviceCsv.path(),'utf8'),/required_count,lower_share,upper_share,status/);
+   await servicePanel.locator('summary').first().click();
    // R14 shared-calibration portfolio: several staffing levels are tested
    // against one static local calibration, not independently refitted logs.
    await page.locator('#owgEventLogSimPortfolio').waitFor();
@@ -805,7 +890,7 @@ const path=require('node:path');
    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    assert.equal(await page.locator('#owgEventLogOrgResults').textContent(),'');
 
-   const ruleBody=await page.evaluate(()=>window.__owgEventLogModel.signalRule({name:'Rework',kind:'kpi',metric:'rework_rate',operator:'above',threshold:'25'}));
+   const ruleBody=await page.evaluate(()=>window.__owgEventLogSignalModel.signalRule({name:'Rework',kind:'kpi',metric:'rework_rate',operator:'above',threshold:'25'}));
    assert.deepEqual(ruleBody,{name:'Rework',when:{kind:'kpi',metric:'rework_rate',operator:'above',threshold:0.25}});
    await page.locator('#owgSignalName').fill('Skipped approval');await page.locator('#owgSignalCondition').selectOption('lacks_activity');
    await page.locator('#owgSignalActivity').selectOption('Approve');await page.locator('#owgSignalAdd').click();
@@ -1070,7 +1155,7 @@ const path=require('node:path');
    await page.locator('#owgAnalysisStatus').filter({hasText:'Analysis saved.'}).waitFor();
    await page.locator('#owgAnalysisSaved').getByRole('button',{name:'Run saved analysis Rework split'}).click();
    await page.locator('#owgAnalysisStatus').filter({hasText:'Analysis complete.'}).waitFor();
-   const badSpec=await page.evaluate(()=>{try{window.__owgEventLogModel.analysisSpec({level:'cases',dim1:'attribute',attr1:' ',measure1:'count'});return 'accepted';}catch(e){return e.message;}});
+   const badSpec=await page.evaluate(()=>{try{window.__owgEventLogAnalysisModel.analysisSpec({level:'cases',dim1:'attribute',attr1:' ',measure1:'count'});return 'accepted';}catch(e){return e.message;}});
    assert.equal(badSpec,'Enter the attribute name.');
    // A typed case metric: time from Receive to Approve, measured per rework group, then saved for reuse.
    await page.locator('#owgMetricName').fill('to_approval');
@@ -1087,7 +1172,7 @@ const path=require('node:path');
    await page.getByRole('button',{name:'Add saved metric to_approval',exact:true}).waitFor();
    await page.getByRole('button',{name:'Add saved metric to_approval',exact:true}).click();
    await page.locator('#owgAnalysisStatus').filter({hasText:'already has a metric named to_approval'}).waitFor();
-   const badMetric=await page.evaluate(()=>{try{window.__owgEventLogModel.caseMetric({kind:'event_attribute_sum',name:'spend',attribute:'amount',unit:''});return 'accepted';}catch(e){return e.message;}});
+   const badMetric=await page.evaluate(()=>{try{window.__owgEventLogAnalysisModel.caseMetric({kind:'event_attribute_sum',name:'spend',attribute:'amount',unit:''});return 'accepted';}catch(e){return e.message;}});
    assert.match(badMetric,/unit/);
    // Arithmetic preserves source definitions, diagnoses invalid units and survives save/export/reuse.
    await page.locator('#owgMetricKind').selectOption('arithmetic');await page.locator('#owgMetricName').fill('half_wait');
@@ -1134,7 +1219,7 @@ const path=require('node:path');
    // Missing, conflicting, cyclic and over-budget dependencies never partially
    // modify a draft; identical existing definitions are safely reused.
    const bundleCases=await page.evaluate(()=>{
-     const resolve=window.__owgEventLogModel.savedMetricBundle;
+     const resolve=window.__owgEventLogAnalysisModel.savedMetricBundle;
      const base={name:'base',kind:'activity_count',activity:'Receive'};
      const derived={name:'derived',kind:'arithmetic',expression_version:'1',operation:'add',
        left:{kind:'metric',name:'base'},right:{kind:'constant',value:1,unit:'ratio'}};
@@ -1174,13 +1259,15 @@ const path=require('node:path');
    await page.addScriptTag({content:axeSource});
    const arithmeticAxe=await page.evaluate(()=>axe.run(document.querySelector('#owgEventLogAnalysis'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}));
    assert.deepEqual(arithmeticAxe.violations,[]);
-   await page.locator('#owgPredictEnds').fill('Close');await page.locator('#owgPredictOutcome').selectOption('duration_over');
+   await page.locator('#owgPredictEnds').fill('Close');await page.locator('#owgPredictAddEnd').click();await page.locator('#owgPredictOutcome').selectOption('duration_over');
    await page.locator('#owgPredictHours').fill('5');await page.locator('#owgPredictRun').click();
    await page.locator('#owgPredictResults').getByText('open cases;').waitFor();
    const predictText=await page.locator('#owgPredictResults').textContent();
    assert.match(predictText,/0 open cases/);assert.match(predictText,/Backtest on \d+ later steps/);assert.match(predictText,/Brier score/);
-   const predictSpec=await page.evaluate(()=>{try{window.__owgEventLogModel.predictionSpec({ends:' , ',outcome:''});return 'accepted';}catch(e){return e.message;}});
+   const predictSpec=await page.evaluate(()=>{try{window.__owgEventLogPredictionModel.predictionSpec({ends:[],outcome:''});return 'accepted';}catch(e){return e.message;}});
    assert.equal(predictSpec,'List the activities that end a case.');
+   assert.equal(await page.evaluate(()=>{try{window.__owgEventLogPredictionModel.predictionSpec({ends:'Close',outcome:''});return 'accepted';}catch(e){return e.message;}}),'List the activities that end a case.');
+   assert.deepEqual(await page.evaluate(()=>window.__owgEventLogPredictionModel.predictionSpec({ends:['Close, archived','  Close  '],outcome:''}).end_activities),['Close, archived','  Close  ']);
    // Censoring-aware estimates: still-open cases are learned from, and the backtest replays the log as of a cutoff.
    await page.locator('#owgPredictOutcome').selectOption('');await page.locator('#owgPredictEstimator').selectOption('survival');
    const [survivalResponse]=await Promise.all([page.waitForResponse(r=>r.url().includes('/predictions')),page.locator('#owgPredictRun').click()]);
@@ -1188,7 +1275,7 @@ const path=require('node:path');
    assert.equal(survivalResponse.status(),200);assert.equal(survivalResult.estimator,'survival');assert.equal(survivalResult.backtest.design,'as_of_replay');
    await page.locator('#owgPredictResults').getByText(/As-of backtest at \d{4}-\d{2}-\d{2}: \d+ cases were in progress/).waitFor();
    if(survivalResult.predictions.length)assert.match(await page.locator('#owgPredictResults').textContent(),/from now|withheld/);
-   assert.equal(await page.evaluate(()=>{try{window.__owgEventLogModel.predictionSpec({ends:'Close',estimator:'magic'});return 'accepted';}catch(e){return e.message;}}),'Choose what to learn from.');
+   assert.equal(await page.evaluate(()=>{try{window.__owgEventLogPredictionModel.predictionSpec({ends:['Close'],estimator:'magic'});return 'accepted';}catch(e){return e.message;}}),'Choose what to learn from.');
    await page.locator('#owgPredictEstimator').selectOption('completed_cases');
 
    await page.locator('#owgComplianceTemplate').selectOption('response');
@@ -1419,7 +1506,7 @@ const path=require('node:path');
    await page.locator('#owgObjectRuleResults').getByText('1 of 2 object rules have violations.',{exact:true}).waitFor();
    const ruleText=await page.locator('#owgObjectRuleResults').textContent();
    assert.match(ruleText,/every Ship event of order objects comes after Pick item of each related item1 event–object pairs0/);
-   assert.match(ruleText,/p \(2 linked\)/);
+   assert.match(ruleText,/event "p" \(2 linked\)/);
    // Object process model: discover per-type lifecycles and arcs, expect one item per Place order, and check.
    const [modelFound]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/object-process-model/discovery')),page.locator('#owgObjectModelDiscover').click()]);
    assert.equal(modelFound.status(),200,await modelFound.text());
@@ -1503,7 +1590,12 @@ const path=require('node:path');
    await page.locator('#owgWaitingRun').click();
    await page.locator('#owgWaitingStatus').filter({hasText:'8 of 8 activity instances have a start and an end'}).waitFor();
    const waitingText=await page.locator('#owgWaitingResults').textContent();
-   assert.match(waitingText,/Review4\s*2\.0 h\s*2\.0 h\s*2\.0 h/,'Review: 2 h processing and 2 h waiting');
+   const activityTable=page.locator('#owgWaitingResults').getByRole('table').filter({has:page.getByRole('columnheader',{name:'Processing with known duration',exact:true})});
+   assert.equal(await activityTable.count(),1);
+   const reviewRow=activityTable.getByRole('row').filter({has:page.getByRole('cell',{name:'Review',exact:true})});
+   assert.equal(await reviewRow.count(),1);
+   const reviewCells=await reviewRow.getByRole('cell').allTextContents();
+   assert.deepEqual(reviewCells.map(value=>value.trim()),['Review','4','4 / 4 (100.0%)','2.0 h','2.0 h','0 s','4 / 4 (100.0%)','2.0 h','2.0 h – 2.0 h','0 s','8.0 h','100.0%'],'Review: observed processing and waiting durations, spread and coverage');
    assert.doesNotMatch(waitingText,/comment|note/);
    page.once('dialog',dialog=>dialog.accept());await page.locator('#owgEventLogDelete').click();
    await page.locator('#owgEventLogStatus').filter({hasText:'Event log deleted.'}).waitFor();
@@ -1522,7 +1614,7 @@ const path=require('node:path');
    await page.locator('#owgEventLogAnalyze').click();
    await page.locator('#owgSignalName').fill('Open age, not idle time');
    await page.locator('#owgSignalCondition').selectOption('open_longer_than');
-   await page.locator('#owgSignalHours').fill('48');await page.locator('#owgSignalEnds').fill('Close');
+   await page.locator('#owgSignalHours').fill('48');await page.locator('#owgSignalEnds').fill('Close');await page.locator('#owgSignalAddEnd').click();
    await page.locator('#owgSignalAdd').click();
    await page.locator('#owgSignalStatus').filter({hasText:'Signal saved.'}).waitFor();
    const firstAgeResponse=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/signals/evaluate'));
@@ -1575,7 +1667,7 @@ const path=require('node:path');
    await page.locator('#owgEventLogStatus').filter({hasText:'Event log deleted.'}).waitFor();
    // R9 dashboard authoring: an actual numeric CSV, not a mocked API or hand-written spec.
    const statValidation=await page.evaluate(()=>{
-     const build=window.__owgEventLogModel.caseMetric;
+     const build=window.__owgEventLogAnalysisModel.caseMetric;
      const base={kind:'event_attribute_statistic',name:'amounts',attribute:'amount',unit:'EUR',
        statistic:'population_stddev',missingPolicy:'available',stageFrom:'Start',stageTo:'End',stageOccurrence:'last_completed'};
      const good=build(base);
@@ -1716,7 +1808,7 @@ const path=require('node:path');
    await page.locator('#owgAnalysisStatus').filter({hasText:'identical units'}).waitFor();
    await page.getByRole('button',{name:'Remove metric bad_pair_units',exact:true}).click();
    const unknownPairOperation=await page.evaluate(()=>{
-     try{window.__owgEventLogModel.caseMetric({kind:'arithmetic',name:'bad_op',
+     try{window.__owgEventLogAnalysisModel.caseMetric({kind:'arithmetic',name:'bad_op',
        operation:'sql',leftKind:'constant',leftValue:'1',leftUnit:'EUR',
        rightKind:'constant',rightValue:'2',rightUnit:'EUR'});return 'accepted';}
      catch(error){return error.message;}
@@ -1921,8 +2013,8 @@ const path=require('node:path');
    assert.equal(await page.locator('#owgMetricList button[aria-label^="Remove metric "]').count(),2,'capacity refusal is atomic');
    for(const name of ['capacity_one','capacity_two'])
      await page.getByRole('button',{name:'Remove metric '+name,exact:true}).click();
-   const activityPure=await page.evaluate(()=>window.__owgEventLogModel.activityComparisonMetrics(
-     window.__owgEventLogModel.caseMetric({kind:'event_attribute_statistic',name:'step',attribute:'amount',
+   const activityPure=await page.evaluate(()=>window.__owgEventLogAnalysisModel.activityComparisonMetrics(
+     window.__owgEventLogAnalysisModel.caseMetric({kind:'event_attribute_statistic',name:'step',attribute:'amount',
        unit:'EUR',statistic:'total',missingPolicy:'available'}),'Start','Work'));
    assert.deepEqual(activityPure.map(m=>m.name),['step_a','step_b','step_delta']);
    assert.equal(activityPure[0].activity,'Start');
@@ -2002,8 +2094,8 @@ const path=require('node:path');
    assert.equal(await page.locator('#owgMetricList button[aria-label^="Remove metric "]').count(),2,'capacity refusal cannot partially add');
    for(const n of ['fraction_cap_one','fraction_cap_two'])
      await page.getByRole('button',{name:'Remove metric '+n,exact:true}).click();
-   const sharePure=await page.evaluate(()=>window.__owgEventLogModel.activityShareMetrics(
-     window.__owgEventLogModel.caseMetric({kind:'event_attribute_statistic',name:'work',
+   const sharePure=await page.evaluate(()=>window.__owgEventLogAnalysisModel.activityShareMetrics(
+     window.__owgEventLogAnalysisModel.caseMetric({kind:'event_attribute_statistic',name:'work',
        attribute:'amount',unit:'EUR',statistic:'total',missingPolicy:'available',statActivity:'Work'})));
    assert.deepEqual(sharePure.map(m=>m.name),['work_selected','work_all','work_fraction']);
    assert.equal(sharePure[0].activity,'Work');
@@ -2041,18 +2133,18 @@ const path=require('node:path');
    assert.match(await fs.readFile(await shareCsv.path(),'utf8'),/avg_metric:work_fraction\r\n0\.1129/);
    // Saved analyses are editable, not just runnable. Loading is explicit and
    // restores the full ordered typed metric graph, dimensions, filters and measure.
-   const originalDraft=await page.evaluate(spec=>window.__owgEventLogModel.analysisDraft(spec,spec.case_type||''),shareSpec);
+   const originalDraft=await page.evaluate(spec=>window.__owgEventLogAnalysisModel.analysisDraft(spec,spec.case_type||''),shareSpec);
    assert.deepEqual(originalDraft.metrics,sharePure);
    assert.equal(originalDraft.measure1,'avg:metric:work_fraction');
    const refusedDraft=await page.evaluate(spec=>{
      const invalid={...spec,metrics:spec.metrics.map(m=>({...m}))};
      invalid.metrics[2].left={kind:'metric',name:'not_an_earlier_metric'};
-     try{window.__owgEventLogModel.analysisDraft(invalid,invalid.case_type||'');return 'accepted';}
+     try{window.__owgEventLogAnalysisModel.analysisDraft(invalid,invalid.case_type||'');return 'accepted';}
      catch(error){return error.message;}
    },shareSpec);
    assert.match(refusedDraft,/out-of-order metric dependency/);
    const refusedFilter=await page.evaluate(spec=>{
-     try{window.__owgEventLogModel.analysisDraft({...spec,where:{source_only:true}},spec.case_type||'');return 'accepted';}
+     try{window.__owgEventLogAnalysisModel.analysisDraft({...spec,where:{source_only:true}},spec.case_type||'');return 'accepted';}
      catch(error){return error.message;}
    },shareSpec);
    assert.match(refusedFilter,/filters not supported/);
@@ -2071,7 +2163,7 @@ const path=require('node:path');
    // A rename is a graph refactor: exact arithmetic references and selected
    // measures follow it, while the saved original remains unchanged.
    const pureRefactor=await page.evaluate(ms=>{
-     const model=window.__owgEventLogModel;
+     const model=window.__owgEventLogAnalysisModel;
      const result=model.refactorMetricGraph(ms,'work_selected',{...ms[0],name:'renamed_selected'},['avg:metric:work_selected','sum:metric:work_fraction']);
      let refused='';
      try{model.refactorMetricGraph(ms,'work_selected',{...ms[0],name:'work_all'},['avg:metric:work_selected']);}

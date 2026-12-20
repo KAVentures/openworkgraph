@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from shared.lifespan import extend_lifespan
 from shared.time_utils import normalize_timestamp
 from .db import GatewayDB
+from .policy import aggregate_contributor_floor, deployment_contributor_floor
 from .lifecycle import effective_since
 from .query import workflow_trace
 
@@ -55,11 +56,6 @@ def _bool_env(name: str, default: bool) -> bool:
     if raw is None:
         return default
     return raw.strip().lower() in {"1", "true", "yes", "on"}
-
-
-def _int_env(name: str, default: int) -> int:
-    raw = str(os.getenv(name, "") or "").strip()
-    return int(raw) if raw else default
 
 
 def _valid_scope(scope: str) -> bool:
@@ -117,14 +113,12 @@ class HumanAccessSettings:
             groups_claim=str(os.getenv("OWG_GATEWAY_OIDC_GROUPS_CLAIM", "groups") or "groups").strip(),
             group_scope_map=group_map,
             self_read_enabled=_bool_env("OWG_GATEWAY_OIDC_SELF_READ", True),
-            aggregate_min_actors=_int_env("OWG_GATEWAY_AGGREGATE_MIN_ACTORS", 5),
+            aggregate_min_actors=deployment_contributor_floor(default=5),
             pseudonym_key=str(os.getenv("OWG_GATEWAY_PSEUDONYM_KEY", "") or ""),
         )
         configured = [bool(value.issuer), bool(value.audience), bool(value.jwks_url)]
         if any(configured) and not all(configured):
             raise ValueError("OIDC requires issuer, audience and JWKS URL together")
-        if value.aggregate_min_actors < 3:
-            raise ValueError("OWG_GATEWAY_AGGREGATE_MIN_ACTORS must be at least 3")
         wants_pseudonymous = any(
             "pseudonymous:evidence:read" in scopes
             for scopes in (value.group_scope_map or {}).values()
@@ -323,6 +317,18 @@ def _coarse_count(value: int, *, minimum: int = 0, step: int = 5) -> int:
         return max(1, minimum)
     rounded = int(round(value / step) * step)
     return max(step, minimum, rounded)
+
+
+def _aggregate_request_floor(minimum: int, requested: int | None) -> int:
+    """Never split a published actor-count bucket with a stricter query."""
+    if requested is None or requested <= minimum:
+        return minimum
+    # Compare under the fixed policy floor, not the caller's threshold.
+    # A partial bucket cannot establish that the higher minimum is met.
+    previous = _coarse_count(requested - 1, minimum=minimum)
+    while _coarse_count(requested, minimum=minimum) == previous:
+        requested += 1
+    return requested
 
 
 def _coarse_duration(value: float) -> float:
@@ -649,13 +655,40 @@ def install_human_access(
         from .team_task_discovery import team_task_discovery
         try:
             payload = team_task_discovery(db, organization_id=p.organization_id, since=since, until=until,
-                                          teams=teams, min_contributors=settings.aggregate_min_actors)
+                                          teams=teams, min_contributors=aggregate_contributor_floor(db, p.organization_id, settings.aggregate_min_actors))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         db.audit(
             organization_id=p.organization_id,
             principal_id=p.audit_id,
             action="human_access.team_aggregate.read",
+            details={"teams": [item["team_id"] for item in payload["teams"]],
+                     "minimum_contributors": payload["minimum_contributors"]},
+        )
+        return payload
+
+    @app.get("/v1/human/aggregate/team-coverage")
+    def aggregate_team_coverage(
+        since: str | None = None,
+        until: str | None = None,
+        p: HumanPrincipal = Depends(human),
+    ) -> dict[str, Any]:
+        """Per-team capture coverage for the caller's own team scopes (or all teams with org scope)."""
+        if "aggregate:read" not in p.scopes:
+            raise HTTPException(status_code=403, detail="missing required scope: aggregate:read")
+        teams = None if "org:evidence:read" in p.scopes else set(p.team_ids)
+        if teams is not None and not teams:
+            raise HTTPException(status_code=403, detail="no team scope granted")
+        from .team_capture_coverage import team_capture_coverage
+        try:
+            payload = team_capture_coverage(db, organization_id=p.organization_id, since=since, until=until,
+                                            teams=teams, min_contributors=aggregate_contributor_floor(db, p.organization_id, settings.aggregate_min_actors))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        db.audit(
+            organization_id=p.organization_id,
+            principal_id=p.audit_id,
+            action="human_access.team_coverage.read",
             details={"teams": [item["team_id"] for item in payload["teams"]],
                      "minimum_contributors": payload["minimum_contributors"]},
         )
@@ -671,7 +704,8 @@ def install_human_access(
     ) -> dict[str, Any]:
         if "aggregate:read" not in p.scopes:
             raise HTTPException(status_code=403, detail="missing required scope: aggregate:read")
-        k = max(settings.aggregate_min_actors, int(min_actors or settings.aggregate_min_actors))
+        floor = aggregate_contributor_floor(db, p.organization_id, settings.aggregate_min_actors)
+        k = _aggregate_request_floor(floor, min_actors)
         try:
             payload = _aggregate_patterns(
                 db,

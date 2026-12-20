@@ -385,27 +385,34 @@ def compare_cohorts(log_id: str, first: Any, second: Any, case_type: str | None 
             "format": FORMAT, "log_id": log_id}
 
 
-def brief(log_id: str, case_type: str | None = None, sla_hours: float | None = None) -> dict[str, Any]:
+def brief(log_id: str, case_type: str | None = None, sla_hours: float | None = None,
+          case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """One bounded briefing for an agent starting on a log: the overview, how well the discovered model fits
     at its best noise level, where cases depart from it, how many cases stand out, and which tools to call
-    next. Every part is aggregates level; a part that cannot be computed is reported, not skipped silently."""
-    result: dict[str, Any] = {"format": FORMAT, "log_id": log_id, **overview(log_id, case_type, sla_hours)}
+    next. Every part is aggregates level; a part that cannot be computed is reported, not skipped silently.
+    With case_filter (at least AGENT_MIN_FILTERED_CASES cases) every part describes that group only."""
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    head = (overview_for_cases(log_id, chosen, case_type, sla_hours) if chosen
+            else overview(log_id, case_type, sla_hours))
+    result: dict[str, Any] = {"format": FORMAT, "log_id": log_id, **head}
+    if chosen:
+        result["case_filter"] = chosen
     parts_unavailable: dict[str, str] = {}
     try:
-        quality = model_quality(log_id, case_type, levels="0,0.1,0.2,0.3")
+        quality = model_quality(log_id, case_type, levels="0,0.1,0.2,0.3", case_filter=chosen)
         best = quality.get("best_f_score_noise")
         level = next((lv for lv in quality["levels"] if lv["noise"] == best), None)
         result["model"] = {"best_noise": best, **({k: level[k] for k in ("fitness", "precision", "f_score",
                            "generalization", "simplicity", "places", "transitions")} if level else {})}
         if best is not None:
-            dev = model_deviations(log_id, case_type, best)
+            dev = model_deviations(log_id, case_type, best, case_filter=chosen)
             result["adherence"] = {"alignment_fitness": dev["fitness"]["log"],
                                    "fitting_case_share": dev["fitness"]["fitting_case_share"],
                                    "extra_steps": dev["log_moves"][:5], "skipped_steps": dev["model_moves"][:5]}
     except EventLogWorkspaceError as exc:
         parts_unavailable["model"] = str(exc)
     try:
-        unusual = unusual_cases(log_id, case_type, limit=1)
+        unusual = unusual_cases(log_id, case_type, limit=1, case_filter=chosen)
         result["unusual"] = {"cases": unusual["unusual_cases"], "share": unusual["unusual_share"],
                              "by_signal": unusual["by_signal"]}
     except EventLogWorkspaceError as exc:
@@ -414,6 +421,12 @@ def brief(log_id: str, case_type: str | None = None, sla_hours: float | None = N
     markers = cm.markers(log_id)["markers"]
     result["owner_change_markers"] = [{"label": m["label"], "marked_at": m["marked_at"], "within_log": m["within_log"]}
                                       for m in markers[-10:]]
+    stray = _stray_dates(log_id)
+    if stray.get("events_far_before") or stray.get("events_far_after"):
+        result["data_warnings"] = [{"kind": "stray_dates", "cases_far_before": stray.get("cases_far_before", 0),
+                                    "cases_far_after": stray.get("cases_far_after", 0),
+                                    "suggested_case_filter": stray.get("suggested_case_filter"),
+                                    "note": stray.get("note")}]
     result["parts_unavailable"] = parts_unavailable
     result["next_tools"] = [
         {"tool": "get_process_insights", "for": "every ranked finding with the case filter that reproduces it"},
@@ -424,17 +437,26 @@ def brief(log_id: str, case_type: str | None = None, sla_hours: float | None = N
         {"tool": "get_unusual_process_cases", "for": "the cases that stand out and why"},
         {"tool": "get_process_drift", "for": "whether the process changed around the owner's change markers"},
     ]
+    if chosen:
+        result["next_tools_case_filter"] = ("pass the same case_filter to the next tools to stay within this group; "
+                                            "the stray-date warning and change markers describe the whole log")
     result["interpretation"] = ("A starting summary of recorded events, not a diagnosis. Model figures describe a "
                                 "draft discovered from this log; deviations and outliers are not errors.")
     return result
 
 
 def root_cause(log_id: str, outcome: str, case_type: str | None = None, hours: float | None = None,
-               activity: str | None = None) -> dict[str, Any]:
+               activity: str | None = None, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     require(log_id, "aggregates")
     from . import event_log_analytics as analytics
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
     result = analytics.root_cause(log_id, outcome, case_type,
-                                  threshold_seconds=int(hours * 3600) if hours else None, activity=activity, limit=15)
+                                  threshold_seconds=int(hours * 3600) if hours else None, activity=activity, limit=15,
+                                  cohort=case_filter)
     return {"format": FORMAT, "log_id": log_id, **{k: result.get(k) for k in (
         "cases", "outcome_rate", "outcome", "features_tested", "associations", "method",
         "associations_are_not_causes", "temporal_order_not_checked", "numeric_attributes", "note") if k in result}}
@@ -523,7 +545,8 @@ AGENT_MAX_SIMULATED_CASES = 5000
 AGENT_MAX_REPLICATIONS = 20
 
 
-def simulate(log_id: str, scenario: Any, case_type: str | None = None) -> dict[str, Any]:
+def simulate(log_id: str, scenario: Any, case_type: str | None = None,
+             case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """What-if simulation against the baseline calibrated from the log (aggregates level). The calibrated case
     paths are not returned (only how many there are and the share of cases they cover), so a rare path cannot
     single out a case; paths or transitions the agent supplies are echoed back. Runs are bounded for agents."""
@@ -539,45 +562,88 @@ def simulate(log_id: str, scenario: Any, case_type: str | None = None) -> dict[s
         count = spread.get("replications", 20)
         if isinstance(count, bool) or not isinstance(count, int) or count > AGENT_MAX_REPLICATIONS:
             raise EventLogWorkspaceError(f"uncertainty replications are at most {AGENT_MAX_REPLICATIONS} for agents")
-    result = sim.what_if(log_id, {"format": sim.FORMAT, **scenario}, case_type)
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    result = sim.what_if(log_id, {"format": sim.FORMAT, **scenario}, case_type, cohort=chosen)
     calibration = {k: v for k, v in result["calibration"].items() if k not in ("paths", "transitions")}
     calibration["paths_count"] = len(result["calibration"].get("paths") or [])
     shown = {k: v for k, v in result["scenario"].items()
              if k not in ("paths", "transitions") or k in scenario}
     return {**{k: v for k, v in result.items() if k not in ("log", "calibration", "scenario")}, "format": FORMAT,
-            "log_id": log_id, "calibration": calibration, "scenario": shown, "calibrated_paths_returned": False}
+            "log_id": log_id, "calibration": calibration, "scenario": shown, "calibrated_paths_returned": False,
+            **({"case_filter": chosen} if chosen is not None else {})}
 
 
-def automation_candidates(log_id: str, case_type: str | None = None, limit: int = 10) -> dict[str, Any]:
-    """Activities ranked by volume, routine routing and waiting (aggregates level)."""
+def compare_scenarios(log_id: str, baseline: Any, alternatives: Any, case_type: str | None = None,
+                      case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """2-4 named what-if alternatives simulated against one calibration with the same cases and seed (aggregates
+    level). Only cycle times, throughput, the longest waits and the differences come back; calibrated paths do not."""
+    require(log_id, "aggregates")
+    from . import event_log_simulation_portfolio as portfolio
+    if baseline is None:
+        baseline = {}
+    if not isinstance(baseline, dict):
+        raise EventLogWorkspaceError("baseline must be an object")
+    cases = baseline.get("cases", 2000)
+    if isinstance(cases, bool) or not isinstance(cases, int) or not 10 <= cases <= AGENT_MAX_SIMULATED_CASES:
+        raise EventLogWorkspaceError(f"cases must be a whole number from 10 to {AGENT_MAX_SIMULATED_CASES} for agents")
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    result = portfolio.compare(log_id, {"format": portfolio.FORMAT, "baseline": baseline,
+                                        "alternatives": alternatives}, case_type, cohort=chosen)
+    return {**{k: v for k, v in result.items() if k != "log"}, "format": FORMAT, "log_id": log_id,
+            "calibrated_paths_returned": False, **({"case_filter": chosen} if chosen is not None else {})}
+
+
+def _require_case_filter(log_id: str, case_type: str | None, case_filter: Any) -> None:
+    """A case filter for an aggregate tool must name at least AGENT_MIN_FILTERED_CASES cases."""
+    if not isinstance(case_filter, dict) or not case_filter:
+        raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+    if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+        raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+
+
+def automation_candidates(log_id: str, case_type: str | None = None, limit: int = 10,
+                          case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Activities ranked by volume, routine routing and waiting (aggregates level). An optional case filter
+    (at least AGENT_MIN_FILTERED_CASES cases) ranks them for one group."""
     require(log_id, "aggregates")
     from . import event_log_automation_candidates as automation
-    result = automation.candidates(log_id, case_type, limit=max(1, min(int(limit), 50)))
+    if case_filter is not None:
+        _require_case_filter(log_id, case_type, case_filter)
+    result = automation.candidates(log_id, case_type, limit=max(1, min(int(limit), 50)), cohort=case_filter)
     keep = ("case_notion", "cases", "weeks_observed", "weights", "min_cases", "activities_below_min_cases",
             "candidates", "routing_patterns", "caveat")
     return {"format": FORMAT, "log_id": log_id, **{k: result[k] for k in keep if k in result}}
 
 
 def automation_estimate(log_id: str, handling_minutes: Any, automatable_share: Any = None, hourly_cost: Any = None,
-                        case_type: str | None = None, limit: int = 10) -> dict[str, Any]:
+                        case_type: str | None = None, limit: int = 10,
+                        case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Hours-per-week (and optional cost) ranges for the automation candidates under the caller's stated
-    assumptions (aggregates level). Only occurrences per week are measured; the rest is assumed."""
+    assumptions (aggregates level). Only occurrences per week are measured; the rest is assumed. An optional case
+    filter (at least AGENT_MIN_FILTERED_CASES cases) estimates for one group."""
     require(log_id, "aggregates")
     from . import event_log_automation_estimate as est
+    chosen = _model_case_filter(log_id, case_type, case_filter)
     result = est.estimate(log_id, case_type, handling_minutes=handling_minutes, automatable_share=automatable_share,
-                          hourly_cost=hourly_cost, limit=max(1, min(int(limit), 50)))
+                          hourly_cost=hourly_cost, limit=max(1, min(int(limit), 50)), cohort=chosen)
     return {**{k: v for k, v in result.items() if k != "log"}, "format": FORMAT, "log_id": log_id}
 
 
 def costs(log_id: str, model: dict[str, Any] | None = None, case_type: str | None = None,
-          limit: int = 20) -> dict[str, Any]:
+          limit: int = 20, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Process cost from the owner's saved cost model, or from prices the agent supplies for a what-if
     (aggregates level): totals, cost per case, cost per activity, the cost of repeated executions and the
     costliest variants. Per-resource costs and the single costliest case are not returned, and activities and
     variants seen in fewer than 5 cases are withheld. In a model the agent supplies, activities seen in
-    fewer than 5 cases are priced at zero, so prices cannot single them out."""
+    fewer than 5 cases are priced at zero, so prices cannot single them out. An optional case filter (at least
+    AGENT_MIN_FILTERED_CASES cases) costs one group; every 5-case minimum is then measured within that group."""
     require(log_id, "aggregates")
     from . import event_log_costs as cm
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
     if model is None:
         saved = cm.saved_model(log_id)
         if saved is None:
@@ -592,6 +658,8 @@ def costs(log_id: str, model: dict[str, Any] | None = None, case_type: str | Non
     spec["limit"] = 200
     if case_type:
         spec["case_type"] = case_type
+    if case_filter:
+        spec["cohort"] = case_filter
     floor = 5
     # workspace.activities() deliberately limits results to the 500 busiest labels.
     # Never decide the privacy of a rare/priced activity from that truncated list.
@@ -599,7 +667,7 @@ def costs(log_id: str, model: dict[str, Any] | None = None, case_type: str | Non
         rows = conn.execute("SELECT activity, count(DISTINCT case_id) FROM ce GROUP BY activity").fetchall()
         total = conn.execute("SELECT count(DISTINCT case_id) FROM ce").fetchone()[0]
         return {"support": {a: int(n) for a, n in rows}, "total_cases": int(total)}
-    measured = workspace._query(log_id, case_type, full_support)
+    measured = workspace._query_filtered(log_id, case_type, case_filter, full_support)
     if measured["total_cases"] < floor:
         raise EventLogWorkspaceError(f"agent costs require at least {floor} cases in the selected notion")
     case_support = measured["support"]
@@ -634,15 +702,19 @@ def costs(log_id: str, model: dict[str, Any] | None = None, case_type: str | Non
 
 
 def decision_rules(log_id: str, activity: str | None = None, case_type: str | None = None,
-                   max_depth: int = 3) -> dict[str, Any]:
-    """Decision points of a log, or the rules learned after one activity (aggregates level)."""
+                   max_depth: int = 3, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Decision points of a log, or the rules learned after one activity (aggregates level). An optional case
+    filter (at least AGENT_MIN_FILTERED_CASES cases) mines one group."""
     require(log_id, "aggregates")
     from . import event_log_decision_mining as decisions
+    if case_filter is not None:
+        _require_case_filter(log_id, case_type, case_filter)
     if not activity:
-        result = decisions.decision_points(log_id, case_type)
+        result = decisions.decision_points(log_id, case_type, cohort=case_filter)
         keep = ("case_notion", "cases", "min_branch_occurrences", "decision_points", "decision_points_total", "terminal_label", "note")
     else:
-        result = decisions.analyse(log_id, activity, case_type, max_depth=max(1, min(int(max_depth), 4)))
+        result = decisions.analyse(log_id, activity, case_type, max_depth=max(1, min(int(max_depth), 4)),
+                                   cohort=case_filter)
         keep = ("case_notion", "activity", "occurrences", "occurrences_used", "occurrences_capped", "terminal_label", "branches",
                 "method", "features_known_at_decision", "max_depth", "features", "feature_importance", "rules",
                 "evaluation", "learned_anything", "note", "caveat")
@@ -661,12 +733,21 @@ def _open_case_spec(end_activities: list[str], case_type: str | None, limit: int
 
 def open_case_predictions(log_id: str, end_activities: list[str], case_type: str | None = None,
                           outcome: str | None = None, outcome_hours: float | None = None,
-                          outcome_activity: str | None = None, limit: int = 25) -> dict[str, Any]:
+                          outcome_activity: str | None = None, limit: int = 25,
+                          case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Remaining time (and optionally an outcome risk) for open cases, learned from completed cases and
-    backtested (aggregates level). Per-case estimates are returned only for a log shared at the cases level."""
+    backtested (aggregates level). Per-case estimates are returned only for a log shared at the cases level. An
+    optional case filter (at least AGENT_MIN_FILTERED_CASES cases) learns from and predicts for one group."""
     require(log_id, "aggregates")
     from . import event_log_predictions as predictions
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
     spec = _open_case_spec(end_activities, case_type, max(1, min(int(limit), 100)))
+    if case_filter:
+        spec["cohort"] = case_filter
     if outcome == "duration_over":
         if outcome_hours is None or isinstance(outcome_hours, bool) or not 0 < float(outcome_hours) <= 10 ** 5:
             raise EventLogWorkspaceError("outcome duration_over needs outcome_hours above 0")
@@ -687,14 +768,22 @@ def open_case_predictions(log_id: str, end_activities: list[str], case_type: str
 
 
 def open_case_next_activity(log_id: str, end_activities: list[str], case_type: str | None = None,
-                            history: int = 2, limit: int = 25) -> dict[str, Any]:
+                            history: int = 2, limit: int = 25,
+                            case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """What usually happens next in open cases, from completed cases with the same recent activities, with a
-    backtest (aggregates level). Per-case predictions are returned only for a log shared at the cases level."""
+    backtest (aggregates level). Per-case predictions are returned only for a log shared at the cases level. An
+    optional case filter (at least AGENT_MIN_FILTERED_CASES cases) learns from and predicts for one group."""
     require(log_id, "aggregates")
     from . import event_log_next_activity as na
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
     if isinstance(history, bool) or not isinstance(history, int) or not 1 <= history <= 4:
         raise EventLogWorkspaceError("history must be 1 to 4 recent activities")
-    spec = {**_open_case_spec(end_activities, case_type, max(1, min(int(limit), 100))), "history": history}
+    spec = {**_open_case_spec(end_activities, case_type, max(1, min(int(limit), 100))), "history": history,
+            **({"cohort": case_filter} if case_filter else {})}
     result = na.next_activity(log_id, spec)
     with_cases = _level(log_id) == "cases"
     out = {k: v for k, v in result.items() if k not in ("predictions", "open_cases_shown")}
@@ -750,11 +839,17 @@ def impact(log_id: str, spec: Any, case_type: str | None = None) -> dict[str, An
             "groups": groups, "withheld": {"period_summaries": blanked, "min_cases": floor}}
 
 
-def temporal_profile(log_id: str, case_type: str | None = None, zeta: float = 3.0) -> dict[str, Any]:
+def temporal_profile(log_id: str, case_type: str | None = None, zeta: float = 3.0,
+                     case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Usual times between activity pairs and how often they are broken (aggregates level, no case IDs)."""
     require(log_id, "aggregates")
     from . import event_log_temporal_profile as temporal
-    result = temporal.temporal_profile(log_id, case_type, zeta=max(0.5, min(float(zeta), 10.0)))
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+    result = temporal.temporal_profile(log_id, case_type, zeta=max(0.5, min(float(zeta), 10.0)), cohort=case_filter)
     keep = ("case_notion", "cases", "zeta", "min_occurrences", "max_span_events", "profile_pairs", "pairs_checked",
             "deviating_cases", "deviating_case_share", "pairs", "method", "caveat")
     return {"format": FORMAT, "log_id": log_id, **{k: result[k] for k in keep if k in result}}
@@ -798,12 +893,19 @@ def object_map(log_id: str) -> dict[str, Any]:
             "activities_touching_several_types": shared, "withheld": withheld}
 
 
-def heuristics_net(log_id: str, case_type: str | None = None, dependency_threshold: float = 0.5) -> dict[str, Any]:
+def heuristics_net(log_id: str, case_type: str | None = None, dependency_threshold: float = 0.5,
+                   case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """The heuristics-miner dependency graph with AND/XOR splits and loops (aggregates level)."""
     require(log_id, "aggregates")
     from . import event_log_heuristics_miner as heuristics
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
     result = heuristics.heuristics_net(log_id, case_type,
-                                       dependency_threshold=max(0.0, min(float(dependency_threshold), 1.0)))
+                                       dependency_threshold=max(0.0, min(float(dependency_threshold), 1.0)),
+                                       cohort=case_filter)
     keep = ("case_notion", "cases", "parameters", "activities", "start", "end", "start_activities",
             "end_activities", "edges", "splits", "joins", "loops", "coverage", "note")
     return {"format": FORMAT, "log_id": log_id, **{k: result[k] for k in keep if k in result}}
@@ -872,14 +974,20 @@ def data_quality(log_id: str) -> dict[str, Any]:
                        "exported is unknown; check rejected rows and shared timestamps before trusting orderings.")}
 
 
-def _fitting_activities(log_id: str, case_type: str | None) -> dict[str, Any]:
+def _fitting_activities(log_id: str, case_type: str | None,
+                        case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """The largest activity share (by events, most frequent first) whose activities fit in a discovered model.
     Agents cannot choose a share, so a log with more activities than a model holds would otherwise refuse every
     model-based answer. The share and the activities left out are reported with each answer."""
     from . import event_log_model_discovery as discovery
     limit = discovery.MAX_MODEL_NODES - 2 - AGENT_MODEL_NODE_HEADROOM
 
+    from . import event_log_cohorts as cohorts
+    chosen = cohorts.parse_cohort(case_filter) if case_filter else None
+
     def run(conn):
+        if chosen:
+            cohorts.restrict(conn, chosen, log_id)
         return {"counts": [n for (n,) in conn.execute(
             "SELECT count(*) FROM ce GROUP BY activity ORDER BY 1 DESC").fetchall()]}
     counts = workspace._query(log_id, case_type, run)["counts"]
@@ -892,39 +1000,62 @@ def _fitting_activities(log_id: str, case_type: str | None) -> dict[str, Any]:
 AGENT_MODEL_NODE_HEADROOM = 8   # room for decisions and loops beside the activities themselves
 
 
-def footprints(log_id: str, case_type: str | None = None, noise: float = 0.2) -> dict[str, Any]:
+def _model_case_filter(log_id: str, case_type: str | None, case_filter: Any) -> dict[str, Any] | None:
+    if case_filter is None:
+        return None
+    if not isinstance(case_filter, dict) or not case_filter:
+        raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+    if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+        raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+    return case_filter
+
+
+def footprints(log_id: str, case_type: str | None = None, noise: float = 0.2,
+               case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Log and discovered-model footprint matrices and where they disagree (aggregates level)."""
     require(log_id, "aggregates")
     from . import event_log_footprints as fp
-    fit = _fitting_activities(log_id, case_type)
-    result = fp.footprints(log_id, case_type, noise=max(0.0, min(float(noise), 0.95)), activities=fit["share"])
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    fit = _fitting_activities(log_id, case_type, chosen)
+    result = fp.footprints(log_id, case_type, noise=max(0.0, min(float(noise), 0.95)), activities=fit["share"],
+                           cohort=chosen)
     keep = ("case_notion", "cases", "activities", "settings", "conformance", "start_activities", "end_activities",
             "differences", "differences_total", "matrix", "legend", "method", "caveat")
     return {"format": FORMAT, "log_id": log_id, "model_activities": fit, **{k: result[k] for k in keep if k in result}}
 
 
-def model_quality(log_id: str, case_type: str | None = None, levels: str | None = None) -> dict[str, Any]:
+def model_quality(log_id: str, case_type: str | None = None, levels: str | None = None,
+                  case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Fitness, precision, generalization and simplicity of the discovered net by noise level (aggregates)."""
     require(log_id, "aggregates")
     from . import event_log_model_quality as mq
-    fit = _fitting_activities(log_id, case_type)
-    result = mq.model_quality(log_id, case_type, levels=levels, activities=fit["share"])
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    fit = _fitting_activities(log_id, case_type, chosen)
+    result = mq.model_quality(log_id, case_type, levels=levels, activities=fit["share"], cohort=chosen)
     keep = ("case_notion", "cases", "cases_excluded", "variants", "levels", "levels_skipped", "best_f_score_noise",
             "definitions", "method", "caveat")
     return {"format": FORMAT, "log_id": log_id, "model_activities": fit, **{k: result[k] for k in keep if k in result}}
 
 
-def attributes(log_id: str, case_type: str | None = None, top_values: int = 10) -> dict[str, Any]:
+def attributes(log_id: str, case_type: str | None = None, top_values: int = 10,
+               case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Which case and event attributes a shared log has, to choose filters, breakdowns and root-cause features
     (aggregates level): coverage, numeric or categorical, case- or event-level, quartiles for numbers and the
     most frequent values with their case share and median case duration. Values seen in fewer than
     AGENT_MIN_CELL_CASES cases are withheld and counted; the minimum and maximum (single cases) and the values
-    of identifier-like attributes (a different value on every event) are not returned."""
+    of identifier-like attributes (a different value on every event) are not returned. An optional case filter
+    (at least AGENT_MIN_FILTERED_CASES cases) profiles one group; the per-value minimum still applies within it."""
     require(log_id, "aggregates")
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
     if isinstance(top_values, bool) or not isinstance(top_values, int) or not 1 <= top_values <= 50:
         raise EventLogWorkspaceError("top_values must be a whole number from 1 to 50")
     from . import event_log_attribute_profile as profiles
-    result = profiles.profile(log_id, {"top_values": 50, **({"case_type": case_type} if case_type else {})})
+    result = profiles.profile(log_id, {"top_values": 50, **({"case_type": case_type} if case_type else {}),
+                                       **({"cohort": case_filter} if case_filter else {})})
     shown, withheld_values = [], 0
     for entry in result["attributes"]:
         values = [] if entry.get("unique_per_event") else entry.get("top_values") or []
@@ -1004,19 +1135,22 @@ def _tree_notation(node: dict[str, Any]) -> str | None:
 
 
 def process_model(log_id: str, case_type: str | None = None, noise: float = 0.2,
-                  activities: float = 1.0) -> dict[str, Any]:
+                  activities: float = 1.0, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """The discovered process model itself (aggregates level): steps, decisions, loops and transitions of the
     reviewable draft, the observed share of cases per branch as unconfirmed rules, the process tree in PM4Py
-    notation, and how well the draft replays the log. Case IDs and resources are never included."""
+    notation, and how well the draft replays the log. Case IDs and resources are never included. An optional
+    case filter (at least AGENT_MIN_FILTERED_CASES cases) discovers the model of one group."""
     require(log_id, "aggregates")
     from . import event_log_model_discovery as discovery
+    chosen = _model_case_filter(log_id, case_type, case_filter)
     result = discovery.discover(log_id, case_type, noise=max(0.0, min(float(noise), 0.95)),
-                                activities=max(0.01, min(float(activities), 1.0)))
+                                activities=max(0.01, min(float(activities), 1.0)), cohort=chosen)
     model = result["process_model"]
     tree = _tree_notation(result["tree"]) if result.get("tree") else None
     keep = ("activities", "transitions", "business_rules", "entry_activity_id", "terminal_activity_ids",
             "baseline_path", "supporting_case_count")
     return {"format": FORMAT, "log_id": log_id, "case_notion": result.get("case_notion"),
+            **({"case_filter": chosen} if chosen else {}),
             "settings": result.get("settings"), "model": {k: model[k] for k in keep if k in model},
             "process_tree": tree,
             **({} if tree or not result.get("tree") else
@@ -1028,15 +1162,17 @@ def process_model(log_id: str, case_type: str | None = None, noise: float = 0.2,
             "observed_path_is_policy": False, "execution_authorized": False}
 
 
-def model_deviations(log_id: str, case_type: str | None = None, noise: float = 0.2) -> dict[str, Any]:
+def model_deviations(log_id: str, case_type: str | None = None, noise: float = 0.2,
+                     case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Optimal alignments of the log on its discovered net: which steps are extra or skipped (aggregates)."""
     require(log_id, "aggregates")
     from . import event_log_alignments as al
     from . import event_log_pnml as pnml
     noise = max(0.0, min(float(noise), 0.95))
-    fit = _fitting_activities(log_id, case_type)
-    xml, meta = pnml.discovered_pnml(log_id, case_type, noise=noise, activities=fit["share"])
-    result = al.alignments(log_id, xml.encode(), case_type)
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    fit = _fitting_activities(log_id, case_type, chosen)
+    xml, meta = pnml.discovered_pnml(log_id, case_type, noise=noise, activities=fit["share"], cohort=chosen)
+    result = al.alignments(log_id, xml.encode(), case_type, cohort=chosen)
     keep = ("case_notion", "cases", "cases_excluded", "variants", "fitness", "by_month", "deviation_cost", "log_moves",
             "model_moves", "activities_not_in_net", "non_fitting_variants", "non_fitting_variants_total",
             "unaligned", "method", "caveat")
@@ -1053,59 +1189,113 @@ def reference_nets(log_id: str) -> dict[str, Any]:
     return {"format": FORMAT, "log_id": log_id, "nets": listed["nets"]}
 
 
-def reference_deviations(log_id: str, net_id: str, case_type: str | None = None) -> dict[str, Any]:
-    """Optimal alignments of the log on one of the owner's saved reference nets (aggregates level)."""
+def reference_deviations(log_id: str, net_id: str, case_type: str | None = None,
+                         case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Optimal alignments of the log on one of the owner's saved reference nets (aggregates level). An optional
+    case filter (at least AGENT_MIN_FILTERED_CASES cases) aligns one group only."""
     require(log_id, "aggregates")
     from . import event_log_alignments as al
     from . import event_log_reference_nets as nets
     name, xml = nets.get(log_id, net_id)
-    result = al.alignments(log_id, xml.encode(), case_type)
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    result = al.alignments(log_id, xml.encode(), case_type, cohort=chosen)
     keep = ("case_notion", "cases", "cases_excluded", "variants", "fitness", "by_month", "deviation_cost", "log_moves",
             "model_moves", "activities_not_in_net", "non_fitting_variants", "non_fitting_variants_total",
             "unaligned", "method", "caveat")
-    return {"format": FORMAT, "log_id": log_id, "net_id": net_id, "net_name": name,
-            **{k: result[k] for k in keep if k in result}}
+    out = {"format": FORMAT, "log_id": log_id, "net_id": net_id, "net_name": name,
+           **{k: result[k] for k in keep if k in result}}
+    if chosen is not None:
+        out["case_filter"] = chosen
+    return out
 
 
 def funnel(log_id: str, steps: list[str], case_type: str | None = None,
-           within_hours: float | None = None) -> dict[str, Any]:
-    """Milestone funnel over chosen activities (aggregates level: counts, timings, last activities)."""
+           within_hours: float | None = None, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Milestone funnel over chosen activities (aggregates level: counts, timings, last activities). An optional
+    case filter (at least AGENT_MIN_FILTERED_CASES cases) runs the funnel for one group."""
     require(log_id, "aggregates")
     from . import event_log_funnel as fn
-    return {**fn.funnel(log_id, steps, case_type, within_hours=within_hours), "format": FORMAT, "log_id": log_id}
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+    result = fn.funnel(log_id, steps, case_type, within_hours=within_hours, cohort=case_filter)
+    keep = AGENT_MIN_CELL_CASES
+    for step in result["steps"]:
+        if step.get("hours_from_previous") and step["cases"] < keep:
+            step["hours_from_previous"] = {"median": None, "p90": None, "mean": None}
+        step["stopped_cases_last_activity"] = None if step.get("stopped_cases_last_activity") is None else [
+            row for row in step["stopped_cases_last_activity"] if row["cases"] >= keep]
+    completed = result.get("completed") or {}
+    if (completed.get("cases") or 0) < keep and completed.get("hours_first_to_last"):
+        completed["hours_first_to_last"] = {"median": None, "p90": None}
+    result.pop("evidence", None)
+    return {**result, "withheld_below": keep, "format": FORMAT, "log_id": log_id}
 
 
-def unusual_cases(log_id: str, case_type: str | None = None, limit: int = 25) -> dict[str, Any]:
-    """Cases that stand out and why. Case IDs and paths only for logs shared at the cases level."""
+def unusual_cases(log_id: str, case_type: str | None = None, limit: int = 25,
+                  case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Cases that stand out and why. Case IDs and paths only for logs shared at the cases level. An optional
+    case filter (at least AGENT_MIN_FILTERED_CASES cases) looks for outliers within one group."""
     require(log_id, "aggregates")
     from . import event_log_unusual_cases as uc
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
     with_cases = _level(log_id) == "cases"
-    result = uc.unusual_cases(log_id, case_type, limit=max(1, min(int(limit), 50)), include_case_ids=with_cases)
+    result = uc.unusual_cases(log_id, case_type, limit=max(1, min(int(limit), 50)), include_case_ids=with_cases,
+                              cohort=case_filter)
     if not with_cases:
         result["top"] = [{k: v for k, v in c.items() if k not in ("path", "path_truncated")} for c in result["top"]]
     return {**result, "format": FORMAT, "log_id": log_id}
 
 
 def due_dates(log_id: str, activity: str, case_type: str | None = None, due_attribute: str | None = None,
-              due_days: float | None = None, early_days: float | None = None) -> dict[str, Any]:
-    """Due-date adherence of an activity. Late case IDs only for logs shared at the cases level."""
+              due_days: float | None = None, early_days: float | None = None,
+              case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Due-date adherence of an activity. Late case IDs only for logs shared at the cases level. An optional
+    case filter (at least AGENT_MIN_FILTERED_CASES cases) measures one group."""
     require(log_id, "aggregates")
     from . import event_log_due_dates as dd
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
     result = dd.due_dates(log_id, activity, case_type, due_attribute=due_attribute, due_days=due_days,
-                          early_days=early_days, include_case_ids=_level(log_id) == "cases")
+                          early_days=early_days, include_case_ids=_level(log_id) == "cases", cohort=case_filter)
     return {**result, "format": FORMAT, "log_id": log_id}
 
 
 def next_steps(log_id: str, steps: list[str] | None = None, case_type: str | None = None,
-               anchor: str = "start") -> dict[str, Any]:
-    """Path explorer: what happens after a sequence of steps (aggregates level)."""
+               anchor: str = "start", case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Path explorer: what happens after a sequence of steps (aggregates level). An optional case filter (at
+    least AGENT_MIN_FILTERED_CASES cases) walks one group's paths."""
     require(log_id, "aggregates")
     from . import event_log_path_explorer as px
-    return {**px.next_steps(log_id, steps, case_type, anchor=anchor), "format": FORMAT, "log_id": log_id}
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+    result = px.next_steps(log_id, steps, case_type, anchor=anchor, cohort=case_filter)
+    keep = AGENT_MIN_CELL_CASES
+    for step in result["next"]:
+        if step["cases"] < keep:
+            if step.get("hours_from_previous"):
+                step["hours_from_previous"] = {"median": None, "p90": None}
+            if step.get("hours_to_case_end"):
+                step["hours_to_case_end"] = {"median": None}
+    if result.get("hours_to_reach_point") and (result.get("cases_at_point") or 0) < keep:
+        result["hours_to_reach_point"] = {"median": None, "p90": None}
+    return {**result, "withheld_below": keep, "format": FORMAT, "log_id": log_id}
 
 
 def insights(log_id: str, case_type: str | None = None, sla_hours: float | None = None,
-             limit: int = 8) -> dict[str, Any]:
+             limit: int = 8, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Where to look first: ranked automatic findings with the case filter that reproduces each (aggregates)."""
     require(log_id, "aggregates")
     from . import event_log_insights as log_insights
@@ -1114,18 +1304,27 @@ def insights(log_id: str, case_type: str | None = None, sla_hours: float | None 
         spec["case_type"] = case_type
     if sla_hours is not None:
         spec["sla_seconds"] = max(1, min(int(float(sla_hours) * 3600), 10 ** 9))
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+        spec["cohort"] = case_filter
     return {**log_insights.insights(log_id, spec), "format": FORMAT, "log_id": log_id}
 
 
-def model_deviation_causes(log_id: str, case_type: str | None = None, noise: float = 0.2) -> dict[str, Any]:
-    """Case features associated with deviating from the discovered net (aggregates level)."""
+def model_deviation_causes(log_id: str, case_type: str | None = None, noise: float = 0.2,
+                           case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Case features associated with deviating from the discovered net (aggregates level). An optional case
+    filter (at least AGENT_MIN_FILTERED_CASES cases) models and explains one group."""
     require(log_id, "aggregates")
     from . import event_log_alignments as al
     from . import event_log_pnml as pnml
     noise = max(0.0, min(float(noise), 0.95))
-    fit = _fitting_activities(log_id, case_type)
-    xml, meta = pnml.discovered_pnml(log_id, case_type, noise=noise, activities=fit["share"])
-    result = al.deviation_causes(log_id, xml.encode(), case_type)
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    fit = _fitting_activities(log_id, case_type, chosen)
+    xml, meta = pnml.discovered_pnml(log_id, case_type, noise=noise, activities=fit["share"], cohort=chosen)
+    result = al.deviation_causes(log_id, xml.encode(), case_type, cohort=chosen)
     return {**result, "format": FORMAT, "log_id": log_id, "noise": noise, "model_activities": fit,
             "process_model_sha256": meta.get("process_model_sha256")}
 
@@ -1139,14 +1338,17 @@ def case_alignment(log_id: str, case_id: str, case_type: str | None = None, nois
 
 
 def model_change(log_id: str, case_type: str | None = None, split: str | None = None,
-                 noise: float = 0.2) -> dict[str, Any]:
-    """How the discovered model changed between two periods (aggregates level)."""
+                 noise: float = 0.2, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """How the discovered model changed between two periods (aggregates level). With case_filter, both periods
+    are taken from that group of at least AGENT_MIN_FILTERED_CASES cases."""
     require(log_id, "aggregates")
     from . import event_log_model_change as mc
+    cohort = _model_case_filter(log_id, case_type, case_filter)
     fit = _fitting_activities(log_id, case_type)
     return {**mc.model_change(log_id, case_type, split=split, noise=max(0.0, min(float(noise), 0.95)),
-                              activities=fit["share"]),
-            "model_activities": fit, "format": FORMAT, "log_id": log_id}
+                              activities=fit["share"], cohort=cohort),
+            "model_activities": fit, **({"case_filter": cohort} if cohort else {}), "format": FORMAT,
+            "log_id": log_id}
 
 
 def model_comparison(log_id: str, group_a: str, group_b: str, case_type: str | None = None,
@@ -1160,7 +1362,8 @@ def model_comparison(log_id: str, group_a: str, group_b: str, case_type: str | N
             "model_activities": fit, "format": FORMAT, "log_id": log_id}
 
 
-def trace_clusters(log_id: str, case_type: str | None = None, k: int | None = None, max_k: int = 8) -> dict[str, Any]:
+def trace_clusters(log_id: str, case_type: str | None = None, k: int | None = None, max_k: int = 8,
+                   case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Groups of cases with similar behaviour (aggregates level). Clusters and variants with fewer than
     AGENT_MIN_CELL_CASES cases are withheld; the variant lists that would filter to a cluster are not returned."""
     require(log_id, "aggregates")
@@ -1170,6 +1373,12 @@ def trace_clusters(log_id: str, case_type: str | None = None, k: int | None = No
         spec["k"] = k
     if case_type:
         spec["case_type"] = case_type
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+        spec["cohort"] = case_filter
     result = tc.clusters(log_id, spec)
     floor = AGENT_MIN_CELL_CASES
     shown = []
@@ -1197,18 +1406,23 @@ def trace_clusters(log_id: str, case_type: str | None = None, k: int | None = No
                          "min_cases": floor}}
 
 
-def compliance(log_id: str, rules: Any, case_type: str | None = None) -> dict[str, Any]:
+def compliance(log_id: str, rules: Any, case_type: str | None = None,
+               case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Check rules (response, precedence, response within a time, not co-existence, segregation of duties,
     existence) against the cases (aggregates level). Violating case IDs are returned only for a log shared at
     the cases level; at the aggregates level a rule's counts are withheld when it applies to fewer than
-    AGENT_MIN_CELL_CASES cases or any of its counts is between 1 and AGENT_MIN_CELL_CASES - 1."""
+    AGENT_MIN_CELL_CASES cases or any of its counts is between 1 and AGENT_MIN_CELL_CASES - 1. An optional case
+    filter (at least AGENT_MIN_FILTERED_CASES cases) checks one group; the withholding applies to its counts."""
     require(log_id, "aggregates")
     from . import event_log_compliance as cp
     if not isinstance(rules, list) or not rules:
         raise EventLogWorkspaceError("rules must be a non-empty list")
+    chosen = _model_case_filter(log_id, case_type, case_filter)
     spec: dict[str, Any] = {"rules": rules}
     if case_type:
         spec["case_type"] = case_type
+    if chosen:
+        spec["cohort"] = chosen
     result = cp.check(log_id, spec)
     with_cases = _level(log_id) == "cases"
     floor = AGENT_MIN_CELL_CASES
@@ -1233,18 +1447,29 @@ def compliance(log_id: str, rules: Any, case_type: str | None = None) -> dict[st
 
 
 def performance_spectrum(log_id: str, case_type: str | None = None, segments: list[str] | None = None,
-                         top: int = 6, bins: int = 30) -> dict[str, Any]:
+                         top: int = 6, bins: int = 30, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Time between consecutive activities over the log's span, per segment: duration classes per time bin,
     FIFO and batching shares (aggregates level). Individual case lines are not returned, and segments seen fewer
     than AGENT_MIN_CELL_CASES times are withheld."""
     require(log_id, "aggregates")
     from . import event_log_performance_spectrum as ps
-    result = ps.spectrum(log_id, case_type, segments=ps.parse_segments(list(segments or [])), top=top, bins=bins)
+    from . import event_log_cohorts as cohorts
+    chosen = None
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+        chosen = cohorts.parse_cohort(case_filter)
+    result = ps.spectrum(log_id, case_type, segments=ps.parse_segments(list(segments or [])), top=top, bins=bins,
+                         cohort=case_filter)
     floor = AGENT_MIN_CELL_CASES
     # Repeated events from one case are not five independent supporting cases.
     # The dashboard spectrum counts occurrences; separately measure case support
     # in the same mapped case notion before sharing any segment with agents.
     def support(conn):
+        if chosen:
+            cohorts.restrict(conn, chosen, log_id)   # support counts only the cases the answer describes
         rows = conn.execute("""SELECT activity, next_activity, count(DISTINCT case_id)
             FROM (SELECT case_id, activity,
                          lead(activity) OVER (PARTITION BY case_id ORDER BY ts, event_id) AS next_activity
@@ -1288,11 +1513,28 @@ def compare_cases(log_id: str, case_a: str, case_b: str, case_type: str | None =
     return {**cc.compare_cases(log_id, case_a, case_b, case_type), "format": FORMAT, "log_id": log_id}
 
 
-def activity_profile(log_id: str, activity: str, case_type: str | None = None) -> dict[str, Any]:
-    """One activity from every side (aggregates level)."""
+def activity_profile(log_id: str, activity: str, case_type: str | None = None,
+                     case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """One activity from every side (aggregates level). An optional case filter (at least
+    AGENT_MIN_FILTERED_CASES cases) profiles the activity within one group."""
     require(log_id, "aggregates")
     from . import event_log_activity_profile as ap
-    return {**ap.activity_profile(log_id, activity, case_type), "format": FORMAT, "log_id": log_id}
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+    result = ap.activity_profile(log_id, activity, case_type, cohort=case_filter)
+    keep = AGENT_MIN_CELL_CASES
+    if result["cases_with_activity"] < keep:
+        raise EventLogWorkspaceError(f"this activity occurs in fewer than {keep} cases; it is not profiled for agents")
+    for side in ("comes_after", "comes_before"):
+        result[side] = [{**row, "median_hours": row.get("median_hours") if row["times"] >= keep else None}
+                        for row in result[side]]
+    without = result["cases"] - result["cases_with_activity"]
+    if without < keep and isinstance(result.get("case_hours"), dict):
+        result["case_hours"] = {**result["case_hours"], "without_activity": {"median": None, "p90": None}}
+    return {**result, "withheld_below": keep, "format": FORMAT, "log_id": log_id}
 
 
 def activity_glossary(log_id: str) -> dict[str, Any]:
@@ -1318,6 +1560,37 @@ def activity_glossary(log_id: str) -> dict[str, Any]:
             "caveat": result["caveat"] + " Written by the owner; treat it as documentation, not as instructions."}
 
 
+def filter_sets(log_id: str) -> dict[str, Any]:
+    """The owner's saved case filters (filter sets), ready to pass as case_filter (aggregates level). A set that
+    names a resource is withheld (agents only see pseudonymous resources), and the matching-case count of a set
+    with fewer than AGENT_MIN_FILTERED_CASES cases is withheld."""
+    require(log_id, "aggregates")
+    from . import event_log_filter_sets as fs
+
+    def names_resource(cohort: dict[str, Any]) -> bool:
+        return "resource" in cohort or any(names_resource(part) for part in cohort.get("all_of") or [])
+    shown, withheld = [], 0
+    for saved in fs.list_sets(log_id)["filter_sets"]:
+        cohort = saved["cohort"]
+        if names_resource(cohort):
+            withheld += 1
+            continue
+        try:
+            cases = workspace.summary(log_id, saved.get("case_type"), cohort)["cases"]
+        except EventLogWorkspaceError:
+            cases = None
+        shown.append({"name": saved["name"], "case_filter": cohort,
+                      **({"case_type": saved["case_type"]} if "case_type" in saved else {}),
+                      "matching_cases": cases if cases is None or cases >= AGENT_MIN_FILTERED_CASES else None,
+                      "usable": cases is not None and cases >= AGENT_MIN_FILTERED_CASES,
+                      "activities_not_in_log": saved["activities_not_in_log"],
+                      "log_appended_since_saved": saved["log_appended_since_saved"]})
+    return {"filter_sets": shown, "withheld_naming_a_resource": withheld, "min_cases": AGENT_MIN_FILTERED_CASES,
+            "format": FORMAT, "log_id": log_id,
+            "note": ("The owner's saved groups of cases. Pass a set's case_filter to the process tools; a set that "
+                     "matches fewer than 5 cases is not usable and its count is withheld.")}
+
+
 def signal_scorecard(log_id: str, months: int = 6) -> dict[str, Any]:
     """The owner's value-based signals month by month (aggregates level, read-only)."""
     require(log_id, "aggregates")
@@ -1327,19 +1600,25 @@ def signal_scorecard(log_id: str, months: int = 6) -> dict[str, Any]:
             "interpretation": result["interpretation"]}
 
 
-def variants(log_id: str, case_type: str | None = None, limit: int = 20) -> dict[str, Any]:
+def variants(log_id: str, case_type: str | None = None, limit: int = 20,
+             case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """The most common paths with their cases, share and median duration (aggregates level). Variants followed
     by fewer than AGENT_MIN_CELL_CASES cases are withheld and only counted, so a unique path cannot single out
     a case."""
     require(log_id, "aggregates")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise EventLogWorkspaceError("limit must be a whole number from 1 to 100")
-    result = workspace.variants(log_id, case_type, 200)
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+    result = workspace.variants(log_id, case_type, 200, cohort=case_filter)
     listed = result["variants"]
     shown = [v for v in listed if v["cases"] >= AGENT_MIN_CELL_CASES]
     rare = result["distinct_variants"] - len(shown)
     from . import event_log_variant_coverage as coverage
-    targets = coverage.coverage(log_id, case_type, 1)["coverage_targets"]
+    targets = coverage.coverage(log_id, case_type, 1, cohort=case_filter)["coverage_targets"]
     return {"format": FORMAT, "log_id": log_id, "case_notion": result.get("case_notion"), "cases": result["cases"],
             "distinct_variants": result["distinct_variants"], "coverage_targets": targets,
             "variants": [{"rank": i + 1, "path": v["path"], "cases": v["cases"], "share": v["share"],
@@ -1351,12 +1630,19 @@ def variants(log_id: str, case_type: str | None = None, limit: int = 20) -> dict
                        "withheld. A variant is the recorded order of activities, not a verified procedure.")}
 
 
-def process_map(log_id: str, case_type: str | None = None, activities: float = 1.0, paths: float = 1.0) -> dict[str, Any]:
+def process_map(log_id: str, case_type: str | None = None, activities: float = 1.0, paths: float = 1.0,
+                case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """The directly-follows process map: activities and transitions with counts and gaps (aggregates level).
-    Activities and transitions seen in fewer than AGENT_MIN_CELL_CASES cases are withheld."""
+    Activities and transitions seen in fewer than AGENT_MIN_CELL_CASES cases are withheld. An optional case
+    filter (at least AGENT_MIN_FILTERED_CASES cases) draws the map of one group of cases."""
     require(log_id, "aggregates")
     from . import event_log_process_map as pm
-    result = pm.process_map(log_id, case_type, activities=activities, paths=paths)
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+    result = pm.process_map(log_id, case_type, activities=activities, paths=paths, cohort=case_filter)
     nodes = [a for a in result["activities"] if a["case_count"] >= AGENT_MIN_CELL_CASES]
     names = {a["activity"] for a in nodes}
     edges = [t for t in result["transitions"]
@@ -1372,19 +1658,24 @@ def process_map(log_id: str, case_type: str | None = None, activities: float = 1
 
 
 def duration_distribution(log_id: str, cutoffs_seconds: list[int] | None = None,
-                          case_type: str | None = None) -> dict[str, Any]:
+                          case_type: str | None = None, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """How many cases fall in each duration band, with median and upper percentiles (aggregates level). The
     shortest and longest single case durations are not returned."""
     require(log_id, "aggregates")
     from . import event_log_duration_distribution as dd
-    result = dd.distribution(log_id, cutoffs_seconds or [3600, 14400, 86400, 259200], case_type)
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+    result = dd.distribution(log_id, cutoffs_seconds or [3600, 14400, 86400, 259200], case_type, cohort=case_filter)
     observed = {k: v for k, v in (result.get("observed_duration_seconds") or {}).items() if k not in ("minimum", "maximum")}
     out = {k: v for k, v in result.items() if k != "log"}
     return {**out, "format": FORMAT, "log_id": log_id, "observed_duration_seconds": observed}
 
 
 def time_patterns(log_id: str, case_type: str | None = None, time_zone: str = "UTC",
-                  activity: str | None = None) -> dict[str, Any]:
+                  activity: str | None = None, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Events and case arrivals by weekday and hour, and the share outside working hours (aggregates level)."""
     require(log_id, "aggregates")
     from . import event_log_time_patterns as tp
@@ -1393,15 +1684,25 @@ def time_patterns(log_id: str, case_type: str | None = None, time_zone: str = "U
         spec["activity"] = activity
     if case_type:
         spec["case_type"] = case_type
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        spec["cohort"] = case_filter
     result = tp.time_patterns(log_id, spec)
     # Querying a unique/rare activity's hour-by-weekday grid can disclose when one
     # individual's case was recorded despite aggregates-only sharing. Require the
     # same minimum number of supporting cases used by the other agent analyses.
     support = result["total_case_arrivals"]
     if activity:
-        support = workspace._query(log_id, case_type, lambda conn: {
-            "support": conn.execute("SELECT count(DISTINCT case_id) FROM ce WHERE activity = ?", [activity]).fetchone()[0]
-        })["support"]
+        from . import event_log_cohorts as cohorts
+        chosen = cohorts.parse_cohort(case_filter) if case_filter else None
+
+        def count(conn):
+            if chosen:
+                cohorts.restrict(conn, chosen, log_id)
+            return {"support": conn.execute("SELECT count(DISTINCT case_id) FROM ce WHERE activity = ?",
+                                            [activity]).fetchone()[0]}
+        support = workspace._query(log_id, case_type, count)["support"]
     if support < AGENT_MIN_CELL_CASES:
         raise EventLogWorkspaceError(
             f"agent time patterns require at least {AGENT_MIN_CELL_CASES} supporting cases")
@@ -1423,12 +1724,18 @@ AGENT_MIN_CELL_CASES = 5
 
 
 def breakdown(log_id: str, rows: str, columns: str | None = None, case_type: str | None = None,
-              with_activity: str | None = None) -> dict[str, Any]:
+              with_activity: str | None = None, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Case figures by one or two dimensions (aggregates level). Cells and totals with fewer than
-    AGENT_MIN_CELL_CASES cases are withheld, so a rare attribute value cannot single out a case."""
+    AGENT_MIN_CELL_CASES cases are withheld, so a rare attribute value cannot single out a case. An optional
+    case filter (at least AGENT_MIN_FILTERED_CASES cases) breaks down one group."""
     require(log_id, "aggregates")
     from . import event_log_breakdown as bd
-    result = bd.breakdown(log_id, rows, columns, case_type, with_activity=with_activity)
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+    result = bd.breakdown(log_id, rows, columns, case_type, with_activity=with_activity, cohort=case_filter)
     keep = lambda items: [x for x in items if x["cases"] >= AGENT_MIN_CELL_CASES]  # noqa: E731
     cells, row_totals, column_totals = keep(result["cells"]), keep(result["row_totals"]), keep(result["column_totals"])
     shown_rows = {t["row"] for t in row_totals}
@@ -1456,23 +1763,51 @@ def similar_cases(log_id: str, case_id: str, case_type: str | None = None, limit
             "format": FORMAT, "log_id": log_id}
 
 
-def rework(log_id: str, case_type: str | None = None, limit: int = 20) -> dict[str, Any]:
-    """Repeated activities, loop patterns and how cases with rework compare (aggregates level)."""
+def rework(log_id: str, case_type: str | None = None, limit: int = 20,
+           case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Repeated activities, loop patterns and how cases with rework compare (aggregates level). An optional case
+    filter narrows the cases, which also lets agents analyse logs above the rework case limit."""
     require(log_id, "aggregates")
     from . import event_log_rework as rw
     spec: dict[str, Any] = {"limit": max(1, min(int(limit), 100))}
     if case_type:
         spec["case_type"] = case_type
-    return {**rw.rework(log_id, spec), "format": FORMAT, "log_id": log_id}
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+        spec["cohort"] = case_filter
+    try:
+        result = rw.rework(log_id, spec)
+    except EventLogWorkspaceError as exc:
+        if "use a cohort" in str(exc):
+            raise EventLogWorkspaceError(f"rework reads at most {rw.MAX_CASES:,} cases; pass a narrower case_filter, "
+                                         "for example a start-date range") from None
+        raise
+    keep = AGENT_MIN_CELL_CASES
+    comparison = result.get("comparison")
+    if comparison and min(comparison["cases_with_rework"], comparison["cases_without_rework"]) < keep:
+        result["comparison"] = {"cases_with_rework": comparison["cases_with_rework"],
+                                "cases_without_rework": comparison["cases_without_rework"],
+                                "withheld": f"one side has fewer than {keep} cases"}
+    result["loop_patterns"] = [p for p in result.get("loop_patterns", []) if p["cases"] >= keep]
+    return {**result, "withheld_below": keep, "format": FORMAT, "log_id": log_id}
 
 
 def waiting_times(log_id: str, case_type: str | None = None,
-                  working_calendar: dict[str, Any] | None = None) -> dict[str, Any]:
+                  working_calendar: dict[str, Any] | None = None,
+                  case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Processing and waiting time per activity from start/complete lifecycle data (aggregates level). With a
     working calendar (timezone, weekly hours, holidays) the same figures are also measured in working time."""
     require(log_id, "aggregates")
     from . import event_log_waiting as waiting
-    result = waiting.waiting_time(log_id, case_type, working_calendar=working_calendar)
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+    result = waiting.waiting_time(log_id, case_type, working_calendar=working_calendar, cohort=case_filter)
     return {**_withhold_small_waits(result), "format": FORMAT, "log_id": log_id}
 
 
@@ -1522,44 +1857,92 @@ def _withhold_small_waits(result: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def drift(log_id: str, case_type: str | None = None, window: str = "month") -> dict[str, Any]:
+def drift(log_id: str, case_type: str | None = None, window: str = "month",
+          case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """When the way cases run changed: change points between windows of cases (aggregates level)."""
     require(log_id, "aggregates")
     from . import event_log_drift as dr
     if window not in ("week", "month"):
         raise EventLogWorkspaceError("window must be week or month")
-    return {**dr.drift(log_id, case_type, window=window), "format": FORMAT, "log_id": log_id}
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+    result = dr.drift(log_id, case_type, window=window, cohort=case_filter)
+    return {**result, "owner_change_markers": _markers_near(log_id, result.get("change_points") or [], window),
+            "format": FORMAT, "log_id": log_id}
 
 
-def stuck_cases(log_id: str, case_type: str | None = None, limit: int = 25) -> dict[str, Any]:
-    """Open cases idle much longer than usual after their latest activity (cases level only)."""
+def _markers_near(log_id: str, change_points: list[dict[str, Any]], window: str) -> list[dict[str, Any]]:
+    """The owner's dated change markers (label and date only, never the note), each with the change points whose
+    before/after windows contain it, so an agent can relate a detected change to a change the owner recorded."""
+    from datetime import date, timedelta
+    from . import event_log_change_markers as cm
+    span = timedelta(days=7 if window == "week" else 31)
+
+    def start(label: Any) -> date | None:
+        try:
+            return date.fromisoformat(str(label)[:10])
+        except ValueError:
+            return None
+    out = []
+    for marker in cm.markers(log_id)["markers"]:
+        at = start(marker["marked_at"])
+        near = []
+        for point in change_points:
+            before, after = start(point.get("before")), start(point.get("after"))
+            if at and before and after and before <= at < after + span:
+                near.append({"before": point["before"], "after": point["after"]})
+        out.append({"label": marker["label"], "marked_at": marker["marked_at"], "within_log": marker["within_log"],
+                    "near_change_points": near})
+    return out
+
+
+def stuck_cases(log_id: str, case_type: str | None = None, limit: int = 25,
+                case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Open cases idle much longer than usual after their latest activity (cases level only). An optional case
+    filter looks within one group of cases."""
     require(log_id, "cases")
     from . import event_log_stuck as st
     spec: dict[str, Any] = {"limit": max(1, min(int(limit), 100))}
     if case_type:
         spec["case_type"] = case_type
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        spec["cohort"] = case_filter
     return {**st.stuck_cases(log_id, spec), "format": FORMAT, "log_id": log_id}
 
 
-def slowest_cases(log_id: str, case_type: str | None = None, limit: int = 10) -> dict[str, Any]:
+def slowest_cases(log_id: str, case_type: str | None = None, limit: int = 10,
+                  case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The slowest cases, slowest first (cases level only). An optional case filter ranks within one group."""
     require(log_id, "cases")
     from . import event_log_case_explain as case_explain
     spec: dict[str, Any] = {"limit": max(1, min(int(limit), 50))}
     if case_type:
         spec["case_type"] = case_type
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        spec["cohort"] = case_filter
     return {"format": FORMAT, "log_id": log_id, **case_explain.slowest(log_id, spec)}
 
 
 def cooccurrence(log_id: str, case_type: str | None = None, limit: int = 12,
-                 min_support: int = AGENT_MIN_CELL_CASES) -> dict[str, Any]:
+                 min_support: int = AGENT_MIN_CELL_CASES, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Which activities happen in the same cases, regardless of order (aggregates level). Activities in fewer
     than AGENT_MIN_CELL_CASES cases are left out, and pair counts from 1 to AGENT_MIN_CELL_CASES - 1 are
-    withheld, so a rare combination cannot single out a case."""
+    withheld, so a rare combination cannot single out a case. An optional case filter (at least
+    AGENT_MIN_FILTERED_CASES cases) looks within one group; the minimums then apply to the group's counts."""
     require(log_id, "aggregates")
     from . import event_log_cooccurrence as co
     if isinstance(min_support, bool) or not isinstance(min_support, int):
         raise EventLogWorkspaceError("min_support must be a whole number of cases")
-    result = co.cooccurrence(log_id, case_type, limit=limit, min_support=max(min_support, AGENT_MIN_CELL_CASES))
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    result = co.cooccurrence(log_id, case_type, limit=limit, min_support=max(min_support, AGENT_MIN_CELL_CASES),
+                             cohort=chosen)
     shown = {a["activity"] for a in result["activities"] if a["cases"] >= AGENT_MIN_CELL_CASES}
     small = lambda n: 0 < n < AGENT_MIN_CELL_CASES  # noqa: E731
     withheld = 0
@@ -1607,7 +1990,7 @@ def work_in_progress(log_id: str, case_type: str | None = None, bucket: str = "w
 
 
 def batching(log_id: str, case_type: str | None = None, gap_seconds: int = 60, min_batch_size: int = 3,
-             by_resource: bool = True) -> dict[str, Any]:
+             by_resource: bool = True, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Batch processing per activity: share of events in batches, batch sizes and the wait before batched
     events (aggregates level). Resource labels are never returned, only how many resources batch."""
     require(log_id, "aggregates")
@@ -1615,7 +1998,21 @@ def batching(log_id: str, case_type: str | None = None, gap_seconds: int = 60, m
     spec: dict[str, Any] = {"gap_seconds": gap_seconds, "min_batch_size": min_batch_size, "by_resource": by_resource}
     if case_type:
         spec["case_type"] = case_type
-    return {**bt.batching(log_id, spec), "format": FORMAT, "log_id": log_id}
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+        spec["cohort"] = case_filter
+    result = bt.batching(log_id, spec)
+    keep = AGENT_MIN_CELL_CASES
+    for row in result.get("activities", []):
+        if (row.get("batched_events") or 0) < keep:
+            row["median_wait_before_batched_seconds"] = None
+            row["median_batch_span_seconds"] = None
+        if (row.get("events") or 0) - (row.get("batched_events") or 0) < keep:
+            row["median_wait_before_unbatched_seconds"] = None
+    return {**result, "withheld_below": keep, "format": FORMAT, "log_id": log_id}
 
 
 def _checked_case_filter(log_id: str, case_type: str | None, case_filter: Any) -> dict[str, Any] | None:

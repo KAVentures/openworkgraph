@@ -29,6 +29,7 @@ from .enrollment_links import (
     peek_enrollment_link,
     revoke_enrollment_link,
 )
+from .policy import aggregate_contributor_floor, deployment_contributor_floor
 from .settings import GatewaySettings
 
 
@@ -63,6 +64,16 @@ def install_organization_admin(
 ) -> None:
     if getattr(app.state, "owg_organization_admin_installed", False):
         return
+
+    # Human access is installed after the admin routes. Resolve its actual
+    # settings at request time, including explicitly supplied factory settings.
+    # Standalone enterprise deployments can also raise the legacy floor.
+    standalone_floor = deployment_contributor_floor()
+
+    def report_floor(org: str) -> int:
+        human = getattr(app.state, "human_access_settings", None)
+        requested = max(standalone_floor, human.aggregate_min_actors) if human else standalone_floor
+        return aggregate_contributor_floor(db, org, requested)
 
     original_enroll = _take_endpoint(app, "/v1/devices/enroll", "POST")
     if original_enroll is None:
@@ -139,7 +150,6 @@ def install_organization_admin(
     def get_manager_insights(
         organization_id: str,
         authorization: str | None = Header(default=None),
-        event_limit: int = 25000,
     ) -> dict[str, Any]:
         # Same admin authentication as device inventory. The projection must
         # not accept an employee/actor filter that defeats the privacy floor.
@@ -148,7 +158,8 @@ def install_organization_admin(
         if not org or len(org) > 512:
             raise HTTPException(status_code=400, detail="organization_id must be 1-512 characters")
         from .manager_insights import manager_insights
-        result = manager_insights(db, organization_id=org, event_limit=event_limit)
+        result = manager_insights(db, organization_id=org,
+                                  min_contributors=report_floor(org))
         from .admin_accounts import current_admin
         identity = current_admin()
         db.audit(
@@ -176,7 +187,8 @@ def install_organization_admin(
         from .team_task_discovery import team_task_discovery
         try:
             result = team_task_discovery(db, organization_id=org, since=since, until=until,
-                                         teams={team} if team else None)
+                                         teams={team} if team else None,
+                                         min_contributors=report_floor(org))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         from .admin_accounts import current_admin
@@ -185,6 +197,37 @@ def install_organization_admin(
             organization_id=org,
             principal_id=identity.audit_id if identity else "gateway-admin",
             action="manager.team_insights.read",
+            details={"teams": [item["team_id"] for item in result["teams"]],
+                     "suppressed_teams": len(result["suppressed_teams"]),
+                     "effective_since": result["effective_since"], "effective_until": result["effective_until"]},
+        )
+        return result
+
+    @app.get("/v1/admin/team-coverage/{organization_id}")
+    def get_team_coverage(
+        organization_id: str,
+        authorization: str | None = Header(default=None),
+        since: str | None = None,
+        until: str | None = None,
+        team: str | None = None,
+    ) -> dict[str, Any]:
+        require_admin(authorization)
+        org = str(organization_id or "").strip()
+        if not org or len(org) > 512:
+            raise HTTPException(status_code=400, detail="organization_id must be 1-512 characters")
+        from .team_capture_coverage import team_capture_coverage
+        try:
+            result = team_capture_coverage(db, organization_id=org, since=since, until=until,
+                                           teams={team} if team else None,
+                                           min_contributors=report_floor(org))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        from .admin_accounts import current_admin
+        identity = current_admin()
+        db.audit(
+            organization_id=org,
+            principal_id=identity.audit_id if identity else "gateway-admin",
+            action="manager.team_coverage.read",
             details={"teams": [item["team_id"] for item in result["teams"]],
                      "suppressed_teams": len(result["suppressed_teams"]),
                      "effective_since": result["effective_since"], "effective_until": result["effective_until"]},
@@ -225,6 +268,8 @@ def install_organization_admin(
                 "shares_agent_session_messages": bool(policy.get("allow_agent_session_messages", False)),
                 "limited_to_event_types": list(policy.get("allowed_event_types") or []),
                 "forces_redacted_ai_context": bool(policy.get("force_redacted_ai_context", False)),
+                "server_enforces_structural_upload_ceiling": bool(policy.get("enforce_upload_ceiling", False)),
+                "aggregate_min_contributors": policy.get("aggregate_min_contributors", 3),
             },
             "never_shared": [
                 "typed text",

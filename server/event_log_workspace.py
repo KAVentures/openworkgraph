@@ -42,6 +42,7 @@ from . import event_log_source_identity as source_identity
 from . import event_log_object_relationships as object_relationships
 from . import event_log_timestamp_formats as timestamp_formats
 from . import event_log_same_source as same_source
+from . import observed_execution_log_sources as observed_sources
 
 
 def _remember_missing_pandas() -> None:
@@ -73,6 +74,11 @@ CREATE TABLE IF NOT EXISTS logs (
   log_id VARCHAR PRIMARY KEY, name VARCHAR NOT NULL, source_format VARCHAR NOT NULL,
   imported_at TIMESTAMP NOT NULL, events BIGINT NOT NULL, objects BIGINT NOT NULL,
   rejected_events BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS connector_bundle_import_receipts (
+ log_id VARCHAR NOT NULL, revision INTEGER NOT NULL,
+ bundle_sha256 VARCHAR NOT NULL, request_id VARCHAR NOT NULL UNIQUE, definition VARCHAR NOT NULL,
+ PRIMARY KEY(log_id,revision), UNIQUE(log_id,bundle_sha256)
 );
 CREATE TABLE IF NOT EXISTS events (
   log_id VARCHAR NOT NULL, event_id VARCHAR NOT NULL, activity VARCHAR NOT NULL,
@@ -119,6 +125,11 @@ CREATE TABLE IF NOT EXISTS object_rule_sets (
   log_id VARCHAR NOT NULL, set_id VARCHAR NOT NULL, name VARCHAR NOT NULL, revision INTEGER NOT NULL,
   created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL, definition VARCHAR NOT NULL,
   PRIMARY KEY (log_id, set_id)
+);
+CREATE TABLE IF NOT EXISTS object_state_saved_checks (
+  log_id VARCHAR NOT NULL, check_id VARCHAR NOT NULL, name VARCHAR NOT NULL, revision INTEGER NOT NULL,
+  created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL, definition VARCHAR NOT NULL,
+  PRIMARY KEY (log_id, check_id), UNIQUE (log_id, name)
 );
 CREATE TABLE IF NOT EXISTS event_log_feeds (
   log_id VARCHAR NOT NULL, feed_id VARCHAR NOT NULL, created_at TIMESTAMP NOT NULL, definition VARCHAR NOT NULL
@@ -187,6 +198,9 @@ CREATE TABLE IF NOT EXISTS log_expiry (
 """
 
 _SCHEMA += source_identity.SCHEMA + object_relationships.SCHEMA
+# Stored structural snapshots keep independent source provenance.
+_SCHEMA += observed_sources.SCHEMA
+
 # Dated notes on a log's timeline (event_log_change_markers), such as "Automation went live".
 _SCHEMA += """
 CREATE TABLE IF NOT EXISTS change_markers (
@@ -267,6 +281,10 @@ def _check_log(conn: duckdb.DuckDBPyConnection, log_id: str) -> dict[str, Any]:
     identity=source_identity.description(conn,log_id)
     if identity:result['source_identity']=identity
     result.update(object_relationships.metadata(conn,log_id))
+    result.update(observed_sources.metadata(conn, log_id))
+    from .enterprise_connector_bundle_import import metadata as bundle_metadata
+    provenance=bundle_metadata(conn,log_id,result["events"])
+    if provenance:result["connector_bundle_import"]=provenance
     return result
 
 
@@ -330,7 +348,7 @@ def _load(conn: duckdb.DuckDBPyConnection, log_id: str, paths: tuple[Path, Path,
 
 
 MAX_QUARANTINED_ROWS = 10_000          # rejected rows kept per batch when the user asks to keep them
-_OFFSET_RE = r"(Z|[+-][0-9]{2}:?[0-9]{2})$"
+_OFFSET_RE = r"([Zz]|[+-][0-9]{2}:?[0-9]{2})$"
 _DECISION = re.compile(r"^(Z|[+-](0[0-9]|1[0-4]):[0-5][0-9])$")
 
 
@@ -359,7 +377,9 @@ def timestamp_sql(raw: str, offset: str, pattern: str = "") -> str:
     ``pattern`` every value must match it exactly."""
     if pattern:
         return timestamp_formats.timestamp_sql(raw, offset, pattern)
-    parsed = f"CASE WHEN regexp_matches(trim({raw}), '{_OFFSET_RE}') THEN try_cast(trim({raw}) AS TIMESTAMPTZ)"
+    # RFC 3339 also allows a lowercase "t" and "z"; DuckDB reads only the uppercase forms.
+    iso = f"regexp_replace(regexp_replace(trim({raw}), '[zZ]$', '+00:00'), '^([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})t', '\\1T')"
+    parsed = f"CASE WHEN regexp_matches(trim({raw}), '{_OFFSET_RE}') THEN try_cast({iso} AS TIMESTAMPTZ)"
     if offset:
         suffix = "+00:00" if offset == "Z" else offset
         parsed += (f" WHEN trim(coalesce({raw}, '')) <> '' THEN try_cast(strftime(try_cast(trim({raw}) AS TIMESTAMP),"
@@ -401,15 +421,19 @@ def _load_csv_fast(conn: duckdb.DuckDBPyConnection, log_id: str, path: Path, map
             copy.unlink(missing_ok=True)
     columns = [mapping.get(k) or "" for k in ("case_column", "activity_column", "timestamp_column")]
     resource = mapping.get("resource_column") or ""
+    # An optional time-of-day column is joined to the timestamp (date) column, for exports that split them.
+    clock = mapping.get("time_column") or ""
     if not all(columns):
         raise EventLogFormatError("case, activity and timestamp columns are required")
+    if clock and clock == columns[2]:
+        raise EventLogFormatError("the time-of-day column must differ from the timestamp (date) column")
     source = f"read_csv(?, header=true, names=?, delim='{delimiter}', all_varchar=true, sample_size=-1)"
     with path.open("r",encoding="utf-8-sig",newline="") as handle:
         original_header=read_csv_header(handle,delimiter)
     header = [row[0] for row in conn.execute(f"DESCRIBE SELECT * FROM {source}", [str(path),original_header]).fetchall()]
     if header!=original_header:
         raise EventLogFormatError("CSV column names must be preserved literally without automatic renaming")
-    missing = [name for name in columns + ([resource] if resource else []) if name not in header]
+    missing = [name for name in columns + ([resource] if resource else []) + ([clock] if clock else []) if name not in header]
     if missing:
         raise EventLogFormatError("missing required columns: " + ", ".join(sorted(missing))[:300])
     if identity_mode:source_identity.validate_columns(identity_mode,header)
@@ -419,6 +443,10 @@ def _load_csv_fast(conn: duckdb.DuckDBPyConnection, log_id: str, path: Path, map
             [str(path), original_header]).fetchone():
         raise EventLogFormatError(TRAILING_VALUES)
     case, activity, stamp = (q(c) for c in columns)
+    if clock:
+        # "date time"; a missing time leaves the date alone, a missing date leaves the timestamp missing.
+        stamp = (f"CASE WHEN trim(coalesce({stamp}, '')) = '' THEN NULL "
+                 f"ELSE concat_ws(' ', trim({stamp}), nullif(trim(coalesce({q(clock)}, '')), '')) END")
     res = q(resource) if resource else "''"
     # Optional extra columns kept as event attributes, with the streaming reader's bounds.
     extra = list(dict.fromkeys(mapping.get("attribute_columns") or []))
@@ -676,7 +704,11 @@ def append_log(log_id: str, source: IO[bytes], *, source_format: str,
         folder = Path(tmp)
         conn = _connect()
         try:
-            _check_log(conn, log_id)
+            info = _check_log(conn, log_id)
+            if info.get("observed_execution_snapshot"):
+                raise EventLogWorkspaceError(
+                    "Observed execution snapshots preserve their original rows. Create a new event log for additional observations."
+                )
             object_relationships.validate_index(conn,log_id)
             upload = _receive(source, folder)
             conn.execute("BEGIN")
@@ -940,10 +972,12 @@ def delete_log(log_id: str, *, only_if_expired_at: datetime | None = None) -> di
                 erase_change_markers(conn, log_id)       # in the deletion's transaction: no orphan markers
                 from .jira_retained_profiles import forget_dataset
                 forget_dataset(conn, log_id)
+                from .enterprise_rest_feed import forget_dataset as forget_rest_dataset
+                forget_rest_dataset(conn, log_id)
                 from .event_log_agent_access import erase as erase_agent_access
                 erase_agent_access(conn, log_id)
-                for table in ("object_relationships", "event_source_keys", "event_source_namespaces", "discovery_snapshots", "log_appends", "log_quality", "quarantine", "quarantine_decisions", "filter_sets", "object_rule_sets",
-                              "domain_pack_installs", "cohort_metric_definitions", "metric_definitions", "saved_analyses", "signal_snoozes", "signal_reviews", "signal_transitions", "signal_rules", "reference_nets", "case_tags", "case_attribute_upload_changes", "case_attribute_uploads", "event_log_agent_shares", "event_log_agent_tag_grants", "event_log_agent_run_sources", "cost_models", "activity_notes", "event_objects", "events", "objects",
+                for table in ("connector_bundle_import_receipts", "object_relationships", "event_source_keys", "event_source_namespaces", "discovery_snapshots", "log_appends", "log_quality", "quarantine", "quarantine_decisions", "filter_sets", "object_rule_sets", "object_state_saved_checks",
+                              "domain_pack_installs", "cohort_metric_definitions", "metric_definitions", "saved_analyses", "signal_snoozes", "signal_reviews", "signal_transitions", "signal_rules", "reference_nets", "case_tags", "case_attribute_upload_changes", "case_attribute_uploads", "event_log_agent_shares", "event_log_agent_tag_grants", "event_log_agent_run_sources", "observed_execution_log_sources", "cost_models", "activity_notes", "event_objects", "events", "objects",
                               "object_attribute_values",
                               "logs"):
                     conn.execute(f"DELETE FROM {table} WHERE log_id = ?", [log_id])
@@ -1072,15 +1106,15 @@ def variants(log_id: str, case_type: str | None = None, limit: int = 20,
     limit = max(1, min(int(limit), 200))
     def run(conn):
         rows = conn.execute(f"""WITH v AS (
-              SELECT case_id, string_agg(activity, '{_SEP}' ORDER BY ts, event_id) AS path,
+              SELECT case_id, list(activity ORDER BY ts, event_id) AS path,
                      epoch(max(ts) - min(ts)) AS duration
               FROM ce GROUP BY case_id)
             SELECT path, count(*) AS cases, quantile_cont(duration, 0.5) AS median_duration
             FROM v GROUP BY path ORDER BY cases DESC, path LIMIT {limit}""").fetchall()
         total, distinct = conn.execute(f"""SELECT count(*), count(DISTINCT path) FROM (
-            SELECT string_agg(activity, '{_SEP}' ORDER BY ts, event_id) AS path FROM ce GROUP BY case_id)""").fetchone()
+            SELECT list(activity ORDER BY ts, event_id) AS path FROM ce GROUP BY case_id)""").fetchone()
         return {"cases": total, "distinct_variants": distinct, "variants": [
-            {"path": path.split(_SEP), "cases": n, "share": round(n / total, 6) if total else 0,
+            {"path": path, "cases": n, "share": round(n / total, 6) if total else 0,
              "median_duration_seconds": d} for path, n, d in rows]}
     return _query_filtered(log_id, case_type, cohort, run)
 

@@ -13,6 +13,7 @@ from typing import Any
 from .db import rows, normalized_rows, table_revision
 from shared.core.normalizer import normalize_event, safe_surface
 from shared.core.browser_utils import is_browser_app
+from shared.work_text_context import cut_at_word
 
 
 def _workflow_label(e: dict[str, Any]) -> str:
@@ -20,7 +21,7 @@ def _workflow_label(e: dict[str, Any]) -> str:
     title = (e.get("window_title") or "").strip()
     if is_browser_app(app) and title:
         if len(title) > 80:
-            title = title[:77] + "…"
+            title = cut_at_word(title, 77) + "…"
         return f"{app} · {title}"
     return app
 
@@ -58,7 +59,7 @@ def _interaction_label(e: dict[str, Any]) -> str:
     label = target.get("title") or target.get("description") or target.get("identifier") or ""
     if label:
         if len(str(label)) > 80:
-            label = str(label)[:77] + "…"
+            label = cut_at_word(str(label), 77) + "…"
         return f"{action}: {label}" + (f" ({role})" if role else "")
     if role:
         return f"{action}: {role}"
@@ -74,7 +75,7 @@ def _browser_label(e: dict[str, Any]) -> str:
     label = str(target.get("label") or target.get("name") or "")
     role = str(target.get("role") or target.get("tag") or "")
     if len(label) > 100:
-        label = label[:97] + "…"
+        label = cut_at_word(label, 97) + "…"
     action_text = action.replace("_", " ")
     if label:
         return f"{action_text}: {label}" + (f" ({role})" if role else "")
@@ -174,16 +175,30 @@ def _effort_surface(e: dict[str, Any], browser_context: dict[str, list[tuple[flo
     # focus; this avoids incorrectly assigning a subsequent fast navigation.
     page = None
     if start is not None and end is not None:
-        inside = [(ts, p) for ts, p in candidates if start - 1.0 <= ts <= end + 0.75]
-        if inside:
-            # Prefer title similarity when available, otherwise earliest event.
+        # _browser_context_by_session provides a stable timestamp-sorted
+        # index. Seek directly to the permitted span instead of scanning
+        # unrelated page observations for every foreground event.
+        lo = bisect_left(candidates, start - 1.0, key=lambda item: item[0])
+        # NaN legacy durations never matched the old inclusive comparison.
+        # Avoid letting a non-orderable bound make bisect select future rows.
+        hi = lo if end != end else bisect_right(candidates, end + 0.75, key=lambda item: item[0])
+        if lo < hi:
+            # Preserve the earliest exact-title match, otherwise the first
+            # observation in the window, including stable equal-time ties.
+            page = candidates[lo][1]
             title_low = title.lower()
-            matched = [x for x in inside if str(x[1].get("title") or "").lower() == title_low and title_low]
-            page = (matched[0] if matched else inside[0])[1]
+            if title_low:
+                for index in range(lo, hi):
+                    candidate = candidates[index][1]
+                    if str(candidate.get("title") or "").lower() == title_low:
+                        page = candidate
+                        break
         else:
-            prior = [(ts, p) for ts, p in candidates if ts <= start and start - ts <= 8.0]
-            if prior:
-                page = prior[-1][1]
+            prior_index = bisect_right(candidates, start, key=lambda item: item[0]) - 1
+            if prior_index >= 0:
+                stamp, candidate = candidates[prior_index]
+                if start - stamp <= 8.0:
+                    page = candidate
 
     if page:
         surface = _friendly_browser_surface(
@@ -357,7 +372,7 @@ def _canonical_task_label(events: list[dict[str, Any]], primary_surface: str) ->
         label = _target_label(e)
         if label:
             norm = _normalize_task_anchor(label)
-            return label[:100], "low", f"{surface_low}|{norm}", label
+            return cut_at_word(label, 100) or "Unlabelled control", "low", f"{surface_low}|{norm}", label
     return f"Work in {primary_surface}", "low", f"{surface_low}|work", ""
 
 
@@ -1255,11 +1270,11 @@ def clear_summary_cache() -> None:
 
 
 def summary(limit: int = 10000, since: str | None = None, *, operational: bool = False) -> dict[str, Any]:
-    """Cached summary keyed by append-only DB revision.
+    """Cached summary keyed by the committed evidence revision.
 
-    The returned value is deep-copied because API code adds live collector/browser
-    state after analytics.  Late queued events change MAX(id)/COUNT and therefore
-    invalidate the cache even when their observed_at timestamp is old.
+    Appends advance the maximum row ID; in-place rewrites and deletions
+    advance the persisted mutation generation. The returned value is
+    deep-copied because API code adds live collector/browser state.
     """
     bounded = max(1, min(int(limit), 100000))
     revision = table_revision(operational=operational)
@@ -1283,6 +1298,11 @@ def summary(limit: int = 10000, since: str | None = None, *, operational: bool =
 
     if cacheable:
         with _SUMMARY_CACHE_LOCK:
+            # A migration or writer may have committed while analytics ran.
+            # Do not publish a result against an obsolete cache revision or
+            # replace an entry populated by a newer calculation.
+            if table_revision(operational=operational) != revision:
+                return copy.deepcopy(result)
             _SUMMARY_CACHE[key] = (revision, copy.deepcopy(result))
             # Keep only a handful of active scope/limit combinations.
             if len(_SUMMARY_CACHE) > 8:

@@ -20,6 +20,8 @@ from .identity_hardening import install_identity_security_hardening
 from .identity_routes import install_identity
 from .organization_admin import install_organization_admin
 from .settings import PRODUCT_VERSION, GatewaySettings
+from .module_registry import ENTERPRISE_MODULES, GatewayRegistry
+from .route_inventory import assert_route_inventory
 
 GATEWAY_VERSION = PRODUCT_VERSION
 
@@ -63,6 +65,18 @@ def create_enterprise_app(
     install_organization_admin(app, db=db, settings=settings)
     install_identity(app, db=db, settings=settings)
     install_identity_security_hardening()
+    from .connector_job_routes import build_connector_job_routes
+    from .connector_event_routes import build_connector_event_routes
+
+    job_router, jobs, connector_admin = build_connector_job_routes(app.state, db, settings)
+    extend_lifespan(app, startup=jobs.initialize)
+    registry = GatewayRegistry()
+    app.state.gateway_module_registry = registry
+    registry.include(app, "connector-jobs", job_router)
+    event_router, event_hooks = build_connector_event_routes(app.state, jobs, connector_admin)
+    for startup, shutdown in event_hooks:
+        extend_lifespan(app, startup=startup, shutdown=shutdown)
+    registry.include(app, "connector-events", event_router)
 
     core_health = _take_get_endpoint(app, "/health")
     core_capabilities = _take_get_endpoint(app, "/v1/capabilities")
@@ -86,6 +100,15 @@ def create_enterprise_app(
             "rate_limiting": "opt_in_default_disabled",
             "postgres_connection_pooling": "opt_in_default_disabled",
             "distributed_edge_rate_limit_required_for_multi_replica": True,
+        }
+        payload["enterprise_connector_jobs"] = {
+            "job_scoped_workers": True, "database_serialized_leases": True,
+            "explicit_operator_approval": True, "raw_source_payloads_received": False,
+            "provider_credentials_received": False, "expired_leases_require_reconciliation": True,
+            "worker_reported_receipts": True,
+            "separate_owner_approved_event_snapshots": True,
+            "event_snapshots_expire": True,
+            "cross_source_case_identity_inferred": False,
         }
         payload["enterprise_declared_policy"] = {
             "signed_bundle_distribution": True,
@@ -242,6 +265,8 @@ def create_enterprise_app(
 
     extend_lifespan(app, shutdown=close_pool)
 
+    registry.assert_present(app, set(ENTERPRISE_MODULES))
+    assert_route_inventory(app, "enterprise")
     return app
 
 

@@ -560,6 +560,66 @@ wheels = [
 ]
 
 [[package]]
+name = "openworkgraph"
+version = "0.123.1"
+source = { editable = "." }
+dependencies = [
+    { name = "cryptography" },
+    { name = "duckdb" },
+    { name = "fastapi" },
+    { name = "httpx" },
+    { name = "mcp", extra = ["cli"] },
+    { name = "mss" },
+    { name = "opentelemetry-api" },
+    { name = "pillow" },
+    { name = "psutil" },
+    { name = "pynput", marker = "sys_platform == 'darwin' or sys_platform == 'win32'" },
+    { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin'" },
+    { name = "pystray", marker = "sys_platform == 'win32'" },
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
+    { name = "tzdata" },
+    { name = "uiautomation", marker = "sys_platform == 'win32'" },
+    { name = "uvicorn", extra = ["standard"] },
+    { name = "xlsxwriter" },
+]
+
+[package.optional-dependencies]
+dev = [
+    { name = "pytest" },
+]
+gateway = [
+    { name = "psycopg", extra = ["binary"] },
+    { name = "psycopg-pool" },
+    { name = "pyjwt", extra = ["crypto"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cryptography", specifier = ">=45,<52" },
+    { name = "duckdb", specifier = ">=1.5.6,<2" },
+    { name = "fastapi", specifier = ">=0.116,<1" },
+    { name = "httpx", specifier = ">=0.28,<1" },
+    { name = "mcp", extras = ["cli"], specifier = ">=2,<3" },
+    { name = "mss", specifier = ">=10,<11" },
+    { name = "opentelemetry-api", specifier = "<1.46" },
+    { name = "pillow", specifier = ">=11,<12" },
+    { name = "psutil", specifier = ">=6,<8" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'gateway'", specifier = ">=3.2,<4" },
+    { name = "psycopg-pool", marker = "extra == 'gateway'", specifier = ">=3.2,<4" },
+    { name = "pyjwt", extras = ["crypto"], marker = "extra == 'gateway'", specifier = ">=2.10,<3" },
+    { name = "pynput", marker = "sys_platform == 'darwin' or sys_platform == 'win32'", specifier = ">=1.8,<2" },
+    { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin'", specifier = ">=11,<13" },
+    { name = "pystray", marker = "sys_platform == 'win32'", specifier = ">=0.19,<1" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8,<9" },
+    { name = "pywin32", marker = "sys_platform == 'win32'", specifier = ">=306,<312" },
+    { name = "tzdata", specifier = ">=2024.1" },
+    { name = "uiautomation", marker = "sys_platform == 'win32'", specifier = "==2.0.29" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.35,<1" },
+    { name = "xlsxwriter", specifier = ">=3.2,<4" },
+]
+provides-extras = ["dev", "gateway"]
+
+[[package]]
 name = "packaging"
 version = "26.3"
 source = { registry = "https://pypi.org/simple" }
@@ -1708,64 +1768,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/be/7e/75a0a491b512412e08333b9f8412757af6186fe1c598186261002de1a793/websockets-17.1-pp311-pypy311_pp73-win_amd64.whl", hash = "sha256:8196d217eeca52b9235ee1f8a684a09885a5f953d5a31e80ef915bf2c5c94f9d", size = 217870, upload-time = "2026-08-26T17:25:29.745Z" },
     { url = "https://files.pythonhosted.org/packages/41/63/23572870e01836a98346075b9e17a8bc24a6ddd9800a3204ceee58677f3c/websockets-17.1-py3-none-any.whl", hash = "sha256:f221081107b8c48184d99f7019604486376e7ef826037e70aad6b02540732c23", size = 211134, upload-time = "2026-08-26T17:25:31.397Z" },
 ]
-
-[[package]]
-name = "workflow-observer"
-version = "0.123.1"
-source = { editable = "." }
-dependencies = [
-    { name = "cryptography" },
-    { name = "duckdb" },
-    { name = "fastapi" },
-    { name = "httpx" },
-    { name = "mcp", extra = ["cli"] },
-    { name = "mss" },
-    { name = "pillow" },
-    { name = "psutil" },
-    { name = "pynput", marker = "sys_platform == 'darwin' or sys_platform == 'win32'" },
-    { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin'" },
-    { name = "pystray", marker = "sys_platform == 'win32'" },
-    { name = "pywin32", marker = "sys_platform == 'win32'" },
-    { name = "tzdata" },
-    { name = "uiautomation", marker = "sys_platform == 'win32'" },
-    { name = "uvicorn", extra = ["standard"] },
-    { name = "xlsxwriter" },
-]
-
-[package.optional-dependencies]
-dev = [
-    { name = "pytest" },
-]
-gateway = [
-    { name = "psycopg", extra = ["binary"] },
-    { name = "psycopg-pool" },
-    { name = "pyjwt", extra = ["crypto"] },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "cryptography", specifier = ">=45,<52" },
-    { name = "duckdb", specifier = ">=1.5.6,<2" },
-    { name = "fastapi", specifier = ">=0.116,<1" },
-    { name = "httpx", specifier = ">=0.28,<1" },
-    { name = "mcp", extras = ["cli"], specifier = ">=2,<3" },
-    { name = "mss", specifier = ">=10,<11" },
-    { name = "pillow", specifier = ">=11,<12" },
-    { name = "psutil", specifier = ">=6,<8" },
-    { name = "psycopg", extras = ["binary"], marker = "extra == 'gateway'", specifier = ">=3.2,<4" },
-    { name = "psycopg-pool", marker = "extra == 'gateway'", specifier = ">=3.2,<4" },
-    { name = "pyjwt", extras = ["crypto"], marker = "extra == 'gateway'", specifier = ">=2.10,<3" },
-    { name = "pynput", marker = "sys_platform == 'darwin' or sys_platform == 'win32'", specifier = ">=1.8,<2" },
-    { name = "pyobjc-framework-applicationservices", marker = "sys_platform == 'darwin'", specifier = ">=11,<13" },
-    { name = "pystray", marker = "sys_platform == 'win32'", specifier = ">=0.19,<1" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8,<9" },
-    { name = "pywin32", marker = "sys_platform == 'win32'", specifier = ">=306,<312" },
-    { name = "tzdata", specifier = ">=2024.1" },
-    { name = "uiautomation", marker = "sys_platform == 'win32'", specifier = "==2.0.29" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.35,<1" },
-    { name = "xlsxwriter", specifier = ">=3.2,<4" },
-]
-provides-extras = ["dev", "gateway"]
 
 [[package]]
 name = "xlsxwriter"

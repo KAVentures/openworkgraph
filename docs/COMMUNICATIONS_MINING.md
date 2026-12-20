@@ -83,6 +83,14 @@ analysis or change the taxonomy.
 | `PUT /v1/communications/taxonomy` | Save a taxonomy (`openworkgraph.communications-taxonomy.v1`). |
 | `POST /v1/communications/taxonomy/reset` | Restore the default taxonomy. |
 
+## Preview keyword taxonomy edits
+
+Use **Preview changes on reviewed training messages** before saving edited keyword terms.
+The preview compares both taxonomies on the same labelled training examples and shows
+exact intent transitions, newly correct and regressed messages, ambiguity and per-intent
+quality by declared language. It never uses held-out messages. **Apply reviewed taxonomy**
+checks the exact preview basis again before saving. See [taxonomy change review](COMMUNICATIONS_TAXONOMY_CHANGE.md).
+
 ## Learned intents from reviewed examples
 
 Keyword taxonomies are transparent, but they miss phrasings and languages nobody
@@ -176,3 +184,19 @@ Routes require the local dashboard session; the API token is refused.
 
 `POST /v1/communications/analyze` accepts `classifier=learned` and
 `review_sample=1–200`; sampling also needs the confirmation header.
+
+
+For cutoff-aware response episodes, repeat contacts and deadline sensitivity,
+see [Communications response episodes](COMMUNICATIONS_RESPONSE_EPISODES.md).
+
+## Local feature disable
+
+Set `OWG_DISABLED_LOCAL_MODULES=communications` before restarting the
+secure local server to omit the local communications API and all six static
+routes (main script, comparison page, and comparison/sensitivity scripts).
+The main dashboard no longer mounts the card. This is not deletion or a
+change in collection/AI permissions: imported intent-only logs and existing
+automation ideas are separate objects. The acknowledged review retention
+continues during scheduled maintenance. Turn off review-example storage
+before disabling if immediate removal is desired; otherwise re-enable
+the module to inspect or explicitly delete its unexpired review data.

@@ -11,8 +11,12 @@ import json
 from copy import deepcopy
 from pathlib import Path
 from fastapi.testclient import TestClient
-from server.secure_app import app
+from server.secure_app import app, _module_registry
 from server import local_auth,db
+assert _module_registry.owner("POST", "/v1/process-catalog/procurement/{operation}") == "agent-procurement"
+assert _module_registry.owner("POST", "/v1/process-catalog/procurement-producer/ingest") == "procurement-producer"
+assert _module_registry.owner("POST", "/v1/process-catalog/procurement-workforce/exchange/{action}") == "procurement-workforce"
+assert _module_registry.owner("GET", "/v1/process-catalog/procurement-workforce/overview") == "procurement-workforce"
 from test_process_shadow_review import generated_report,model
 from shared.agent_procurement import digest
 with TestClient(app) as client:
@@ -466,3 +470,61 @@ with TestClient(app) as client:
                        input="import sys;sys.path.insert(0,'tests');\n"+code,
                        cwd=Path(__file__).resolve().parents[1],env=env,capture_output=True,text=True,timeout=120)
     assert run.returncode==0,run.stdout+run.stderr
+
+
+def test_optional_procurement_analysis_disabled_preserves_management(tmp_path):
+    code = r'''
+from fastapi.testclient import TestClient
+from server.secure_app import app
+from server import local_auth, procurement_surface_policy as policy
+from server import agent_procurement_routes as routes
+
+assert policy.ANALYSIS_ENABLED is False
+base = "/v1/process-catalog/procurement/"
+params = {"workflow_id": "missing", "revision": 1}
+with TestClient(app) as client:
+    owner = {"Authorization": "OWG-Session " + local_auth.create_dashboard_session()}
+    bearer = {"Authorization": "Bearer " + local_auth.ensure_api_token()}
+    for op in policy.ANALYSIS_OPERATIONS:
+        # Refuse before reading or validating the submitted document.
+        response = client.post(base + op, params=params, content=b"not json", headers=owner)
+        assert response.status_code == 404, (op, response.status_code, response.text)
+        assert client.post(base + op, params=params, headers=bearer).status_code == 403
+    listed = client.post(base + "router-journal-list", params=params, headers=owner, json={"document": "{}"})
+    assert listed.status_code == 200 and listed.json()["result"]["journals"] == [], listed.text
+    for op in ("router-journal-forget", "router-journal-schedule", "router-producer-revoke"):
+        # Retained control reaches its original validation; it is not blocked by policy.
+        assert client.post(base + op, params=params, headers=owner, json={"document": "{}"}).status_code == 422
+    assert client.post(base + "router-producer-revoke", params=params, headers=bearer, json={"document": "{}"}).status_code == 403
+    assert client.post(base + "router-producer-revoke", params=params,
+                       headers={**owner, "X-OpenWorkGraph-Context": "ai"}, json={"document": "{}"}).status_code == 403
+    assert client.post("/v1/process-catalog/procurement-producer/ingest", json={}).status_code == 401
+    assert client.get("/v1/process-catalog/procurement-workforce/overview", headers=bearer).status_code == 403
+    assert '"analysisEnabled": false' in client.get("/").text
+'''
+    env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(tmp_path / "data"),
+               WORKFLOW_OBSERVER_AUTH_DIR=str(tmp_path / "auth"),
+               WORKFLOW_OBSERVER_CONFIG=str(tmp_path / "config.json"),
+               OWG_DISABLED_PROCUREMENT_ANALYSIS="1")
+    run = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1],
+                         env=env, capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
+def test_procurement_operation_inventory_and_default_policy():
+    from typing import get_args, get_type_hints
+    import pytest
+    from server import procurement_surface_policy as policy
+    from server.agent_procurement_routes import inspect_procurement
+
+    operations = get_args(get_type_hints(inspect_procurement)["operation"])
+    policy.validate_operation_inventory(operations)
+    with pytest.raises(ValueError, match="inventory"):
+        policy.validate_operation_inventory(operations + ("future-unclassified-operation",))
+    with pytest.raises(ValueError, match="inventory"):
+        policy.validate_operation_inventory(operations[:-1])
+    assert policy.analysis_enabled_from_env("") is True
+    assert policy.analysis_enabled_from_env("0") is True
+    assert policy.analysis_enabled_from_env("1") is False
+    with pytest.raises(ValueError, match="invalid"):
+        policy.analysis_enabled_from_env("true")

@@ -378,3 +378,23 @@ def test_cloud_context_cannot_carry_arbitrary_content(setup_cloud):
     assert context['capture_truncated'] is False
     assert context['inspected_characters']==1_000_000
     assert 'raw_url' not in context and 'content' not in context
+
+
+def test_search_preview_is_cleaned_before_it_is_cut(setup_cloud):
+    """An identifier straddling the preview cut must not leak as a fragment."""
+    from gateway.plugin_redaction import PublicRedactor
+
+    db, app, actor, _other = setup_cloud
+    text = "quarterly " + "x " * 80 + "IBAN SE45 5000 0000 0583 9825 7466 and lena.svensson@firma.se"
+    with TestClient(app) as client:
+        synced = client.post("/v1/device/work-text-sync", json=_payload(items=[_entry(text)]),
+                             headers={"Authorization": "Bearer alice-device"})
+        assert synced.status_code == 200, synced.text
+    # Simulate a row stored by an older gateway whose cleaning missed these.
+    with db.connect() as conn:
+        db._execute(conn, "UPDATE cloud_work_text SET redacted_text = ?", (text,))
+    preview = cloud.search(db, organization_id=actor, actor_id=actor, query="quarterly")["results"][0]["preview"]
+    assert "7466" in preview  # the storage layer hands over the whole identifier
+    shown = PublicRedactor(secret="k" * 32, principal=f"{actor}|{actor}", owner_names=[]).text(preview, max_chars=180)
+    for fragment in ("5000", "0583", "lena", "svens"):
+        assert fragment not in shown, shown

@@ -176,6 +176,22 @@ with TestClient(app) as client:
         "Cancellation": (8, 1.0), "outbound reply": (8, None)}
     assert "_events" not in data and "event_log" not in data and report.headers["cache-control"] == "no-store"
     assert "Please cancel" not in report.text
+    assert "response_episodes" not in data
+    ep=query+"&response_cutoff=2024-02-10T00:00:00Z&response_deadlines=30,60,120"
+    assert client.post(ep,content=body,headers=headers).status_code==403
+    result=client.post(ep,content=body,headers=confirmed)
+    assert result.status_code==200,result.text
+    assert result.headers["cache-control"]=="no-store"
+    episode=result.json()["response_episodes"]
+    assert episode["overall"]["episodes"]==8 and episode["overall"]["observed_reply_episodes"]==8
+    assert episode["overall"]["deadlines"][0]["counts"]["observed_after_deadline"]==8
+    assert episode["overall"]["deadlines"][1]["counts"]["observed_within_deadline"]==8
+    assert episode["workload"]["overall"]["episode_wait_seconds"]==8*3600
+    assert not episode["thread_identifiers_returned"] and "event_log" not in result.json()
+    assert client.post(query+"&response_deadlines=60",content=body,headers=confirmed).status_code==422
+    assert client.post(query+"&response_cutoff=2024-02-10T00:00:00Z&response_deadlines=60,60",content=body,headers=confirmed).status_code==422
+    assert client.post(ep.replace("&direction_column=direction",""),content=body,headers=confirmed).status_code==422
+    assert not [p for p in os.listdir(DATA_DIR) if p.startswith("owg-comms-")]
     assert not [p for p in os.listdir(DATA_DIR) if p.startswith("owg-comms-")]
     assert client.post(query + "&save_event_log=true", content=body, headers=confirmed).status_code == 403
     saved = client.post(query + "&save_event_log=true&name=Tickets", content=body,
@@ -254,3 +270,48 @@ def test_redaction_gate_skips_only_text_the_redactor_leaves_unchanged():
     from shared.core.sensitive_identifiers import redact_sensitive_identifiers
     for text in ("lovely weather, no ids here", "Please cancel my plan", "Where is my order? It has not arrived"):
         assert not cm._MAY_HOLD_IDENTIFIER.search(text) and redact_sensitive_identifiers(text) == text
+
+
+def test_communications_startup_disable_omits_all_local_surfaces_and_preserves_retention(tmp_path):
+    code = r'''
+from datetime import datetime, timedelta, timezone
+from fastapi.testclient import TestClient
+from server import local_auth, communications_review as review
+from server.secure_app import app, _module_registry
+from server.module_registry import MANIFESTS
+from server.history_retention import cleanup_expired_history
+manifest = next(m for m in MANIFESTS if m.key == "communications")
+review.configure({"enabled": True, "acknowledgement_version": review.ACK_VERSION, "retention_days": 7})
+review.add_examples([{"text": "synthetic retained example"}, {"text": "synthetic expiring example"}])
+data = review._load()
+expired = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+data["examples"][1]["expires_at"] = expired
+review._write(review._path(), data)
+review._write(review._model_path(), {"expires_at": expired})
+with TestClient(app) as client:
+    owner = {"Authorization": "OWG-Session " + local_auth.create_dashboard_session()}
+    bearer = {"Authorization": "Bearer " + local_auth.ensure_api_token()}
+    for url in (manifest.dashboard_script_url, *manifest.auxiliary_static_routes):
+        assert client.get(url, headers=owner).status_code == 404, url
+    for headers in (owner, bearer):
+        assert client.get("/v1/communications/taxonomy", headers=headers).status_code == 404
+        assert client.post("/v1/communications/analyze?format=csv", headers=headers, content=b"synthetic").status_code == 404
+        assert client.get("/v1/communications/review/settings", headers=headers).status_code == 404
+    assert client.post("/v1/module-usage/dashboard/communications", headers=owner).status_code == 422
+    html = client.get("/").text
+    assert '<script src="/communications-mining.js"></script>' not in html
+    assert '"communications": {"card"' not in html
+    assert '<script src="/automation-monitoring.js"></script>' in html
+    assert client.get("/v1/event-logs", headers=owner).status_code == 200
+    assert client.get("/v1/automation-pipeline", headers=owner).status_code == 200
+    assert cleanup_expired_history()["communications_retention_checked"] is True
+    assert [row["text"] for row in review._load()["examples"]] == ["synthetic retained example"]
+    assert not review._model_path().exists()
+'''
+    env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(tmp_path / "data"),
+               WORKFLOW_OBSERVER_AUTH_DIR=str(tmp_path / "auth"),
+               WORKFLOW_OBSERVER_CONFIG=str(tmp_path / "config.json"),
+               OWG_DISABLED_LOCAL_MODULES="communications")
+    result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env,
+                            capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr + result.stdout

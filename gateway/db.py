@@ -7,11 +7,47 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from shared.core.browser_privacy import BROWSER_HARDENING_REVISION, reharden_synced_browser_event
+from shared.core.personal_chat_privacy import PERSONAL_CHAT_APP_NAMES
+from shared.core.private_browsing import browser_or_explicit_exclusion_reason
+
 from .auth import Principal, token_hash
-from .policy import DEFAULT_ORGANIZATION_POLICY, normalize_policy
+from .policy import DEFAULT_ORGANIZATION_POLICY, enforce_structural_upload, normalize_policy
+
+
+# The date prefix keeps SQLite's special dynamic input ("now") out of
+# deterministic expression indexes, including on legacy malformed rows.
+# Valid ISO timestamps retain the existing SQLite instant semantics.
+SQLITE_OBSERVED_INSTANT = (
+    "CASE WHEN observed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' "
+    "THEN julianday(observed_at) END"
+)
+
+
+# Match the existing native agent grouping and browser lifecycle/reference
+# recall contract. Use exact prefixes, not SQL LIKE's wildcard underscore.
+AGENT_RECALL_PREDICATE = (
+    "(source = 'agent' OR substr(event_type, 1, 6) = 'agent_' "
+    "OR (source = 'browser_extension' AND "
+    "(substr(event_type, 1, 14) = 'browser_agent_' "
+    "OR event_type = 'browser_resource_reference_observed')))"
+)
 
 
 SQLITE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS organization_evidence_rehardening (
+  organization_id TEXT PRIMARY KEY,
+  generation BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gateway_migrations (
+  migration_key TEXT PRIMARY KEY,
+  applied_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gateway_migration_progress (
+  migration_key TEXT PRIMARY KEY,
+  last_organization_id TEXT NOT NULL,
+  last_event_id TEXT NOT NULL
+);
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS evidence_events (
   event_id TEXT NOT NULL,
@@ -106,7 +142,33 @@ CREATE TABLE IF NOT EXISTS audit_log (
 CREATE INDEX IF NOT EXISTS idx_gateway_audit_org_time ON audit_log(organization_id, observed_at);
 """
 
+# Keep the expression byte-for-byte identical to the trace/recent query.
+# Both indexes support forward and reverse scans without rewriting evidence.
+SQLITE_SCHEMA += f"""
+CREATE INDEX IF NOT EXISTS idx_gateway_org_instant
+    ON evidence_events(organization_id, ({SQLITE_OBSERVED_INSTANT}), event_id);
+CREATE INDEX IF NOT EXISTS idx_gateway_org_actor_instant
+    ON evidence_events(organization_id, actor_id, ({SQLITE_OBSERVED_INSTANT}), event_id);
+CREATE INDEX IF NOT EXISTS idx_gateway_org_actor_agent_instant
+    ON evidence_events(organization_id, actor_id, ({SQLITE_OBSERVED_INSTANT}), event_id)
+    WHERE {AGENT_RECALL_PREDICATE};
+"""
+
+
 POSTGRES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS organization_evidence_rehardening (
+  organization_id TEXT PRIMARY KEY,
+  generation BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gateway_migrations (
+  migration_key TEXT PRIMARY KEY,
+  applied_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gateway_migration_progress (
+  migration_key TEXT PRIMARY KEY,
+  last_organization_id TEXT NOT NULL,
+  last_event_id TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS evidence_events (
   event_id TEXT NOT NULL,
   observed_at TEXT NOT NULL,
@@ -205,6 +267,29 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# Internal proposal-source resource fence. This counts UTF-8 field bytes plus
+# an allowance per row; it is not a measurement of Python process RSS.
+PROPOSAL_SOURCE_BYTE_LIMIT = 32 * 1024 * 1024
+
+
+class ProposalSourceBudgetExceeded(ValueError):
+    """The selected source cannot fit the coherent proposal read budget."""
+
+
+def _bounded_proposal_rows(cursor, columns, convert):
+    rows = []
+    used = 0
+    for raw in cursor:
+        row = convert(raw, columns)
+        # Charge every field, including metadata_json, before retaining it.
+        # The fixed allowance covers small scalar fields and container overhead.
+        used += 512 + sum(len(value.encode("utf-8")) for value in row.values() if isinstance(value, str))
+        if used > PROPOSAL_SOURCE_BYTE_LIMIT:
+            raise ProposalSourceBudgetExceeded("proposal source byte budget exceeded; narrow the evidence window or source_event_limit")
+        rows.append(row)
+    return rows
+
+
 class GatewayDB:
     def __init__(self, database_url: str) -> None:
         self.database_url = database_url
@@ -251,6 +336,136 @@ class GatewayDB:
                 columns={row[1] for row in conn.execute('PRAGMA table_info(recorder_heartbeats)').fetchall()}
                 if 'device_token_id' not in columns:
                     conn.execute("ALTER TABLE recorder_heartbeats ADD COLUMN device_token_id TEXT NOT NULL DEFAULT ''")
+
+    def reharden_stored_browser_rows(self, *, batch_size: int = 500) -> int:
+        """Re-apply current browser masking to rows synced under older rules.
+
+        Ingest is insert-or-ignore, so a device re-sending a row it re-hardened
+        locally never replaces the gateway copy. Runs once per hardening
+        revision, off the startup path, in separately committed keyset batches
+        with a checkpoint so a restart resumes instead of starting over. New
+        rows are hardened at ingest meanwhile. Each batch serializes the
+        checkpoint read and update across concurrent replicas.
+        """
+        if type(batch_size) is not int or batch_size <= 0:
+            raise ValueError("browser hardening batch_size must be a positive integer")
+        key = f"browser_hardening:{BROWSER_HARDENING_REVISION}"
+        changed = 0
+        # The SQL is only a candidate superset; the shared Python policy makes
+        # the actual exclusion decision. Include native personal-chat apps and
+        # private-window title markers, not just URL-shaped browser titles.
+        chat_names = tuple(sorted(PERSONAL_CHAT_APP_NAMES))
+        # Python normalizes more whitespace than SQL TRIM. Use broad
+        # candidates only; the shared classifier still requires exact identity.
+        app_predicate = " OR ".join("LOWER(app) LIKE ?" for _ in ("excluded", *chat_names))
+        app_patterns = tuple("%" + name + "%" for name in ("excluded", *chat_names))
+        while True:
+            with self.connect() as conn:
+                # The checkpoint and evidence rewrite must share a writer
+                # transaction. PostgreSQL uses a transaction-scoped lock
+                # reserved for this migration family (independent of revision).
+                # SQLite serializes writers before selecting any candidate rows.
+                if self.is_postgres:
+                    self._execute(conn, "SELECT pg_advisory_xact_lock(?, ?)", (0x4F574747, 1))
+                else:
+                    conn.execute("BEGIN IMMEDIATE")
+                if self._execute(conn, "SELECT 1 FROM gateway_migrations WHERE migration_key = ?", (key,)).fetchone():
+                    return changed
+                progress = self._execute(
+                    conn,
+                    "SELECT last_organization_id, last_event_id FROM gateway_migration_progress WHERE migration_key = ?",
+                    (key,),
+                ).fetchone()
+                after = (progress[0], progress[1]) if progress else ("", "")
+                rows = self._execute(
+                    conn,
+                    "SELECT organization_id, event_id, window_title, metadata_json, app, event_type, source FROM evidence_events"
+                    " WHERE (organization_id > ? OR (organization_id = ? AND event_id > ?))"
+                    # Keep the newer broad title scan and include chat/explicit
+                    # exclusions that may have no browser page or usable title.
+                    f" AND (metadata_json LIKE ? OR metadata_json LIKE ? OR window_title <> '' OR {app_predicate})"
+                    " ORDER BY organization_id, event_id LIMIT ?"
+                    + (" FOR UPDATE" if self.is_postgres else ""),
+                    (after[0], after[0], after[1], '%"page"%', '%"container_app"%', *app_patterns, int(batch_size)),
+                ).fetchall()
+                if not rows:
+                    self._execute(
+                        conn,
+                        "INSERT INTO gateway_migrations(migration_key, applied_at) VALUES (?, ?) ON CONFLICT(migration_key) DO NOTHING",
+                        (key, _now()),
+                    )
+                    self._execute(conn, "DELETE FROM gateway_migration_progress WHERE migration_key = ?", (key,))
+                    return changed
+                changed += self._reharden_rows(conn, rows)
+                self._execute(
+                    conn,
+                    "INSERT INTO gateway_migration_progress(migration_key, last_organization_id, last_event_id)"
+                    " VALUES (?, ?, ?) ON CONFLICT(migration_key) DO UPDATE SET"
+                    " last_organization_id = excluded.last_organization_id, last_event_id = excluded.last_event_id",
+                    (key, rows[-1][0], rows[-1][1]),
+                )
+
+    def evidence_rehardening_generation(self, organization_id: str) -> int:
+        """Revision of committed browser privacy rewrites for this tenant."""
+        with self.connect() as conn:
+            row = self._execute(
+                conn, "SELECT generation FROM organization_evidence_rehardening WHERE organization_id = ?",
+                (organization_id,),
+            ).fetchone()
+        return int(row[0]) if row is not None else 0
+
+    def _reharden_rows(self, conn, rows) -> int:
+        changed = 0
+        changed_organizations = set()
+        for row in rows:
+            org, event_id, title, raw, app, event_type, source = tuple(row)
+            malformed = False
+            try:
+                meta = json.loads(raw or "{}")
+            except (TypeError, ValueError, RecursionError):
+                meta = {}
+                malformed = True
+            if not isinstance(meta, dict):
+                meta = {}
+                malformed = True
+            before = {"window_title": title, "metadata": meta, "app": app,
+                      "event_type": event_type, "source": source}
+            # A corrupt metadata envelope cannot hide an independently
+            # identifiable exclusion. Do not repair unrelated corrupt rows.
+            if malformed and browser_or_explicit_exclusion_reason(before) is None:
+                continue
+            after = reharden_synced_browser_event(before)
+            if after is before:
+                continue
+            new_meta = json.dumps(after.get("metadata") or {}, ensure_ascii=False)
+            if (after.get("app") == app and after.get("window_title") == title
+                    and not malformed and new_meta == json.dumps(meta, ensure_ascii=False)):
+                continue
+            # Do not overwrite another replica's newer projection or a row
+            # that disappeared since this migration batch was selected.
+            cur = self._execute(
+                conn,
+                "UPDATE evidence_events SET app = ?, window_title = ?, metadata_json = ?"
+                " WHERE organization_id = ? AND event_id = ? AND metadata_json = ?"
+                " AND (window_title = ? OR (window_title IS NULL AND CAST(? AS TEXT) IS NULL))"
+                " AND (app = ? OR (app IS NULL AND CAST(? AS TEXT) IS NULL))",
+                (after.get("app"), after.get("window_title"), new_meta, org, event_id, raw, title, title, app, app),
+            )
+            if cur.rowcount > 0:
+                changed += cur.rowcount
+                changed_organizations.add(org)
+        # One increment per changed tenant per committed migration batch.
+        # Rollback of the rewrite also rolls back the visibility revision.
+        for org in sorted(changed_organizations):
+            self._execute(
+                conn,
+                """INSERT INTO organization_evidence_rehardening(organization_id, generation)
+                   VALUES (?, 1)
+                   ON CONFLICT(organization_id) DO UPDATE
+                   SET generation = organization_evidence_rehardening.generation + 1""",
+                (org,),
+            )
+        return changed
 
     def _execute(self, conn, sql: str, params: tuple[Any, ...] = ()):
         if self.is_postgres:
@@ -360,9 +575,11 @@ class GatewayDB:
             )
             return bool(cur.rowcount)
 
-    def insert_events(self, principal: Principal, events: list[dict[str, Any]]) -> tuple[int, list[str]]:
+    def insert_events(self, principal: Principal, events: list[dict[str, Any]], *,
+                      upload_policy: dict[str, Any] | None = None) -> tuple[int, list[str]]:
         inserted = 0
         acknowledged: list[str] = []
+        rows: list[tuple[Any, ...]] = []
         now = _now()
         with self.connect() as conn:
             for event in events:
@@ -370,7 +587,12 @@ class GatewayDB:
                 if not event_id:
                     continue
                 acknowledged.append(event_id)
-                params = (
+                event = reharden_synced_browser_event(event)
+                # Re-apply minimization after legacy browser hardening, which
+                # can synthesize structural fields such as a root pathname.
+                if upload_policy is not None:
+                    event = enforce_structural_upload(event, upload_policy)
+                rows.append((
                     event_id,
                     str(event.get("observed_at") or now),
                     str(event.get("schema_version") or "1.0"),
@@ -386,14 +608,23 @@ class GatewayDB:
                     float(event.get("duration_seconds") or 0),
                     json.dumps(event.get("metadata") or {}, ensure_ascii=False),
                     now,
-                )
-                sql = (
-                    """INSERT INTO evidence_events(event_id, observed_at, schema_version, organization_id, actor_id, device_id, sensor_id, source, session_id, app, window_title, event_type, duration_seconds, metadata_json, ingested_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(organization_id, event_id) DO NOTHING"""
-                    if self.is_postgres
-                    else """INSERT OR IGNORE INTO evidence_events(event_id, observed_at, schema_version, organization_id, actor_id, device_id, sensor_id, source, session_id, app, window_title, event_type, duration_seconds, metadata_json, ingested_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
-                )
-                cur = self._execute(conn, sql, params)
-                inserted += max(0, int(cur.rowcount or 0))
+                ))
+            columns = ("INSERT{} INTO evidence_events(event_id, observed_at, schema_version, organization_id, actor_id, "
+                       "device_id, sensor_id, source, session_id, app, window_title, event_type, duration_seconds, "
+                       "metadata_json, ingested_at) VALUES ")
+            one = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            if self.is_postgres:
+                # One statement per chunk instead of one round trip per event; RETURNING counts only new rows.
+                for start in range(0, len(rows), 500):
+                    chunk = rows[start:start + 500]
+                    sql = (columns.format("") + ", ".join([one] * len(chunk))
+                           + " ON CONFLICT(organization_id, event_id) DO NOTHING RETURNING event_id")
+                    cur = self._execute(conn, sql, tuple(v for row in chunk for v in row))
+                    inserted += len(cur.fetchall())
+            else:
+                for row in rows:
+                    cur = self._execute(conn, columns.format(" OR IGNORE") + one, row)
+                    inserted += max(0, int(cur.rowcount or 0))
         return inserted, acknowledged
 
     def report_recorder_heartbeat(
@@ -483,6 +714,22 @@ class GatewayDB:
         rows = [self._row(row, columns) for row in cur.fetchall()]
         return {(r["actor_id"], r["device_id"], r["device_token_id"]): r for r in rows}
 
+    def actor_sync_health(self, *, organization_id: str, actor_id: str) -> list[dict[str, Any]]:
+        """This actor's sync reports from still-active device credentials, with enrollment time."""
+        with self.connect() as conn:
+            cur = self._execute(conn, """
+                SELECT s.received_at, s.sync_state, s.unprocessed_local_events, s.quarantined_events,
+                       s.last_success_age_seconds, s.sync_error_present, t.created_at AS device_enrolled_at
+                FROM device_sync_health s JOIN access_tokens t
+                  ON t.token_id = s.device_token_id AND t.organization_id = s.organization_id
+                 AND t.actor_id = s.actor_id AND t.device_id = s.device_id
+                 AND t.token_type = 'device' AND t.revoked_at IS NULL
+                WHERE s.organization_id = ? AND s.actor_id = ?
+                ORDER BY s.received_at DESC LIMIT 20
+            """, (organization_id, actor_id))
+            columns = [d[0] for d in cur.description] if cur.description else None
+            return [self._row(row, columns) for row in cur.fetchall()]
+
     def last_recorder_heartbeat(
         self, *, organization_id: str, actor_id: str,
     ) -> dict[str, Any] | None:
@@ -567,14 +814,22 @@ class GatewayDB:
         session_id: str | None = None,
         event_type: str | None = None,
         limit: int = 101,
+        descending: bool = False,
+        agent_only: bool = False,
+        single_statement_source: bool = False,
     ) -> list[dict[str, Any]]:
+        # Internal bounded proposal reads use one SELECT rather than mixing
+        # snapshots across cursor pages. Ordinary trace callers retain their
+        # smaller limit and cannot enable this via the public trace API.
+        if single_statement_source and (after_at or after_event_id):
+            raise ValueError("single-statement evidence reads cannot use a cursor")
         clauses = ["organization_id = ?"]
         params: list[Any] = [organization_id]
         # observed_at is intentionally stored as portable ISO text. Valid ISO
         # instants can have different textual spellings (Z, +00:00, fractional
         # seconds), so lexical comparison can duplicate/skip cursor rows. Parse
         # instants in the database for bounds, cursor progression, and ordering.
-        instant = "CAST(observed_at AS TIMESTAMPTZ)" if self.is_postgres else "julianday(observed_at)"
+        instant = "CAST(observed_at AS TIMESTAMPTZ)" if self.is_postgres else SQLITE_OBSERVED_INSTANT
         value = "CAST(? AS TIMESTAMPTZ)" if self.is_postgres else "julianday(?)"
         if since:
             clauses.append(f"{instant} >= {value}")
@@ -594,19 +849,37 @@ class GatewayDB:
         if event_type:
             clauses.append("event_type = ?")
             params.append(event_type)
+        if agent_only:
+            clauses.append(AGENT_RECALL_PREDICATE)
         if query:
             like = f"%{query}%"
             clauses.append("(COALESCE(app,'') LIKE ? OR COALESCE(window_title,'') LIKE ? OR event_type LIKE ? OR metadata_json LIKE ?)")
             params.extend([like, like, like, like])
+        comparison, order = ("<", "DESC") if descending else (">", "ASC")
         if after_at:
-            clauses.append(f"({instant} > {value} OR ({instant} = {value} AND event_id > ?))")
+            # Give the optimizer an explicit inclusive instant range. The
+            # disjunction still enforces the strict event-ID tie-breaker.
+            clauses.append(f"{instant} {comparison}= {value}")
+            params.append(after_at)
+            clauses.append(f"({instant} {comparison} {value} OR ({instant} = {value} AND event_id {comparison} ?))")
             params.extend([after_at, after_at, after_event_id or ""])
-        sql = f"SELECT * FROM evidence_events WHERE {' AND '.join(clauses)} ORDER BY {instant} ASC, event_id ASC LIMIT ?"
-        params.append(max(1, min(int(limit), 5001)))
+        sql = f"SELECT * FROM evidence_events WHERE {' AND '.join(clauses)} ORDER BY {instant} {order}, event_id {order} LIMIT ?"
+        params.append(max(1, min(int(limit), 100_001 if single_statement_source else 5001)))
         with self.connect() as conn:
+            if single_statement_source and self.is_postgres:
+                # A server-side cursor prevents libpq from materializing the
+                # entire bounded result before Python can enforce the byte cap.
+                # FETCH batches consume one SELECT's snapshot, not new queries.
+                with conn.cursor(name="owg_proposal_source") as cur:
+                    cur.itersize = 8
+                    cur.execute(sql.replace("?", "%s"), tuple(params))
+                    columns = [d[0] for d in cur.description] if cur.description else None
+                    return _bounded_proposal_rows(cur, columns, self._row)
             cur = self._execute(conn, sql, tuple(params))
-            rows = cur.fetchall()
             columns = [d[0] for d in cur.description] if cur.description else None
+            if single_statement_source:
+                return _bounded_proposal_rows(cur, columns, self._row)
+            rows = cur.fetchall()
         return [self._row(row, columns) for row in rows]
 
     def recent_rows(
@@ -627,7 +900,7 @@ class GatewayDB:
         if device_id:
             clauses.append("device_id = ?")
             params.append(device_id)
-        instant = "CAST(observed_at AS TIMESTAMPTZ)" if self.is_postgres else "julianday(observed_at)"
+        instant = "CAST(observed_at AS TIMESTAMPTZ)" if self.is_postgres else SQLITE_OBSERVED_INSTANT
         if exclude_event_types:
             clauses.append("event_type NOT IN (" + ",".join("?" for _ in exclude_event_types) + ")")
             params.extend(exclude_event_types)

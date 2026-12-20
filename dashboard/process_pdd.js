@@ -167,5 +167,6 @@
   }
 
   window.__owgPddModel={stepsFromDesign,aiPrompt,buildRequest};
-  if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('DOMContentLoaded',build);
+  if(window.owgDashboardModules)window.owgDashboardModules.register('process-pdd',build);
+  else if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('DOMContentLoaded',build);
 })();

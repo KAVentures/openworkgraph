@@ -10,7 +10,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi import Path as PathParam
@@ -32,9 +32,6 @@ from . import event_log_map_comparison as map_comparison
 from . import event_log_model_discovery as model_discovery
 from . import process_discovery_provenance as discovery_provenance
 from . import event_log_object_attributes as object_attributes
-from . import event_log_object_constraints as object_constraints
-from . import event_log_object_process_model as object_process_model
-from . import event_log_object_lifecycle_review as object_lifecycle_review
 from . import event_log_impact as impact
 from . import event_log_domain_packs as domain_packs
 from . import event_log_object_diagnostics as object_diagnostics
@@ -57,18 +54,18 @@ from . import event_log_signal_inbox as signal_inbox
 from . import event_log_signal_transitions as signal_transitions
 from . import event_log_signal_overview as signal_overview
 from . import event_log_signal_timeline as signal_timeline
-from . import event_log_simulation as simulation
-from . import event_log_simulation_portfolio as simulation_portfolio
-from . import event_log_simulation_capacity as simulation_capacity
 from . import event_log_trace_clusters as trace_clusters
 from . import event_log_waiting as waiting
 from . import event_log_workspace as workspace
 from .db import DATA_DIR
 from .local_auth import dashboard_session_valid
+from .event_log_http import require_event_log_dashboard, respond as _respond
+# Compatibility alias for existing route adapters; new callers use the shared reader.
+from .route_json import read_json_body as _json_body
 
 router = APIRouter()
-XLSX_MAX_BYTES = 64 * 1024 * 1024
-SQLITE_MAX_BYTES = 256 * 1024 * 1024
+from .capacity_transition_routes import router as capacity_transition_router
+router.include_router(capacity_transition_router)
 _SCRIPT = Path(__file__).resolve().parents[1] / "dashboard" / "event_log_workspace.js"
 _TYPES = {"csv": "text/csv", "sourcecsv": "text/csv", "sourcecsv-review": "text/csv", "csv-review": "text/csv", "xes": "application/xml", "xes-attributes": "application/xml", "ocel": "application/json", "ocelxml": "application/xml", "jsonl": "application/x-ndjson", "csv-attributes": "text/csv"}
 _SUFFIX = {"csv": "csv", "sourcecsv": "csv", "sourcecsv-review": "review.csv", "csv-review": "review.csv", "xes": "xes", "xes-attributes": "xes", "ocel": "jsonocel", "ocelxml": "xmlocel", "jsonl": "jsonl", "csv-attributes": "csv"}
@@ -86,18 +83,7 @@ def _source_identity_mapping(
 
 
 def _require_dashboard(request: Request) -> None:
-    auth = str(request.headers.get("authorization") or "")
-    if not auth.lower().startswith("owg-session ") or not dashboard_session_valid(auth[len("owg-session "):].strip()):
-        raise HTTPException(403, "Local dashboard session required for event logs")
-
-
-def _respond(operation: Callable[..., Any], *args: Any, **kwargs: Any) -> JSONResponse:
-    try:
-        return JSONResponse(operation(*args, **kwargs), headers={"Cache-Control": "no-store"})
-    except domain_packs.DomainPackConflict as exc:
-        raise HTTPException(409, str(exc)) from None
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
+    require_event_log_dashboard(request, dashboard_session_valid)
 
 
 def _case_filter(started_from: str = Query(default="", max_length=64),
@@ -165,63 +151,6 @@ async def event_log_private_map(request: Request, log_id: str, case_type: str | 
                                    **{k: v for k, v in body.items() if v is not None})
 
 
-@router.get("/v1/event-logs/{log_id}/cost-model")
-def event_log_cost_model(request: Request, log_id: str):
-    """The log's saved cost model, or null when none is saved."""
-    from . import event_log_costs as cost_model
-    _require_dashboard(request)
-    return _respond(lambda: {"log_id": log_id, "saved": cost_model.saved_model(log_id)})
-
-
-@router.post("/v1/event-logs/{log_id}/cost-model")
-async def event_log_save_cost_model(request: Request, log_id: str):
-    """Keep the analyst's prices with the log; the report then includes a cost section."""
-    from . import event_log_costs as cost_model
-    _require_dashboard(request)
-    spec = await _json_body(request, "cost model", strict=True, limit=cost_model.MAX_REQUEST_BYTES)
-    try:
-        result = await run_in_threadpool(cost_model.save_model, log_id, spec)
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/{log_id}/cost-model/preview")
-async def event_log_preview_cost_model(request: Request, log_id: str):
-    from . import event_log_costs as cost_model
-    _require_dashboard(request)
-    spec = await _json_body(request, "cost model file", strict=True, limit=cost_model.MAX_REQUEST_BYTES)
-    return await run_in_threadpool(_respond, cost_model.preview_model, log_id, spec)
-
-
-@router.post("/v1/event-logs/{log_id}/cost-model/delete")
-def event_log_delete_cost_model(request: Request, log_id: str):
-    from . import event_log_costs as cost_model
-    _require_dashboard(request)
-    return _respond(cost_model.delete_model, log_id)
-
-
-@router.post("/v1/event-logs/{log_id}/costs")
-async def event_log_costs(request: Request, log_id: str):
-    """Process cost from a user-supplied cost model: per case, activity, variant and resource."""
-    from . import event_log_costs as cost_model
-    _require_dashboard(request)
-    spec = await _json_body(request, "cost model", strict=True, limit=cost_model.MAX_REQUEST_BYTES)
-    try:
-        result = await run_in_threadpool(cost_model.costs, log_id, spec)
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/{log_id}/costs/cases")
-async def event_log_cost_cases(request: Request, log_id: str):
-    from . import event_log_costs as cost_model
-    _require_dashboard(request)
-    spec = await _json_body(request, "case cost settings", strict=True, limit=cost_model.MAX_REQUEST_BYTES)
-    return await run_in_threadpool(_respond, cost_model.case_costs, log_id, spec)
-
-
 @router.post("/v1/event-logs/prepare-salesforce")
 async def prepare_salesforce_export(request: Request):
     """Prepare a selected offline export without retaining it as an event log."""
@@ -273,6 +202,11 @@ async def compare_event_logs(request: Request):
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
+@router.get("/prediction-triage-policy.js")
+def prediction_triage_policy_script() -> FileResponse:
+    return FileResponse(_SCRIPT.parent / "prediction_triage_policy.js", media_type="application/javascript")
+
+
 @router.get("/event-log-workspace.js")
 def event_log_workspace_script() -> FileResponse:
     """Static dashboard client; it only calls the authenticated routes below."""
@@ -317,6 +251,10 @@ def event_log_signal_timeline(
     return _respond(signal_timeline.timeline, transition=transition, limit=limit, before=before)
 
 
+from .event_log_signal_rule_history_routes import router as signal_rule_history_router
+router.include_router(signal_rule_history_router)
+
+
 @router.get("/v1/event-logs/signal-episode-review")
 def event_log_signal_episode_review(
     request: Request, start_date: str = Query(max_length=10), end_date: str = Query(max_length=10),
@@ -333,181 +271,6 @@ def event_log_signal_episode_review(
                     offset=offset,limit=limit,expected_review_sha256=expected_review_sha256,log_id=log_id,rule_id=rule_id)
 
 
-@router.post("/v1/event-logs/xlsx-to-csv")
-async def convert_xlsx_event_log(request: Request, sheet: str | None = Query(default=None, max_length=200)):
-    """Convert one worksheet of an .xlsx file to CSV for the ordinary CSV import. Nothing is stored."""
-    from . import event_log_xlsx as xlsx
-    _require_dashboard(request)
-    with tempfile.SpooledTemporaryFile(max_size=8 << 20, dir=str(DATA_DIR)) as spool:
-        size = 0
-        async for chunk in request.stream():
-            size += len(chunk)
-            if size > XLSX_MAX_BYTES:
-                raise HTTPException(413, "the workbook is larger than the supported limit")
-            spool.write(chunk)
-        spool.seek(0)
-        try:
-            result = await run_in_threadpool(xlsx.to_csv, spool, sheet)
-        except xlsx.XlsxError as exc:
-            raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/sqlite-to-csv")
-async def convert_sqlite_event_log(request: Request, table: str | None = Query(default=None, max_length=200)):
-    """Convert one table of a SQLite database file to CSV for the ordinary CSV import. Nothing is stored."""
-    from . import event_log_sqlite as sqlite_import
-    _require_dashboard(request)
-    with tempfile.SpooledTemporaryFile(max_size=8 << 20, dir=str(DATA_DIR)) as spool:
-        size = 0
-        async for chunk in request.stream():
-            size += len(chunk)
-            if size > SQLITE_MAX_BYTES:
-                raise HTTPException(413, "the database is larger than the supported limit")
-            spool.write(chunk)
-        spool.seek(0)
-        try:
-            result = await run_in_threadpool(sqlite_import.to_csv, spool, table, folder=DATA_DIR)
-        except sqlite_import.SqliteError as exc:
-            raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/petri-soundness")
-async def event_log_petri_soundness(request: Request):
-    """Bounded structural and behavioral validation of one explicitly marked ordinary PNML net."""
-    from . import event_log_petri_soundness as soundness
-    from . import event_log_petri_replay as replay
-    _require_dashboard(request)
-    data = bytearray()
-    async for chunk in request.stream():
-        if len(data) + len(chunk) > replay.MAX_BYTES:
-            raise HTTPException(413, "the Petri net file is larger than 2 MB")
-        data.extend(chunk)
-    try:
-        result = await run_in_threadpool(soundness.analyze, bytes(data))
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/petri-policy-review")
-async def event_log_petri_policy_review(request: Request):
-    """Check one or two PNML models against a declared untimed policy suite.
-
-    Binary framing: u32 rules length, UTF-8 JSON rules, u32 baseline length,
-    baseline bytes, optional candidate bytes. No source or report is retained.
-    """
-    from . import event_log_petri_policy as policy
-    from . import event_log_petri_replay as replay
-    _require_dashboard(request)
-    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/octet-stream":
-        raise HTTPException(415, "send framed model and rule bytes")
-    data = bytearray()
-    async for chunk in request.stream():
-        if len(data) + len(chunk) > 8 + policy.MAX_RULE_BYTES + 2 * replay.MAX_BYTES:
-            raise HTTPException(413, "model policy review payload is too large")
-        data.extend(chunk)
-    if len(data) < 8:
-        raise HTTPException(422, "missing rule or model length")
-    n = int.from_bytes(data[:4], "big")
-    if n > policy.MAX_RULE_BYTES:
-        raise HTTPException(413, "rule specification is too large")
-    if n < 1 or len(data) < 8 + n:
-        raise HTTPException(422, "invalid rule framing")
-    m = int.from_bytes(data[4+n:8+n], "big")
-    offset = 8 + n
-    if m > replay.MAX_BYTES or len(data) - offset - m > replay.MAX_BYTES:
-        raise HTTPException(413, "each model must be at most 2 MB")
-    if m < 1 or len(data) < offset + m:
-        raise HTTPException(422, "invalid baseline framing")
-
-    def pairs(items):
-        result = {}
-        for key, value in items:
-            if key in result:
-                raise ValueError("Repeated JSON key")
-            result[key] = value
-        return result
-
-    def constant(_):
-        raise ValueError("Non-finite JSON value")
-
-    try:
-        spec = json.loads(bytes(data[4:4+n]).decode("utf-8"), object_pairs_hook=pairs, parse_constant=constant)
-    except (ValueError, UnicodeError, RecursionError):
-        raise HTTPException(422, "rules must be strict UTF-8 JSON") from None
-    try:
-        result = await run_in_threadpool(policy.review, bytes(data[offset:offset+m]), spec,
-                                         bytes(data[offset+m:]) or None)
-    except (workspace.EventLogWorkspaceError, UnicodeError) as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/petri-language-comparison")
-async def event_log_petri_language_comparison(request: Request):
-    """Compare two exact PNML byte streams, with no storage or external execution.
-
-    Binary body: four-byte unsigned big-endian baseline length, baseline bytes,
-    then candidate bytes. Each model is independently limited to 2 MB.
-    """
-    from . import event_log_petri_language as language
-    from . import event_log_petri_replay as replay
-    _require_dashboard(request)
-    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/octet-stream":
-        raise HTTPException(415, "send two framed PNML byte streams")
-    data = bytearray()
-    async for chunk in request.stream():
-        if len(data) + len(chunk) > 4 + 2 * replay.MAX_BYTES:
-            raise HTTPException(413, "the model pair is too large")
-        data.extend(chunk)
-    if len(data) < 4:
-        raise HTTPException(422, "missing baseline length")
-    size = int.from_bytes(data[:4], "big")
-    if size > replay.MAX_BYTES or len(data) - 4 - size > replay.MAX_BYTES:
-        raise HTTPException(413, "each model must be at most 2 MB")
-    if size < 1 or size >= len(data) - 4:
-        raise HTTPException(422, "both models must be nonempty")
-    try:
-        result = await run_in_threadpool(language.compare, bytes(data[4:4+size]), bytes(data[4+size:]))
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/ptml-to-pnml")
-async def convert_ptml_process_tree(request: Request):
-    """Convert a PTML process tree (ProM, PM4Py) to a PNML workflow net for replay. Nothing is stored."""
-    from . import event_log_ptml_import as ptml_import
-    _require_dashboard(request)
-    data = bytearray()
-    async for chunk in request.stream():
-        data += chunk
-        if len(data) > ptml_import.MAX_BYTES:
-            raise HTTPException(413, "the process tree file is larger than 2 MB")
-    try:
-        result = await run_in_threadpool(ptml_import.to_pnml, bytes(data))
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/process-tree-to-pnml")
-async def convert_process_tree_notation(request: Request):
-    """Convert a process tree in PM4Py's printed notation to a PNML net: {"notation": "->( 'A', 'B' )"}."""
-    from . import event_log_ptml_import as ptml_import
-    _require_dashboard(request)
-    spec = await _json_body(request, "process tree", strict=True, limit=ptml_import.MAX_NOTATION_CHARS * 2)
-    if not isinstance(spec, dict) or set(spec) != {"notation"}:
-        raise HTTPException(422, "send the tree as notation")
-    try:
-        result = await run_in_threadpool(ptml_import.notation_to_pnml, spec["notation"])
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
 @router.post("/v1/event-logs/mapping-matches")
 async def event_log_mapping_matches(request: Request):
     """Earlier CSV column mappings that fit a file header (by column names only). Nothing is stored."""
@@ -515,64 +278,6 @@ async def event_log_mapping_matches(request: Request):
     _require_dashboard(request)
     spec = await _json_body(request, "mapping match settings", strict=True, limit=262144)
     return await run_in_threadpool(_respond, reuse.matches, spec)
-
-
-@router.post("/v1/event-logs/jsonl-to-csv")
-async def convert_jsonl_event_log(request: Request):
-    """Convert a JSON Lines file (one object per line) to CSV for the ordinary CSV import. Nothing is stored."""
-    from . import event_log_jsonl as jsonl
-    _require_dashboard(request)
-    with tempfile.SpooledTemporaryFile(max_size=8 << 20, dir=str(DATA_DIR)) as spool:
-        size = 0
-        async for chunk in request.stream():
-            size += len(chunk)
-            if size > jsonl.MAX_BYTES:
-                raise HTTPException(413, "the file is larger than the supported limit")
-            spool.write(chunk)
-        spool.seek(0)
-        try:
-            result = await run_in_threadpool(jsonl.to_csv, spool)
-        except jsonl.JsonlError as exc:
-            raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/parquet-to-csv")
-async def convert_parquet_event_log(request: Request):
-    """Convert a Parquet file to CSV for the ordinary CSV import. Nothing is stored."""
-    from . import event_log_parquet as parquet
-    _require_dashboard(request)
-    with tempfile.SpooledTemporaryFile(max_size=8 << 20, dir=str(DATA_DIR)) as spool:
-        size = 0
-        async for chunk in request.stream():
-            size += len(chunk)
-            if size > parquet.MAX_BYTES:
-                raise HTTPException(413, "the file is larger than the supported limit")
-            spool.write(chunk)
-        spool.seek(0)
-        try:
-            result = await run_in_threadpool(parquet.to_csv, spool, folder=DATA_DIR)
-        except parquet.ParquetError as exc:
-            raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/timestamp-formats")
-async def detect_timestamp_formats(request: Request, column: str = Query(min_length=1, max_length=200),
-                                   delimiter: str = Query(default=",", max_length=1)):
-    """Which known timestamp formats read every value of one column, from the start of a CSV file (body,
-    at most 256 KB). Nothing is stored."""
-    from . import event_log_timestamp_formats as formats
-    _require_dashboard(request)
-    body = await request.body()
-    if len(body) > 256 * 1024:
-        raise HTTPException(413, "send at most the first 256 KB of the file")
-    try:
-        samples = formats.sample_column(body.decode("utf-8", errors="replace"), "\t" if delimiter == "t" else delimiter, column)
-        result = await run_in_threadpool(formats.detect, samples)
-    except formats.TimestampFormatError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/v1/event-logs/sample")
@@ -628,6 +333,7 @@ async def preview_event_log_import(
     naive_timestamp_offset: str = Query(default="", max_length=6),
     timestamp_format: str = Query(default="", max_length=64),
     encoding: str = Query(default="", pattern="^(|utf-8|windows-1252|utf-16)$"),
+    time_column: str = Query(default="", max_length=200),
     identity: dict = Depends(_source_identity_mapping),
 ):
     _require_dashboard(request)
@@ -643,7 +349,8 @@ async def preview_event_log_import(
                "attribute_columns": attribute_column[:64], "delimiter": "\t" if delimiter == "t" else delimiter,
                **({"header_row": header_row} if header_row > 1 else {}),
                "keep_rejected": keep_rejected, "naive_timestamp_offset": naive_timestamp_offset,
-               "timestamp_format": timestamp_format, **({"encoding": encoding} if encoding else {}), **identity}
+               "timestamp_format": timestamp_format, **({"encoding": encoding} if encoding else {}),
+               **({"time_column": time_column} if time_column else {}), **identity}
     return await run_in_threadpool(_respond, preview.preview_csv, bytes(body), mapping, partial=partial)
 
 
@@ -663,6 +370,7 @@ async def import_event_log(
     naive_timestamp_offset: str = Query(default="", max_length=6),
     timestamp_format: str = Query(default="", max_length=64),
     encoding: str = Query(default="", pattern="^(|utf-8|windows-1252|utf-16)$"),
+    time_column: str = Query(default="", max_length=200),
     identity: dict = Depends(_source_identity_mapping),
 ):
     _require_dashboard(request)
@@ -685,7 +393,8 @@ async def import_event_log(
                    **({"keep_rejected": True} if keep_rejected else {}),
                    **({"naive_timestamp_offset": naive_timestamp_offset} if naive_timestamp_offset else {}),
                    **({"timestamp_format": timestamp_format} if timestamp_format else {}),
-                   **({"encoding": encoding} if encoding else {})}
+                   **({"encoding": encoding} if encoding else {}),
+                   **({"time_column": time_column} if time_column else {})}
         mapping.update(identity)
         return _respond(workspace.import_log, spool, name=name, source_format=format, mapping=mapping)
 
@@ -705,6 +414,7 @@ async def append_event_log(
     naive_timestamp_offset: str = Query(default="", max_length=6),
     timestamp_format: str = Query(default="", max_length=64),
     encoding: str = Query(default="", pattern="^(|utf-8|windows-1252|utf-16)$"),
+    time_column: str = Query(default="", max_length=200),
     identity: dict = Depends(_source_identity_mapping),
 ):
     _require_dashboard(request)
@@ -726,7 +436,8 @@ async def append_event_log(
                    **({"keep_rejected": True} if keep_rejected else {}),
                    **({"naive_timestamp_offset": naive_timestamp_offset} if naive_timestamp_offset else {}),
                    **({"timestamp_format": timestamp_format} if timestamp_format else {}),
-                   **({"encoding": encoding} if encoding else {})}
+                   **({"encoding": encoding} if encoding else {}),
+                   **({"time_column": time_column} if time_column else {})}
         mapping.update(identity)
         try:
             result = await run_in_threadpool(workspace.append_log, log_id, spool, source_format=format, mapping=mapping)
@@ -1076,7 +787,6 @@ async def preview_derived_event_log(request: Request, log_id: str):
     return await run_in_threadpool(_respond, derived_logs.preview, log_id, spec)
 
 
-
 @router.post("/v1/event-logs/{log_id}/derive")
 async def derive_event_log(request: Request, log_id: str):
     """Save the cases matching a filter as a new event log; the source log is unchanged."""
@@ -1115,6 +825,21 @@ async def event_log_add_case_note(request: Request, log_id: str, compact: bool =
         result = await run_in_threadpool(case_notes.add, log_id, spec, compact=compact)
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(422, str(exc)) from None
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/v1/event-logs/{log_id}/case-notes/{note_id}/update")
+async def event_log_update_case_note(request: Request, log_id: str, note_id: str):
+    from . import event_log_case_notes as case_notes
+    _require_dashboard(request)
+    spec = await _json_body(request, "case note update", strict=True, limit=16384)
+    try:
+        result = await run_in_threadpool(case_notes.update, log_id, note_id, spec)
+    except case_notes.NoteConflict as exc:
+        raise HTTPException(409, str(exc)) from None
+    except workspace.EventLogWorkspaceError as exc:
+        raise HTTPException(422, str(exc)) from None
+    _require_dashboard(request)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -1380,9 +1105,10 @@ def event_log_object_types(request: Request, log_id: str):
 
 
 @router.get("/v1/event-logs/{log_id}/object-map")
-def event_log_object_map(request: Request, log_id: str):
+def event_log_object_map(request: Request, log_id: str,
+                         object_type: str | None = Query(default=None, min_length=1, max_length=200)):
     _require_dashboard(request)
-    return _respond(objects.object_graph, log_id)
+    return _respond(objects.object_graph, log_id, object_type)
 
 
 @router.get("/v1/event-logs/{log_id}/object-relationships")
@@ -1409,9 +1135,10 @@ async def event_log_object_relationship_trace(request: Request, log_id: str):
 
 
 @router.get("/v1/event-logs/{log_id}/object-flattening")
-def event_log_object_flattening(request: Request, log_id: str):
+def event_log_object_flattening(request: Request, log_id: str,
+                                object_type: str | None = Query(default=None, min_length=1, max_length=200)):
     _require_dashboard(request)
-    return _respond(object_diagnostics.flattening, log_id)
+    return _respond(object_diagnostics.flattening, log_id, object_type)
 
 
 @router.get("/v1/event-logs/{log_id}/object-attributes")
@@ -1420,6 +1147,80 @@ def event_log_object_attributes(request: Request, log_id: str,
                                 object_id: str | None = Query(default=None, max_length=200)):
     _require_dashboard(request)
     return _respond(object_attributes.attribute_changes, log_id, object_type, object_id)
+
+
+@router.get("/v1/event-logs/{log_id}/object-attribute-history")
+def event_log_object_attribute_history(request: Request, log_id: str,
+        object_type: str = Query(min_length=1, max_length=200),
+        object_id: str = Query(min_length=1, max_length=200),
+        offset: int = Query(default=0, ge=0, le=2_147_483_647),
+        limit: int = Query(default=50, ge=1, le=100),
+        revision: int | None = Query(default=None, ge=0, le=2_147_483_647),
+        attribute: str | None = Query(default=None, min_length=1, max_length=200)):
+    _require_dashboard(request)
+    return _respond(object_attributes.object_history, log_id, object_type, object_id, offset, limit, revision, attribute)
+
+
+@router.get("/v1/event-logs/{log_id}/object-browser")
+def event_log_object_browser(request: Request, log_id: str,
+        object_type: str = Query(min_length=1, max_length=200),
+        search: str = Query(default='', max_length=200),
+        after: str | None = Query(default=None, min_length=1, max_length=200),
+        limit: int = Query(default=25, ge=1, le=100),
+        revision: int | None = Query(default=None, ge=0, le=2_147_483_647)):
+    _require_dashboard(request)
+    return _respond(object_attributes.browse_objects, log_id, object_type, search, after, limit, revision)
+
+
+@router.get("/v1/event-logs/{log_id}/object-event-history")
+def event_log_object_event_history(request: Request, log_id: str,
+        object_type: str = Query(min_length=1, max_length=200),
+        object_id: str = Query(min_length=1, max_length=200),
+        offset: int = Query(default=0, ge=0, le=2_147_483_647),
+        limit: int = Query(default=50, ge=1, le=100),
+        revision: int | None = Query(default=None, ge=0, le=2_147_483_647)):
+    _require_dashboard(request)
+    return _respond(object_attributes.object_events, log_id, object_type, object_id, offset, limit, revision)
+
+
+@router.get("/v1/event-logs/{log_id}/object-event-participants")
+def event_log_object_event_participants(request: Request, log_id: str,
+        object_type: str = Query(min_length=1, max_length=200),
+        object_id: str = Query(min_length=1, max_length=200),
+        event_id: str = Query(min_length=1, max_length=200),
+        revision: int = Query(ge=0, le=2_147_483_647),
+        after: str | None = Query(default=None, min_length=1, max_length=200),
+        limit: int = Query(default=50, ge=1, le=100)):
+    _require_dashboard(request)
+    return _respond(object_attributes.event_objects, log_id, object_type, object_id, event_id, revision, after, limit)
+
+
+@router.get("/v1/event-logs/{log_id}/object-event-detail")
+def event_log_object_event_detail(request: Request, log_id: str,
+        object_type: str = Query(min_length=1, max_length=200),
+        object_id: str = Query(min_length=1, max_length=200),
+        event_id: str = Query(min_length=1, max_length=200),
+        revision: int = Query(ge=0, le=2_147_483_647)):
+    _require_dashboard(request)
+    return _respond(object_attributes.event_detail, log_id, object_type, object_id, event_id, revision)
+
+
+@router.get("/v1/event-logs/{log_id}/object-event-evidence")
+def export_event_log_object_event_evidence(request: Request, log_id: str,
+        object_type: str = Query(min_length=1, max_length=200),
+        object_id: str = Query(min_length=1, max_length=200),
+        event_id: str = Query(min_length=1, max_length=200),
+        revision: int = Query(ge=0, le=2_147_483_647),
+        format: str = Query(default='json', pattern='^(json|csv-review)$')):
+    _require_dashboard(request)
+    try:
+        evidence = object_attributes.event_evidence(log_id, object_type, object_id, event_id, revision)
+    except workspace.EventLogWorkspaceError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if format == 'json':
+        return JSONResponse(evidence, headers={'Cache-Control': 'no-store'})
+    return Response(object_attributes.event_evidence_csv(evidence), media_type='text/csv',
+                    headers={'Cache-Control': 'no-store'})
 
 
 @router.post("/v1/event-logs/{log_id}/stuck-cases")
@@ -1458,6 +1259,28 @@ def event_log_automation_candidates(request: Request, log_id: str, case_type: st
     from . import event_log_automation_candidates as automation
     _require_dashboard(request)
     return _respond(automation.candidates, log_id, case_type, limit=limit, cohort=cohort)
+
+
+@router.post("/v1/event-logs/{log_id}/automation-estimate")
+async def event_log_automation_estimate(request: Request, log_id: str,
+                                        case_type: str | None = Query(default=None, max_length=200),
+                                        cohort: dict[str, Any] = Depends(_case_filter)):
+    """Hours-per-week ranges for the automation candidates from the owner's stated assumptions.
+
+    Body: {"handling_minutes": [low, high], "automatable_share"?: {...}, "hourly_cost"?: number, "limit"?: 1-50}."""
+    from . import event_log_automation_estimate as estimate
+    _require_dashboard(request)
+    spec = await _json_body(request, "automation estimate", strict=True, limit=8192)
+    allowed = {"handling_minutes", "automatable_share", "hourly_cost", "limit"}
+    if not isinstance(spec, dict) or "handling_minutes" not in spec or set(spec) - allowed:
+        raise HTTPException(422, "Send handling_minutes with optional automatable_share, hourly_cost and limit")
+    limit = spec.get("limit", 15)
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+        raise HTTPException(422, "limit must be 1 to 50")
+    return await run_in_threadpool(_respond, estimate.estimate, log_id, case_type,
+                                   handling_minutes=spec["handling_minutes"],
+                                   automatable_share=spec.get("automatable_share"),
+                                   hourly_cost=spec.get("hourly_cost"), limit=limit, cohort=cohort)
 
 
 @router.get("/v1/event-logs/{log_id}/decision-points")
@@ -1736,13 +1559,17 @@ def event_log_funnel(request: Request, log_id: str, step: list[str] = Query(defa
                      within_hours: float | None = Query(default=None, gt=0),
                      evidence_step: int | None = Query(default=None, ge=1, le=8),
                      evidence_status: str = Query(default="reached", pattern="^(reached|dropped)$"),
+                     evidence_page: bool = Query(default=False),
+                     evidence_after: str | None = Query(default=None, min_length=1, max_length=200),
+                     evidence_revision: str | None = Query(default=None, min_length=64, max_length=64),
                      case_type: str | None = Query(default=None, max_length=200),
                      cohort: dict = Depends(_case_filter)):
     """How many cases reach each chosen step in order, the time between steps and where the rest stopped."""
     from . import event_log_funnel as funnel
     _require_dashboard(request)
     return _respond(funnel.funnel, log_id, step, case_type, within_hours=within_hours, cohort=cohort,
-                    evidence_step=evidence_step, evidence_status=evidence_status)
+                    evidence_step=evidence_step, evidence_status=evidence_status, evidence_page=evidence_page,
+                    evidence_after=evidence_after, evidence_revision=evidence_revision)
 
 
 @router.get("/v1/event-logs/{log_id}/unusual-cases")
@@ -2009,12 +1836,12 @@ def event_log_variants(request: Request, log_id: str, case_type: str | None = Qu
 
 @router.get("/v1/event-logs/{log_id}/variants.csv")
 def event_log_variants_csv(request: Request, log_id: str, case_type: str | None = Query(default=None, max_length=200),
-                           cohort: dict[str, Any] = Depends(_case_filter)):
+                           exact_paths: bool = Query(default=False), cohort: dict[str, Any] = Depends(_case_filter)):
     """Every variant as spreadsheet-safe CSV: path, cases, share, running share, durations. Not stored."""
     from . import event_log_variant_export as export
     _require_dashboard(request)
     try:
-        text, meta = export.variants_csv(log_id, case_type, cohort=cohort)
+        text, meta = export.variants_csv(log_id, case_type, cohort=cohort, exact_paths=exact_paths)
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(422, str(exc)) from None
     return Response(text, media_type="text/csv; charset=utf-8", headers={
@@ -2398,29 +2225,6 @@ async def event_log_organization_cases(request: Request, log_id: str,
     return await run_in_threadpool(_respond, organization.relationship_cases, log_id, spec, case_type)
 
 
-async def _json_body(request: Request, what: str, *, strict: bool = False, limit: int = 65536) -> Any:
-    if not str(request.headers.get("content-type") or "").startswith("application/json"):
-        raise HTTPException(415, f"{what} must be JSON")
-    body = await request.body()
-    if len(body) > limit:
-        raise HTTPException(413, f"{what} is too large")
-    try:
-        if strict:
-            def pairs(items):
-                result = {}
-                for key, value in items:
-                    if key in result:
-                        raise ValueError("Repeated JSON key")
-                    result[key] = value
-                return result
-            def constant(_):
-                raise ValueError("Non-finite JSON value")
-            return json.loads(body, object_pairs_hook=pairs, parse_constant=constant)
-        return json.loads(body)
-    except (ValueError, UnicodeError, RecursionError):
-        raise HTTPException(422, f"{what} is not valid JSON") from None
-
-
 @router.post("/v1/event-logs/{log_id}/compliance")
 async def event_log_compliance(request: Request, log_id: str):
     _require_dashboard(request)
@@ -2500,79 +2304,6 @@ def event_log_delete_object_rule_set(request: Request, log_id: str, set_id: str,
     return _respond(rule_sets.delete, log_id, set_id, expected_revision)
 
 
-@router.post("/v1/event-logs/{log_id}/object-constraints")
-async def event_log_object_constraints(request: Request, log_id: str):
-    _require_dashboard(request)
-    spec = await _json_body(request, "object rules", strict=True)
-    try:
-        result = await run_in_threadpool(object_constraints.check, log_id, spec)
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/{log_id}/object-constraints/compare")
-async def event_log_compare_object_constraints(request: Request, log_id: str):
-    _require_dashboard(request)
-    spec = await _json_body(request, "object rule comparison", strict=True)
-    return await run_in_threadpool(_respond, object_constraints.compare, log_id, spec)
-
-
-@router.post("/v1/event-logs/{log_id}/object-constraints/violations")
-async def event_log_object_constraint_violations(request: Request, log_id: str):
-    _require_dashboard(request)
-    spec = await _json_body(request, "object rule evidence", strict=True)
-    return await run_in_threadpool(_respond, object_constraints.violations, log_id, spec)
-
-
-@router.post("/v1/event-logs/{log_id}/object-process-model/discovery")
-async def event_log_object_process_model_discovery(request: Request, log_id: str):
-    _require_dashboard(request)
-    spec = await _json_body(request, "object process model discovery", strict=True)
-    try:
-        result = await run_in_threadpool(object_process_model.discover, log_id, spec)
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/{log_id}/object-process-model/preview")
-async def event_log_object_process_model_preview(request: Request, log_id: str):
-    _require_dashboard(request)
-    spec = await _json_body(request, "object process model", strict=True, limit=object_process_model.MAX_REQUEST_BYTES)
-    return await run_in_threadpool(_respond, object_process_model.preview, log_id, spec)
-
-
-@router.post("/v1/event-logs/{log_id}/object-process-model/conformance")
-async def event_log_object_process_model_conformance(request: Request, log_id: str):
-    _require_dashboard(request)
-    # Up to eight bounded type models (40 nodes, 100 transitions and 40 rules each).
-    spec = await _json_body(request, "object process model", strict=True, limit=object_process_model.MAX_REQUEST_BYTES)
-    try:
-        result = await run_in_threadpool(object_process_model.check, log_id, spec)
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/{log_id}/object-process-model/conformance/lifecycle-review")
-async def event_log_object_lifecycle_review(request: Request, log_id: str):
-    """Review exact lifecycle replay populations and their retained event evidence."""
-    _require_dashboard(request)
-    spec = await _json_body(request, "object lifecycle evidence", strict=True,
-                            limit=object_process_model.MAX_REQUEST_BYTES + 4096)
-    response = await run_in_threadpool(_respond, object_lifecycle_review.review, log_id, spec)
-    _require_dashboard(request)
-    return response
-
-
-@router.post("/v1/event-logs/{log_id}/object-process-model/conformance/arc-evidence")
-async def event_log_object_process_arc_evidence(request: Request, log_id: str):
-    _require_dashboard(request)
-    spec = await _json_body(request, "object arc evidence", strict=True, limit=object_process_model.MAX_REQUEST_BYTES + 4096)
-    return await run_in_threadpool(_respond, object_process_model.arc_evidence, log_id, spec)
-
-
 @router.post("/v1/event-logs/{log_id}/impact")
 async def event_log_impact(request: Request, log_id: str):
     _require_dashboard(request)
@@ -2582,6 +2313,31 @@ async def event_log_impact(request: Request, log_id: str):
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(422, str(exc)) from None
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/event-log-case-mix.js")
+def event_log_case_mix_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_case_mix.js",media_type="application/javascript")
+
+
+@router.post("/v1/event-logs/{log_id}/impact/case-mix")
+async def event_log_case_mix(request: Request, log_id: str):
+    from . import event_log_case_mix as mix
+    _require_dashboard(request)
+    spec=await _json_body(request,"intervention case mix",strict=True,limit=32768)
+    result=await run_in_threadpool(_respond,mix.review,log_id,spec)
+    _require_dashboard(request)
+    return result
+
+
+@router.post("/v1/event-logs/{log_id}/impact/case-mix/evidence")
+async def event_log_case_mix_evidence(request: Request, log_id: str):
+    from . import event_log_case_mix as mix
+    _require_dashboard(request)
+    spec=await _json_body(request,"intervention case mix evidence",strict=True,limit=32768)
+    result=await run_in_threadpool(_respond,mix.evidence,log_id,spec)
+    _require_dashboard(request)
+    return result
 
 
 @router.post("/v1/event-logs/{log_id}/impact/cases")
@@ -2626,6 +2382,24 @@ def event_log_domain_packs_installed(request: Request, log_id: str):
 def event_log_domain_pack_configurations(request: Request, log_id: str, pack_id: str = PathParam(pattern=_PACK_ID)):
     _require_dashboard(request)
     return _respond(domain_packs.configuration_history, log_id, pack_id)
+
+
+@router.get("/v1/event-logs/{log_id}/domain-packs/{pack_id}/template")
+def event_log_domain_pack_template_export(request: Request, log_id: str, pack_id: str = PathParam(pattern=_PACK_ID)):
+    from . import event_log_domain_pack_template as template
+    _require_dashboard(request)
+    return _respond(template.export_template, log_id, pack_id)
+
+
+@router.post("/v1/event-logs/{log_id}/domain-packs/{pack_id}/template/review")
+async def event_log_domain_pack_template_review(request: Request, log_id: str, pack_id: str = PathParam(pattern=_PACK_ID)):
+    from . import event_log_domain_pack_template as template
+    _require_dashboard(request)
+    spec = await _json_body(request, "portable domain pack setup", strict=True, limit=131072)
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, template.review_template, log_id, pack_id, spec)
+    _require_dashboard(request)
+    return response
 
 
 @router.post("/v1/event-logs/{log_id}/domain-packs/{pack_id}/preflight")
@@ -2673,6 +2447,97 @@ async def event_log_domain_pack_benchmark(request: Request, log_id: str, pack_id
     _require_dashboard(request)
     spec = await _json_body(request, "domain benchmark", strict=True, limit=4096)
     response = await run_in_threadpool(_respond, benchmark.compare, log_id, pack_id, spec)
+    _require_dashboard(request)
+    return response
+
+
+@router.post("/v1/event-logs/{log_id}/domain-packs/{pack_id}/deadline-sensitivity")
+async def event_log_domain_pack_deadline_sensitivity(request: Request, log_id: str, pack_id: str = PathParam(pattern=_PACK_ID)):
+    from . import event_log_domain_pack_deadlines as deadlines
+    _require_dashboard(request)
+    spec = await _json_body(request, "domain pack deadline sensitivity", strict=True, limit=8192)
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, deadlines.review, log_id, pack_id, spec)
+    _require_dashboard(request)
+    return response
+
+
+@router.post("/v1/event-logs/{log_id}/domain-packs/{pack_id}/portfolio/preview")
+async def event_log_domain_pack_portfolio_preview(request: Request, log_id: str, pack_id: str = PathParam(pattern=_PACK_ID)):
+    from . import event_log_domain_pack_portfolio as portfolio
+    _require_dashboard(request)
+    spec = await _json_body(request, "domain pack portfolio preview", strict=True, limit=8192)
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, portfolio.preflight, log_id, pack_id, spec)
+    _require_dashboard(request)
+    return response
+
+
+@router.post("/v1/event-logs/{log_id}/domain-packs/{pack_id}/portfolio")
+async def event_log_domain_pack_portfolio(request: Request, log_id: str, pack_id: str = PathParam(pattern=_PACK_ID)):
+    from . import event_log_domain_pack_portfolio as portfolio
+    _require_dashboard(request)
+    spec = await _json_body(request, "domain pack portfolio comparison", strict=True, limit=8192)
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, portfolio.compare, log_id, pack_id, spec)
+    _require_dashboard(request)
+    return response
+
+
+@router.get("/v1/event-logs/{log_id}/domain-packs/{pack_id}/overlap")
+def event_log_domain_pack_overlap_available(request: Request, log_id: str, pack_id: str = PathParam(pattern=_PACK_ID)):
+    from . import event_log_domain_pack_overlap as overlap
+    _require_dashboard(request)
+    return _respond(overlap.available, log_id, pack_id)
+
+
+@router.post("/v1/event-logs/{log_id}/domain-packs/{pack_id}/overlap")
+async def event_log_domain_pack_overlap(request: Request, log_id: str, pack_id: str = PathParam(pattern=_PACK_ID)):
+    from . import event_log_domain_pack_overlap as overlap
+    _require_dashboard(request)
+    spec = await _json_body(request, "domain pack compliance overlap", strict=True, limit=8192)
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, overlap.review, log_id, pack_id, spec)
+    _require_dashboard(request)
+    return response
+
+
+@router.get("/v1/event-logs/{log_id}/domain-packs/{pack_id}/priority")
+def event_log_domain_pack_priority_available(request: Request, log_id: str, pack_id: str = PathParam(pattern=_PACK_ID)):
+    from . import event_log_domain_pack_priority as priority
+    _require_dashboard(request)
+    return _respond(priority.available, log_id, pack_id)
+
+
+@router.post("/v1/event-logs/{log_id}/domain-packs/{pack_id}/priority")
+async def event_log_domain_pack_priority(request: Request, log_id: str, pack_id: str = PathParam(pattern=_PACK_ID)):
+    from . import event_log_domain_pack_priority as priority
+    _require_dashboard(request)
+    spec = await _json_body(request, "domain pack priority worklist", strict=True, limit=8192)
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, priority.review, log_id, pack_id, spec)
+    _require_dashboard(request)
+    return response
+
+
+@router.post("/v1/event-logs/{log_id}/domain-packs/{pack_id}/priority/case")
+async def event_log_domain_pack_priority_case(request: Request, log_id: str, pack_id: str = PathParam(pattern=_PACK_ID)):
+    from . import event_log_domain_pack_priority as priority
+    _require_dashboard(request)
+    spec = await _json_body(request, "priority worklist case inspection", strict=True, limit=8192)
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, priority.inspect_case, log_id, pack_id, spec)
+    _require_dashboard(request)
+    return response
+
+
+@router.post("/v1/event-logs/{log_id}/domain-packs/{pack_id}/priority/export")
+async def event_log_domain_pack_priority_export(request: Request, log_id: str, pack_id: str = PathParam(pattern=_PACK_ID)):
+    from . import event_log_domain_pack_priority as priority
+    _require_dashboard(request)
+    spec = await _json_body(request, "complete priority worklist export", strict=True, limit=8192)
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, priority.export, log_id, pack_id, spec)
     _require_dashboard(request)
     return response
 
@@ -2805,6 +2670,119 @@ async def event_log_evaluate_prediction_snapshot(request: Request, log_id: str, 
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(404 if "unknown" in str(exc) else 422, str(exc)) from None
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/event-log-signals.js")
+def event_log_signals_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_signals.js",media_type="application/javascript")
+
+
+@router.get("/event-log-predictions.js")
+def event_log_predictions_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_predictions.js",media_type="application/javascript")
+
+
+@router.get("/event-log-domain-packs.js")
+def event_log_domain_packs_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_domain_packs.js",media_type="application/javascript")
+
+
+@router.get("/event-log-object-review.js")
+def event_log_object_review_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_object_review.js",media_type="application/javascript")
+
+
+@router.get("/event-log-conformance.js")
+def event_log_conformance_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_conformance.js",media_type="application/javascript")
+
+
+@router.get("/event-log-analysis.js")
+def event_log_analysis_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_analysis.js",media_type="application/javascript")
+
+
+@router.get("/prediction-calibration.js")
+def prediction_calibration_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"prediction_calibration.js",media_type="application/javascript")
+
+
+@router.post("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/calibration")
+async def event_log_prediction_calibration(request: Request,log_id: str,snapshot_id: str):
+    from . import event_log_prediction_calibration as calibration
+    _require_dashboard(request)
+    spec=await _json_body(request,"prospective calibration",strict=True,limit=16384)
+    result=await run_in_threadpool(_respond,calibration.review,log_id,snapshot_id,spec)
+    _require_dashboard(request)
+    return result
+
+
+@router.post("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/calibration/evidence")
+async def event_log_prediction_calibration_evidence(request: Request,log_id: str,snapshot_id: str):
+    from . import event_log_prediction_calibration as calibration
+    _require_dashboard(request)
+    spec=await _json_body(request,"prospective calibration evidence",strict=True,limit=16384)
+    result=await run_in_threadpool(_respond,calibration.evidence,log_id,snapshot_id,spec)
+    _require_dashboard(request)
+    return result
+
+
+@router.get("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/triage-policies")
+async def prediction_triage_policies(request: Request, log_id: str, snapshot_id: str):
+    from . import event_log_prediction_triage as triage
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, triage.listing, log_id, snapshot_id)
+    _require_dashboard(request)
+    return response
+
+
+@router.post("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/triage-policies/preview")
+async def prediction_triage_preview(request: Request, log_id: str, snapshot_id: str):
+    from . import event_log_prediction_triage as triage
+    _require_dashboard(request)
+    spec = await _json_body(request, "triage policy settings", strict=True, limit=8192)
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, triage.preview, log_id, snapshot_id, spec)
+    _require_dashboard(request)
+    return response
+
+
+@router.post("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/triage-policies")
+async def prediction_triage_freeze(request: Request, log_id: str, snapshot_id: str):
+    from . import event_log_prediction_triage as triage
+    _require_dashboard(request)
+    spec = await _json_body(request, "triage policy freeze", strict=True, limit=8192)
+    _require_dashboard(request)
+    return await run_in_threadpool(_respond, triage.freeze, log_id, snapshot_id, spec)
+
+
+@router.get("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/triage-policies/{policy_id}/evaluation")
+async def prediction_triage_evaluate(request: Request, log_id: str, snapshot_id: str, policy_id: str):
+    from . import event_log_prediction_triage as triage
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, triage.evaluate, log_id, snapshot_id, policy_id)
+    _require_dashboard(request)
+    return response
+
+
+@router.post("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/triage-policies/{policy_id}/evidence")
+async def prediction_triage_evidence(request: Request, log_id: str, snapshot_id: str, policy_id: str):
+    from . import event_log_prediction_triage as triage
+    _require_dashboard(request)
+    spec = await _json_body(request, "triage policy evidence", strict=True, limit=8192)
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, triage.evidence, log_id, snapshot_id, policy_id, spec)
+    _require_dashboard(request)
+    return response
+
+
+@router.post("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/triage-policies/{policy_id}/delete")
+async def prediction_triage_delete(request: Request, log_id: str, snapshot_id: str, policy_id: str):
+    from . import event_log_prediction_triage as triage
+    _require_dashboard(request)
+    spec = await _json_body(request, "triage policy deletion", strict=True, limit=8192)
+    _require_dashboard(request)
+    return await run_in_threadpool(_respond, triage.delete, log_id, snapshot_id, policy_id, spec)
 
 
 @router.post("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/delete")
@@ -3359,6 +3337,24 @@ async def event_log_trace_cluster_cases(request: Request, log_id: str):
     return await run_in_threadpool(_respond, trace_clusters.cluster_cases, log_id, spec)
 
 
+@router.post("/v1/event-logs/{log_id}/trace-clusters/tag/preview")
+async def event_log_preview_trace_cluster_tag(request: Request, log_id: str):
+    _require_dashboard(request)
+    spec = await _json_body(request, "trace cluster tag preview", strict=True, limit=32768)
+    response = await run_in_threadpool(_respond, trace_clusters.cluster_tag_preview, log_id, spec)
+    _require_dashboard(request)
+    return response
+
+
+@router.post("/v1/event-logs/{log_id}/trace-clusters/tag")
+async def event_log_apply_trace_cluster_tag(request: Request, log_id: str):
+    _require_dashboard(request)
+    spec = await _json_body(request, "trace cluster tag", strict=True, limit=32768)
+    response = await run_in_threadpool(_respond, trace_clusters.cluster_tag_apply, log_id, spec)
+    _require_dashboard(request)
+    return response
+
+
 @router.post("/v1/event-logs/{log_id}/trace-clusters/cases.csv")
 async def event_log_trace_cluster_cases_csv(request: Request, log_id: str):
     _require_dashboard(request)
@@ -3388,9 +3384,10 @@ async def event_log_conformance(request: Request, log_id: str,
 def event_log_model_discovery(request: Request, log_id: str, case_type: str | None = Query(default=None, max_length=200),
                               noise: float = Query(default=0.2, ge=0, lt=1),
                               activities: float = Query(default=1.0, gt=0, le=1),
+                              pin_projection: bool = Query(default=False),
         cohort: dict[str, Any] = Depends(_case_filter)):
     _require_dashboard(request)
-    return _respond(model_discovery.discover, log_id, case_type, noise=noise, activities=activities, cohort=cohort)
+    return _respond(model_discovery.discover, log_id, case_type, noise=noise, activities=activities, cohort=cohort, _pin_projection=pin_projection)
 
 
 @router.get("/v1/event-logs/{log_id}/model-discovery.ptml")
@@ -3467,6 +3464,38 @@ async def event_log_discovery_draft(request: Request, log_id: str):
                                    await _json_body(request, 'discovery snapshot'))
 
 
+@router.post("/v1/event-log-discovery/rediscover")
+async def rediscover_saved_process_selection(request: Request,
+                                             workflow_id: str = Query(pattern=r"^[a-zA-Z0-9_-]{1,80}$"),
+                                             revision: int = Query(ge=1),
+                                             retain: bool = Query(default=False)):
+    _require_dashboard(request)
+    if retain and request.headers.get("x-owg-local-storage-confirmed") != "true":
+        raise HTTPException(403, "Confirm local retention of refreshed discovery snapshot metadata")
+    from .local_process_catalog import catalog
+    try:
+        record = catalog.get(workflow_id, revision)
+    except LookupError:
+        raise HTTPException(404, "Process revision unavailable") from None
+    payload = await _json_body(request, "exact rediscovery", strict=True, limit=8192)
+    return await run_in_threadpool(_respond, discovery_provenance.rediscover_saved_selection,
+                                   record, payload, retain_snapshot=retain)
+
+
+@router.post("/v1/event-log-discovery/inspect-selection")
+async def inspect_discovery_selection(request: Request,
+                                      workflow_id: str = Query(pattern=r"^[a-zA-Z0-9_-]{1,80}$"),
+                                      revision: int = Query(ge=1)):
+    _require_dashboard(request)
+    from .local_process_catalog import catalog
+    try:
+        record = catalog.get(workflow_id, revision)
+    except LookupError:
+        raise HTTPException(404, "Process revision unavailable") from None
+    payload = await _json_body(request, "exact discovery selection", strict=True, limit=8192)
+    return await run_in_threadpool(_respond, discovery_provenance.inspect_selection, record, payload)
+
+
 @router.get('/v1/event-log-discovery/process-origin')
 def process_discovery_origin(request: Request, workflow_id: str = Query(pattern=r'^[a-zA-Z0-9_-]{1,80}$'),
                              revision: int = Query(ge=1)):
@@ -3492,65 +3521,6 @@ def event_log_root_cause(request: Request, log_id: str, outcome: str = Query(max
     _require_dashboard(request)
     return _respond(analytics.root_cause, log_id, outcome, case_type, threshold_seconds=threshold_seconds,
                     activity=activity, limit=limit, tag=outcome_tag)
-
-
-@router.get("/v1/event-logs/{log_id}/simulation/calibration")
-def event_log_simulation_calibration(request: Request, log_id: str,
-                                     case_type: str | None = Query(default=None, max_length=200),
-                                     max_paths: int = Query(default=10, ge=1, le=simulation.MAX_PATHS),
-                                     routing: str = Query(default="paths", max_length=20),
-                                     routing_context: str | None = Query(default=None, max_length=80)):
-    _require_dashboard(request)
-    return _respond(simulation.calibrate, log_id, case_type, max_paths, routing=routing, routing_context=routing_context)
-
-
-@router.post("/v1/event-logs/{log_id}/simulate")
-async def event_log_simulate(request: Request, log_id: str,
-                             case_type: str | None = Query(default=None, max_length=200)):
-    _require_dashboard(request)
-    scenario = await _json_body(request, "scenario")
-    # CPU-bound and bounded (at most MAX_CASES cases); run off the event loop.
-    try:
-        result = await run_in_threadpool(simulation.what_if, log_id, scenario, case_type)
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/{log_id}/simulation/portfolio")
-async def event_log_simulation_portfolio(request: Request, log_id: str,
-                                         case_type: str | None = Query(default=None, max_length=200)):
-    """Review 2–4 changed process simulations against one calibrated baseline."""
-    _require_dashboard(request)
-    spec = await _json_body(request, "simulation portfolio", strict=True, limit=65536)
-    try:
-        result = await run_in_threadpool(simulation_portfolio.compare, log_id, spec, case_type)
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/v1/event-logs/{log_id}/simulation/capacity-grid")
-async def event_log_simulation_capacity(request: Request, log_id: str,
-                                       case_type: str | None = Query(default=None, max_length=200)):
-    """Bounded, reproducible demand-by-design stress grid on local calibrated paths."""
-    _require_dashboard(request)
-    spec = await _json_body(request, "capacity grid", strict=True, limit=65536)
-    result = await run_in_threadpool(_respond, simulation_capacity.run_grid, log_id, spec, case_type)
-    _require_dashboard(request)
-    return result
-
-
-@router.post("/v1/event-logs/{log_id}/simulation/validation")
-async def event_log_simulation_validation(request: Request, log_id: str,
-                                          case_type: str | None = Query(default=None, max_length=200)):
-    _require_dashboard(request)
-    spec = await _json_body(request, "validation settings")
-    try:
-        result = await run_in_threadpool(simulation.validate, log_id, spec, case_type)
-    except workspace.EventLogWorkspaceError as exc:
-        raise HTTPException(422, str(exc)) from None
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/v1/event-logs/{log_id}/ocel.sqlite")
@@ -3762,6 +3732,16 @@ def event_log_hidden_activities(request: Request, log_id: str):
     return _respond(hidden_activities.hidden, log_id)
 
 
+@router.post("/v1/event-logs/{log_id}/hidden-activities/search")
+async def event_log_search_hidden_activity_choices(request: Request, log_id: str):
+    from . import event_log_hidden_activities as hidden_activities
+    _require_dashboard(request)
+    spec = await _json_body(request, "original activity search", strict=True, limit=4096)
+    response = await run_in_threadpool(_respond, hidden_activities.search_original_activities, log_id, spec)
+    _require_dashboard(request)
+    return response
+
+
 @router.post("/v1/event-logs/{log_id}/hidden-activities")
 async def event_log_set_hidden_activities(request: Request, log_id: str):
     """Body ``{"activities": [...]}`` replaces the hidden list; an empty list shows every activity."""
@@ -3770,6 +3750,8 @@ async def event_log_set_hidden_activities(request: Request, log_id: str):
     spec = await _json_body(request, "hidden activities", strict=True, limit=131072)
     try:
         result = await run_in_threadpool(hidden_activities.set_hidden, log_id, spec)
+    except hidden_activities.HiddenActivitiesConflict as exc:
+        raise HTTPException(409, str(exc)) from None
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(422, str(exc)) from None
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
@@ -3803,6 +3785,31 @@ async def event_log_preview_activity_mapping(request: Request, log_id: str):
     response = await run_in_threadpool(_respond, activity_mappings.preview_template, log_id, spec)
     _require_dashboard(request)
     return response
+
+
+@router.post("/v1/event-logs/{log_id}/activity-mappings/activities/search")
+async def event_log_mapping_original_activity_search(request: Request, log_id: str):
+    from . import event_log_activity_mappings as activity_mappings
+    _require_dashboard(request)
+    spec = await _json_body(request, "original activity search", strict=True, limit=4096)
+    response = await run_in_threadpool(_respond, activity_mappings.search_original_activities, log_id, spec)
+    _require_dashboard(request)
+    return response
+
+
+@router.post("/v1/event-logs/{log_id}/activity-mappings/{mapping_id}/update")
+async def event_log_update_activity_mapping(request: Request, log_id: str, mapping_id: str):
+    from . import event_log_activity_mappings as activity_mappings
+    _require_dashboard(request)
+    spec = await _json_body(request, "activity mapping update", strict=True, limit=262144)
+    try:
+        result = await run_in_threadpool(activity_mappings.update, log_id, mapping_id, spec)
+    except activity_mappings.MappingConflict as exc:
+        raise HTTPException(409, str(exc)) from None
+    except workspace.EventLogWorkspaceError as exc:
+        raise HTTPException(404 if "unknown activity mapping" in str(exc) else 422, str(exc)) from None
+    _require_dashboard(request)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/v1/event-logs/{log_id}/activity-mappings/applied")

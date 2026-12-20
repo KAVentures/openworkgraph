@@ -3,7 +3,10 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from pathlib import Path
+from threading import Event
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -102,6 +105,61 @@ assert active_ai_history_access()['mode']=='off'
 ''',tmp_path)
 
 
+def test_history_snapshot_pairs_the_effective_grant_with_its_generation(tmp_path, monkeypatch):
+    from unittest.mock import patch
+    from shared import history_policy as policy
+
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    grant = policy.set_ai_history_access(mode="all_saved", expires_minutes=1)
+    generation = policy.history_generation()
+    expires_at = datetime.fromisoformat(grant["expires_at"])
+    with patch.object(policy, "read_policy", wraps=policy.read_policy) as read:
+        assert policy.ai_history_snapshot(now=expires_at - timedelta(seconds=1)) == (grant, generation)
+    read.assert_called_once_with()
+
+    expired, expired_generation = policy.ai_history_snapshot(now=expires_at)
+    assert expired["mode"] == "off"
+    assert expired_generation == generation + 1
+    assert policy.ai_history_snapshot(now=expires_at) == (expired, expired_generation)
+
+
+def test_expiring_old_history_grant_preserves_concurrent_renewal(tmp_path, monkeypatch):
+    from shared import history_policy as policy
+
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    old_grant = policy.set_ai_history_access(mode="all_saved", expires_minutes=1)
+    expires_at = datetime.fromisoformat(old_grant["expires_at"])
+    expiry_read = Event()
+    resume_expiry = Event()
+    parse = policy._parse
+
+    def pause_expiry(value):
+        if value == old_grant["expires_at"]:
+            expiry_read.set()
+            assert resume_expiry.wait(timeout=10)
+        return parse(value)
+
+    monkeypatch.setattr(policy, "_parse", pause_expiry)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        expiry = executor.submit(policy.active_ai_history_access, now=expires_at)
+        try:
+            assert expiry_read.wait(timeout=10)
+            # Commit the renewal at the earliest point allowed by the policy lock.
+            if policy._LOCK.acquire(blocking=False):
+                try:
+                    renewed = policy.set_ai_history_access(mode="all_saved", expires_minutes=60)
+                finally:
+                    policy._LOCK.release()
+            else:
+                resume_expiry.set()
+                renewed = policy.set_ai_history_access(mode="all_saved", expires_minutes=60)
+        finally:
+            resume_expiry.set()
+        assert expiry.result(timeout=10)["mode"] == "off"
+
+    assert policy.active_ai_history_access(now=expires_at + timedelta(seconds=1)) == renewed
+
+
 def test_browser_agent_projection_is_structural_only(tmp_path):
     _run(r'''
 from datetime import datetime,timezone
@@ -119,3 +177,23 @@ def test_history_architecture_is_registered_and_no_filesystem_sensor_added():
     assert 'FileSystem' not in adapter and 'FileReader' not in adapter
     policy=(ROOT/'shared'/'history_policy.py').read_text(encoding='utf-8')
     assert 'ai_history_access' in policy and 'session_tombstones' in policy and 'UNDECIDED_RETENTION_GRACE_DAYS = 7' in policy
+
+
+def test_dashboard_renders_history_only_with_registered_route(tmp_path):
+    _run(r'''
+from server.secure_app import _dashboard_html, app
+marker = '<script src="/history-retention.js"></script>'
+assert marker not in _dashboard_html()
+import server.history_routes
+from fastapi.testclient import TestClient
+client = TestClient(app, base_url="http://127.0.0.1")
+page = client.get("/")
+assert page.status_code == 200
+html = page.text
+assert html.count(marker) == 1
+assert html.index("discovery-mode.js") < html.index(marker) < html.index("</body>")
+response = client.get("/history-retention.js")
+assert response.status_code == 200 and response.content
+assert response.headers["cache-control"] == "no-store"
+assert response.headers["x-content-type-options"] == "nosniff"
+''', tmp_path)

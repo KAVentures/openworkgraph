@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, webcrypto } from 'node:crypto';
 
 function listener() { return { addListener() {} }; }
 
@@ -87,6 +87,58 @@ function plain(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+test('record references retry policy immediately after pairing becomes available', async () => {
+  const {context: background} = makeContext();
+  vm.runInContext(fs.readFileSync(new URL('../../browser_extension/background.js', import.meta.url), 'utf8'), background);
+  const recordUrl = 'https://github.com/example/project/pull/42';
+  let url = 'https://unrelated.example/';
+  let paired = false;
+  let policyReads = 0;
+  let activate;
+  const sent = [];
+  const context = vm.createContext({
+    URL,
+    owgCutAtWord: background.owgCutAtWord,
+    browserCaptureEpoch: 0,
+    browserPauseReady: Promise.resolve(),
+    captureAllowed: epoch => epoch === 0,
+    TextEncoder,
+    crypto: webcrypto,
+    chrome: {
+      tabs: {
+        get: async () => ({id: 1, title: 'Example work', url}),
+        onActivated: {addListener(callback) { activate = callback; }},
+        onUpdated: listener(),
+      },
+    },
+    getJson: async () => {
+      policyReads++;
+      return paired ? {signal_settings: {business_object_references: true}} : null;
+    },
+    safeUrl: value => {
+      const {origin, hostname, pathname} = new URL(value);
+      return {origin, hostname, pathname};
+    },
+    sendBrowserEvent: async event => { sent.push(event); },
+    OWGBrowserAuth: {pairingSecret: async () => paired ? 'synthetic-test-secret' : ''},
+  });
+  for (const script of ['resource_reference_parser.js', 'resource_reference_enrichment.js']) {
+    vm.runInContext(fs.readFileSync(new URL('../../browser_extension/' + script, import.meta.url), 'utf8'), context);
+  }
+
+  await activate({tabId: 1});
+  assert.equal(policyReads, 0);
+  url = recordUrl;
+  await activate({tabId: 1});
+  assert.equal(sent.length, 0);
+  paired = true;
+  await activate({tabId: 1});
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].metadata.resource_reference.resource_kind, 'pull_request');
+
+  assert.equal(policyReads, 2);
+});
+
 test('browser sanitizer executes and strips query/fragment/token paths', async () => {
   const {context} = makeContext();
   const source = fs.readFileSync(new URL('../../browser_extension/background.js', import.meta.url), 'utf8');
@@ -132,4 +184,33 @@ test('heartbeat sends sanitized active-tab identity, not the full URL', async ()
   assert.equal(hb.body.page.pathname, '/c/:id');
   assert.equal(JSON.stringify(hb.body).includes('session=SECRET'), false);
   assert.equal(JSON.stringify(hb.body).includes('#fragment'), false);
+});
+
+test('URL-shaped tab titles never reach the retry queue with query or raw path', async () => {
+  const {context} = makeContext();
+  const source = fs.readFileSync(new URL('../../browser_extension/background.js', import.meta.url), 'utf8');
+  vm.runInContext(source, context);
+  for (const title of [
+    'acme.sharepoint.com/:w:/r/sites/HR/_layouts/15/Doc.aspx?sourcedoc=%7BABC%7D&file=Layoff.docx',
+    'https://acme.sharepoint.com/:w:/r/sites/HR/_layouts/15/Doc.aspx?sourcedoc=%7BABC%7D',
+  ]) {
+    const event = plain(vm.runInContext(`sanitizeBrowserEvent(${JSON.stringify({page: {
+      origin: 'https://acme.sharepoint.com', hostname: 'acme.sharepoint.com',
+      pathname: '/:w:/r/sites/HR/_layouts/15/Doc.aspx', title}})})`, context));
+    assert.equal(event.page.title.includes('sourcedoc'), false);
+    assert.equal(event.page.title.includes('Layoff'), false);
+    assert.ok(event.page.title.startsWith('acme.sharepoint.com/'));
+  }
+  const www = plain(vm.runInContext(`sanitizeBrowserEvent(${JSON.stringify({page: {
+    origin: 'https://www.dropbox.com', hostname: 'www.dropbox.com', pathname: '/s/a1b2c3d4e5f6g7h/Board.pdf',
+    title: 'dropbox.com/s/a1b2c3d4e5f6g7h/Board.pdf?dl=0'}})})`, context));
+  assert.equal(www.page.title.includes('dl=0'), false);
+  const real = plain(vm.runInContext(`sanitizeBrowserEvent(${JSON.stringify({page: {
+    origin: 'https://acme.sharepoint.com', hostname: 'acme.sharepoint.com', pathname: '/', title: 'Q3 plan.docx'}})})`, context));
+  assert.equal(real.page.title, 'Q3 plan.docx');
+  for (const title of ['Amazon.com: Sony WH-1000XM4 Headphones', 'Amazon.com']) {
+    const kept = plain(vm.runInContext(`sanitizeBrowserEvent(${JSON.stringify({page: {
+      origin: 'https://www.amazon.com', hostname: 'www.amazon.com', pathname: '/dp/B0863TXGM3', title}})})`, context));
+    assert.equal(kept.page.title, title);
+  }
 });

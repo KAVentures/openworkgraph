@@ -14,6 +14,102 @@
     inventory.append(el('h2','Process repository maps'),el('p','Versioned organization groupings of existing designs, with pinned references and visible changes. Maps do not add executable subprocess calls or combine process benefits.'),
       button('Load repository maps',()=>{mapAfter='';work(loadMaps);},'hierarchyInventory'),label('Filter this loaded page by title, category or capability',filter),mapNote,mapList,mapsNext);
     inventoryHost.append(inventory);mapsNext.disabled=true;
+    const portfolioPanel=el('details');portfolioPanel.id='hierarchyPortfolioPanel';
+    const portfolioStatus=el('p');portfolioStatus.id='hierarchyPortfolioStatus';portfolioStatus.setAttribute('role','status');
+    const portfolioOutput=el('div');portfolioOutput.id='hierarchyPortfolioOutput';
+    const portfolioView=el('select');portfolioView.id='hierarchyPortfolioView';
+    options(portfolioView,[['processes','Process coverage and reuse'],['maps','Map readiness'],['occurrences','Exact occurrence paths'],
+      ['overlaps','Overlapping map pairs'],['membership','Compare exact map membership'],['categories','Category coverage'],['capabilities','Capability coverage']]);
+    const portfolioFilter=el('select');portfolioFilter.id='hierarchyPortfolioFilter';
+    const portfolioFocus=input('hierarchyPortfolioFocus');portfolioFocus.maxLength=80;
+    const leftRoot=input('hierarchyPortfolioLeftRoot'),rightRoot=input('hierarchyPortfolioRightRoot');leftRoot.maxLength=rightRoot.maxLength=80;
+    const pairFields=el('div');pairFields.hidden=true;pairFields.append(label('Left map root identity',leftRoot),label('Right map root identity',rightRoot));
+    const filters={processes:[['all','All processes'],['unmapped','Active with no map occurrence'],['reused','Reused across maps'],['multiple_pins','Multiple exact pins'],['needs_review','References needing review'],['archived','Archived'],['unavailable','Unavailable referenced']],
+      maps:[['all','All maps'],['needs_review','References needing review'],['archived','Archived roots']],
+      occurrences:[['all','All occurrences'],['needs_review','References needing review'],['multiple_pins','Process has multiple exact pins']],
+      overlaps:[['all','All overlapping pairs']],membership:[['all','All union members'],['shared','Shared identities'],['left_only','Only in left map'],['right_only','Only in right map'],['different_pins','Shared identities with different exact pin sets']],categories:[['all','All categories']],capabilities:[['all','All capabilities']]};
+    options(portfolioFilter,filters.processes);
+    let portfolioSerial=0,portfolioResult=null;
+    function clearPortfolio(message=''){
+      ++portfolioSerial;portfolioResult=null;portfolioOutput.replaceChildren();portfolioStatus.textContent=message;
+    }
+    function portfolioTable(headers,rows){
+      const wrap=el('div');wrap.style.cssText='max-width:100%;overflow-x:auto';
+      const t=el('table'),h=el('thead'),hr=el('tr'),b=el('tbody');
+      headers.forEach(x=>{const th=el('th',x);th.scope='col';hr.append(th);});h.append(hr);
+      for(const row of rows){const tr=el('tr');for(const v of row){const cell=el('td');if(v instanceof Node)cell.append(v);else cell.textContent=String(v??'—');tr.append(cell);}b.append(tr);}
+      t.append(h,b);wrap.append(t);return wrap;
+    }
+    function portfolioQuery(offset=0,pin=null){
+      return {view:portfolioView.value,filter:portfolioFilter.value,focus_workflow_id:portfolioFocus.value.trim()||null,offset,limit:25,
+        ...(portfolioView.value==='membership'?{left_root:leftRoot.value.trim()||null,right_root:rightRoot.value.trim()||null}:{}),
+        ...(pin?{expected_fingerprint:pin}:{})};
+    }
+    function inspectProcess(id){
+      portfolioView.value='occurrences';options(portfolioFilter,filters.occurrences);portfolioFocus.value=id;pairFields.hidden=true;
+      clearPortfolio();work(ok=>loadPortfolio(ok));
+    }
+    async function loadPortfolio(ok,offset=0,pin=null){
+      const token=++portfolioSerial;portfolioResult=null;portfolioOutput.replaceChildren();portfolioStatus.textContent='Reviewing complete bounded organization repository…';
+      const body=portfolioQuery(offset,pin);
+      let value;
+      try{value=await call('/v1/human/process-hierarchies/portfolio',body);}
+      catch(error){if(ok()&&token===portfolioSerial)clearPortfolio(error.message);throw error;}
+      if(!ok()||token!==portfolioSerial)return;
+      portfolioResult=value;const s=value.summary,p=value.page;
+      portfolioStatus.textContent=s.saved_maps+' saved maps · '+s.declared_occurrences+' occurrences · '+s.unique_referenced_processes+' unique referenced processes.';
+      const counts=[['Active catalog processes',s.active_catalog_processes],['Archived catalog processes',s.archived_catalog_processes],
+        ['Active without any occurrence',s.active_catalog_processes_without_any_map_occurrence],['Active without own root map',s.active_catalog_processes_without_own_root_map],
+        ['Reused across maps',s.reused_across_maps_processes],['Repeated within maps',s.repeated_within_map_processes],
+        ['Multiple exact pins',s.multiple_pin_processes],['Maps needing reference review',s.maps_needing_reference_review],
+        ['Unavailable referenced processes',s.unavailable_referenced_processes],['Overlapping map pairs',s.overlapping_map_pairs]];
+      const overview=el('details');overview.open=true;overview.append(el('summary','Organization repository coverage'),portfolioTable(['Measure','Count'],counts),
+        portfolioTable(['Reference state','Occurrences'],Object.entries(s.reference_states)));
+      portfolioOutput.append(overview,el('p',p.matching_rows+' matching rows; showing '+p.rows.length+' at offset '+p.offset+'.'));
+      const openRoot=id=>button('Open map root '+id,()=>work(()=>open(id)));
+      const inspect=id=>button('Inspect occurrences',()=>inspectProcess(id));
+      let table;
+      if(p.view==='processes')table=portfolioTable(['Process identity','Catalog state','Maps','Occurrences','Exact pins','Needs review','Evidence'],
+        p.rows.map(r=>[r.current_title?r.current_title+' · '+r.workflow_id:r.workflow_id,r.catalog_state,r.map_count,r.occurrences,r.distinct_pins,r.needs_review_occurrences,inspect(r.workflow_id)]));
+      else if(p.view==='maps')table=portfolioTable(['Map','Category / capability','Occurrences','Unique processes','Needs review','Open'],
+        p.rows.map(r=>[r.title+' · r'+r.revision+(r.root_archived?' · archived':''),r.category+' / '+r.capability,r.occurrences,r.unique_processes,r.needs_review_occurrences,openRoot(r.root_workflow_id)]));
+      else if(p.view==='occurrences')table=portfolioTable(['Root / exact ancestry','Pinned process','Revision','Reference state','Independent review','Map'],
+        p.rows.map(r=>[r.workflow_path.join(' / '),r.title?r.title+' · '+r.workflow_id:r.workflow_id,r.revision,r.reference_state,r.model_review,openRoot(r.root_workflow_id)]));
+      else if(p.view==='overlaps')table=portfolioTable(['Left map','Right map','Shared processes','Union','Jaccard','Same membership','Evidence'],
+        p.rows.map(r=>[openRoot(r.left_root),openRoot(r.right_root),r.shared_process_count,r.union_process_count,r.jaccard_fraction,r.same_declared_membership?'Yes':'No',
+          button('Compare exact membership',()=>{portfolioView.value='membership';options(portfolioFilter,filters.membership);
+            portfolioFocus.value='';pairFields.hidden=false;leftRoot.value=r.left_root;rightRoot.value=r.right_root;
+            clearPortfolio();work(live=>loadPortfolio(live,0,value.fingerprint));})]));
+      else if(p.view==='membership')table=portfolioTable(['Process identity','Membership','Left occurrences / pins','Right occurrences / pins','Different exact pins','Evidence'],
+        p.rows.map(r=>[r.workflow_id,r.membership,r.left_occurrences+' / '+r.left_pins.map(x=>'r'+x.revision).join(', '),
+          r.right_occurrences+' / '+r.right_pins.map(x=>'r'+x.revision).join(', '),r.different_exact_pin_sets?'Yes':'No',inspect(r.workflow_id)]));
+      else table=portfolioTable(['Exact declared label','Maps','Unique processes','Occurrences','Maps needing review'],
+        p.rows.map(r=>[r.label||'(blank)',r.map_count,r.unique_processes,r.occurrences,r.maps_needing_review]));
+      portfolioOutput.append(table);
+      const prev=button('Previous repository portfolio page',()=>work(live=>loadPortfolio(live,Math.max(0,p.offset-25),value.fingerprint)));
+      const next=button('Next repository portfolio page',()=>work(live=>loadPortfolio(live,p.next_offset,value.fingerprint)));
+      prev.disabled=p.offset===0;next.disabled=p.next_offset===null;
+      const download=button('Recheck and download repository portfolio page',()=>work(async live=>{
+        if(portfolioResult!==value)return;
+        let fresh;
+        try{fresh=await call('/v1/human/process-hierarchies/portfolio/export',{...body,expected_fingerprint:value.fingerprint});}
+        catch(error){if(live()&&portfolioResult===value)clearPortfolio(error.message);throw error;}
+        if(!live()||portfolioResult!==value||fresh.fingerprint!==value.fingerprint)return;
+        const url=URL.createObjectURL(new Blob([JSON.stringify(fresh,null,2)],{type:'application/json'}));const a=el('a');
+        a.href=url;a.download='owg-repository-portfolio-page.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      }),'hierarchyPortfolioExport');
+      portfolioOutput.append(prev,next,download,el('p',value.interpretation),el('p','Exact scan digest '+value.fingerprint));
+    }
+    portfolioView.onchange=()=>{options(portfolioFilter,filters[portfolioView.value]);pairFields.hidden=portfolioView.value!=='membership';clearPortfolio('View changed; load a new page.');};
+    leftRoot.oninput=rightRoot.oninput=()=>clearPortfolio('Map pair changed; load a new page.');
+    portfolioFilter.onchange=()=>clearPortfolio('Filter changed; load a new page.');
+    portfolioFocus.oninput=()=>clearPortfolio('Focus changed; load a new page.');
+    portfolioPanel.append(el('summary','Organization repository intelligence'),
+      el('p','Inspect all saved maps and catalog metadata in one bounded tenant snapshot. No case evidence, benefits or execution graph is inferred.'),
+      label('Portfolio view',portfolioView),label('Portfolio filter',portfolioFilter),label('Optional exact workflow identity',portfolioFocus),pairFields,
+      button('Review organization repository portfolio',()=>work(ok=>loadPortfolio(ok)),'hierarchyPortfolioLoad'),portfolioStatus,portfolioOutput);
+    inventory.append(portfolioPanel);
+
     const host=el('div');detailHost.append(host);
     let form=null,status=null,title=null,category=null,capability=null,confirm=null,tree=null,parent=null,picker=null,pickFilter=null,history=null,save=null,download=null,remove=null;
     const message=text=>{if(status)status.textContent=text;};
@@ -24,8 +120,8 @@
       catch(error){if(!current(e))return;if([401,403].includes(error.status)){clear();onDenied();return;}message(error.message||'Repository request failed.');mapNote.textContent=error.message||'Repository request failed.';}
       finally{if(current(e)){busy=false;if(form)form.disabled=false;}}
     }
-    function clear(){epoch++;selected=view=draft=null;dirty=busy=false;choices=[];choiceAfter=mapAfter='';mapPage=[];names.clear();host.replaceChildren();mapList.replaceChildren();mapNote.textContent='';filter.value='';mapsNext.disabled=true;form=status=null;}
-    function select(data){epoch++;busy=false;selected=data;view=draft=null;dirty=false;choices=[];choiceAfter='';names.clear();host.replaceChildren();form=status=null;
+    function clear(){clearPortfolio();portfolioFocus.value='';portfolioView.value='processes';options(portfolioFilter,filters.processes);leftRoot.value=rightRoot.value='';pairFields.hidden=true;portfolioPanel.open=false;epoch++;selected=view=draft=null;dirty=busy=false;choices=[];choiceAfter=mapAfter='';mapPage=[];names.clear();host.replaceChildren();mapList.replaceChildren();mapNote.textContent='';filter.value='';mapsNext.disabled=true;form=status=null;}
+    function select(data){clearPortfolio();epoch++;busy=false;selected=data;view=draft=null;dirty=false;choices=[];choiceAfter='';names.clear();host.replaceChildren();form=status=null;
       const h=el('h3','Repository hierarchy for this root process');status=el('p');status.id='hierarchyStatus';status.setAttribute('role','status');
       host.append(h,el('p','Repository grouping is separate from the selected activity graph. Existing BPMN, PDD and agent-project exports include that flat design only. Use the separate map manifest to retain hierarchy references; it grants no child review or execution authority.'),
         button('Load root repository map',()=>work(load),'hierarchyLoad'),status);
@@ -39,7 +135,7 @@
       if(!result.artifact&&result.integrity_ok)names.set(key(ref(selected.process)),selected.process.title);render();
       message(!result.integrity_ok?'Map integrity failed. An owner can erase its history; no content is displayed.':result.artifact?'Opened map revision '+result.artifact.revision+'. '+(result.all_references_current?'All pinned references are current.':'Some references have changed, are archived or are unavailable.'): 'No map saved yet. Build and explicitly share this grouping.');
     }
-    function changed(){dirty=true;if(confirm)confirm.checked=false;form?.querySelector('#hierarchyCompareRun')?.parentElement?.remove();update();}
+    function changed(){clearPortfolio('Repository draft changed; refresh after saving.');dirty=true;if(confirm)confirm.checked=false;form?.querySelector('#hierarchyReferenceRefresh')?.remove();form?.querySelector('#hierarchyCompareRun')?.parentElement?.remove();update();}
     function writable(){return view?.can_write&&selected.permissions.edit&&(!view.artifact||view.artifact.revision===view.latest_revision);}
     function update(){if(save)save.disabled=!writable()||!confirm.checked;if(download)download.disabled=dirty||!view?.artifact||!view.integrity_ok;}
     function valid(nodes){
@@ -71,6 +167,123 @@
         const child=branch(node.id);if(child.childElementCount)li.append(child);list.append(li);
       }return list;}
       tree.append(branch(null));update();
+    }
+    function refreshReview(){
+      const panel=el('details');panel.id='hierarchyReferenceRefresh';
+      const out=el('div'),note=el('p');note.setAttribute('role','status');
+      const picker=el('fieldset');picker.append(el('legend','Exact occurrences to refresh'));
+      const artifact=view.artifact,rootId=selected.process.workflow_id;
+      const endpoint='/v1/human/processes/'+encodeURIComponent(rootId)+'/hierarchy/reference-refresh';
+      const checks=new Map();let serial=0,reviewed=null;
+      function invalidate(){
+        serial++;reviewed=null;out.replaceChildren();note.textContent='';
+        run.disabled=dirty||!Array.from(checks.values()).some(c=>c.checked);
+      }
+      function selectedIds(){return Array.from(checks).filter(([,c])=>c.checked).map(([id])=>id);}
+      function request(){
+        return {map_revision:artifact.revision,expected_map_sha256:artifact.content_sha256,node_ids:selectedIds()};
+      }
+      function live(ok,token){return ok()&&token===serial&&!dirty&&panel.isConnected&&view?.artifact===artifact;}
+      function table(headers,rows){
+        const wrap=el('div');wrap.style.overflowX='auto';
+        const t=el('table'),head=el('thead'),hr=el('tr'),tb=el('tbody');
+        for(const h of headers){const th=el('th',h);th.scope='col';hr.append(th);}
+        head.append(hr);t.append(head);
+        for(const values of rows){const row=el('tr');for(const v of values)row.append(el('td',v==null?'—':v));tb.append(row);}
+        t.append(tb);wrap.append(t);return wrap;
+      }
+      function downloadJSON(report){
+        const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+        try{const a=el('a');a.href=url;a.download='owg-map-reference-refresh.json';a.click();}
+        finally{URL.revokeObjectURL(url);}
+      }
+      function validateReport(report,body){
+        if(report.root_workflow_id!==rootId||report.map_revision!==artifact.revision||
+           report.map_sha256!==artifact.content_sha256||!/^[a-f0-9]{64}$/.test(report.report_sha256)||
+           JSON.stringify(report.selected_node_ids)!==JSON.stringify([...body.node_ids].sort()))
+          throw Error('Unexpected refresh review basis.');
+        if(report.persisted!==false||report.execution_authorized!==false)
+          throw Error('Unexpected refresh review authority.');
+      }
+      function renderReview(report,body,token){
+        reviewed={report,body};
+        const counts=report.counts;
+        out.replaceChildren(
+          el('p','Map revision '+report.map_revision+' · '+counts.changed_occurrences+' changed occurrences · '+counts.affected_occurrences+' navigation-context occurrences. Digest '+report.report_sha256),
+          table(['Measure','Count'],Object.entries(counts).filter(([,v])=>typeof v==='number').map(([k,v])=>[k.replaceAll('_',' '),v])),
+          table(['Occurrence path','Selected','Before','Before state','Latest','Proposed','Independent review'],report.rows.map(r=>[
+            r.node_path.join(' / '),r.selected?'Yes':'No',r.before.revision,r.before_state,r.latest?.reference.revision??r.latest_state,r.proposed.revision,r.proposed_review])),
+          table(['Changed node','Ancestors (navigation)','Descendants (navigation)'],report.branch_impacts.map(r=>[
+            r.node_id,r.ancestor_node_ids.join(' / '),r.descendant_node_ids.join(', ')])),
+          table(['Reused process','Occurrences','Selected','Distinct pins before','Distinct pins after'],report.reused_processes.map(r=>[
+            r.workflow_id,r.occurrence_node_ids.join(', '),r.selected_node_ids.join(', '),r.distinct_pins_before,r.distinct_pins_after])),
+          table(['Proposed independent review status','Occurrences'],Object.entries(counts.proposed_review_counts)));
+        const reasons=el('ul');
+        for(const b of report.blockers)reasons.append(el('li',b.node_id+': '+b.reason.replaceAll('_',' ')));
+        for(const w of report.warnings)reasons.append(el('li',w.replaceAll('_',' ')));
+        if(reasons.children.length)out.append(el('h4','Blockers and warnings'),reasons);
+        for(const n of report.interpretation)out.append(el('p',n));
+        const recheck=async ok=>{
+          if(!live(ok,token)||reviewed?.body!==body)return null;
+          const fresh=await call(endpoint,{...body,expected_report_sha256:report.report_sha256});
+          if(!live(ok,token)||reviewed?.body!==body)return null;
+          validateReport(fresh,body);
+          if(fresh.report_sha256!==report.report_sha256)throw Error('Refresh review changed; reopen the review.');
+          return fresh;
+        };
+        const exportButton=button('Recheck and download refresh report',()=>work(async ok=>{
+          const fresh=await recheck(ok);if(fresh)downloadJSON(fresh);
+        }),'hierarchyRefreshDownload');
+        const stage=button('Recheck and stage selected pins in draft',()=>work(async ok=>{
+          if(!writable())throw Error('Current root editor permission required.');
+          const fresh=await recheck(ok);if(!fresh)return;
+          if(!fresh.can_stage)throw Error('Resolve the refresh blockers before staging.');
+          // The proposal must match the saved structure, and may change only
+          // pins at explicitly selected occurrences. Never replace draft metadata.
+          const proposed=fresh.candidate_hierarchy;
+          if(proposed.nodes.length!==draft.nodes.length)throw Error('Unexpected proposed structure.');
+          const changedIds=new Set(fresh.changed_node_ids),allowed=new Set(body.node_ids);
+          const newNodes=structuredClone(draft.nodes);
+          for(let i=0;i<newNodes.length;i++){
+            const old=newNodes[i],next=proposed.nodes[i];
+            if(old.id!==next.id||old.parent_id!==next.parent_id||old.process.workflow_id!==next.process.workflow_id)
+              throw Error('Unexpected proposed structure.');
+            const differs=key(old.process)!==key(next.process);
+            if(differs!==changedIds.has(old.id)||differs&&!allowed.has(old.id))
+              throw Error('Unexpected unselected reference change.');
+            if(differs)old.process=structuredClone(next.process);
+          }
+          valid(newNodes);
+          for(const row of fresh.rows)if(row.reference_changed&&row.latest?.title)names.set(key(row.proposed),row.latest.title);
+          draft.nodes=newNodes;changed();draw();panel.remove();
+          message('Staged '+fresh.counts.changed_occurrences+' exact reference changes in the draft. Review and explicitly save the map; no revision was saved.');
+        }),'hierarchyRefreshStage');
+        stage.disabled=!report.can_stage||!writable();
+        out.append(exportButton,stage);
+      }
+      const run=button('Preview selected reference refresh',()=>work(async ok=>{
+        if(dirty)throw Error('Reopen a saved map without unsaved edits.');
+        const body=request();if(!body.node_ids.length)throw Error('Select one or more occurrences.');
+        const token=++serial;reviewed=null;out.replaceChildren();
+        note.textContent='Reviewing current process revisions and exact saved pins…';
+        const report=await call(endpoint,body);
+        if(!live(ok,token))return;
+        validateReport(report,body);renderReview(report,body,token);
+        note.textContent='Reference refresh reviewed. No saved map changed.';
+      }),'hierarchyRefreshRun');
+      for(const node of draft.nodes){
+        const info=view.resolutions.find(r=>r.node_id===node.id),c=el('input');c.type='checkbox';
+        c.checked=info?.state==='revision_changed';c.onchange=invalidate;
+        checks.set(node.id,c);picker.append(label(node.id+' · '+(names.get(key(node.process))||node.process.workflow_id)+' · '+(info?.state||'unavailable')+' ',c));
+      }
+      const choose=predicate=>{for(const [id,c] of checks)c.checked=predicate(id);invalidate();};
+      const controls=el('div');
+      controls.append(button('Select outdated occurrences',()=>choose(id=>view.resolutions.some(r=>r.node_id===id&&r.state==='revision_changed'))),
+        button('Select all occurrences',()=>choose(()=>true)),button('Clear selection',()=>choose(()=>false)));
+      panel.append(el('summary','Batch reference maintenance and impact preview'),
+        el('p','Refresh only selected occurrences. Preview the current revisions and affected map branches without changing saved definitions or inherited permissions.'),
+        controls,picker,run,note,out);
+      invalidate();return panel;
     }
     function render(){
       if(form)form.remove();form=el('fieldset');form.id='hierarchyEditor';form.append(el('legend','Repository map'));if(view.artifact)form.append(el('p','Saved by '+view.artifact.author_actor_id+' at '+view.artifact.saved_at+'. This confirms the grouping only.'));
@@ -139,8 +352,9 @@
         comparison.append(el('h4','Compare saved map revisions'),label('Baseline revision',baseline),run,out);
         form.append(comparison);
       }
+      if(view.integrity_ok&&view.artifact&&!dirty)form.append(refreshReview());
       remove=button('Erase all map history',()=>work(async ok=>{if(!window.confirm('Erase every repository map revision for this root? Process designs will remain.'))return;
-        await call('/v1/human/processes/'+encodeURIComponent(selected.process.workflow_id)+'/hierarchy/delete',{expected_revision:view.latest_revision,expected_access_revision:view.access_revision,user_confirmed:true});if(ok()){await load(ok);if(ok())message('Map history erased. Process designs remain.');}}),'hierarchyDelete');remove.disabled=!view.can_delete||!view.latest_revision;form.append(remove);
+        await call('/v1/human/processes/'+encodeURIComponent(selected.process.workflow_id)+'/hierarchy/delete',{expected_revision:view.latest_revision,expected_access_revision:view.access_revision,user_confirmed:true});if(ok()){clearPortfolio('Map history erased; refresh the portfolio.');await load(ok);if(ok())message('Map history erased. Process designs remain.');}}),'hierarchyDelete');remove.disabled=!view.can_delete||!view.latest_revision;form.append(remove);
       host.append(form);draw();if(busy)form.disabled=true;
     }
     function filterMaps(){const q=filter.value.toLocaleLowerCase();mapList.replaceChildren(...mapPage.filter(m=>(m.title+' '+(m.category||'')+' '+(m.capability||'')).toLocaleLowerCase().includes(q)).map(m=>{

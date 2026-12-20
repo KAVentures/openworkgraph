@@ -49,6 +49,7 @@ import sys
 from io import BytesIO
 from fastapi.testclient import TestClient
 from server.secure_app import app
+from server.ai_access import set_ai_access; set_ai_access(True)  # the person turned AI access on
 from server import local_auth, event_log_workspace as workspace, event_log_agent_sharing as sharing
 from server import event_log_reference_nets as nets
 rows = ["case,activity,time"] + [f"c{i},{a},2024-03-{1+i:02d}T0{j}:00:00Z" for i in range(4) for j, a in enumerate("ABC")]
@@ -71,3 +72,17 @@ with TestClient(app) as client:
 '''
     env = {**os.environ, 'WORKFLOW_OBSERVER_DATA': str(tmp_path / 'data'), 'WORKFLOW_OBSERVER_AUTH_DIR': str(tmp_path / 'auth')}
     subprocess.run([sys.executable, '-c', code, net], env=env, check=True, timeout=60)
+
+
+def test_reference_deviations_of_one_group():
+    log = _import([["A", "B", "C"]] * 6 + [["A", "C"]] * 6)
+    net_id = nets.save(log, "Approved", _sequence_net(["A", "B", "C"]).decode())["net_id"]
+    sharing.set_share(log, "aggregates")
+    group = {"without_activity": "B"}
+    everyone = sharing.reference_deviations(log, net_id)
+    skipped = sharing.reference_deviations(log, net_id, case_filter=group)
+    assert everyone["cases"] == 12 and "case_filter" not in everyone
+    assert skipped["cases"] == 6 and skipped["case_filter"] == group
+    assert skipped["fitness"]["fitting_cases"] == 0
+    with pytest.raises(workspace.EventLogWorkspaceError):
+        sharing.reference_deviations(log, net_id, case_filter={"case_ids": ["c0"]})
