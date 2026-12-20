@@ -23,6 +23,7 @@ The same functions back the dashboard (``/v1/connections``) and the CLI::
     <python> <root>/owg_connect.py on claude_code            # mcp + observe
     <python> <root>/owg_connect.py off cursor --mcp
     <python> <root>/owg_connect.py remove codex --observe
+    <python> <root>/owg_connect.py repair-runtime            # after an upgrade replaced the interpreter
 
 The CLI prints JSON so agents can drive it as easily as people.
 """
@@ -471,7 +472,7 @@ def _codex_mcp_installed() -> bool:
     return path.exists() and CODEX_MCP_START in path.read_text(encoding="utf-8")
 
 
-def _codex_mcp_install() -> dict[str, Any]:
+def _codex_mcp_install(command: str | None = None) -> dict[str, Any]:
     path = _codex_mcp_path()
     original = path.read_text(encoding="utf-8") if path.exists() else ""
     remainder, _ = writer._strip_codex_block(original, CODEX_MCP_START, CODEX_MCP_END)
@@ -480,7 +481,8 @@ def _codex_mcp_install() -> dict[str, Any]:
         raise writer.ConfigConflict(
             f"{path} already defines [mcp_servers.{SERVER_NAME}] by hand; remove it or keep using it"
         )
-    command, args = mcp_command("codex")
+    default_command, args = mcp_command("codex")
+    command = command or default_command
     block = "\n".join([
         CODEX_MCP_START,
         f"[mcp_servers.{SERVER_NAME}]",
@@ -513,6 +515,168 @@ def _codex_mcp_remove() -> dict[str, Any]:
     backup = writer._backup(path)
     writer._atomic_write(path, remainder)
     return {"path": str(path), "backup": backup}
+
+
+# --- re-point entries after an upgrade replaced the interpreter -----------------
+#
+# The Windows setup program removes the previous bundled Python runtime on
+# upgrade. Releases before the version-independent runtime folder named it
+# after the exact CPython version, so MCP entries and hooks written by an older
+# release can point at an interpreter that no longer exists. Re-point only this
+# installation's own entries whose interpreter file is gone; leave everything
+# else (other servers, other checkouts, working interpreters, on/off switches)
+# exactly as it is.
+
+def _missing_interpreter(command: Any) -> bool:
+    if not isinstance(command, str) or not command.strip():
+        return False
+    path = Path(command)
+    return path.is_absolute() and not path.is_file()
+
+
+def _replacement_interpreter(old: str) -> str:
+    """The running interpreter, keeping python.exe vs pythonw.exe when both exist."""
+    current = Path(sys.executable)
+    name = old.replace("\\", "/").rsplit("/", 1)[-1]
+    sibling = current.with_name(name) if name else current
+    return str(sibling if name and sibling.is_file() else current)
+
+
+def _hook_interpreter(command: Any, marker: str) -> str | None:
+    """Interpreter of an OpenWorkGraph hook command for this installation, else None."""
+    from adapters.claude_code_hook import PROJECT_ROOT, _shell_quote
+
+    if not isinstance(command, str):
+        return None
+    root = _shell_quote(PROJECT_ROOT)
+    prefix = f"cd /d {root} && " if os.name == "nt" else f"cd {root} && "
+    suffix = f" -m {marker}"
+    if not (command.startswith(prefix) and command.endswith(suffix)):
+        return None
+    quoted = command[len(prefix):-len(suffix)].strip()
+    if os.name == "nt":
+        return quoted[1:-1] if len(quoted) >= 2 and quoted[0] == quoted[-1] == '"' else quoted
+    import shlex
+    try:
+        parts = shlex.split(quoted)
+    except ValueError:
+        return None
+    return parts[0] if len(parts) == 1 else None
+
+
+def _stale_hook_interpreter(commands: list[Any], marker: str) -> str | None:
+    for command in commands:
+        python = _hook_interpreter(command, marker)
+        if python is not None and _missing_interpreter(python):
+            return python
+    return None
+
+
+def _claude_handler_commands(data: dict[str, Any]) -> list[Any]:
+    hooks = data.get("hooks")
+    if not isinstance(hooks, dict):
+        return []
+    return [
+        handler.get("command")
+        for groups in hooks.values() if isinstance(groups, list)
+        for group in groups if isinstance(group, dict) and isinstance(group.get("hooks"), list)
+        for handler in group["hooks"] if isinstance(handler, dict)
+    ]
+
+
+Repaired = list[tuple[str, str, dict[str, Any]]]  # (kind, old interpreter, write result)
+
+
+def _repair_json_mcp(path: Path, key: str) -> Repaired:
+    servers = _load_json(path).get(key)
+    entry = servers.get(SERVER_NAME) if isinstance(servers, dict) else None
+    if not isinstance(entry, dict):
+        return []
+    args = entry.get("args")
+    if not (isinstance(args, list) and args and isinstance(args[0], str) and _same_path(Path(args[0]), LAUNCHER)):
+        return []  # another checkout's entry: never take it over
+    old = entry.get("command")
+    if not _missing_interpreter(old):
+        return []
+    return [("mcp", old, _json_mcp_install(path, key, {**entry, "command": _replacement_interpreter(old)}))]
+
+
+def _repair_codex_mcp() -> Repaired:
+    if not _codex_mcp_installed():
+        return []
+    path = _codex_mcp_path()
+    server = (writer._parse_toml(path.read_text(encoding="utf-8"), path).get("mcp_servers") or {}).get(SERVER_NAME) or {}
+    args = server.get("args") if isinstance(server, dict) else None
+    if not (isinstance(args, list) and args and isinstance(args[0], str) and _same_path(Path(args[0]), LAUNCHER)):
+        return []
+    old = server.get("command")
+    if not _missing_interpreter(old):
+        return []
+    return [("mcp", old, _codex_mcp_install(_replacement_interpreter(old)))]
+
+
+def _repair_claude_hooks() -> Repaired:
+    from adapters import claude_code_brief, claude_code_hook
+
+    path = writer.claude_settings_path()
+    commands = _claude_handler_commands(writer._load_claude(path))
+    repaired: Repaired = []
+    old = _stale_hook_interpreter(commands, writer.CLAUDE_HOOK_MARKER)
+    if old:
+        new = _replacement_interpreter(old)
+        repaired.append(("observe", old, writer.claude_connect(lambda: claude_code_hook.settings_fragment(new))))
+    old = _stale_hook_interpreter(commands, writer.CLAUDE_BRIEF_MARKER)
+    if old:
+        new = _replacement_interpreter(old)
+        repaired.append(("brief", old, writer.claude_brief_connect(lambda: claude_code_brief.hook_handler(new))))
+    return repaired
+
+
+def _repair_cursor_hooks() -> Repaired:
+    from adapters.cursor_hook import OWG_MARKER
+    from server import agent_observe_presets as presets
+
+    path = _home() / ".cursor" / "hooks.json"
+    if not path.exists():
+        return []
+    hooks = presets._load_cursor(path).get("hooks") or {}
+    commands = [h.get("command") for handlers in hooks.values() for h in handlers if isinstance(h, dict)]
+    old = _stale_hook_interpreter(commands, OWG_MARKER)
+    if not old:
+        return []
+    return [("observe", old, presets.cursor_connect(path, command=_replacement_interpreter(old)))]
+
+
+def repair_runtime_paths() -> dict[str, Any]:
+    """Re-point this installation's AI app entries whose interpreter was removed.
+
+    Run by the Windows setup program after an upgrade and by the tray at start.
+    It never installs anything new and never changes an on/off switch.
+    """
+    repaired: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+
+    def attempt(client_id: str, kind: str, step: Callable[[], Repaired]) -> None:
+        # One unreadable or hand-edited file must not stop the others.
+        try:
+            outcome = step()
+        except (writer.ConfigConflict, OSError, ValueError) as exc:
+            errors.append({"client": client_id, "kind": kind, "error": str(exc)})
+            return
+        for item_kind, old, result in outcome:
+            repaired.append({"client": client_id, "kind": item_kind, "from": old,
+                             "path": result.get("path"), "backup": result.get("backup")})
+
+    for client in CLIENTS.values():
+        if client.id == "codex":
+            attempt("codex", "mcp", _repair_codex_mcp)
+        elif client.mcp is not None:
+            target_path = client.mcp.path
+            key = "servers" if client.id == "vscode" else "mcpServers"
+            attempt(client.id, "mcp", lambda p=target_path, k=key: _repair_json_mcp(p(), k))
+    attempt("claude_code", "observe", _repair_claude_hooks)
+    attempt("cursor", "observe", _repair_cursor_hooks)
+    return {"repaired": repaired, "errors": errors, "interpreter": sys.executable}
 
 
 # --- registry -------------------------------------------------------------------
@@ -992,7 +1156,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Connect AI clients to OpenWorkGraph and switch them on/off. Prints JSON.",
         epilog="For local model discovery and diagnostics: owg_connect.py local-model --help",
     )
-    parser.add_argument("action", choices=["list", "setup", "bootstrap", "on", "off", "remove"])
+    parser.add_argument("action", choices=["list", "setup", "bootstrap", "on", "off", "remove", "repair-runtime"])
     parser.add_argument("client_pos", nargs="?", choices=sorted(CLIENTS))
     parser.add_argument("--client", dest="client_opt", choices=sorted(CLIENTS),
                         help="known local client id")
@@ -1016,6 +1180,14 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("list does not take setup-routing arguments")
         print(json.dumps(list_connections(), indent=2))
         return 0
+
+    if args.action == "repair-runtime":
+        if any((args.client_pos, args.client_opt, args.self_route, args.local, args.remote, args.name,
+                args.allow_source, args.mcp, args.observe)):
+            parser.error("repair-runtime takes no other arguments")
+        result = repair_runtime_paths()
+        print(json.dumps(result, indent=2))
+        return 2 if result["errors"] else 0
 
     if args.client_pos and args.client_opt and args.client_pos != args.client_opt:
         parser.error("client was supplied twice with different values")
