@@ -5540,7 +5540,9 @@ def test_gamer_ids_passports_member_cards_and_household_numbers_are_tokenized():
         ("Flugticket Quirin Habermehl ICE 597", "Quirin"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            # A generated hexadecimal token can coincidentally contain the same digits.
+            visible = re.sub(r"\bSENSITIVE_NUMBER_[0-9A-F]{6,}\b", "", out)
+            assert raw not in visible, (title, out)
     for title in (
         "Gamertag ändern - Xbox Support",
         "Skype-Name ändern",
