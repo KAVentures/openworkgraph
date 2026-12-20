@@ -53,12 +53,43 @@ def _ocr(image: Any) -> tuple[str, str]:
         return "failed", ""
 
 
+def mask_regions(image: Any, monitor: dict[str, Any], windows: Any) -> int:
+    """Black out the parts of ``windows`` (desktop coordinates) on this monitor.
+
+    Monitor bounds and window bounds share the desktop coordinate space; the
+    image may have more pixels than that space (Retina), so scale per axis.
+    Returns how many windows were masked on this monitor.
+    """
+    from PIL import ImageDraw
+
+    left, top = float(monitor.get("left", 0)), float(monitor.get("top", 0))
+    width, height = float(monitor.get("width") or image.size[0]), float(monitor.get("height") or image.size[1])
+    sx, sy = image.size[0] / width, image.size[1] / height
+    draw = ImageDraw.Draw(image)
+    masked = 0
+    for window in windows or ():
+        x0, y0 = max(window.left, left), max(window.top, top)
+        x1, y1 = min(window.left + window.width, left + width), min(window.top + window.height, top + height)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        # Round outward so no edge pixel of an excluded window survives.
+        box = (int((x0 - left) * sx), int((y0 - top) * sy),
+               int(-(-(x1 - left) * sx // 1)) - 1, int(-(-(y1 - top) * sy // 1)) - 1)
+        draw.rectangle(box, fill=(0, 0, 0))
+        masked += 1
+    return masked
+
+
 def capture_all_monitors(
     event_id: str, directory: Path, *, ocr: bool = False, grabber: Any = None,
+    mask_windows: Any = None, mask_status: str = "not_checked",
 ) -> dict[str, Any] | None:
     """Capture every monitor; return the manifest, or None when nothing was captured.
 
     ``grabber`` is an ``mss``-compatible object for tests; normally ``mss.mss()``.
+    ``mask_windows`` are never-record windows to black out before each image is
+    saved and before OCR reads it; ``mask_status`` says whether they could be
+    listed at all on this system.
     """
     try:
         from PIL import Image
@@ -73,9 +104,11 @@ def capture_all_monitors(
             images: list[dict[str, Any]] = []
             texts: list[str] = []
             ocr_status = "disabled"
+            masked = 0
             for index, monitor in enumerate(monitors, start=1):
                 shot = sct.grab(monitor)
                 image = Image.frombytes("RGB", shot.size, shot.rgb)
+                masked += mask_regions(image, monitor, mask_windows)
                 path = directory / f"{event_id}-m{index}.jpg"
                 image.save(path, format="JPEG", quality=FULL_QUALITY, optimize=True)
                 images.append({"path": str(path), "monitor": index,
@@ -96,6 +129,7 @@ def capture_all_monitors(
         "monitor_count": len(images),
         "images": images,
         "ocr_status": ocr_status,
+        "never_record_masking": {"status": mask_status, "masked_regions": masked},
         "text_path": None,
         "text_characters": 0,
         "stored": "local_only",
@@ -120,6 +154,9 @@ def event_summary(manifest: dict[str, Any] | None) -> dict[str, Any]:
         "monitor_count": manifest["monitor_count"],
         "ocr_status": manifest["ocr_status"],
         "text_captured": bool(manifest["text_characters"]),
+        # Counts only: whether never-record windows elsewhere on screen could be
+        # found, and how many regions were blacked out.
+        "never_record_masking": dict(manifest.get("never_record_masking") or {"status": "not_checked"}),
         "stored": "local_only",
     }}
 

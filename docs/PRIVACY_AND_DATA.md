@@ -307,8 +307,18 @@ each image.
 - Images, recognized text and a per-capture manifest (`<id>.json`) stay in the local
   screenshots folder. Events only carry a `screen_capture` summary: capture ids, monitor
   count, OCR status and whether text was recognized. They never carry paths or text.
-- Never record lists, private-window markers and Pause still apply. The setting
-  hot-reloads, so turning it off stops new captures at the next poll.
+- Never record lists, private-window markers and Pause still apply. Nothing is
+  captured while a never-record app, site or title is focused. A never-record
+  app or title can also be visible elsewhere: on another monitor or beside the
+  focused window. Where the system lists window positions (macOS via the Quartz
+  window list, Windows via EnumWindows, X11 via `wmctrl` or `xdotool`), those
+  windows are blacked out of every monitor image before it is saved and before
+  text recognition reads it. Wayland does not list other applications' windows,
+  so there only the focused window is checked. Each capture's
+  `never_record_masking` records the status (`listed`, `unavailable` or
+  `failed`) and how many regions were masked. Sites are matched by the focused
+  tab's address, so a never-record site in a background window is not masked.
+- The setting hot-reloads, so turning it off stops new captures at the next poll.
 
 ## Titles: kept, with sensitive details tokenized (v0.108)
 

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import httpx
 
-from . import screen_capture
+from . import screen_capture, visible_windows
 from .platform import active_window, screen_locked, system_idle_seconds
 from .accessibility import element_at_position
 from .interactions import (
@@ -188,10 +188,20 @@ def _capture(event_id: str, cfg: dict) -> str | None:
     return screenshot(event_id, cfg) if screen_capture.full_mode(cfg) else screenshot(event_id)
 
 
+def _never_record_masks(cfg: dict | None) -> tuple[list, str]:
+    """Never-record windows visible anywhere on screen, to black out of captures."""
+    windows, status = visible_windows.visible_windows()
+    if windows is None:
+        return [], status
+    return visible_windows.never_record_windows(cfg or {}, windows), status
+
+
 def screenshot(event_id: str, cfg: dict | None = None) -> str | None:
+    masks, mask_status = _never_record_masks(cfg)
     if screen_capture.full_mode(cfg):
         manifest = screen_capture.capture_all_monitors(
-            event_id, S_SCREEN, ocr=bool((cfg or {}).get("screen_text_ocr_enabled")))
+            event_id, S_SCREEN, ocr=bool((cfg or {}).get("screen_text_ocr_enabled")),
+            mask_windows=masks, mask_status=mask_status)
         if manifest is None:
             return None
         _SCREEN_MANIFESTS[event_id] = manifest
@@ -203,6 +213,7 @@ def screenshot(event_id: str, cfg: dict | None = None) -> str | None:
             monitor = sct.monitors[1]
             shot = sct.grab(monitor)
             image = Image.frombytes("RGB", shot.size, shot.rgb)
+            screen_capture.mask_regions(image, monitor, masks)
             path = S_SCREEN / f"{event_id}.jpg"
             image.thumbnail((1600, 1000))
             image.save(path, format="JPEG", quality=70, optimize=True)
