@@ -24,6 +24,9 @@ def test_explorer_is_additive_to_existing_dashboard_and_evidence_contracts():
     assert "candidate_clusters" in explorer
     assert "exact_variants" in explorer
     assert "source_limit_reached" in explorer
+    assert "payload.window_contributors" in explorer
+    assert "case_reference_coverage" in explorer
+    assert "owgExplorerMore" in explorer and "limit: String(candidateLimit)" in explorer
     assert "window.__owgAuthReady" in explorer
     assert "get_workflow_evidence" in explorer
     assert "get_workflow_evidence" in legacy
@@ -49,6 +52,21 @@ const scope = {
 vm.runInNewContext(fs.readFileSync('dashboard/workflow_explorer.js', 'utf8'), scope);
 const model = scope.window.__owgWorkflowExplorerModel;
 assert(model && model.buildLanes);
+const score = model.observedActorScorecard({rows:[
+  {actor:'human',duration:100,steps:['a','b'],outcome:'observed_completion'},
+  {actor:'human',duration:null,steps:null,outcome:'unknown'},
+  {actor:'agent',duration:50,steps:['a'],outcome:'success'},
+  {actor:'agent',duration:10,steps:['a','b','c'],outcome:'error'}
+]});
+assert.equal(score[0].medianElapsed,100);
+assert.equal(score[0].durationsKnown,1);
+assert.equal(score[0].runs,2);
+assert.equal(score[0].observedCompletions,1);
+assert.equal(score[0].reportedSuccesses,0);
+assert.equal(score[1].medianElapsed,30);
+assert.equal(score[1].reportedSuccesses,1);
+assert.equal(score[1].reportedFailures,1);
+assert.equal(score[1].medianProjectedSteps,2);
 const candidate = {
   surface_labels: {'surface:gmail': 'Gmail'},
   core_steps: ['surface:gmail'],

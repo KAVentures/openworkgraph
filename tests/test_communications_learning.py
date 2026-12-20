@@ -243,3 +243,23 @@ with TestClient(app) as client:
     env["OWG_TEST_EXAMPLES"] = str(examples)
     result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, timeout=180)
     assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
+
+
+def test_periodic_pruning_physically_removes_expired_material_without_dashboard_read(store):
+    _on(store)
+    store.add_examples([{"text": "synthetic example one"}, {"text": "synthetic example two"}])
+    data = json.loads(store._path().read_text(encoding="utf-8"))
+    data["examples"][0]["expires_at"] = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    store._write(store._path(), data)
+    store._write(store._model_path(), {"expires_at": data["examples"][0]["expires_at"]})
+    remaining_id = data["examples"][1]["example_id"]
+    store.prune_expired()
+    stored = json.loads(store._path().read_text(encoding="utf-8"))
+    assert [row["example_id"] for row in stored["examples"]] == [remaining_id]
+    assert not store._model_path().exists()
+
+
+def test_periodic_pruning_does_not_create_new_store(store):
+    store.prune_expired()
+    assert not store._path().exists()
+    assert not store._model_path().exists()

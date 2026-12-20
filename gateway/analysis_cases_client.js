@@ -15,7 +15,7 @@ function validate(value){
  if(new TextEncoder().encode(JSON.stringify(packet)).length>512*1024)throw new Error('Case dataset exceeds 512 KiB.');return packet;
 }
 window.owgAnalysisCases={validate,create};
-function create({root,api,post}){
+function create({root,api,post,queryAuthoringEnabled=true}){
  const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;},button=(name,fn)=>{const b=el('button',name);b.onclick=()=>run(fn);return b;};
  let generation=0,parent=null,info=null,access=null,packet=null,manage=false,activity='',variant='',next=null,fileVersion=0,queryVersion=0;
  const title=el('h2','Separately shared case data'),note=el('p'),status=el('p');status.setAttribute('role','status');
@@ -38,7 +38,7 @@ function create({root,api,post}){
  const remove=button('Delete case dataset',async()=>{if(!deleteConfirm.checked||!access)return;const version=generation;await post(base()+'/delete',{revision:parent.viewing_revision,content_sha256:info.content_sha256,expected_access_revision:access.access_revision,expected_parent_access_revision:access.parent_access_revision,user_confirmed:true});if(version!==generation)return;await refresh();status.textContent='Case data and grants deleted; this revision cannot be reattached.';});remove.id='deleteCaseData';
  accessBox.append(el('h3','Case viewers'),el('p','Each viewer needs the case-read company scope and existing aggregate membership. Readers can inspect saved analyses/checks and their retained history for this dataset. Every parent access-list or retention change invalidates all case grants. Reconfirm each revision’s complete list afterward. Aggregate administrators do not receive case access automatically.'),members,add,grantLabel,save,dl,remove);
  const queriesRoot=el('div');queriesRoot.id='sharedCaseQueries';
- const queries=window.owgSharedCaseQueries.create({root:queriesRoot,api,post,onDenied:clear});
+ const queries=window.owgSharedCaseQueries.create({root:queriesRoot,api,post,onDenied:clear,authoringEnabled:queryAuthoringEnabled});
  root.append(title,note,status,upload,controls,summary,variants,transitions,list,more,timeline,queriesRoot,accessBox);root.hidden=true;
  function base(){return '/v1/human/analyses/'+parent.view_id+'/case-data';}
  function sync(){attach.disabled=!packet||!confirm.checked;save.disabled=!grantConfirm.checked;remove.disabled=!deleteConfirm.checked;}

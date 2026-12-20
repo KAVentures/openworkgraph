@@ -136,6 +136,7 @@ import json,os,sqlite3
 from pathlib import Path
 from server.secure_app import app
 from server import local_auth,db,record_graph,stripe_source_evidence
+from server.ai_access import set_ai_access;set_ai_access(True)  # the person turned AI access on
 REF='owg:r:'+'a'*32;UNSEEN='owg:r:'+'c'*32;ID='in_1234567890ABCDEF';ACCOUNT='acct_1234567890ABCDEF'
 calls=[]
 env={'OWG_STRIPE_SOURCE_READ_ENABLED':'true','OWG_STRIPE_ACCOUNT_ID':ACCOUNT,'OWG_STRIPE_RESTRICTED_READ_KEY':'rk_test_synthetic_sample_only'}

@@ -12,6 +12,14 @@ def _data(tmp_path, monkeypatch):
     monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
 
 
+_TOKEN = re.compile(r"\b[A-Z][A-Z_]*_[0-9A-F]{6,}\b")
+
+
+def _untokened(text):
+    """Drop replacement tokens: their keyed hex suffix can contain the redacted digits by chance."""
+    return _TOKEN.sub("", text)
+
+
 def _both(text):
     return redact_contextually(text), PublicRedactor(secret="k" * 32, principal="o|a", owner_names=[]).text(text)
 
@@ -5540,7 +5548,7 @@ def test_gamer_ids_passports_member_cards_and_household_numbers_are_tokenized():
         ("Flugticket Quirin Habermehl ICE 597", "Quirin"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for title in (
         "Gamertag ändern - Xbox Support",
         "Skype-Name ändern",
@@ -5569,7 +5577,8 @@ def test_pickup_codes_vaccination_cards_and_booked_venues():
         ("Bike lock code 1928", "1928"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            # Placeholder tokens are random hex and can contain the same digits.
+            assert raw not in re.sub(r"\b[A-Z]+_[0-9A-F]{6,}\b", "", out), (title, out)
     for title in (
         "Booking confirmation - Hotel Sacher Wien",
         "Buchungsbestätigung - Restaurant Lindenhof",
@@ -5592,7 +5601,7 @@ def test_wallet_private_keys_and_monero_addresses_are_tokenized():
         ("Monero-Adresse 44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A", "44AFFq5k", "CRYPTO_ADDRESS_"),
     ):
         for out in _both(title):
-            assert raw not in out and kind in out, (title, out)
+            assert raw not in _untokened(out) and kind in out, (title, out)
     for out in _both("Lösegeld Bitcoin Adresse"):
         assert out == "Lösegeld Bitcoin Adresse", out
 
@@ -5627,7 +5636,7 @@ def test_german_doctoral_titles_and_abbreviated_family():
         ("Fam. Schneider - Grillabend", "Schneider"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for title in ("Dr. med. Vorlage Brief", "Fam. Urlaub Planung"):
         for out in _both(title):
             assert out == title, (title, out)
@@ -5651,7 +5660,7 @@ def test_document_names_followed_by_day_or_place_words():
         ("Skolskjuts Ylvi Habermehl", "Ylvi"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for title in ("Krankmeldung Muster Vorlage heute", "Skolskjuts Regler Stockholm"):
         for out in _both(title):
             assert out == title, (title, out)
@@ -5664,7 +5673,7 @@ def test_school_conferences_504_plans_and_unfolded_document_words():
         ("504 plan Quirin Habermehl", "Habermehl"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for title, kept in (
         ("Ergotherapie Quirin Habermehl Rezept", " Rezept"),
         ("Klassenfahrt Einverständnis Ylvi Habermehl", "Einverständnis PERSON_"),
@@ -5686,7 +5695,7 @@ def test_benefit_notices_1099_forms_and_swedish_month_tails():
         ("Form 1099 Quirin Habermehl", "Quirin"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for title in ("1099 form instructions", "Kindergeldbescheid Widerspruch Muster", "Lönespecifikation Mall Excel"):
         for out in _both(title):
             assert out == title, (title, out)
@@ -5703,7 +5712,7 @@ def test_file_label_tails_after_document_names():
         ("Resume Quirin Habermehl updated", "Habermehl"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for out in _both("Zeugnis Ylvi Habermehl Kopie"):
         assert out.endswith(" Kopie") and "Habermehl" not in out, out
     for title in ("Lebenslauf Vorlage Word final", "CV Template Modern EN", "Arbeitsvertrag Muster Teilzeit v2"):
@@ -5739,7 +5748,7 @@ def test_id_cards_card_sides_and_hyphenated_id_file_names():
         ("Krankenkassenkarte Quirin Habermehl", "Quirin"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for out in _both("Führerschein Quirin Habermehl Rückseite"):
         assert out.endswith(" Rückseite") and "Habermehl" not in out, out
     for title in ("Ausweis beantragen Bürgeramt", "Krankenkassenkarte verloren Ersatz", "ID card Template Design"):
@@ -5757,7 +5766,7 @@ def test_civil_status_certificates_protect_the_person():
         ("Divorce decree Quirin Habermehl", "Quirin"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for title in ("Abstammungsurkunde Standesamt Berlin", "Death certificate Template Word", "Taufschein Kopie Beantragen"):
         for out in _both(title):
             assert out == title, (title, out)
@@ -5771,7 +5780,7 @@ def test_organ_donor_cards_and_care_directives():
         ("Health care proxy Anna Lindqvist", "Lindqvist"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for title in ("Organspendeausweis Bestellen Online", "Living will Template Free", "Advance directive Form California"):
         for out in _both(title):
             assert out == title, (title, out)
@@ -5785,7 +5794,7 @@ def test_hiring_checks_dismissal_tails_and_day_numbers():
         ("Kündigung Quirin Habermehl fristlos", "Quirin"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for out in _both("Onboarding Ylvi Habermehl Tag 1"):
         assert out.endswith(" Tag 1") and "Habermehl" not in out, out
     for title in ("Kündigung Muster Vorlage fristlos", "Reference check Template Questions", "Tag der offenen Tür"):
@@ -9918,3 +9927,774 @@ def test_lawsuits_complaints_and_support_hide_the_person():
                   "Unterhalt für Kinder"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_tradespeople_before_a_dash_are_hidden():
+    for title in ("Plumber - Quirin Habermehl", "Au pair - Ylvi Brennecke", "Snickare: Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Plumber - Emergency Service", "Gardener - Spring Checklist", "Maler - Angebot Wohnzimmer",
+                  "Au pair - Visa Requirements"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_tutors_nannies_and_lessons_hide_the_name():
+    for title in ("Nanny - Quirin Habermehl", "Tutor - Ylvi Brennecke", "Piano lesson - Ylvi Brennecke",
+                  "Fahrlehrer - Quirin Habermehl", "Driving instructor: Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Tutor - Calculus Notes", "Piano lessons - Price List", "Driving lessons Stockholm"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_hired_professionals_hide_the_name():
+    for title in ("Lawyer - Quirin Habermehl", "Mäklare: Ylvi Brennecke", "Accountant - Quirin Habermehl",
+                  "Wedding photographer - Ylvi Brennecke", "Realtor - Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Lawyer - Contract Review Checklist", "Accountant - Tax Return 2025", "Attorney General Opinion",
+                  "Landlord - Rent Increase Letter", "Photographer - Portfolio Website"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_mentors_barbers_and_teacher_meetings_hide_the_name():
+    for title in ("Mentor - Quirin Habermehl", "Hairdresser - Ylvi Brennecke", "Barber: Quirin Habermehl",
+                  "Teacher meeting - Quirin Habermehl", "Parent-teacher conference - Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Mentor Graphics Release Notes", "Barber Shop Quartet", "Teacher meeting - Agenda",
+                  "Barber - Price List"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_invoices_and_visa_sponsorship_hide_the_person():
+    for title in ("Invoice from Ylvi Brennecke", "Visa sponsorship for Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Visa sponsorship for Software Engineers", "Tutor - Software Engineers",
+                  "Invoice from Amazon Web Services", "Senior Engineers Sync"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_coffee_chats_and_at_sign_visits_hide_the_person():
+    for title in ("Coffee chat - Quirin Habermehl", "Dinner @ Ylvi Brennecke's", "Party @ Quirin Habermehl's - Saturday"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Coffee chat - Q4 planning",):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_contact_cards_and_payslip_months_hide_the_person():
+    for title in ("Quirin Habermehl.vcf", "Ylvi Brennecke.vcf - Downloads", "Payslip_Ylvi_Brennecke_Nov.pdf",
+                  "Payslip_Ylvi_Brennecke_November.pdf"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Contacts Export.vcf", "My Contacts.vcf", "Payslip_Template_Nov.pdf"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_reading_and_route_profiles_hide_the_person():
+    for title in ("Quirin Habermehl | Goodreads", "Ylvi Brennecke - Komoot", "Untappd - Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Komoot - Route Planner", "Goodreads | Search", "Letterboxd - Films"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_shared_by_hides_the_sharer_and_keeps_the_item():
+    for title in ("Shared with you by Ylvi Brennecke", "Foton delade av Ylvi Brennecke",
+                  "Fotos geteilt von Quirin Habermehl", "Photos shared by Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for out in _both("Photos shared by Quirin Habermehl"):
+        assert out.startswith("Photos shared by "), out
+    for title in ("Shared with you by Marketing Team", "Kosten geteilt von Projekt Alpha"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_life_events_hide_the_person():
+    for title in ("Ylvi Brennecke's housewarming", "Quirin Habermehl wedding reception", "Ylvi Brennecke's baby shower",
+                  "Taufe Ylvi Brennecke", "Retirement of Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Retirement of Legacy Systems", "Summer Wedding", "Taufe - Checkliste", "Planning Graduation"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_pickups_and_flights_hide_the_traveller():
+    for title in ("Airport pickup - Quirin Habermehl", "Flight AY123 - Ylvi Brennecke", "Flug LH2416 - Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Airport pickup - Terminal 2", "Flight AY123 - Delayed", "Flight LH2416 Munich Berlin",
+                  "Flight LH2416 - Munich to Berlin"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_field_trips_and_parent_evenings_hide_the_person():
+    for title in ("Field trip consent - Ylvi Brennecke", "Elternabend - Quirin Habermehl", "Elterngespräch - Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Elternabend Klasse 3b", "Elternabend - Neue Schule", "Klassenfahrt: Wien Salzburg",
+                  "Field trip consent form template"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_test_results_hide_the_person_tested():
+    for title in ("Covid test result Quirin Habermehl", "PCR test - Ylvi Brennecke", "Corona-Test Ergebnis Quirin Habermehl",
+                  "Coronatest Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Covid test result Negative", "PCR Test Kit Instructions", "Covid Test Center Berlin"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_complaints_about_a_person_hide_them():
+    for title in ("Harassment complaint against Quirin Habermehl", "Beschwerde gegen Quirin Habermehl",
+                  "Anmälan mot Ylvi Brennecke", "Investigation: Ylvi Brennecke complaint", "Quirin Habermehl grievance"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Complaint against Deutsche Bahn", "Customer Service complaint", "Noise complaint",
+                  "Beschwerde gegen Bescheid"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_neighbours_hide_and_abstract_nouns_are_not_names():
+    for title in ("Neighbour - Quirin Habermehl", "Granne: Quirin Habermehl", "Tutor - Ylvi Blankenship"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out and "Blankenship" not in out, out
+    for title in ("Lawyer - Contract Termination", "Mentor - Career Development", "Neighbour - Noise Reduction",
+                  "Tutor - Exam Preparation", "Neighbour - Noise Issue"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_service_topics_after_a_person_label_stay_readable():
+    for title in ("Dentist - Root Canal", "Babysitter - Tree Removal", "Tutor - Algebra Homework",
+                  "Photographer - Wedding Shoot", "Gardener - Hedge Trimming", "Tutor - Khan Academy",
+                  "Accountant - Deloitte Sweden", "Realtor - Zillow Listing"):
+        for out in _both(title):
+            assert out == title, out
+    for out in _both("Tutor - Ylvi Brennecke"):
+        assert "Brennecke" not in out, out
+
+
+def test_bracketed_absence_hides_the_person():
+    for title in ("Quirin Habermehl (OOO until Monday)", "Ylvi Brennecke (ledig v. 32)"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Team Calendar (OOO)", "Project Phoenix (OOO)", "Release Notes (on leave policy)"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_reminders_and_german_todos_hide_the_person():
+    for title in ("Remind Ylvi Brennecke about invoice", "Quirin Habermehl zurückrufen", "Erinnerung: Ylvi Brennecke anrufen"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Remind Sales Team", "Remind Me Later", "Kunden anrufen", "Paket abholen", "Neue Kunden kontaktieren"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_romance_and_dutch_birthdays_and_weddings_hide_the_person():
+    for title in ("Compleanno di Ylvi Brennecke", "Verjaardag Quirin Habermehl", "Mariage de Ylvi Brennecke",
+                  "Boda de Quirin Habermehl", "Matrimonio di Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Anniversaire de mariage", "Compleanno di Roma", "Boda de Ensueño", "Verjaardag Opa"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_portuguese_polish_and_nordic_events_hide_the_person():
+    for title in ("Aniversário de Quirin Habermehl", "Almoço com Ylvi Brennecke", "Urodziny Ylvi Brennecke",
+                  "Bursdag Ylvi Brennecke", "Fødselsdag Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Aniversário da Empresa", "Almoço com Clientes", "Urodziny Firmy", "Bursdag Mamma"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_thank_you_cards_hide_the_recipient():
+    for title in ("Thank you note - Ylvi Brennecke", "Tackkort till Ylvi Brennecke", "Dankeskarte Quirin Habermehl",
+                  "Dankesbrief an Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Thank you note template", "Dankeskarte - Vorlage", "Dankeskarte Hochzeit Text", "Tackkort Bröllop"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_property_viewings_hide_the_person():
+    for title in ("Apartment viewing - Quirin Habermehl", "Lägenhetsvisning Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("House viewing - Oak Street", "Apartment viewing checklist", "Property viewing Saturday Morning"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_vet_and_pet_insurance_hide_the_owner():
+    for title in ("Vet appointment - Quirin Habermehl", "Pet insurance - Ylvi Brennecke", "Veterinärbesök Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Vet appointment - Bella vaccination", "Pet insurance - Quote Comparison", "Veterinär Akuten Stockholm"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_expenses_hide_the_employee():
+    for title in ("Expenses - Ylvi Brennecke", "Expenses Ylvi Brennecke Q3", "Expense claim Quirin Habermehl",
+                  "Spesenabrechnung Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Expenses Travel Berlin", "Expenses Office Supplies", "Expenses Google Ads", "Expenses Q3 Summary"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_court_bookings_and_tee_times_hide_the_partner():
+    for title in ("Tennis court booking - Quirin Habermehl", "Golf tee time with Ylvi Brennecke",
+                  "Padel court booking Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Tennis court booking - Court 3", "Tee time with Team", "Tennis court booking Saturday Morning"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_next_of_kin_hides_the_person():
+    for title in ("Next of kin - Quirin Habermehl", "Nödkontakt Quirin Habermehl", "Närmast anhörig: Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Next of kin form", "Next of Kin Policy Update", "Nödkontakt - Blankett"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_rent_and_deposits_hide_the_tenant():
+    for title in ("Rent from Quirin Habermehl", "Miete von Ylvi Brennecke", "Hyra från Quirin Habermehl",
+                  "Deposit - Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Deposit - Room 4", "Miete von Wohnung 3", "Deposit Insurance Scheme", "Rent from Airbnb Guests"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_leaving_celebrations_and_registries_hide_the_person():
+    for title in ("Leaving drinks - Quirin Habermehl", "Leaving do - Quirin Habermehl", "Avskedspresent Quirin Habermehl",
+                  "Avskedslunch: Ylvi Brennecke", "Ylvi Brennecke's baby shower registry",
+                  "Ylvi Brennecke's wedding registry"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Leaving drinks - Friday", "Leaving do - Venue options", "Avskedspresent - förslag",
+                  "Amazon's wedding registry", "The Knot's wedding registry", "Leaving card template"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_lessons_and_training_plans_hide_the_person():
+    for title in ("Simskola Ylvi Brennecke", "Pianolektion Ylvi Brennecke", "Fußballtraining Quirin Habermehl",
+                  "Fotbollsträning Quirin Habermehl", "Training plan - Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Training plan - Sales Team", "Training plan - Q1 2027", "Training plan - Zone Two",
+                  "Fußballtraining Jugend Mannschaft", "Simskola - Schema", "Marathon Training Plan"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_allergy_medication_and_pickup_forms_hide_the_child():
+    for title in ("Allergy form - Ylvi Brennecke", "Medication consent - Ylvi Brennecke", "Allergieformular Ylvi Brennecke",
+                  "Allergiformulär Ylvi Brennecke", "Hämtningsfullmakt Quirin Habermehl",
+                  "Allergy action plan - Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Allergy form template", "Medication consent - Field Trip", "Allergieformular - Vorlage",
+                  "Allergy form - Summer Camp", "Hämtningsfullmakt - blankett"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_payment_app_colon_titles_hide_the_payee():
+    for title in ("PayPal: Ylvi Brennecke", "Revolut: Ylvi Brennecke", "Venmo: Quirin Habermehl", "Swish: Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("PayPal: Checkout", "PayPal: Log in to your account", "Revolut: Account Statement",
+                  "Venmo: Transaction History", "Swish: Betalning mottagen", "PayPal: Send Money"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_memberships_and_library_cards_hide_the_member():
+    for title in ("Membership renewal - Quirin Habermehl", "Vereinsbeitrag Ylvi Brennecke", "Medlemsavgift Ylvi Brennecke",
+                  "Bibliotheksausweis Ylvi Brennecke", "Membership card - Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Membership renewal - 2027", "Membership renewal - Costco", "Vereinsbeitrag - Übersicht",
+                  "Medlemsavgift 2027", "Bibliotheksausweis - Stadtbibliothek", "Membership card - Gold Tier"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_parking_permits_and_personal_insurance_hide_the_holder():
+    for title in ("Parking permit - Ylvi Brennecke", "Parkausweis Ylvi Brennecke", "Parkeringstillstånd Ylvi Brennecke",
+                  "Car insurance - Quirin Habermehl", "Life insurance policy - Quirin Habermehl",
+                  "Bilförsäkring Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Parking permit - Zone B", "Car insurance - Quotes", "Car insurance - Allianz", "Car insurance - State Farm",
+                  "Health insurance - Blue Cross", "Travel insurance - Europe", "Parkausweis - Antrag",
+                  "Car insurance - Liberty Mutual"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_transcripts_and_enrollment_papers_hide_the_student():
+    for title in ("Transcript - Ylvi Brennecke", "Academic transcript - Ylvi Brennecke",
+                  "Enrollment confirmation - Ylvi Brennecke", "Studieintyg Ylvi Brennecke", "Betygsutdrag Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out, out
+    for title in ("Transcript - Meeting notes", "Transcript - Weekly Sync", "Transcript - Q3 Earnings Call",
+                  "Transcript - Customer Interview", "Enrollment confirmation - Course 101", "Studieintyg - beställ",
+                  "Transcript: All Hands", "Podcast Episode 12"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_dating_apps_named_dates_and_sleepovers_hide_the_person():
+    for title in ("Bumble - Quirin Habermehl", "Hinge: Ylvi Brennecke", "Dinner date - Ylvi Brennecke",
+                  "Lunch date - Quirin Habermehl", "Sleepover - Quirin Habermehl", "Spieltreffen mit Quirin Habermehl",
+                  "Übernachtungsparty Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Bumble - Settings", "Tinder - Gold", "Hinge - Dating App", "Dinner date - Ideas",
+                  "First date - Restaurant", "Coffee date - Tips", "Sleepover checklist", "Sleepover - Packing List",
+                  "Spieltreffen mit Freunden"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_one_on_ones_and_feedback_hide_the_employee():
+    for title in ("1:1 notes - Quirin Habermehl", "Peer feedback - Quirin Habermehl", "360 review - Quirin Habermehl",
+                  "Skip level - Quirin Habermehl", "Performance calibration - Quirin Habermehl",
+                  "One-on-one notes: Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Peer feedback - Template", "Calibration - Engineering", "Calibration - Sensor Readings",
+                  "Skip level - Agenda", "1:1 notes - Week 12", "360 review - Leadership Team",
+                  "Peer feedback - Product Design"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_prescription_refills_hide_the_patient():
+    for title in ("Prescription refill - Ylvi Brennecke", "Folgerezept Ylvi Brennecke", "Receptförnyelse Ylvi Brennecke",
+                  "Prescription renewal: Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Prescription refill - Pharmacy", "Prescription refill - CVS Pharmacy", "Folgerezept - Online bestellen",
+                  "Rezept Apfelkuchen"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_babysitting_and_childcare_enrollment_hide_the_child():
+    for title in ("Babysitting - Ylvi Brennecke", "Daycare enrollment - Ylvi Brennecke", "Hort Anmeldung Ylvi Brennecke",
+                  "Kindergarten application: Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out, out
+    for title in ("Babysitting - Rates", "Daycare enrollment - Fees", "Babysitting jobs near me",
+                  "Kindergarten application - Deadline", "Babysitting - Saturday Night", "Hort Anmeldung - Formular"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_communions_and_naming_ceremonies_hide_the_child():
+    for title in ("First communion - Ylvi Brennecke", "Erstkommunion Ylvi Brennecke", "Namngivning Ylvi Brennecke",
+                  "Firmung Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("First communion - Dress Ideas", "Erstkommunion - Geschenkideen", "Namngivning - inbjudan",
+                  "Kommunion - Termine", "Firmung 2027"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_interviews_and_offers_hide_the_candidate():
+    for title in ("Interview - Quirin Habermehl", "Interview: Ylvi Brennecke", "Take-home assignment - Quirin Habermehl",
+                  "Offer approval - Quirin Habermehl"):
+        for out in _both(title):
+            assert "Brennecke" not in out and "Habermehl" not in out, out
+    for title in ("Interview - Product Manager", "Interview - Round 2", "Interview - Senior Backend Engineer",
+                  "Offer approval - Workflow", "Take-home assignment - Instructions", "Interview Questions",
+                  "Interview - Customer Research", "Interview - Tech Lead Panel"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_eulogies_and_gift_draws_hide_the_person():
+    for title in ("Eulogy for Grandma Quirin - Docs", "Eulogy for Ylvi Brennecke", "Secret Santa - drew Quirin Habermehl",
+                  "Secret Santa: got Ylvi Brennecke", "Trauerrede für Opa Quirin", "Minnestal över Farfar Quirin"):
+        for out in _both(title):
+            assert "Quirin" not in out and "Ylvi" not in out and "Brennecke" not in out, out
+    for title in ("Eulogy of a Dream - Album", "Eulogy - Writing Tips", "Secret Santa - drew names",
+                  "Secret Santa - got socks", "Secret Santa - Budget Rules"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_cover_shadowing_orders_and_attendees_hide_the_colleague():
+    for title in ("Coverage plan while Quirin Habermehl is out", "Shadowing Quirin Habermehl - Day 2",
+                  "Lunch order for Hiro and Amara", "Standup notes (Ylvi Brennecke, Quirin Habermehl)",
+                  "Lunch with Hiro", "Sync Varun"):
+        for out in _both(title):
+            for name in ("Quirin", "Habermehl", "Ylvi", "Brennecke", "Hiro", "Amara", "Varun"):
+                assert name not in out, out
+    for title in ("Shadowing Effects - Unity", "Shadowing - Language Learning Technique", "Coverage plan while traveling",
+                  "Cover for Q3 Report", "Backup for Postgres", "Lunch order for Friday", "Lunch order for Team Offsite",
+                  "Standup notes (Sprint 42)", "Retro notes (Q4)", "Coverage for Mobile Devices", "Shadowing Mode in Blender"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_anniversary_wishes_hide_the_person():
+    for title in ("Happy work anniversary Quirin Habermehl", "Happy anniversary Kenta",
+                  "Happy 5th work anniversary, Ylvi Brennecke"):
+        for out in _both(title):
+            for name in ("Quirin", "Habermehl", "Kenta", "Ylvi", "Brennecke"):
+                assert name not in out, out
+    for title in ("Happy Anniversary Sale - Shop", "Happy anniversary!", "Happy Anniversary Card Templates",
+                  "Happy 10th Anniversary to Our Customers"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_lowercase_titles_with_their_dot_hide_the_person():
+    for title in ("Appuntamento dott. Habermehl", "Afspraak dr. Habermehl", "Brief aan dhr. Habermehl",
+                  "Lettera avv. Habermehl", "Factuur mevr. Habermehl"):
+        for out in _both(title):
+            assert "Habermehl" not in out, out
+    for title in ("README - prof. tools", "notes: dr. who episodes", "Dr. Martens Boots - Shop"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_hyphenated_korean_given_names_are_recognised():
+    for title in ("Visa interview - Seo-jun Habermehl", "Meeting with Seo-jun Habermehl", "Lunch with Min-jun"):
+        for out in _both(title):
+            assert "Seo-jun" not in out and "Min-jun" not in out and "Habermehl" not in out, out
+    for title in ("Re-run CI - Build", "Co-op Housing - Notes", "Follow-up Tasks", "Check-in - Monday",
+                  "Set-up Guide", "Pre-order Status"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_street_dr_before_an_address_unit_is_not_a_title():
+    for title in ("Oak Dr. Suite 200", "123 Main Dr. Apt 4", "Oak dr. Suite 200", "Unit 5, Elm Dr. Apt #12"):
+        for out in _both(title):
+            assert out == title, out
+    for title in ("Dr. Suite Habermehl", "Meeting with Dr. Habermehl, Suite 4"):
+        for out in _both(title):
+            assert "Habermehl" not in out, out
+
+
+def test_families_named_by_surname_are_hidden():
+    for title in ("Carpool rota - Miller family", "Census form - the Habermehl household",
+                  "Thanksgiving with the Habermehl family", "Miller family - Rota"):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Miller" not in out, out
+    for title in ("The Addams Family - Netflix", "Smart Household Devices", "Smart household devices",
+                  "Brown family recipes", "Product family overview", "the household chores list", "Royal family news",
+                  "Font family - CSS", "Modern Family S03E04", "Family Guy - Hulu", "Google family link"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_children_named_by_family_surname_are_hidden():
+    for title in ("Re: Babysitting for the Okonkwo kids", "School run - the Miller twins",
+                  "Birthday party for the Novak girls", "for the Gilmore girls"):
+        for out in _both(title):
+            assert not any(n in out for n in ("Okonkwo", "Miller", "Novak", "Gilmore")), out
+    for title in ("The Smart Kids Club", "The Beastie Boys tribute", "the Jonas boys", "Okonkwo kids - schedule",
+                  "the Golden Girls marathon", "the Chosen children", "the Lost boys screening", "All the kids",
+                  "Code review for the Backend kids"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_more_given_names_are_recognised():
+    for title, name in (("Payroll correction for Rustam Aliyev", "Rustam"), ("Tutor invoice — Mateus Albuquerque", "Mateus"),
+                        ("1:1 notes w/ Henrike", "Henrike"), ("Birthday gift ideas for Grandma Ottilie", "Ottilie"),
+                        ("Silke Brandt - Outlook", "Silke"), ("Lunch with Gizem Yilmaz", "Gizem"),
+                        ("Grievance filed by Leilani Kealoha", "Leilani"), ("Leave approved for Siosaia Taufa", "Siosaia"),
+                        ("Coaching notes - Viliami Fifita", "Viliami")):
+        for out in _both(title):
+            assert name not in out, out
+
+
+def test_clergy_titles_and_polish_case_forms_hide_the_name():
+    for title, name in (("Notes from Rev. Mbeki's sermon", "Mbeki"), ("Rev Mbeki - notes", "Mbeki"),
+                        ("Call with Pastor Habermehl", "Habermehl"),
+                        ("Rabbi Cohen - Shabbat", "Cohen"), ("Spotkanie z panią Nowak", "Nowak"),
+                        ("Spotkanie z panem Kowalskim", "Kowalskim"), ("list od pana Kowalskiego", "Kowalskiego")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Revision Rev B - PCB", "Rev. C2 drawings", "Rev A drawings", "Pastor Search Committee",
+                  "Fr. 12 Dez", "Pana Cotta recipe", "panem et circenses"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_an_initial_after_a_title_takes_the_surname_with_it():
+    for title, name in (("Mr. J. Mbeki", "Mbeki"), ("Rev. J. Mbeki", "Mbeki"), ("Dr. A. Habermehl - Befund", "Habermehl")):
+        for out in _both(title):
+            assert name not in out, out
+
+
+def test_vietnamese_names_with_common_middle_names_are_hidden_whole():
+    for title, parts in (("Termination notice — Pham Duc Anh", ("Pham", "Duc", "Anh")),
+                         ("Le Ngoc Han - contract", ("Ngoc", "Han")), ("Hoang Minh Tuan.pdf", ("Hoang", "Tuan")),
+                         ("Meeting with Nguyen Duc Anh at Hanoi office", ("Nguyen", "Anh"))):
+        for out in _both(title):
+            assert not any(p in out for p in parts), out
+    for out in _both("Tran Quoc Pagoda tour"):
+        assert out == "Tran Quoc Pagoda tour", out
+
+
+def test_ethiopian_given_names_are_recognised():
+    for title, name in (("Accommodation request - Abebe Bekele", "Abebe"), ("Leave request — Tesfaye Girma", "Girma"),
+                        ("Lunch with Hirut", "Hirut")):
+        for out in _both(title):
+            assert name not in out, out
+
+
+def test_west_african_and_persian_names_are_recognised():
+    for title, names in (("Translation for Mamadou Ba", ("Mamadou",)), ("Fiancé visa: Aïssatou Ndiaye", ("Aïssatou", "Ndiaye")),
+                         ("Pregnancy scan — Aminata Coulibaly", ("Aminata", "Coulibaly")),
+                         ("Divorce paperwork – Shirin & Kaveh", ("Shirin", "Kaveh")), ("Meeting with Diop", ("Diop",))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+
+
+def test_southern_african_names_are_recognised():
+    for title, names in (("Google Meet - Nkosinathi Zulu", ("Nkosinathi",)), ("Calendar: Lunch w/ Ayanda", ("Ayanda",)),
+                         ("Invitation: 1:1 Mpho / Karabo @ Tue", ("Mpho", "Karabo")), ("Meeting with Dlamini", ("Dlamini",))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Botha Street parking", "Nkosi Sikelel' iAfrika"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_file_stems_hide_a_given_name_with_an_unlisted_surname():
+    for title, names in (("Dropbox - Medical_Report_Ewa_Nowicka.pdf", ("Ewa", "Nowicka")),
+                         ("ID_scan_Fatima_Zahra.jpg", ("Fatima", "Zahra")), ("Report_Ewa_Nowicka_v2.pdf", ("Nowicka",))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Victoria_Falls.jpg", "Trip_Victoria_Falls.jpg", "Q3_Report_Final_Draft.docx", "Logo_Anna_Bold.svg",
+                  "Team_Lisa_Backend.xlsx", "Photo_Rose_Garden.jpg", "Meeting_Notes_Mark_Down.md",
+                  "Release_Notes_Max_Version.txt", "IMG_Anna_Beach.jpg", "Budget_Paris_Trip.xlsx"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_thai_indonesian_and_malay_names_are_recognised():
+    for title, names in (("Napat Srisuk - Leave form", ("Napat", "Srisuk")), ("Dewi Lestari appraisal", ("Dewi", "Lestari")),
+                         ("Budi Santoso - KTP scan", ("Budi", "Santoso")),
+                         ("Siti Nurhaliza binti Tarudin", ("Siti", "Tarudin"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Indah Water bill", "Halim Airport transfer", "Kusuma Hotel booking"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_greek_and_estonian_names_are_recognised():
+    for title, names in (("Meeting notes - Giorgos Papadopoulos", ("Giorgos", "Papadopoulos")),
+                         ("Re: Kaarel Tamm budget", ("Kaarel", "Tamm")), ("Call with Toomas Ilves", ("Toomas", "Ilves")),
+                         ("Yiannis Makris - 1:1", ("Yiannis", "Makris"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Tamm Street office move", "Ilves Fund quarterly", "Koppel valve order"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_caucasus_baltic_and_slavic_names_are_recognised():
+    for title, names in (("Notes - Giorgi Beridze", ("Giorgi", "Beridze")),
+                         ("Re: Anahit Grigoryan contract", ("Anahit", "Grigoryan")),
+                         ("Draft for Gintarė Kazlauskienė", ("Gintarė", "Kazlauskienė")), ("Feedback Ilze Ozola", ("Ilze", "Ozola")),
+                         ("Meeting Matej Horváth", ("Matej", "Horváth")), ("Re: Žiga Novak", ("Žiga", "Novak")),
+                         ("Re: Siarhei Lukashevich", ("Siarhei", "Lukashevich"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Tamar Bridge toll receipt", "River Tamar walk", "Tigran Hotel booking", "Hayk Square map"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_ghanaian_and_kenyan_names_are_recognised():
+    for title, names in (("Meeting Juma Mwangi", ("Juma", "Mwangi")), ("Wambui Kariuki - payslip", ("Wambui", "Kariuki")),
+                         ("Draft for Achieng Atieno", ("Achieng", "Atieno")), ("Invoice from Ama Owusu", ("Owusu",))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Juma mosque visit", "Mutua Madrid Open"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_south_asian_regional_names_are_recognised():
+    for title, names in (("Meeting Dilshan Perera", ("Dilshan", "Perera")), ("Feedback Bishnu Shrestha", ("Bishnu", "Shrestha")),
+                         ("Notes - Tanvir Rahman", ("Tanvir", "Rahman")), ("Draft for Venkatesh Reddy", ("Venkatesh", "Reddy")),
+                         ("Re: Gurpreet Singh Sandhu", ("Gurpreet", "Sandhu")),
+                         ("Draft for Thilini Wickramasinghe", ("Thilini", "Wickramasinghe"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Pemba Island ferry", "Sherpa guide booking", "Perera Bakery order", "Prakash Studio rental"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_nigerian_filipino_and_indigenous_american_names_are_recognised():
+    for title, names in (("Notes - Babatunde Adeyemi", ("Babatunde", "Adeyemi")),
+                         ("Meeting Maricel Bautista", ("Maricel", "Bautista")), ("Re: Aiyana Yazzie", ("Aiyana", "Yazzie")),
+                         ("Re: Yupanqui Mamani", ("Yupanqui", "Mamani")), ("Draft for Xochitl Huanca", ("Xochitl", "Huanca")),
+                         ("Re: Tiihu Ngata", ("Tiihu", "Ngata"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Quispe Street office", "Manalo Bridge traffic", "Jericho Road clinic", "Xochitl festival tickets"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_pacific_islander_names_are_recognised():
+    for title, names in (("Notes - Akanesi Tupou", ("Akanesi", "Tupou")), ("Meeting Salote Kaufusi", ("Salote", "Kaufusi")),
+                         ("Re: Iosefa Lealaiauloto", ("Iosefa", "Lealaiauloto")), ("Draft for Teuila Matagi", ("Teuila", "Matagi")),
+                         ("Re: Siosaia Fifita", ("Siosaia", "Fifita")), ("Feedback Wiremu Tipene", ("Wiremu", "Tipene"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Tupou College tour", "Kealoha Park run", "Malia Bay hotel", "Fonoti Street office", "Pita bread recipe"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_central_asian_and_mongolian_names_are_recognised():
+    for title, names in (("Notes - Batbayar Gankhuyag", ("Batbayar", "Gankhuyag")),
+                         ("Meeting Gulmira Dzhumabaeva", ("Gulmira", "Dzhumabaeva")), ("Re: Sherzod Rakhimov", ("Sherzod", "Rakhimov")),
+                         ("Draft for Saltanat Mukanova", ("Saltanat", "Mukanova")),
+                         ("Feedback Oyunchimeg Batsaikhan", ("Oyunchimeg", "Batsaikhan"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Bolat Street office", "Dorj Hotel booking"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_icelandic_finnish_and_hungarian_names_are_recognised():
+    from server.contextual_redaction import _fold
+
+    assert _fold("guðrún") == "gudrun" and _fold("þórdís") == "thordis" and _fold("Eyþór") == "Eythor"
+    for title, names in (("Notes - Guðrún Jónsdóttir", ("Guðrún", "Jónsdóttir")),
+                         ("Meeting Þórdís Helgadóttir", ("Þórdís", "Helgadóttir")), ("Re: Eyþór Stefánsson", ("Eyþór", "Stefánsson")),
+                         ("Draft for Iida Hämäläinen", ("Iida", "Hämäläinen")), ("Feedback Csilla Horváth", ("Csilla", "Horváth")),
+                         ("Re: Joonas Koskinen", ("Joonas", "Koskinen"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Góður fundur", "Þingvellir trip plan", "Reykjavík office move", "Snorri Sturluson museum"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_maghrebi_and_haitian_names_are_recognised():
+    for title, names in (("Notes - Meriem Bouazza", ("Meriem", "Bouazza")), ("Meeting Yacine Boudiaf", ("Yacine", "Boudiaf")),
+                         ("Re: Guerline Exantus", ("Guerline", "Exantus")), ("Draft for Mackenson Dorvil", ("Mackenson", "Dorvil")),
+                         ("Re: Jean-Baptiste Pierre-Louis", ("Baptiste", "Louis")), ("Re: Imane Chraibi", ("Imane", "Chraibi"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Vacances de la Toussaint", "Saint-Jean-Baptiste parade", "Etienne Street office", "Celestin Hotel booking"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_kurdish_and_afghan_names_are_recognised():
+    for title, names in (("Notes - Rojda Barzani", ("Rojda", "Barzani")), ("Meeting Gulalai Wardak", ("Gulalai", "Wardak")),
+                         ("Re: Hamidullah Ahmadzai", ("Hamidullah", "Ahmadzai")), ("Draft for Nilofar Bayat", ("Nilofar", "Bayat")),
+                         ("Feedback Shvan Talabani", ("Shvan", "Talabani")), ("Re: Mursal Hotak", ("Mursal", "Hotak"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Wardak province report", "Durrani Street office", "Avesta reading group", "Hotak dynasty lecture"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_khmer_and_lao_names_are_recognised():
+    for title, names in (("Notes - Sokha Chann", ("Sokha", "Chann")), ("Meeting Bopha Chea", ("Bopha", "Chea")),
+                         ("Re: Souksavanh Phommachanh", ("Souksavanh", "Phommachanh")),
+                         ("Draft for Thandar Aung", ("Thandar", "Aung")), ("Feedback Vannak Heng", ("Vannak", "Heng")),
+                         ("Re: Rithy Pich", ("Rithy", "Pich"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Sok Street office", "Keo Hotel booking", "Heng Long rice order", "Aung San Road office"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_basque_catalan_and_galician_names_are_recognised():
+    for title, names in (("Notes - Itziar Etxeberria", ("Itziar", "Etxeberria")), ("Meeting Iñaki Arrieta", ("Iñaki", "Arrieta")),
+                         ("Re: Jordi Casals", ("Jordi", "Casals")), ("Draft for Núria Soler", ("Núria", "Soler")),
+                         ("Feedback Uxía Seoane", ("Uxía", "Seoane")), ("Re: Amaia Larrañaga", ("Amaia", "Larrañaga"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Montserrat day trip", "Pau train tickets", "Serra da Estrela hike", "Ferrer Street office"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_malagasy_and_lusophone_names_are_recognised():
+    for title, names in (("Notes - Rindra Rakotomalala", ("Rindra", "Rakotomalala")),
+                         ("Meeting Fanja Razafindrakoto", ("Fanja", "Razafindrakoto")), ("Re: Odair Semedo", ("Odair", "Semedo")),
+                         ("Draft for Djamila Tavares", ("Djamila", "Tavares")), ("Feedback Kleber Medeiros", ("Kleber", "Medeiros")),
+                         ("Re: Joelma Siqueira", ("Joelma", "Siqueira"))):
+        for out in _both(title):
+            assert not any(n in out for n in names), out
+    for title in ("Albuquerque office move", "Monteiro Street office", "Tavares beach trip", "Fortes market visit"):
+        for out in _both(title):
+            assert out == title, out
+
+
+def test_spacing_invisible_and_width_variants_do_not_hide_names():
+    import unicodedata
+
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+
+    variants = ("Offer for Anna\u00a0Svensson", "Offer for Anna\tSvensson", "Offer for Anna  Svensson",
+                "Offer for Anna\u2009Svensson", "Offer for Anna\u3000Svensson", "Offer for An\u200bna Svensson",
+                "Offer for \uff21\uff4e\uff4e\uff41 \uff33\uff56\uff45\uff4e\uff53\uff53\uff4f\uff4e",
+                unicodedata.normalize("NFD", "Offer for Björn Jönsson"))
+    for title in variants:
+        for out in _both(title):
+            assert "PERSON_" in out and not any(n in out for n in ("Svens", "Anna", "\uff21", "nsson")), (title, out)
+        stored = protect_titles_at_rest({"app": "Microsoft Word", "window_title": title})["window_title"]
+        assert stored.startswith("Offer for PERSON_"), (title, stored)
+    # Nothing to hide: kept exactly as typed, odd spacing and all.
+    for title in ("Budget\u00a0\u00a0Q3  draft", "Release\tnotes", "\uff32\uff45\uff50\uff4f\uff52\uff54 draft",
+                  "    indented code line"):
+        for out in _both(title):
+            assert out == title, (title, out)

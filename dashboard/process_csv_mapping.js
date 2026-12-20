@@ -104,7 +104,7 @@
       for(const row of records.slice(1)){
         const nativeKey=row[indices[0]],activity=row[indices[1]].trim(),timestamp=row[indices[2]].trim();
         if(!nativeKey.trim()||nativeKey.length>120)fail('Shared case keys must be nonempty and at most 120 characters.');
-        if(!/^[A-Za-z][A-Za-z0-9 _-]{0,63}$/.test(activity))fail('Activities must use short structural labels.');
+        if(!/^\p{L}[\p{L}\p{M}\p{N} _-]{0,63}$/u.test(activity))fail('Activities must use short structural labels.');
         if(!timestamp||timestamp.length>64||!/T.*(?:Z|[+-]\d{2}:\d{2})$/.test(timestamp)||!Number.isFinite(Date.parse(timestamp)))
           fail('Event timestamps must use offset-aware ISO-8601 values.');
         if(!cases.has(nativeKey)){
@@ -134,4 +134,5 @@
       }});
   }
   window.owgProcessCSVMapping=Object.freeze({inspectText,inspectFile,prepareSharedCaseImport});
+  window.owgDashboardModules?.publishContract?.('process-mining','process-csv-mapping-v1',window.owgProcessCSVMapping);
 })();

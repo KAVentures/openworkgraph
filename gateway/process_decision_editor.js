@@ -101,4 +101,5 @@
     paint();return section;
   }
   window.owgProcessDecisionEditor=Object.freeze({render,summary});
+  window.owgDashboardModules?.publishContract?.('process-catalog','process-decision-editor-v1',window.owgProcessDecisionEditor);
 })();

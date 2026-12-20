@@ -45,5 +45,6 @@
       finally{show.disabled=false;}
     };
   }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build);else build();
+  if(window.owgDashboardModules)window.owgDashboardModules.register('focus-report',build);
+  else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build);else build();
 })();

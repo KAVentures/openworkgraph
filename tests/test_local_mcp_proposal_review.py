@@ -162,6 +162,7 @@ def test_invalid_window_and_limits_do_not_read_evidence():
     calls = []
     get = _tools(evidence(), calls)
     for controls in ({"source_event_limit": 0}, {"max_runs": 26}, {"max_events_per_run": 161},
+                     {"omit_derived_indexes": True}, {"exclude_execution_ids": "run-b"},
                      {"since": "2026-10-01"}, {"since": "2026-10-02T00:00:00Z", "until": "2026-10-01T00:00:00Z"}):
         with pytest.raises(ValueError):
             get(execution_ids="run-a", include_proposal_request=True, **controls)
