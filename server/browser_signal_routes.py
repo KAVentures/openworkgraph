@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse, Response, JSONResponse
 from . import main as core
 from .browser_signal_settings import SETTING_KEYS, apply_profile, public_settings, save_settings
 from .main import ROOT
+from shared.config_file import EXCLUDE_EVERYTHING
 from . import work_text_capture as work_text
 from .secure_app import app
 
@@ -33,6 +34,9 @@ def _capture_depth_for_extension() -> dict[str, Any]:
 
 def browser_context_with_signal_settings() -> dict[str, Any]:
     runtime = core._runtime_config()
+    # config.json is damaged with no saved lists (shared/config_file): say so
+    # plainly instead of relying on the extension reading the regex stand-in.
+    everything = EXCLUDE_EVERYTHING in (runtime.get("excluded_title_patterns") or [])
     return {
         "organization_id": str(core.COLLECTOR_STATUS.get("organization_id") or ""),
         "actor_id": str(core.COLLECTOR_STATUS.get("actor_id") or ""),
@@ -42,7 +46,8 @@ def browser_context_with_signal_settings() -> dict[str, Any]:
         # Capture depth (#634): what the extension may record on this device.
         "capture_depth": _capture_depth_for_extension(),
         # Separate explicit, off-by-default content collection permission.
-        "work_text_capture": work_text.get_policy()["capture_enabled"],
+        "work_text_capture": work_text.get_policy()["capture_enabled"] and not everything,
+        "never_record_everything": everything,
         # These local patterns are supplied to the paired extension only so it can
         # fail closed before an optional rich locator enters its retry queue. The
         # server applies the same policy again at ingest.

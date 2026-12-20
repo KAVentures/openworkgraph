@@ -249,3 +249,32 @@ with connect() as conn:
     print(json.dumps(list(conn.execute("SELECT app, window_title FROM events WHERE event_id = 'b1'").fetchone())))
 ''', tmp_path)
     assert json.loads(out.splitlines()[-1]) == ["Browser", "Quarterly plan"]
+
+
+_BROWSER_CONTEXT = r'''
+import json
+from server import work_text_capture
+from server.browser_signal_routes import browser_context_with_signal_settings
+work_text_capture.get_policy = lambda: {"capture_enabled": True}
+if READ_FIRST:
+    browser_context_with_signal_settings()  # read once while the file is fine
+_m.CONFIG_PATH.write_text("{", encoding="utf-8")
+print(json.dumps(browser_context_with_signal_settings()))
+'''
+
+
+@pytest.mark.parametrize("read_first", [False, True])
+def test_browser_extension_is_told_explicitly_when_everything_is_excluded(tmp_path, read_first):
+    # The match-everything title pattern is a server-side regular expression;
+    # the extension gets a plain flag so it stops collecting titles, web
+    # addresses and work text instead of relying on how it reads the pattern.
+    _write(tmp_path / "config.json", SETTINGS)
+    context = json.loads(_run(f"READ_FIRST = {read_first}\n" + _BROWSER_CONTEXT, tmp_path).splitlines()[-1])
+    if read_first:  # the saved lists apply; nothing extra is withheld
+        assert context["never_record_everything"] is False
+        assert context["excluded_title_patterns"] == ["medical"]
+        assert context["work_text_capture"] is True
+    else:
+        assert context["never_record_everything"] is True
+        assert context["excluded_title_patterns"] == [EXCLUDE_EVERYTHING]
+        assert context["work_text_capture"] is False

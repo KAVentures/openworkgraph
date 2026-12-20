@@ -75,7 +75,10 @@ back to the defaults and record windows you asked never to record:
   `config.json` is damaged, the recorder and the local server use those lists.
 - With no such copy, every window is treated as on the never-record list: only
   active time is kept, with no app names, window titles, web addresses,
-  interface labels or screenshots.
+  interface labels or screenshots. The browser extension is told so directly
+  (`never_record_everything` in `/v1/browser-context`) and stops collecting
+  page titles, web addresses, business references and page text, and drops
+  any it had queued, until the file is repaired.
 - Full screen capture is off, AI context stays redacted (keeping the "always
   redact" phrases from the copy), Gateway sharing stays off, and other
   settings use their defaults.

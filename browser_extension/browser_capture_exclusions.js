@@ -8,6 +8,9 @@
   const LOCAL_KEY = "openworkgraph_browser_site_exclusions_v1";
   const DEFAULT_TITLES = ["password", "private", "incognito", "bank"];
   let current = {hosts: [], titles: DEFAULT_TITLES};
+  // Set by the server while its settings file is damaged and no saved copy of
+  // the lists exists: every page is excluded, whatever the lists say.
+  let everything = false;
   let localHosts = [];
   let policyLoaded = false;
   let localPolicyLoaded = false;
@@ -25,6 +28,7 @@
     serverRevision++;
     // A deleted server snapshot is not a request to drop default exclusions.
     current = value === undefined ? {hosts: [], titles: DEFAULT_TITLES} : normalize(value);
+    everything = value?.everything === true;
     policyLoaded = true;
   }
   function setLocalPolicy(value) {
@@ -33,6 +37,7 @@
     localPolicyLoaded = true;
   }
   function isExcluded(hostname, title) {
+    if (everything) return true;
     // Fail closed until BOTH independent policy sources are loaded. The local
     // OWG server periodically refreshes KEY; it must never clear popup hosts.
     if (!policyLoaded || !localPolicyLoaded) return true;
