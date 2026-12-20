@@ -13,6 +13,7 @@ const companions={
   'event-log-object-review-v1':{path:'dashboard/event_log_object_review.js',global:'owgEventLogObjectReview',sections:['objectMapSection','objectRelationshipSection']},
   'event-log-analysis-v1':{path:'dashboard/event_log_analysis.js',global:'owgEventLogAnalysis',sections:['analysisSection']},
   'event-log-comparison-v1':{path:'dashboard/event_log_comparison.js',global:'owgEventLogComparison',sections:['impactSection','breakdownSection','clusterSection','rootCauseSection']},
+  'event-log-organization-v1':{path:'dashboard/event_log_organization.js',global:'owgEventLogOrganization',sections:['organizationSection','complianceSection']},
   'event-log-temporal-v1':{path:'dashboard/event_log_temporal.js',global:'owgEventLogTemporal',sections:['timePatternSection','waitingSection','dueDatesSection','driftSection']},
   'event-log-conformance-v1':{path:'dashboard/event_log_conformance.js',global:'owgEventLogConformance',sections:['modelChangeSection','modelQualitySection','footprintsSection','petriReplaySection','temporalProfileSection']},
 };
@@ -75,4 +76,9 @@ test('pure rule builders remain available for direct checks',()=>{
   const predictions=load(undefined,[companions['event-log-predictions-v1'].path]).__owgEventLogPredictionModel;
   assert.deepEqual(Object.keys(predictions),['predictionSpec']);
   assert.equal(predictions.predictionSpec({ends:['Close']}).limit,50);
+  const organization=load(undefined,[companions['event-log-organization-v1'].path]).__owgEventLogOrganizationModel;
+  assert.deepEqual(Object.keys(organization),['complianceRule']);
+  assert.equal(Object.isFrozen(organization),true);
+  assert.deepEqual({...organization.complianceRule({template:'response_within',a:'Order',b:'Pay',hours:'2'})},{template:'response_within',a:'Order',b:'Pay',seconds:7200});
+  assert.throws(()=>organization.complianceRule({template:'precedence',a:'Order',b:'Order'}),/different activity B/);
 });
