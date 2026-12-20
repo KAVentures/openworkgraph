@@ -29,7 +29,7 @@ from .enrollment_links import (
     peek_enrollment_link,
     revoke_enrollment_link,
 )
-from .policy import aggregate_contributor_floor
+from .policy import aggregate_contributor_floor, deployment_contributor_floor
 from .settings import GatewaySettings
 
 
@@ -64,6 +64,16 @@ def install_organization_admin(
 ) -> None:
     if getattr(app.state, "owg_organization_admin_installed", False):
         return
+
+    # Human access is installed after the admin routes. Resolve its actual
+    # settings at request time, including explicitly supplied factory settings.
+    # Standalone enterprise deployments can also raise the legacy floor.
+    standalone_floor = deployment_contributor_floor()
+
+    def report_floor(org: str) -> int:
+        human = getattr(app.state, "human_access_settings", None)
+        requested = max(standalone_floor, human.aggregate_min_actors) if human else standalone_floor
+        return aggregate_contributor_floor(db, org, requested)
 
     original_enroll = _take_endpoint(app, "/v1/devices/enroll", "POST")
     if original_enroll is None:
@@ -140,7 +150,6 @@ def install_organization_admin(
     def get_manager_insights(
         organization_id: str,
         authorization: str | None = Header(default=None),
-        event_limit: int = 25000,
     ) -> dict[str, Any]:
         # Same admin authentication as device inventory. The projection must
         # not accept an employee/actor filter that defeats the privacy floor.
@@ -149,8 +158,8 @@ def install_organization_admin(
         if not org or len(org) > 512:
             raise HTTPException(status_code=400, detail="organization_id must be 1-512 characters")
         from .manager_insights import manager_insights
-        result = manager_insights(db, organization_id=org, event_limit=event_limit,
-                                  min_contributors=aggregate_contributor_floor(db, org))
+        result = manager_insights(db, organization_id=org,
+                                  min_contributors=report_floor(org))
         from .admin_accounts import current_admin
         identity = current_admin()
         db.audit(
@@ -179,7 +188,7 @@ def install_organization_admin(
         try:
             result = team_task_discovery(db, organization_id=org, since=since, until=until,
                                          teams={team} if team else None,
-                                         min_contributors=aggregate_contributor_floor(db, org))
+                                         min_contributors=report_floor(org))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         from .admin_accounts import current_admin
@@ -210,7 +219,7 @@ def install_organization_admin(
         try:
             result = team_capture_coverage(db, organization_id=org, since=since, until=until,
                                            teams={team} if team else None,
-                                           min_contributors=aggregate_contributor_floor(db, org))
+                                           min_contributors=report_floor(org))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         from .admin_accounts import current_admin

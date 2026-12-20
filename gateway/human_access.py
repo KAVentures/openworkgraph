@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from shared.lifespan import extend_lifespan
 from shared.time_utils import normalize_timestamp
 from .db import GatewayDB
-from .policy import aggregate_contributor_floor
+from .policy import aggregate_contributor_floor, deployment_contributor_floor
 from .lifecycle import effective_since
 from .query import workflow_trace
 
@@ -56,11 +56,6 @@ def _bool_env(name: str, default: bool) -> bool:
     if raw is None:
         return default
     return raw.strip().lower() in {"1", "true", "yes", "on"}
-
-
-def _int_env(name: str, default: int) -> int:
-    raw = str(os.getenv(name, "") or "").strip()
-    return int(raw) if raw else default
 
 
 def _valid_scope(scope: str) -> bool:
@@ -118,14 +113,12 @@ class HumanAccessSettings:
             groups_claim=str(os.getenv("OWG_GATEWAY_OIDC_GROUPS_CLAIM", "groups") or "groups").strip(),
             group_scope_map=group_map,
             self_read_enabled=_bool_env("OWG_GATEWAY_OIDC_SELF_READ", True),
-            aggregate_min_actors=_int_env("OWG_GATEWAY_AGGREGATE_MIN_ACTORS", 5),
+            aggregate_min_actors=deployment_contributor_floor(default=5),
             pseudonym_key=str(os.getenv("OWG_GATEWAY_PSEUDONYM_KEY", "") or ""),
         )
         configured = [bool(value.issuer), bool(value.audience), bool(value.jwks_url)]
         if any(configured) and not all(configured):
             raise ValueError("OIDC requires issuer, audience and JWKS URL together")
-        if value.aggregate_min_actors < 3:
-            raise ValueError("OWG_GATEWAY_AGGREGATE_MIN_ACTORS must be at least 3")
         wants_pseudonymous = any(
             "pseudonymous:evidence:read" in scopes
             for scopes in (value.group_scope_map or {}).values()
@@ -324,6 +317,18 @@ def _coarse_count(value: int, *, minimum: int = 0, step: int = 5) -> int:
         return max(1, minimum)
     rounded = int(round(value / step) * step)
     return max(step, minimum, rounded)
+
+
+def _aggregate_request_floor(minimum: int, requested: int | None) -> int:
+    """Never split a published actor-count bucket with a stricter query."""
+    if requested is None or requested <= minimum:
+        return minimum
+    # Compare under the fixed policy floor, not the caller's threshold.
+    # A partial bucket cannot establish that the higher minimum is met.
+    previous = _coarse_count(requested - 1, minimum=minimum)
+    while _coarse_count(requested, minimum=minimum) == previous:
+        requested += 1
+    return requested
 
 
 def _coarse_duration(value: float) -> float:
@@ -699,8 +704,8 @@ def install_human_access(
     ) -> dict[str, Any]:
         if "aggregate:read" not in p.scopes:
             raise HTTPException(status_code=403, detail="missing required scope: aggregate:read")
-        k = aggregate_contributor_floor(db, p.organization_id,
-                                       max(settings.aggregate_min_actors, int(min_actors or settings.aggregate_min_actors)))
+        floor = aggregate_contributor_floor(db, p.organization_id, settings.aggregate_min_actors)
+        k = _aggregate_request_floor(floor, min_actors)
         try:
             payload = _aggregate_patterns(
                 db,

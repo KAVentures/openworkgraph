@@ -73,10 +73,21 @@ product acceptance.
 
 ## Evidence-free endpoint readiness
 
+In the local dashboard, open **Connections → Check a local AI model**.
+Select Ollama on port 11434 or llama.cpp on port 8080, then choose
+**List models**. Select an exact model ID and click **Send synthetic test**
+to run one check. The dashboard rechecks availability before sending the
+fixed prompt. Changing servers clears the selection. Reloading the page
+clears it too.
+
+Only a local dashboard session can run the check. It leaves AI access,
+capture settings and MCP connections unchanged. If the catalog is empty,
+load a model on the chosen server first. For a custom port use the CLI.
+
 Before sending any selected evidence to an operator-controlled Ollama or
 llama.cpp OpenAI-compatible endpoint, run the synthetic probe:
 
-    python -m shared.local_model_readiness --model YOUR_LOCAL_MODEL_ID --port 11434 --confirm-synthetic-probe
+    python -m shared.local_model_readiness --runtime ollama --model YOUR_LOCAL_MODEL_ID --port 11434 --confirm-synthetic-probe
 
 Use the endpoint's explicitly configured loopback port and exact reported
 model ID. This is a fixed synthetic chat completion, not a workflow proposal,
@@ -86,3 +97,29 @@ A pass establishes only compatibility with this particular synthetic request.
 It does not prove offline inference, MCP tool-call support, model quality or
 provider identity. No model download, fallback, retry or configuration
 change occurs. The server may load the selected model as part of inference.
+
+### Live compatibility checks
+
+The Ollama check requests `reasoning_effort=none` to reserve the 128-token
+budget for the JSON answer. Use `--runtime llama.cpp` for llama.cpp, which
+does not receive that option. In both cases an incomplete answer fails.
+There is no automatic retry with a different prompt or a larger budget.
+
+The dashboard endpoint was exercised with a fresh local session on Linux
+CPU, using the same Qwen3 0.6B Q8_0 GGUF (SHA-256
+`9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031`).
+Both live servers listed the imported model and passed a synthetic test.
+AI access stayed off. The following are single endpoint observations,
+including any model load during completion. They exclude catalog lookup
+and cannot establish relative speed or workflow quality.
+
+| Server | Configuration | Prompt / completion tokens | Completion ms |
+|---|---|---:|---:|
+| Ollama 0.40.24 | Cloud disabled, imported GGUF, 4096 context, 2 threads | 48 / 8 | 2066 |
+| llama.cpp b13435 | Reasoning off, 4096 context, 2 threads | 48 / 8 | 530 |
+
+Before the Ollama option was added, the server exhausted 128 tokens
+without returning an answer. The catalog check alone did not catch this.
+The browser acceptance test uses a disposable HTTP fixture so it can also
+check exact requests, credential isolation and invalid inputs without
+requiring either live server.

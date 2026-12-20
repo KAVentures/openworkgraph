@@ -13,7 +13,8 @@ const path=require('node:path');
  const resultUrl=url=>/\/analysis-jobs\/[^/]+\/result$/.test(url.pathname);
  const waitForHeld=async(promise,label)=>{let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Timed out waiting for '+label)),15000);})]);}finally{clearTimeout(timer);}};
  const control=async(action)=>{const r=await fetch(base+'/test-analysis/'+action,{method:'POST'});assert.ok(r.ok,await r.text());};
- const waitUntil=async(predicate)=>{for(let i=0;i<100;i++){if(await predicate())return;await new Promise(r=>setTimeout(r,50));}throw new Error('Fixture wait timed out: '+logs);};
+ // Poll for up to 30 s: a loaded CI runner can take longer than 5 s to start the fixture server.
+ const waitUntil=async(predicate)=>{for(let i=0;i<600;i++){if(await predicate())return;await new Promise(r=>setTimeout(r,50));}throw new Error('Fixture wait timed out: '+logs);};
  try{
   await waitUntil(async()=>{try{return (await fetch(base+'/')).ok&&!!(await fs.readFile(path.join(scratch,'session.txt'),'utf8'));}catch{return false;}});
   const token=(await fs.readFile(path.join(scratch,'session.txt'),'utf8')).trim();

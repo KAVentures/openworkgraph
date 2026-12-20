@@ -1,5 +1,6 @@
 /* Executable browser-like review choice acceptance; run: node tests/browser/review_choice_workbench.test.cjs */
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
 class Node {
  constructor(tag){this.tagName=tag;this.children=[];this.listeners={};this.value='';this.disabled=false;this.textContent='';}
  append(...xs){this.children.push(...xs);}
@@ -10,13 +11,13 @@ class Node {
 const basis=()=>({format:'openworkgraph.review-choices.v1',idea:{idea_id:'idea-1',revision:3,state:'approved'},process_status:'current',process_reference:{revision:1},dataset_origins:[],dataset_origin_check_available:true,project_set_sha256:'d'.repeat(64),projects_truncated:false,projects:[{project_id:'p1',idea_revision:3,spec_sha256:'a'.repeat(64),archive_sha256:'b'.repeat(64),blockers:[],execution_authorized:false,review_required:true}],execution_authorized:false,source_read_authorized:false,verified_business_outcomes:false});
 async function scenario(title,responses,check,withPipeline=false,reviewRead=null){
  const panel=new Node('section'),pipeline=new Node('section');pipeline.scrollIntoView=()=>{};
- const doc={createElement:t=>new Node(t),getElementById:id=>id==='panel-evidence'?panel:(withPipeline&&id==='owgPipelineCard'?pipeline:null),addEventListener(k,fn){this[k]=fn;}};
+ const doc={createElement:t=>new Node(t),getElementById:id=>id==='panel-evidence'?panel:(withPipeline&&id==='owgPipelineCard'?pipeline:null),readyState:'loading',addEventListener(k,fn){this[k]=fn;}};
  let opened=0, lastEvent=null;
  let calls=0,reviewReads=0;
  const context={document:doc,CustomEvent:class {constructor(type,init){this.type=type;this.detail=init.detail;}},window:{__owgAuthReady:Promise.resolve(),dispatchEvent:e=>{opened++;lastEvent=e;}},fetch:async(url,options)=>{assert.equal(options.cache,'no-store');
    // The saved-review read is answered separately so scenarios keep counting their decision calls.
    if(!options.method&&/\/review\/[^/]+$/.test(String(url))){const result=reviewRead?reviewRead(++reviewReads):null;return result||{ok:true,status:200,json:async()=>({project_id:'p1',revision:0,decision:'draft',reviewer_notes:'',execution_authorized:false})};}
-   if(options.method==='POST'&&/\/review$/.test(String(url))){const b=JSON.parse(options.body);const x=responses[calls++];if(x&&x.project_id)return {ok:true,status:200,json:async()=>x};calls--;return {ok:true,status:200,json:async()=>({project_id:'p1',revision:b.expected_review_revision+1,decision:b.decision,execution_authorized:false})};}
+   if(options.method==='POST'&&/\/review$/.test(String(url))){const b=JSON.parse(options.body);const x=responses[calls++];if(x&&x.project_id&&'decision' in x)return {ok:true,status:200,json:async()=>x};calls--;return {ok:true,status:200,json:async()=>({project_id:'p1',revision:b.expected_review_revision+1,decision:b.decision,execution_authorized:false})};}
    const x=responses[calls++];if(x instanceof Error)throw x;return {ok:x.ok!==false,status:x.status||200,json:async()=>x.data||x};}};
  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../../dashboard/review_choice_workbench.js'),'utf8'),context);
  doc.DOMContentLoaded();
@@ -31,7 +32,7 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
  // Delayed preflight JSON must not resurrect approval controls after changing the ID.
  {
    const panel=new Node('section');
-   const doc={createElement:t=>new Node(t),getElementById:id=>id==='panel-evidence'?panel:null,addEventListener(k,fn){this[k]=fn;}};
+   const doc={createElement:t=>new Node(t),getElementById:id=>id==='panel-evidence'?panel:null,readyState:'loading',addEventListener(k,fn){this[k]=fn;}};
    let resolvePreflight;
    const delayed=new Promise(resolve=>{resolvePreflight=resolve;});
    let calls=0;
@@ -69,7 +70,7 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
  ],async({results,details,opened,lastEvent})=>{
    const [select,review]=getControls(results);select.value='p1';await review.onclick();
    await details.children.find(x=>x.textContent==='Revalidate review basis on server').onclick();
-   await Promise.resolve();await Promise.resolve();
+   await flush();
    const approve=details.children.find(x=>x.textContent==='Approve reviewed choice');
    const state=details.children.find(x=>x.tagName==='p'&&/Saved review:/.test(x.textContent));
    const consent=details.children.find(x=>x.tagName==='label'&&x.children.some(y=>y.tagName==='input')).children.find(x=>x.tagName==='input');
@@ -96,7 +97,7 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
    ],async({results,details,opened})=>{
      const [select,review]=getControls(results);select.value='p1';await review.onclick();
      await details.children.find(x=>x.textContent==='Revalidate review basis on server').onclick();
-     await Promise.resolve();await Promise.resolve();
+     await flush();
      const notes=details.children.find(x=>x.tagName==='textarea');
      const approve=details.children.find(x=>x.textContent==='Approve reviewed choice');
      const state=details.children.find(x=>x.tagName==='p'&&/Saved review:/.test(x.textContent));
@@ -122,7 +123,7 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
    const confirm=details.children.find(x=>x.textContent==='Revalidate review basis on server');
    assert.ok(confirm);await confirm.onclick();
    const proceed=details.children.find(x=>x.textContent==='Open opportunity decision and handoff');
-   await Promise.resolve();await Promise.resolve();await details.children.find(x=>x.textContent==='Approve reviewed choice').onclick();
+   await flush();await details.children.find(x=>x.textContent==='Approve reviewed choice').onclick();
    assert.ok(proceed);const consent=details.children.find(x=>x.tagName==='label'&&x.children.some(y=>y.tagName==='input'))?.children.find(x=>x.tagName==='input');assert.ok(consent);assert.equal(proceed.disabled,true);consent.checked=true;consent.listeners.change();await proceed.onclick();
    assert.equal(calls(),4);assert.equal(opened(),0);
    assert.equal(results.children.length,0);assert.match(status.textContent,/Decision review expired/);
@@ -143,7 +144,7 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
      assert.ok(consent,'explicit inspection consent must be visible');
      assert.equal(proceed.disabled,true,'navigation is disabled without consent');
      await proceed.onclick();assert.equal(opened(),0,'programmatic click cannot bypass consent');
-     await Promise.resolve();await Promise.resolve();
+     await flush();
      assert.equal(proceed.disabled,true,'consent alone cannot bypass durable approval');
      await details.children.find(x=>x.textContent==='Approve reviewed choice').onclick();
      consent.checked=true;consent.listeners.change();assert.equal(proceed.disabled,false);
@@ -178,13 +179,13 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
      [basis(),basis(),preflight,{data:pending}],async({results,details,opened,status})=>{
        const [select,review]=getControls(results);select.value='p1';await review.onclick();
        await details.children.find(x=>x.textContent==='Revalidate review basis on server').onclick();
-       await Promise.resolve();await Promise.resolve();
+       await flush();
        await details.children.find(x=>x.textContent==='Approve reviewed choice').onclick();
        const consent=details.children.find(x=>x.tagName==='label'&&x.children.some(y=>y.tagName==='input')).children.find(x=>x.tagName==='input');
        const proceed=details.children.find(x=>x.textContent==='Open opportunity decision and handoff');
        consent.checked=true;consent.listeners.change();
        const inFlight=proceed.onclick();
-       await Promise.resolve();await Promise.resolve();
+       await flush();
        consent.checked=false;consent.listeners.change();
        consent.checked=true;consent.listeners.change();
        finish(handoff);await inFlight;
@@ -207,13 +208,13 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
      [basis(),basis(),preflight,{data:delayedBody}],async({input,results,details,opened})=>{
        const [select,review]=getControls(results);select.value='p1';await review.onclick();
        await details.children.find(x=>x.textContent==='Revalidate review basis on server').onclick();
-       await Promise.resolve();await Promise.resolve();
+       await flush();
        await details.children.find(x=>x.textContent==='Approve reviewed choice').onclick();
        const consent=details.children.find(x=>x.tagName==='label'&&x.children.some(y=>y.tagName==='input')).children.find(x=>x.tagName==='input');
        const proceed=details.children.find(x=>x.textContent==='Open opportunity decision and handoff');
        consent.checked=true;consent.listeners.change();
        const pending=proceed.onclick();
-       await Promise.resolve();await Promise.resolve();
+       await flush();
        input.value='another-idea';input.listeners.input();
        finishBody(handoff);await pending;
        assert.equal(opened(),0,'obsolete response body cannot navigate after selection changes');
@@ -237,7 +238,7 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
      const [select,review]=getControls(results);select.value='p1';await review.onclick();
      await details.children.find(x=>x.textContent==='Revalidate review basis on server').onclick();
      // Saved-review GET is the authoritative draft (revision zero).
-     await Promise.resolve();await Promise.resolve();
+     await flush();
      const approve=details.children.find(x=>x.textContent==='Approve reviewed choice');
      const state=details.children.find(x=>x.tagName==='p'&&/Saved review:/.test(x.textContent));
      assert.ok(approve);assert.ok(state);assert.equal(approve.disabled,false);
@@ -258,7 +259,7 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
  ],async({results,details,opened})=>{
    const [select,review]=getControls(results);select.value='p1';await review.onclick();
    await details.children.find(x=>x.textContent==='Revalidate review basis on server').onclick();
-   await Promise.resolve();await Promise.resolve();
+   await flush();
    const approve=details.children.find(x=>x.textContent==='Approve reviewed choice');
    const consent=details.children.find(x=>x.tagName==='label'&&x.children.some(y=>y.tagName==='input'))?.children.find(x=>x.tagName==='input');
    const proceed=details.children.find(x=>x.textContent==='Open opportunity decision and handoff');
@@ -272,7 +273,7 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
    {ok:false,status:403,json:async()=>({})});
  // A server response approving another revision or export must never open a handoff.
  for(const [label,override] of [
-   ['different review revision',{review_revision:1}],
+   ['different review revision',{review_revision:2}],
    ['different specification digest',{spec_sha256:'f'.repeat(64)}],
    ['different archive digest',{archive_sha256:'f'.repeat(64)}],
    ['different opportunity revision',{idea_revision:4}],
@@ -292,7 +293,7 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
      assert.ok(consent,'explicit inspection consent must be visible');
      assert.equal(proceed.disabled,true,'navigation is disabled without consent');
      await proceed.onclick();assert.equal(opened(),0,'programmatic click cannot bypass consent');
-     await Promise.resolve();await Promise.resolve();
+     await flush();
      assert.equal(proceed.disabled,true,'consent alone cannot bypass durable approval');
      await details.children.find(x=>x.textContent==='Approve reviewed choice').onclick();
      consent.checked=true;consent.listeners.change();assert.equal(proceed.disabled,false);
@@ -305,7 +306,7 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
  {
    const panel=new Node('section');
    const doc={createElement:t=>new Node(t),getElementById:id=>id==='panel-evidence'?panel:null,
-     addEventListener(k,fn){this[k]=fn;}};
+     readyState:'loading',addEventListener(k,fn){this[k]=fn;}};
    let finish;
    const pending=new Promise(resolve=>{finish=resolve;});
    const context={document:doc,window:{__owgAuthReady:Promise.resolve()},
@@ -315,7 +316,7 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
    const [input,load,status]=panel.children[0].children.slice(3);
    input.value='idea-1';
    const inspection=load.onclick();
-   await Promise.resolve();await Promise.resolve();
+   await flush();
    assert.equal(load.disabled,true);
    input.value='idea-2';input.listeners.input();
    finish({ok:true,json:async()=>basis()});
@@ -329,7 +330,7 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
  {
    const panel=new Node('section');
    const doc={createElement:t=>new Node(t),getElementById:id=>id==='panel-evidence'?panel:null,
-     addEventListener(k,fn){this[k]=fn;}};
+     readyState:'loading',addEventListener(k,fn){this[k]=fn;}};
    const finishes=[];
    const context={document:doc,window:{__owgAuthReady:Promise.resolve()},
      fetch:()=>new Promise(resolve=>finishes.push(resolve))};
@@ -338,12 +339,12 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
    const [input,load,status,results]=panel.children[0].children.slice(3);
    input.value='idea-1';
    const first=load.onclick();
-   await Promise.resolve();await Promise.resolve();
+   await flush();
    assert.equal(load.disabled,true);
    input.value='idea-2';input.listeners.input();
    assert.equal(load.disabled,false);
    const second=load.onclick();
-   await Promise.resolve();await Promise.resolve();
+   await flush();
    assert.equal(load.disabled,true);
    finishes[0]({ok:true,json:async()=>basis()});
    await first;
@@ -359,7 +360,7 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
  {
    const panel=new Node('section');
    const doc={createElement:t=>new Node(t),getElementById:id=>id==='panel-evidence'?panel:null,
-     addEventListener(k,fn){this[k]=fn;}};
+     readyState:'loading',addEventListener(k,fn){this[k]=fn;}};
    let finishRevoke;
    const context={document:doc,window:{__owgAuthReady:Promise.resolve()},fetch:async(url,options)=>{
      if(options.method==='POST')return new Promise(resolve=>{finishRevoke=resolve;});
@@ -375,7 +376,7 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
    await load.onclick();
    assert.equal(revoke.disabled,false);
    const pending=revoke.onclick();
-   await Promise.resolve();await Promise.resolve();
+   await flush();
    assert.equal(load.disabled,true);
    project.value='p2';project.listeners.input();
    assert.equal(load.disabled,false,'new identity must remain recoverable');
@@ -391,7 +392,7 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
  {
    const panel=new Node('section');
    const doc={createElement:t=>new Node(t),getElementById:id=>id==='panel-evidence'?panel:null,
-     addEventListener(k,fn){this[k]=fn;}};
+     readyState:'loading',addEventListener(k,fn){this[k]=fn;}};
    let finishBody;
    const bodyPending=new Promise(resolve=>{finishBody=resolve;});
    const context={document:doc,window:{__owgAuthReady:Promise.resolve()},fetch:async(url,options)=>{
@@ -406,7 +407,7 @@ const getControls=results=>[results.children.find(x=>x.tagName==='select'),resul
    const idea=ideaLabel.children[0],project=projectLabel.children[0];
    idea.value='idea-1';project.value='p1';await load.onclick();
    const pending=revoke.onclick();
-   await Promise.resolve();await Promise.resolve();await Promise.resolve();
+   await flush();
    project.value='p2';project.listeners.input();
    assert.equal(load.disabled,false);
    finishBody({idea_id:'idea-1',project_id:'p1',revision:3,decision:'revoked',execution_authorized:false});

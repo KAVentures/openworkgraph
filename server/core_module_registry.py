@@ -318,6 +318,7 @@ EVIDENCE_MODULES = (
         ("POST", "/v1/process-catalog/import-dmn/inspect"),
         ("POST", "/v1/process-catalog/import-dmn/batch"),
         ("GET", "/process-decision-editor.js"),
+        ("GET", "/process-catalog-workforce.js"),
         ("GET", "/process-rule-editor.js"),
         ("POST", "/v1/process-catalog/check-rules"),
         ("POST", "/v1/process-catalog/check-current-source-rules"),
@@ -415,8 +416,12 @@ def include_core_routers(app: Any, manifests: tuple[CoreRouterManifest, ...], ro
     existing = route_counts(app.routes)
     for manifest, (_, router) in zip(manifests, items):
         expected = Counter(manifest.routes)
-        if route_counts(router.routes) != expected:
-            raise ValueError("mandatory local router differs from manifest: " + manifest.key)
+        actual = route_counts(router.routes)
+        if actual != expected:
+            raise ValueError(
+                "mandatory local router differs from manifest: " + manifest.key
+                + f"; missing={dict(expected - actual)}, unexpected={dict(actual - expected)}"
+            )
         if any(existing[route] for route in expected):
             raise ValueError("mandatory local route already registered: " + manifest.key)
     for _, router in items:

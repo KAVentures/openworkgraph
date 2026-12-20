@@ -2,19 +2,25 @@ name: signed-installers
 
 on:
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Check Apple secret presence, build signed artifacts, or publish from a matching release tag
+        type: choice
+        required: true
+        default: check-apple
+        options:
+          - check-apple
+          - macos-only
+          - build-both
+          - publish
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  macos-signed-installer:
+  apple-credentials:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: "0.10.0"
-
       - name: Require Apple signing credentials
         env:
           APP_CERT_B64: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_P12_BASE64 }}
@@ -32,6 +38,16 @@ jobs:
             test -n "${!value:-}" || { echo "Missing required Apple signing secret: $value" >&2; exit 2; }
           done
 
+  macos-signed-installer:
+    needs: apple-credentials
+    if: inputs.operation == 'macos-only' || inputs.operation == 'build-both' || inputs.operation == 'publish'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.10.0"
+
       - name: Build offline macOS app bundle
         run: bash scripts/build_macos_app_bundle.sh
 
@@ -43,9 +59,12 @@ jobs:
           INSTALLER_CERT_PASSWORD: ${{ secrets.APPLE_INSTALLER_CERTIFICATE_PASSWORD }}
         run: |
           set -euo pipefail
+          umask 077
           APP_CERT_PATH="$RUNNER_TEMP/openworkgraph-application.p12"
           INSTALLER_CERT_PATH="$RUNNER_TEMP/openworkgraph-installer.p12"
           KEYCHAIN_PATH="$RUNNER_TEMP/openworkgraph-signing.keychain-db"
+          echo "OWG_SIGNING_KEYCHAIN=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+          trap 'rm -f "$APP_CERT_PATH" "$INSTALLER_CERT_PATH"' EXIT
           KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
           printf '%s' "$APP_CERT_B64" | base64 --decode > "$APP_CERT_PATH"
           printf '%s' "$INSTALLER_CERT_B64" | base64 --decode > "$INSTALLER_CERT_PATH"
@@ -56,8 +75,6 @@ jobs:
           security import "$INSTALLER_CERT_PATH" -k "$KEYCHAIN_PATH" -P "$INSTALLER_CERT_PASSWORD" -T /usr/bin/productsign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           security list-keychains -d user -s "$KEYCHAIN_PATH"
-          rm -f "$APP_CERT_PATH" "$INSTALLER_CERT_PATH"
-          echo "OWG_SIGNING_KEYCHAIN=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
 
       - name: Sign, notarize and staple macOS app and installer
         env:
@@ -85,6 +102,7 @@ jobs:
           fi
 
   windows-signed-installer:
+    if: inputs.operation == 'build-both' || inputs.operation == 'publish'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -150,6 +168,13 @@ jobs:
 
           Remove-Item $Pfx -Force
 
+      - name: Remove temporary Windows signing certificate
+        if: always()
+        shell: powershell
+        run: |
+          $Pfx = Join-Path $env:RUNNER_TEMP "openworkgraph-signing.pfx"
+          if (Test-Path $Pfx) { Remove-Item $Pfx -Force }
+
       - name: Upload signed Windows installer
         uses: actions/upload-artifact@v4
         with:
@@ -162,6 +187,9 @@ jobs:
           if-no-files-found: error
 
   publish-signed-installers:
+    if: inputs.operation == 'publish' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     needs: [macos-signed-installer, windows-signed-installer]
     runs-on: ubuntu-latest
     steps:
@@ -184,21 +212,29 @@ jobs:
           set -euo pipefail
           VERSION="$(tr -d '[:space:]' < VERSION)"
           TAG="v${VERSION}"
+          test "$GITHUB_REF" = "refs/tags/$TAG"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           gh release view "$TAG" >/dev/null
 
-          MAC_VERSIONED="$(find signed-assets -maxdepth 1 -type f -name 'OpenWorkGraph-macOS-v*.pkg' ! -name '*.sha256' | head -n 1)"
-          WIN_VERSIONED="$(find signed-assets -maxdepth 1 -type f -name 'OpenWorkGraph-Windows-Setup-v*.exe' | head -n 1)"
-          WIN_ENTERPRISE_VERSIONED="$(find signed-assets -maxdepth 1 -type f -name 'OpenWorkGraph-Windows-Enterprise-Setup-v*.exe' | head -n 1)"
-          test -n "$MAC_VERSIONED" && test -f "$MAC_VERSIONED"
-          test -n "$WIN_VERSIONED" && test -f "$WIN_VERSIONED"
-          test -n "$WIN_ENTERPRISE_VERSIONED" && test -f "$WIN_ENTERPRISE_VERSIONED"
+          MAC_VERSIONED="signed-assets/OpenWorkGraph-macOS-v$VERSION.pkg"
+          WIN_VERSIONED="signed-assets/OpenWorkGraph-Windows-Setup-v$VERSION.exe"
+          WIN_ENTERPRISE_VERSIONED="signed-assets/OpenWorkGraph-Windows-Enterprise-Setup-v$VERSION.exe"
+          for asset in "$MAC_VERSIONED" "$WIN_VERSIONED" "$WIN_ENTERPRISE_VERSIONED"; do
+            test -s "$asset"
+            expected="$(sha256sum "$asset" | cut -d' ' -f1)"
+            test "$(tr -d '\r' < "$asset.sha256")" = "$expected  $(basename "$asset")"
+          done
 
           cp "$MAC_VERSIONED" signed-assets/OpenWorkGraph-macOS.pkg
           cp "$WIN_VERSIONED" signed-assets/OpenWorkGraph-Windows-Setup.exe
           cp "$WIN_ENTERPRISE_VERSIONED" signed-assets/OpenWorkGraph-Windows-Enterprise-Setup.exe
-          sha256sum signed-assets/OpenWorkGraph-macOS.pkg > signed-assets/OpenWorkGraph-macOS.pkg.sha256
-          sha256sum signed-assets/OpenWorkGraph-Windows-Setup.exe > signed-assets/OpenWorkGraph-Windows-Setup.exe.sha256
-          sha256sum signed-assets/OpenWorkGraph-Windows-Enterprise-Setup.exe > signed-assets/OpenWorkGraph-Windows-Enterprise-Setup.exe.sha256
+          (
+            cd signed-assets
+            for alias in OpenWorkGraph-macOS.pkg OpenWorkGraph-Windows-Setup.exe OpenWorkGraph-Windows-Enterprise-Setup.exe; do
+              sha256sum "$alias" > "$alias.sha256"
+            done
+          )
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" = "$GITHUB_SHA"
 
           gh release upload "$TAG" \
             "$MAC_VERSIONED" \

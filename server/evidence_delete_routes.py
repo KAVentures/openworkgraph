@@ -14,7 +14,10 @@ from shared.evidence_deletion import add_tombstone, audit_deletion, normalize_ra
 from shared.history_policy import bump_history_generation
 from . import analytics
 from .db import DATA_DIR
-from .evidence_delete import delete_agent_conversations_range, delete_database_range, remove_local_screenshots, rewrite_jsonl_range
+from .evidence_delete import (
+    delete_agent_conversations_range, delete_database_range, event_capture_paths, remove_local_screenshots,
+    rewrite_jsonl_range,
+)
 from shared.conversation_deletion import add_tombstone as add_conversation_tombstone
 from .evidence_deletion_receipt import verify_range
 from .evidence_deletion_receipt import receipt as deletion_receipt
@@ -84,12 +87,16 @@ def delete_evidence_range(since: str, until: str, *, include_agent_conversations
             gateway_cursor = sync_state.get_int("last_local_event_id", 0)
             jsonl_removed = rewrite_jsonl_range(since, until)
             outbox = EventOutbox(DATA_DIR / "collector_outbox.db")
-            pruned_outbox = outbox.prune_range(since, until)
+            queued: list[dict[str, Any]] = []
+            pruned_outbox = outbox.prune_range(since, until, removed_events=queued)
 
             result = delete_database_range(since, until)
             local_ids = [int(value) for value in result.get("local_ids") or []]
             skipped_gateway = sync_state.add_skip_ids(local_ids, "local_evidence_deleted")
-            screenshots_removed = remove_local_screenshots(list(result.get("screenshot_paths") or []))
+            # Evidence still queued for delivery has captures on disk too.
+            queued_captures = [path for event in queued
+                               for path in event_capture_paths(event.get("screenshot_path"), event.get("metadata"))]
+            screenshots_removed = remove_local_screenshots(list(result.get("screenshot_paths") or []) + queued_captures)
             deleted_work_text = delete_work_text_range(since, until)
             deleted_offline_days = delete_offline_work_range(since, until)
             if include_agent_conversations:
