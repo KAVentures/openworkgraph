@@ -119,11 +119,28 @@ The categories are meeting, phone call, paper work, field work, in person
 service, training, travel for work and other. Use one date and one UTC
 offset for both times. Enter intervals across a clock change manually.
 
+The microphone opens only while the button is held and only while the
+consent box is checked. The box stays checked during the take and clears
+after it, so each take needs its own consent. Unchecking it during a take
+closes the microphone and discards the recording and any draft. This
+consent is separate from screen capture, Observe and AI access; none of
+them turns the microphone on, and it turns none of them on.
+
 Release to stop the microphone before local recognition. The app drops
-the recording on Escape, focus loss, hiding, stream error or the 15-second
-limit. It uses 16 kHz mono signed 16-bit audio in memory. It clears its
-sample buffer after each take. Neither audio nor transcript is written by
-OWG. This is not a guarantee of OS-level memory erasure. The recognizer can
+the recording on Escape, focus loss (also when the release is lost because
+another window took focus), hiding, stream error, a microphone that stops
+delivering audio, the 15-second limit, or system sleep during a take. The
+status line stops saying "Recording" as soon as the microphone closes, and
+names the reason: no microphone, no audio received, microphone stopped or
+disconnected, time limit or sleep, or a local speech model failure. None
+of these closes the window; check the box and try again.
+
+It uses 16 kHz mono signed 16-bit audio in memory. It clears its sample
+buffer after each take, also when recognition raises an error. Neither
+audio nor transcript is written by OWG, including to temporary
+directories, and nothing is sent over the network. Only the category and
+two times are kept for review; any other recognized words are discarded.
+This is not a guarantee of OS-level memory erasure. The recognizer can
 mishear words as valid categories or digits, so check the displayed interval.
 Only a separate confirmation saves the self-report. Cancel or close to
 discard it. With `--out`, portable files must be deleted manually and do not

@@ -39,6 +39,32 @@ def interval(text: str, day: str, offset: str, zone: str) -> dict:
     return {"category": category, "started_at": start, "ended_at": end}
 
 
+class VoiceError(ValueError):
+    """A take ended without a usable interval. ``status`` is shown to the person."""
+
+    status = "No valid interval. Check times, date and UTC offset."
+
+
+class NoRecording(VoiceError):
+    status = "No recording in progress."
+
+
+class NoAudio(VoiceError):
+    status = "No audio received. Check that a microphone is connected and allowed, then try again."
+
+
+class DeviceStopped(VoiceError):
+    status = "Microphone stopped or was disconnected. Recording discarded."
+
+
+class TimeLimit(VoiceError):
+    status = "Time limit reached or the computer slept. Recording discarded."
+
+
+class ModelFailed(VoiceError):
+    status = "Local speech model failed. Recording discarded. Check the Vosk model directory."
+
+
 def decode(model, audio: bytearray) -> str:
     from vosk import KaldiRecognizer
     if not 0 < len(audio) <= MAX_BYTES or len(audio) % 2:
@@ -58,7 +84,12 @@ class Take:
         self._active = None
         self.audio = bytearray()
         self.stream = None
-        self.failed = False
+        self.failed = None
+
+    def _expired(self):
+        # time.monotonic() stops during system sleep on Linux and macOS, so
+        # wall time also bounds the take. A clock jump ends it early; never late.
+        return time.monotonic() >= self.deadline or time.time() >= self.wall_deadline
 
     def start(self, device, *, consent: bool):
         if consent is not True or self.stream is not None:
@@ -66,8 +97,9 @@ class Take:
         token = object()
         with self._lock:
             self._active = token
-            self.failed = False
+            self.failed = None
             self.deadline = time.monotonic() + SECONDS
+            self.wall_deadline = time.time() + SECONDS
 
         def receive(data, frames, timing, status):
             # A device may deliver an old callback during teardown or after
@@ -75,9 +107,11 @@ class Take:
             with self._lock:
                 if self._active is not token:
                     raise device.CallbackAbort
-                if (status or time.monotonic() >= self.deadline or len(data) != frames * 2
-                        or len(self.audio) + len(data) > MAX_BYTES):
-                    self.failed = True
+                if self._expired() or len(self.audio) + len(data) > MAX_BYTES:
+                    self.failed = TimeLimit
+                elif status or len(data) != frames * 2:
+                    self.failed = DeviceStopped
+                if self.failed:
                     self._active = None
                     self.audio.clear()
                     raise device.CallbackAbort
@@ -105,14 +139,42 @@ class Take:
         finally:
             self.audio.clear()
 
+    def check(self):
+        """Return None while the take is healthy. Otherwise discard it and return the reason."""
+        stream = self.stream
+        if stream is None:
+            return None
+        if self.failed:
+            reason = self.failed
+        elif self._expired():
+            reason = TimeLimit
+        elif getattr(stream, "active", True) is False:
+            # A removed device can stop calling back without reporting an error.
+            reason = DeviceStopped
+        else:
+            return None
+        self.cancel()
+        return reason
+
     def finish(self, model, day, offset, zone):
         try:
             if self.stream is None:
-                raise ValueError("No recording")
+                raise NoRecording()
             self._close()
-            if self.failed or time.monotonic() >= self.deadline:
-                raise ValueError("Incomplete recording")
-            return interval(decode(model, self.audio), day, offset, zone)
+            if self.failed:
+                raise self.failed()
+            if self._expired():
+                raise TimeLimit()
+            if not self.audio:
+                raise NoAudio()
+            try:
+                text = decode(model, self.audio)
+            except Exception as exc:
+                raise ModelFailed() from exc
+            try:
+                return interval(text, day, offset, zone)
+            except ValueError as exc:
+                raise VoiceError(str(exc)) from exc
         finally:
             self.audio.clear()
 
@@ -149,6 +211,106 @@ def save(args, draft) -> str:
     return "Saved one self-reported interval. Delete the file yourself when no longer needed."
 
 
+class Session:
+    """Push-to-talk state for the helper window, kept free of Tk for testing.
+
+    Consent covers one take. The microphone is open only between press and
+    release, and never after consent is withdrawn, focus is lost, the device
+    fails or the time limit passes.
+    """
+
+    def __init__(self, args, model, device, take=None):
+        self.args, self.model, self.device = args, model, device
+        self.take = take or Take()
+        self.consent = False
+        self.pending = None
+        self.status = "No microphone active."
+
+    @property
+    def recording(self):
+        return self.take.stream is not None
+
+    def discard(self, status):
+        self.take.cancel()
+        self.pending = None
+        self.consent = False
+        self.status = status
+
+    def set_consent(self, allowed):
+        allowed = allowed is True
+        if allowed == self.consent:
+            return
+        if allowed:
+            self.consent = True
+            self.status = "Voice allowed for one take. Hold to speak."
+        elif self.recording or self.pending is not None:
+            self.discard("Voice consent turned off. Recording and draft discarded.")
+        else:
+            self.discard("Voice consent turned off. No microphone active.")
+
+    def press(self):
+        if self.recording:
+            return
+        if not self.consent:
+            self.status = "Check the microphone consent box first. No microphone active."
+            return
+        self.pending = None
+        self.take.cancel()
+        try:
+            self.take.start(self.device, consent=self.consent)
+        except Exception:
+            self.take.cancel()
+            self.status = "Microphone unavailable. Check that one is connected and allowed in OS settings."
+            return
+        self.status = f"Recording locally · release to review ({SECONDS} s maximum)"
+
+    def release(self):
+        if not self.recording:
+            return
+        self.consent = False
+        try:
+            draft = self.take.finish(self.model, self.args.day, self.args.offset, self.args.zone)
+        except VoiceError as exc:
+            self.status = exc.status
+            return
+        except Exception:
+            self.take.cancel()
+            self.status = "Recording failed and was discarded."
+            return
+        self.pending = draft
+        self.status = f"Review {draft['category']} · {draft['started_at'][11:16]} to {draft['ended_at'][11:16]}"
+
+    def tick(self):
+        try:
+            reason = self.take.check()
+        except Exception:
+            self.take.cancel()
+            reason = DeviceStopped
+        if reason is not None:
+            self.discard(reason.status)
+
+    def focus_lost(self):
+        if self.recording or self.pending is not None:
+            self.discard("Window lost focus. Recording and draft discarded.")
+
+    def cancel(self):
+        self.discard("Cancelled. Recording and draft discarded.")
+
+    def confirm(self):
+        if self.pending is None:
+            return
+        try:
+            saved = save(self.args, self.pending)
+        except (ValueError, OSError):
+            self.status = ("Save failed. Check output path and existing files." if self.args.out is not None else
+                           "Save failed. The time may overlap a saved interval, or be outside your history retention.")
+            return
+        self.discard(saved)
+
+
+TICK_MS = 200
+
+
 def window(args, model, device):
     import tkinter as tk
     from tkinter import ttk
@@ -157,84 +319,74 @@ def window(args, model, device):
     root.title("OpenWorkGraph · Offline work")
     frame = ttk.Frame(root, padding=20)
     frame.pack()
-    take = Take()
+    session = Session(args, model, device)
     consent = tk.BooleanVar(value=False)
-    status = tk.StringVar(value="No microphone active.")
-    pending = timer = None
+    status = tk.StringVar(value=session.status)
+    timer = None
 
-    def reset(*_):
-        nonlocal pending, timer
-        if timer is not None:
+    def sync():
+        nonlocal timer
+        if consent.get() != session.consent:
+            consent.set(session.consent)
+        status.set(session.status)
+        save.state(["!disabled"] if session.pending is not None else ["disabled"])
+        if session.recording and timer is None:
+            timer = root.after(TICK_MS, tick)
+        elif not session.recording and timer is not None:
             root.after_cancel(timer)
             timer = None
-        pending = None
-        save.state(["disabled"])
-        consent.set(False)
-        take.cancel()
-        status.set("Recording and draft cleared.")
 
-    def press(event):
+    def tick():
         nonlocal timer
-        if not consent.get() or take.stream is not None:
-            return
-        allowed = consent.get()
-        reset()
-        try:
-            take.start(device, consent=allowed)
-            timer = root.after(SECONDS * 1000, reset)
-            status.set("Recording locally · release to review")
-        except Exception:
-            status.set("Microphone unavailable. Check OS permissions and device settings.")
+        timer = None
+        session.tick()
+        sync()
 
-    def release(event):
-        nonlocal pending
-        if take.stream is None:
-            return
-        try:
-            draft = take.finish(model, args.day, args.offset, args.zone)
-        except Exception:
-            reset()
-            status.set("No valid interval. Check times, date and UTC offset.")
-            return
-        reset()
-        pending = draft
-        status.set(f"Review {draft['category']} · {draft['started_at'][11:16]} to {draft['ended_at'][11:16]}")
-        save.state(["!disabled"])
+    def act(method):
+        def handler(*_):
+            method()
+            sync()
+        return handler
 
-    def confirm():
-        if pending is None:
+    def focus_out(event):
+        # Tk reports focus loss on the focused child. A lost ButtonRelease
+        # must not leave the microphone open, so check where focus went.
+        if event.widget == root:
+            act(session.focus_lost)()
             return
-        try:
-            saved = save(args, pending)
-        except (ValueError, OSError):
-            status.set("Save failed. Check output path and existing files." if args.out is not None else
-                       "Save failed. The time may overlap a saved interval, or be outside your history retention.")
-            return
-        reset()
-        status.set(saved)
 
+        def check():
+            try:
+                outside = root.focus_get() is None
+            except Exception:
+                outside = True
+            if outside:
+                act(session.focus_lost)()
+        root.after_idle(check)
+
+    consent.trace_add("write", lambda *_: (session.set_consent(consent.get()), sync()))
     ttk.Label(frame, text=f"{args.day} · {args.zone} · UTC{args.offset}").pack()
     ttk.Label(frame, text="Say a category and digits, e.g. meeting zero nine zero zero until one zero zero zero.").pack(pady=8)
-    ttk.Checkbutton(frame, text="Allow one local microphone recording while held (15 s maximum)",
+    ttk.Checkbutton(frame, text=f"Allow one local microphone recording while held ({SECONDS} s maximum)",
                     variable=consent).pack()
     hold = ttk.Button(frame, text="Hold to speak")
     hold.pack(pady=8)
-    hold.bind("<ButtonPress-1>", press)
-    hold.bind("<ButtonRelease-1>", release)
+    hold.bind("<ButtonPress-1>", act(session.press))
+    hold.bind("<ButtonRelease-1>", act(session.release))
     ttk.Label(frame, textvariable=status).pack(pady=8)
     ttk.Label(frame, text=JOURNAL_NOTE if args.out is None else
               f"Portable file outside managed retention: {args.out}", wraplength=480).pack()
-    save = ttk.Button(frame, text="I confirm this self-report · save new file", command=confirm)
+    save = ttk.Button(frame, text="I confirm this self-report · save new file", command=act(session.confirm))
     save.state(["disabled"])
     save.pack(pady=8)
-    ttk.Button(frame, text="Cancel and discard", command=reset).pack()
-    root.bind("<Escape>", reset)
-    root.bind("<FocusOut>", lambda e: reset() if e.widget == root else None)
-    root.bind("<Unmap>", lambda e: reset() if e.widget == root else None)
+    ttk.Button(frame, text="Cancel and discard", command=act(session.cancel)).pack()
+    root.bind("<Escape>", act(session.cancel))
+    root.bind("<FocusOut>", focus_out)
+    root.bind("<Unmap>", lambda e: act(session.focus_lost)() if e.widget == root else None)
     try:
         root.mainloop()
     finally:
-        take.cancel()
+        session.take.cancel()
 
 
 def main():
