@@ -95,6 +95,8 @@ def load_config(path: Path) -> dict:
         # interaction and every screenshot_interval_seconds; stays on device.
         "screen_capture_mode": "off",
         "screen_text_ocr_enabled": False,
+        # Ignored: screenshots never leave this device (sync strips the path).
+        # Dropping the local path made the files impossible to delete.
         "upload_screenshots": False,
         "excluded_apps": ["1Password", "Bitwarden", "KeePass", "Keychain Access", "Messages", "iMessage", "WhatsApp", "Signal", "Telegram"],
         "excluded_title_patterns": ["password", "private", "incognito", "bank"],
@@ -562,7 +564,9 @@ def _focus_span_event(
     capture_summary = screen_capture.event_summary(captures[0]) if captures else {}
     if capture_summary:
         capture_summary["screen_capture"]["capture_count"] = len(captures)
-        capture_summary["screen_capture"]["capture_ids"] = [item["event_id"] for item in captures[:50]]
+        # Every capture is listed: deleting or expiring the span finds its
+        # interval captures only through these ids. Checkpoints bound the count.
+        capture_summary["screen_capture"]["capture_ids"] = [item["event_id"] for item in captures]
     return {
         "event_id": str(uuid.uuid4()),
         "observed_at": started_at,
@@ -572,7 +576,7 @@ def _focus_span_event(
         "window_title": state["window_title"],
         "event_type": "focus_span",
         "duration_seconds": max(0.0, float(duration_seconds)),
-        "screenshot_path": screenshot_path if screenshot_path and not cfg.get("upload_screenshots") else None,
+        "screenshot_path": screenshot_path or None,
         "metadata": {
             "source": "desktop",
             "excluded": state["excluded"],
@@ -832,7 +836,7 @@ def _interaction_event(*, raw: RawInteraction, cfg: dict, session_id: str) -> di
         "window_title": state["window_title"],
         "event_type": f"screen_{raw.kind}",
         "duration_seconds": 0.0,
-        "screenshot_path": shot if shot and not cfg.get("upload_screenshots") else None,
+        "screenshot_path": shot or None,
         "metadata": metadata | {
             "excluded": state["excluded"],
             "screenshot_captured_locally": bool(shot),

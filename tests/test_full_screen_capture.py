@@ -148,3 +148,23 @@ def test_privacy_tab_offers_screen_capture_switches():
     assert "/v1/screen-capture" in script
     routes = (ROOT / "server" / "basic_mode_routes.py").read_text(encoding="utf-8")
     assert '"/v1/screen-capture", get_screen_capture' in routes and '"/v1/screen-capture", put_screen_capture' in routes
+
+
+def test_focus_span_lists_every_capture_so_deletion_can_find_it():
+    captures = [{"event_id": f"c{i}", "monitor_count": 1, "ocr_status": "disabled", "text_characters": 0}
+                for i in range(60)]
+    event = collector._focus_span_event(
+        state={"app": "Excel", "window_title": "Q3", "excluded": False}, started_at="2026-11-03T10:00:00+00:00",
+        duration_seconds=300, cfg={}, session_id="s", screen_captures=captures)
+    capture = event["metadata"]["screen_capture"]
+    assert capture["capture_count"] == 60 and len(capture["capture_ids"]) == 60
+
+
+def test_legacy_upload_setting_never_drops_the_local_capture_reference():
+    # Screenshots never leave the device; without the local path neither
+    # deletion nor retention could find the files again.
+    cfg = {"upload_screenshots": True}
+    event = collector._focus_span_event(
+        state={"app": "Excel", "window_title": "Q3", "excluded": False}, started_at="2026-11-03T10:00:00+00:00",
+        duration_seconds=60, cfg=cfg, session_id="s", screenshot_path="/data/screenshots/c0-m1.jpg")
+    assert event["screenshot_path"] == "/data/screenshots/c0-m1.jpg"

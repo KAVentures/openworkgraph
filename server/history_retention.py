@@ -28,6 +28,12 @@ from .local_reference_lookup import LOCAL_REFERENCE_RE, forget_references, unref
 _ACTIVITY_BREAK_SECONDS = 30 * 60
 
 
+def event_capture_paths(screenshot_path: Any, metadata: Any) -> list[str]:
+    from .evidence_delete import event_capture_paths as paths
+
+    return paths(screenshot_path, metadata)
+
+
 def _parse(value: Any) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
@@ -153,7 +159,10 @@ def delete_sessions(kind: str, session_ids: list[str], *, reason: str) -> dict[s
         chosen_events = [_event(row) for row in chosen]
         event_ids = [str(row["event_id"]) for row in chosen]
         local_ids = [int(row["id"]) for row in chosen]
-        screenshots = [str(row["screenshot_path"]) for row in chosen if row["screenshot_path"]]
+        screenshots = [
+            path for row in chosen
+            for path in event_capture_paths(row["screenshot_path"], row["metadata_json"])
+        ]
         candidate_references: set[str] = set()
         for row in chosen:
             candidate_references.update(
@@ -179,7 +188,10 @@ def delete_sessions(kind: str, session_ids: list[str], *, reason: str) -> dict[s
 
     jsonl_removed = _rewrite_jsonl_sessions(selected, ids)
     outbox = EventOutbox(DATA_DIR / "collector_outbox.db")
-    outbox_removed = outbox.prune_sessions(selected, sorted(ids))
+    queued: list[dict[str, Any]] = []
+    outbox_removed = outbox.prune_sessions(selected, sorted(ids), removed_events=queued)
+    screenshots.extend(path for event in queued
+                       for path in event_capture_paths(event.get("screenshot_path"), event.get("metadata")))
     state = SyncState(DATA_DIR / "gateway_sync_state.db")
     skipped_gateway = state.add_skip_ids(local_ids, f"history_{reason}") if local_ids else 0
     screenshots_removed = remove_local_screenshots(screenshots)
@@ -288,6 +300,9 @@ def _cleanup_expired_rows(cutoffs: dict[str, datetime]) -> dict[str, Any]:
                     if row["screenshot_path"]:
                         screenshots.append(str(row["screenshot_path"]))
                 local_ids = [int(r["id"]) for r in selected]
+                # Interval captures are listed only in the span's metadata.
+                screenshots.extend(path for row in selected
+                                   for path in event_capture_paths(row["screenshot_path"], row["metadata_json"]))
         if selected:
             # Do not upload any deleted local row if the user enrolled a
             # Gateway and synchronization has not caught up yet.
