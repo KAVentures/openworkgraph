@@ -187,10 +187,17 @@ def test_linux_install_launch_upgrade_uninstall(tmp_path):
     (install_dir / "stale_from_old_release.py").write_text("old", encoding="utf-8")
     (install_dir / ".deps-stamp").write_text("old-dependencies\n", encoding="utf-8")
     venv_python = (install_dir / ".venv" / "bin" / "python").resolve()
-    upgraded = subprocess.run(["bash", str(INSTALLERS / "install_linux.sh")],
-                              env={**env, "OWG_LINUX_SETUP_ONLY": "1"},
+    upgrade_env = {**env, "OWG_LINUX_SETUP_ONLY": "1"}
+    command = ["bash", str(INSTALLERS / "install_linux.sh")]
+    if (ROOT / ".git").exists() and shutil.which("git"):
+        upgrade_env.pop("OWG_INSTALL_TARBALL_PATH")
+        command.append("--from-checkout")
+    upgraded = subprocess.run(command,
+                              env=upgrade_env,
                               capture_output=True, text=True, timeout=600)
     assert upgraded.returncode == 0, upgraded.stdout + upgraded.stderr
+    if "--from-checkout" in command:
+        assert subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip() in upgraded.stdout
     assert "Installing OpenWorkGraph dependencies" in upgraded.stdout
     assert "Downloading Python runtime" not in upgraded.stdout
     assert json.loads(config.read_text(encoding="utf-8"))["_kept_by_upgrade"] is True
@@ -305,3 +312,30 @@ def test_installer_lists_local_models_without_changing_access(tmp_path):
     assert "no data was sent and AI access was not changed" in found.stdout
     skipped = run({"OWG_INSTALL_NO_LOCAL_AI": "1"})
     assert skipped.returncode == 0 and skipped.stdout == ""
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux installer")
+@pytest.mark.parametrize("case", ["mismatch", "symlink", "ambiguous", "conflict", "unknown"])
+def test_linux_refuses_invalid_source_before_launcher(tmp_path, case):
+    release = tmp_path / "source"
+    launcher = release / LAUNCHER.relative_to(ROOT)
+    launcher.parent.mkdir(parents=True)
+    (release / "VERSION").write_text("0.0.0" if case == "mismatch" else VERSION, encoding="utf-8")
+    target = release / "stub.sh"
+    target.write_text('touch "$HOME/ran"\n', encoding="utf-8")
+    if case == "symlink":
+        launcher.symlink_to("../../../stub.sh")
+    else:
+        launcher.write_bytes(target.read_bytes())
+    archive = tmp_path / "fixture.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(release, arcname="release")
+        if case == "ambiguous":
+            tar.add(release, arcname="other")
+    command = ["bash", str(INSTALLERS / "install_linux.sh")]
+    if case in {"conflict", "unknown"}:
+        command.append("--from-checkout" if case == "conflict" else "--unexpected")
+    result = subprocess.run(command, env=_environment(tmp_path, archive, "/bin/false"),
+                            capture_output=True, text=True, timeout=20)
+    assert result.returncode == (2 if case in {"conflict", "unknown"} else 1)
+    assert not (tmp_path / "ran").exists()

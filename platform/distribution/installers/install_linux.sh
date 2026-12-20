@@ -15,26 +15,52 @@ if [ "$MODE" != "observe" ] && [ "$MODE" != "demo" ]; then
   exit 2
 fi
 
-TMP="$(mktemp -d)"
+TMP="$(realpath -- "$(mktemp -d)")"
 cleanup() { rm -rf "$TMP"; }
 trap cleanup EXIT
 
 ARCHIVE="$TMP/openworkgraph.tar.gz"
-echo "Downloading OpenWorkGraph v$RELEASE_VERSION for Linux..."
-if [ -n "${OWG_INSTALL_TARBALL_PATH:-}" ]; then
+if [[ "$#" -eq 1 && "$1" == "--from-checkout" ]]; then
+  if [[ -n "${OWG_INSTALL_TARBALL_PATH:-}" || -n "${OWG_INSTALL_URL:-}" ]]; then
+    echo "Choose one installation source." >&2
+    exit 2
+  fi
+  ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
+  if [[ ! -e "$ROOT/.git" || "$(git -C "$ROOT" rev-parse --show-toplevel)" != "$ROOT" ]]; then
+    echo "Run the installer from a reviewed Git checkout." >&2
+    exit 2
+  fi
+  COMMIT="$(git -C "$ROOT" rev-parse --verify 'HEAD^{commit}')"
+  echo "Installing committed OpenWorkGraph source $COMMIT (excluding local edits)."
+  git -C "$ROOT" archive --format=tar.gz --prefix=openworkgraph/ "$COMMIT" > "$ARCHIVE"
+elif [[ "$#" -ne 0 ]]; then
+  echo "Usage: install_linux.sh [--from-checkout]" >&2
+  exit 2
+elif [[ -n "${OWG_INSTALL_TARBALL_PATH:-}" ]]; then
   cp "$OWG_INSTALL_TARBALL_PATH" "$ARCHIVE"
 else
+  echo "Downloading OpenWorkGraph v$RELEASE_VERSION for Linux..."
   curl -fL --retry 3 --retry-delay 1 "$URL" -o "$ARCHIVE"
 fi
 mkdir -p "$TMP/unpacked"
 tar -xzf "$ARCHIVE" -C "$TMP/unpacked"
 
-START="$(find "$TMP/unpacked" -maxdepth 5 -path '*/platform/distribution/launchers/START_ON_LINUX.sh' -type f | head -n 1)"
-if [ -z "$START" ]; then
+shopt -s nullglob
+roots=("$TMP/unpacked"/*)
+if [[ "${#roots[@]}" -ne 1 || ! -d "${roots[0]}" || -L "${roots[0]}" ]]; then
+  echo "Expected a single release directory." >&2
+  exit 1
+fi
+ROOT="${roots[0]}"
+START="$ROOT/platform/distribution/launchers/START_ON_LINUX.sh"
+if [[ ! -f "$START" || "$(realpath -- "$START")" != "$START" ]]; then
   echo "Could not find the OpenWorkGraph launcher in the release archive." >&2
   exit 1
 fi
-chmod +x "$START"
+if [[ ! -f "$ROOT/VERSION" || -L "$ROOT/VERSION" || "$(cat "$ROOT/VERSION")" != "$RELEASE_VERSION" ]]; then
+  echo "Release version mismatch. Use the installer supplied with this version." >&2
+  exit 1
+fi
 
 INSTALL_DIR="${OWG_LINUX_INSTALL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/openworkgraph}"
 APPLICATIONS_DIR="${OWG_LINUX_APPLICATIONS_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/applications}"
