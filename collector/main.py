@@ -15,7 +15,7 @@ from pathlib import Path
 import httpx
 
 from . import screen_capture, visible_windows
-from .platform import active_window, screen_locked, system_idle_seconds
+from .platform import active_window, foreground_capture_status, screen_locked, system_idle_seconds
 from .accessibility import element_at_position
 from .interactions import (
     InteractionSensor,
@@ -197,6 +197,11 @@ def _never_record_masks(cfg: dict | None) -> tuple[list, str]:
 
 
 def screenshot(event_id: str, cfg: dict | None = None) -> str | None:
+    # A Wayland desktop cannot be grabbed through XWayland (frames are blank
+    # or partial) and never-record windows cannot be located to black them
+    # out, so no capture is taken. The capture status says so.
+    if foreground_capture_status().get("session_type") == "wayland":
+        return None
     masks, mask_status = _never_record_masks(cfg)
     if screen_capture.full_mode(cfg):
         manifest = screen_capture.capture_all_monitors(
@@ -680,7 +685,9 @@ def _capture_health_event(
     session_id: str,
     diagnostics: dict[str, int] | None = None,
     permissions: dict[str, bool | None] | None = None,
+    foreground: dict | None = None,
 ) -> dict:
+    extra = {"foreground_capture": dict(foreground)} if foreground else {}
     return {
         "event_id": str(uuid.uuid4()),
         "observed_at": utcnow(),
@@ -697,6 +704,7 @@ def _capture_health_event(
             "diagnostics": dict(diagnostics or {}),
             "permissions": dict(permissions or {}),
             "missing_permissions": missing_permissions(dict(permissions or {})),
+            **extra,
             "interpretation": "Nonzero counters or missing permissions indicate known capture degradation; zero counters are not proof that no external capture limitation existed.",
             "privacy": {"key_identities": False, "typed_values": False, "clipboard_contents": False},
         },
@@ -1034,9 +1042,12 @@ def _run_locked(config_path: Path) -> None:
         "away_count": 0,
     }
     permissions = sensor_permissions()
+    # Linux only: whether the active window can be read in this session.
+    foreground = foreground_capture_status()
     last_permission_check = time.monotonic()
     last_health_evidence: dict[str, int] = dict(capture_health)
     last_health_permissions: list[str] = []
+    last_health_foreground = ""  # an unreadable session is stated once at startup
     last_health_evidence_at = 0.0
     _sanitize_existing_jsonl()
     outbox = EventOutbox(LOCAL_DIR / "collector_outbox.db")
@@ -1197,6 +1208,9 @@ def _run_locked(config_path: Path) -> None:
     print(sensor_line("Clipboard behavior", clipboard_started, keyboard_needs, "ON (copy/cut/paste shortcuts only; contents never read)"))
     if permissions:
         print(sensor_line("Window titles and UI labels", True, ("accessibility",), "ON"))
+    if foreground:
+        print(f"Window titles: ON ({foreground['method']})" if foreground["available"]
+              else f"Window titles: UNAVAILABLE ({foreground['message']})")
     print("Typed text, ordinary key identities, and clipboard contents are never stored. Ctrl+C stops collection.")
 
     def idle_seconds(now_mono: float) -> tuple[float | None, str]:
@@ -1421,6 +1435,7 @@ def _run_locked(config_path: Path) -> None:
 
         if now_mono - last_permission_check >= 60:
             permissions = sensor_permissions()
+            foreground = foreground_capture_status()
             last_permission_check = now_mono
 
         if now_mono - last_heartbeat >= float(cfg.get("heartbeat_seconds", 5)):
@@ -1434,6 +1449,8 @@ def _run_locked(config_path: Path) -> None:
             heartbeat_activity["capture_health"] = dict(capture_health)
             heartbeat_activity["diagnostics"] = dict(diagnostics)
             heartbeat_activity["permissions"] = dict(permissions)
+            if foreground:
+                heartbeat_activity["foreground_capture"] = dict(foreground)
             heartbeat_activity["away"] = away
             outbox_counts = outbox.status_counts(include_breakdown=True)
             heartbeat_activity["outbox"] = outbox_counts
@@ -1460,7 +1477,8 @@ def _run_locked(config_path: Path) -> None:
             missing_now = missing_permissions(permissions)
             new_kind = any(capture_health[k] and not last_health_evidence.get(k) for k in DEGRADATION_KEYS)
             grew = capture_health != last_health_evidence
-            if missing_now != last_health_permissions or new_kind or (
+            foreground_changed = foreground.get("reason", "") != last_health_foreground
+            if missing_now != last_health_permissions or new_kind or foreground_changed or (
                 grew and now_mono - last_health_evidence_at >= HEALTH_REPEAT_SECONDS
             ):
                 persist_event(_capture_health_event(
@@ -1469,9 +1487,11 @@ def _run_locked(config_path: Path) -> None:
                     session_id=session_id,
                     diagnostics=diagnostics,
                     permissions=permissions,
+                    foreground=foreground,
                 ), outbox, health=capture_health)
                 last_health_evidence = dict(capture_health)
                 last_health_permissions = missing_now
+                last_health_foreground = foreground.get("reason", "")
                 last_health_evidence_at = now_mono
             last_heartbeat = now_mono
 
@@ -1502,6 +1522,7 @@ def _run_locked(config_path: Path) -> None:
             session_id=session_id,
             diagnostics=diagnostics,
             permissions=permissions,
+            foreground=foreground,
         ), outbox, health=capture_health)
 
     # Do not race a second sender against the existing worker. If its

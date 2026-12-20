@@ -40,7 +40,7 @@ class Clock:
 
 
 def drive(tmp_path, monkeypatch, world, *, end: float, permissions=None, config=None, keyboard=False,
-          business_context=None):
+          business_context=None, foreground=None):
     """Run the real collector loop; ``world(t)`` returns (app, title, idle_seconds, locked)."""
     clock = Clock(end)
 
@@ -65,6 +65,7 @@ def drive(tmp_path, monkeypatch, world, *, end: float, permissions=None, config=
     monkeypatch.setattr(cm, "system_idle_seconds", lambda: world(clock.t)[2])
     monkeypatch.setattr(cm, "screen_locked", lambda: world(clock.t)[3])
     monkeypatch.setattr(cm, "sensor_permissions", lambda: dict(permissions or {}))
+    monkeypatch.setattr(cm, "foreground_capture_status", lambda: dict(foreground or {}))
     if business_context is not None:
         monkeypatch.setattr(cm, "capture_business_context", lambda app, title: business_context(clock.t, app, title))
     if keyboard:

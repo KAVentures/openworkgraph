@@ -19,3 +19,9 @@ test('the Recording pill does not hide a blind sensor', () => {
   assert.doesNotThrow(() => new Function(js));
   assert.ok(js.includes('missing_permissions') && js.includes('macOS permission missing') && js.includes("' · away'"));
 });
+
+test('the Recording pill says when Linux window titles cannot be read', () => {
+  const js = read('dashboard/gateway_panel.js');
+  assert.ok(js.includes("s.foreground_capture?.available===false") && js.includes("' · window titles unavailable'"));
+  assert.ok(js.includes('s.foreground_capture.message'));
+});
