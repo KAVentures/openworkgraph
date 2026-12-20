@@ -16,6 +16,10 @@ import pytest
 
 from shared import local_model_readiness as readiness
 
+# The dashboard routes register middleware on import, which must happen before any
+# test in this worker starts the app, so import them while the module is collected.
+import server.agent_dashboard_control_plane  # noqa: E402,F401
+
 MODEL = "qwen3:0.6b"
 READY = {"model": MODEL, "choices": [{"finish_reason": "stop", "message": {
     "role": "assistant", "content": '{"owg_probe":"ready"}'}}]}
@@ -175,7 +179,6 @@ def test_embedding_only_model_fails_the_check_without_retry(fake_server):
 
 def _dashboard_client():
     from fastapi.testclient import TestClient
-    import server.agent_dashboard_control_plane  # noqa: F401  (registers the route)
     from server.local_auth import create_dashboard_session, ensure_api_token
     from server.secure_app import app
     return (TestClient(app), {"Authorization": "OWG-Session " + create_dashboard_session()},
