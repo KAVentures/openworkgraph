@@ -17,7 +17,7 @@
   const id='owgProcessDesigner';
 
   function validStep(value) {
-    return typeof value==='string' && /^[A-Za-z][A-Za-z0-9 _-]{0,63}$/.test(value.trim());
+    return typeof value==='string' && /^\p{L}[\p{L}\p{M}\p{N} _-]{0,63}$/u.test(value.trim());
   }
   function safePath(path) {
     if (!Array.isArray(path) || path.length<1 || path.length>MAX_STEPS ||
@@ -50,7 +50,7 @@
          !Number.isInteger(rule.step_index)||rule.step_index<0||rule.step_index>=target.length||
          !validKinds.includes(rule.kind)||!validResponses.includes(rule.response)||
          typeof rule.condition_label!=='string'||
-         !/^[A-Za-z][A-Za-z0-9 _-]{0,63}$/.test(rule.condition_label.trim()))
+         !/^\p{L}[\p{L}\p{M}\p{N} _-]{0,63}$/u.test(rule.condition_label.trim()))
         throw new Error('Decision '+(i+1)+' needs a valid step, condition and safe review action.');
       const condition=rule.condition_label.trim();
       const identity=[rule.step_index,rule.kind,condition.toLowerCase()].join('|');

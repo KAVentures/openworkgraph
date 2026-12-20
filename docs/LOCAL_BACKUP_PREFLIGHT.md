@@ -45,6 +45,18 @@ it does **not** erase the previous data. An archive without secrets preserves
 this device's existing credential files. Encrypted backups include the
 credentials, so their restoration may replace local tokens.
 
+## When the local database is damaged
+
+If SQLite reports `workflow_observer.db` as not a database or malformed (for
+example after a power loss or a disk fault), OWG does not start, and it does
+not repair or replace the file. The startup error names the file, says it was
+left unchanged, names the newest backup in the backup folder (or says none was
+found), and points to the two commands above. `plan --replace` and
+`restore --replace` work while the live database is damaged: the damaged data
+directory is moved aside as `data.pre-restore-<timestamp>`. A busy or locked
+database is never reported as damaged. Tests:
+`tests/test_damaged_database_startup.py`.
+
 ## Security and scope
 
 Verification now checks archive and manifest consistency before extraction:

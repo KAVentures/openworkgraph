@@ -182,6 +182,33 @@ def get_connections() -> JSONResponse:
     return JSONResponse(list_connections(), headers={"Cache-Control": "no-store"})
 
 
+async def check_local_model(request: Request) -> JSONResponse:
+    """Only the dashboard may inspect local catalogs or request a fixed probe."""
+    from starlette.concurrency import run_in_threadpool
+    from shared.ai_implementation_local_model import _decode
+    from shared.local_model_readiness import check
+    from server.secure_app import _dashboard_authenticated
+
+    if not _dashboard_authenticated(request):
+        return JSONResponse({"detail": "Dashboard session required"}, status_code=403)
+    try:
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > 1024:
+                raise ValueError
+            body.extend(chunk)
+        payload = _decode(bytes(body))
+        if not isinstance(payload, dict) or set(payload) not in (
+                {"runtime"}, {"runtime", "model", "confirm_synthetic_probe"}):
+            raise ValueError
+        if "model" in payload and payload["confirm_synthetic_probe"] is not True:
+            raise ValueError
+        result = await run_in_threadpool(check, timeout=30 if "model" in payload else 3, **payload)
+    except (ValueError, RecursionError):
+        return JSONResponse({"detail": "Invalid local model request"}, status_code=400)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
 async def change_connection(request: Request) -> JSONResponse:
     from server import connections
     try:
@@ -248,6 +275,7 @@ def _install() -> None:
     app.add_api_route("/v1/agent-config", change_agent_config, methods=["POST"])
     app.add_api_route("/agent-control-plane.js", agent_control_plane_script, methods=["GET"])
     app.add_api_route("/agent-observability-v090.js", agent_observability_script, methods=["GET"])
+    app.add_api_route("/v1/connections/local-model", check_local_model, methods=["POST"])
     app.add_api_route("/v1/connections", get_connections, methods=["GET"])
     app.add_api_route("/v1/connections", change_connection, methods=["POST"])
     app.add_api_route("/connections.js", connections_script, methods=["GET"])

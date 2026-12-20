@@ -73,3 +73,34 @@ def test_tampered_totals_or_permissions_rejected():
         packet[key] = value
         with pytest.raises(ValueError):
             validate_day_log(packet)
+
+
+def test_failed_sync_allows_retry_without_overwriting(tmp_path, monkeypatch):
+    target = tmp_path / "declaration.json"
+    packet = build([row()])
+
+    def fail(_):
+        raise OSError("sync failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fail)
+        with pytest.raises(OSError, match="sync failed"):
+            write_new(target, packet)
+    assert not target.exists()
+    write_new(target, packet)
+    assert validate_day_log(json.loads(target.read_text())) == packet
+
+
+@pytest.mark.skipif(os.name != "posix", reason="rename while open")
+def test_failed_sync_preserves_replacement_file(tmp_path, monkeypatch):
+    target = tmp_path / "declaration.json"
+
+    def replace(_):
+        target.rename(tmp_path / "original.json")
+        target.write_text("unrelated")
+        raise OSError("sync failed")
+
+    monkeypatch.setattr(os, "fsync", replace)
+    with pytest.raises(OSError, match="sync failed"):
+        write_new(target, build([row()]))
+    assert target.read_text() == "unrelated"

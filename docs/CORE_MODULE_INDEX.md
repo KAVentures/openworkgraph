@@ -5,7 +5,7 @@ Mandatory recovery and security groups are not optional disable targets.
 This is an exact route inventory, not an authorization or semantic-overlap audit.
 Regenerate: `python -m server.core_module_registry --write`.
 
-22 groups; 307 method/path pairs.
+22 groups; 308 method/path pairs.
 
 Composition tests: [tests/test_core_module_registry.py](../tests/test_core_module_registry.py).
 
@@ -108,7 +108,7 @@ Composition tests: [tests/test_core_module_registry.py](../tests/test_core_modul
 ## workflow-evidence
 
 - Source: [server/workflow_evidence_routes.py](../server/workflow_evidence_routes.py)
-- Exact HTTP method/path pairs: 72
+- Exact HTTP method/path pairs: 73
 - Startup disable: not supported
 
 - `GET /process-mining.js`
@@ -162,6 +162,7 @@ Composition tests: [tests/test_core_module_registry.py](../tests/test_core_modul
 - `POST /v1/process-catalog/import-dmn/inspect`
 - `POST /v1/process-catalog/import-dmn/batch`
 - `GET /process-decision-editor.js`
+- `GET /process-catalog-workforce.js`
 - `GET /process-rule-editor.js`
 - `POST /v1/process-catalog/check-rules`
 - `POST /v1/process-catalog/check-current-source-rules`

@@ -13,7 +13,7 @@ The signed workflow:
 3. imports separate **Developer ID Application** and **Developer ID Installer** certificates into a temporary CI keychain;
 4. signs embedded Mach-O code and the app with hardened runtime;
 5. notarizes and staples the app itself;
-6. packages the app plus its login LaunchAgent into a `.pkg`;
+6. packages the app into a `.pkg`;
 7. signs, notarizes and staples the installer;
 8. verifies both app execution and installer assessments with `spctl`;
 9. uploads the signed `.pkg` and SHA-256 checksum as workflow artifacts.
@@ -32,7 +32,7 @@ Required GitHub Actions secrets:
 
 The temporary certificates/keychain are removed after the job.
 
-The app starts as a menu-bar process and the installer includes a LaunchAgent for login start. Code signing gives the executable a stable application identity suitable for managed Accessibility/Input Monitoring approval, but organizations still need to configure the corresponding MDM/TCC policy where required.
+The app starts as a menu-bar process with optional login startup via SMAppService. Code signing gives the executable a stable application identity suitable for managed Accessibility/Input Monitoring approval, but organizations still need to configure the corresponding MDM/TCC policy where required.
 
 ## Windows
 
@@ -58,5 +58,12 @@ Organizations using Microsoft Artifact Signing or another managed signing servic
 ## Running the workflow
 
 Open **Actions → signed-installers → Run workflow** after all required secrets have been configured. The workflow is manual (`workflow_dispatch`) and is not part of ordinary PR CI.
+
+Run only from trusted revisions. Choose the operation explicitly.
+
+- **check-apple** (default) checks that the nine Apple secrets are present. It skips checkout and signing. Certificate validity and Apple access remain unverified.
+- **macos-only** builds and submits the app and installer to Apple. Each submission must return Accepted with a valid submission ID. Both signatures must match the configured team. Download the Actions artifact and follow [macOS acceptance](MACOS_SIGNED_ACCEPTANCE.md).
+- **build-both** also signs both Windows installers. Neither build mode changes a public release.
+- **publish** rebuilds both platforms and replaces installer assets on an existing release. Select the matching version tag containing this workflow. The upload checks the tag against VERSION, checks the local and remote commits against the dispatch SHA, and verifies all three artifact checksums. Rebuilding can change signed bytes, so verify the published downloads again.
 
 Before publishing a signed artifact, inspect the verification output and test installation on clean managed/unmanaged machines. Code signing establishes publisher integrity; it does not replace application security review, MDM policy configuration, endpoint protection allowlisting, or privacy assessment.

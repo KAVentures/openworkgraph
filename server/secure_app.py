@@ -213,14 +213,11 @@ def _connection_override_script() -> str:
   };
 
   async function connectionConfig(){return jsonCall('/v1/mcp-connection-config');}
-  async function setAiAccess(enabled){return jsonCall('/v1/ai-access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:!!enabled})});}
   async function httpMcp(action){return jsonCall('/v1/mcp-http',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})});}
-  async function ensureAiAccess(){const s=await jsonCall('/v1/ai-access');if(!s.enabled)await setAiAccess(true);}
   function stdioObject(c){return {command:c.command,args:c.args,env:c.env||{}};}
 
   window.connectCursor = async function(){
     try{
-      await ensureAiAccess();
       const c=await connectionConfig();
       const config=b64(JSON.stringify(stdioObject(c)));
       window.location.href=`cursor://anysphere.cursor-deeplink/mcp/install?name=OpenWorkGraph&config=${encodeURIComponent(config)}`;
@@ -230,7 +227,6 @@ def _connection_override_script() -> str:
 
   window.connectVSCode = async function(){
     try{
-      await ensureAiAccess();
       const c=await connectionConfig();
       const config={name:'OpenWorkGraph',...stdioObject(c)};
       window.location.href=`vscode:mcp/install?${encodeURIComponent(JSON.stringify(config))}`;
@@ -240,7 +236,6 @@ def _connection_override_script() -> str:
 
   window.downloadClaudeConnector = async function(){
     try{
-      await ensureAiAccess();
       const r=await fetch('/v1/claude-mcpb',{cache:'no-store'});
       if(!r.ok)throw new Error('Could not build the Claude connector.');
       const blob=await r.blob();
@@ -268,7 +263,6 @@ def _connection_override_script() -> str:
 
   async function showAdvancedHttp(title='Advanced local HTTP MCP'){
     try{
-      await ensureAiAccess();
       const h=await httpMcp('start');
       if(!h.running)throw new Error(h.error||'Could not start the local HTTP MCP bridge.');
       const cfg=JSON.stringify({url:h.endpoint,headers:{Authorization:`Bearer ${h.token}`}},null,2);
@@ -286,7 +280,6 @@ def _connection_override_script() -> str:
     }
     if(kind==='claude'){
       try{
-        await ensureAiAccess();
         const cfg=await claudeConfig();
         openModal('Connect Claude Desktop','Recommended: packaged connector',`<p>Use the packaged OpenWorkGraph connector. It wraps the local stdio MCP server and avoids manual Claude configuration.</p><div class="modal-actions"><button onclick="downloadClaudeConnector()">Download Claude connector</button><button class="secondary" id="copyClaudeCfg">Copy manual config instead</button><button class="ghost" onclick="openClaudeApp()">Open Claude Desktop</button></div><div class="note" style="margin-top:12px">After downloading, open the <code>.mcpb</code> file once and approve it in Claude Desktop. Manual JSON remains available only as a fallback.</div>`);
         document.querySelector('#copyClaudeCfg').onclick=function(){copyText(cfg,this)};
@@ -300,7 +293,6 @@ def _connection_override_script() -> str:
     }
     if(kind==='other'){
       try{
-        await ensureAiAccess();
         const c=await connectionConfig();
         const cfg=JSON.stringify(stdioObject(c),null,2);
         openModal('Other MCP client','Local stdio preferred',`<p>For clients that can launch a local MCP process, use this stdio configuration. OpenWorkGraph's launcher handles its own working directory and local authentication paths.</p><div class="codebox">${esc(cfg)}</div><div class="modal-actions"><button id="copyOtherCfg">Copy stdio config</button><button class="secondary" onclick="showAdvancedHttp()">Advanced HTTP fallback</button></div><div class="note">HTTP MCP is a fallback for clients that cannot launch stdio; it is temporary and authenticated.</div>`);
@@ -681,16 +673,14 @@ def get_ai_access(client: str | None = None):
 
 @app.post("/v1/ai-access")
 async def update_ai_access(request: Request):
-    from .ai_access import resets_on_restart, set_ai_access, set_reset_on_restart
+    from .ai_access import parse_switches, resets_on_restart, set_ai_access, set_reset_on_restart
     try:
-        payload = await request.json()
-    except Exception:
-        return _json_error("invalid AI access request", 400)
-    if not isinstance(payload, dict):
+        payload = parse_switches(await request.body())
+    except (ValueError, RecursionError):
         return _json_error("invalid AI access request", 400)
     if "reset_on_restart" in payload:
-        set_reset_on_restart(bool(payload.get("reset_on_restart")))
-    enabled = set_ai_access(bool(payload.get("enabled"))) if "enabled" in payload else None
+        set_reset_on_restart(payload["reset_on_restart"])
+    enabled = set_ai_access(payload["enabled"]) if "enabled" in payload else None
     from .ai_access import ai_access_enabled
     return {"enabled": ai_access_enabled() if enabled is None else enabled, "resets_on_restart": resets_on_restart()}
 

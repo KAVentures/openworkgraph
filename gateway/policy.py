@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from typing import Any
 
 DEFAULT_ORGANIZATION_POLICY: dict[str, Any] = {
@@ -180,6 +181,15 @@ def enforce_structural_upload(event: dict[str, Any], policy: dict[str, Any]) -> 
         safe["gateway_sync"] = dict(_DEVICE_MARKER)
         result["metadata"] = safe
     return result
+
+
+def deployment_contributor_floor(default: int = 3) -> int:
+    """Read the deployment minimum once during Gateway construction."""
+    raw = os.getenv("OWG_GATEWAY_AGGREGATE_MIN_ACTORS", "").strip()
+    floor = int(raw) if raw else default
+    if floor < 3:
+        raise ValueError("OWG_GATEWAY_AGGREGATE_MIN_ACTORS must be at least 3")
+    return floor
 
 
 def aggregate_contributor_floor(db: Any, organization_id: str, requested: int = 3) -> int:

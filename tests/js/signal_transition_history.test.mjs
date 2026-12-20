@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const source=fs.readFileSync(new URL('../../dashboard/event_log_workspace.js',import.meta.url),'utf8');
+const source=fs.readFileSync(new URL('../../dashboard/event_log_signals.js',import.meta.url),'utf8');
 
 test('signal history is available beside the local review inbox, not in public feeds',()=>{
   assert.match(source,/owgSignalTransitions/);

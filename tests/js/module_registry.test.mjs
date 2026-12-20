@@ -127,7 +127,7 @@ test('disabled or unknown features cannot publish process contracts',()=>{
 
 test('shared helper contracts validate the fixed owner and exact interface',()=>{
   const {publishContract,resolveContract}=registry({features:{'process-mining':true,'process-catalog':true}});
-  const specs=[["process-csv-mapping-v1","process-mining",["inspectText","inspectFile","prepareSharedCaseImport"]],["process-case-join-v1","process-mining",["install","reset"]],["process-graph-v1","process-catalog",["layout","draw","drawObserved"]],["process-rule-editor-v1","process-catalog",["render","parseCondition"]],["process-decision-editor-v1","process-catalog",["render","summary"]],["opportunity-review-v1","process-mining",["render","reset"]]];
+  const specs=[["process-csv-mapping-v1","process-mining",["inspectText","inspectFile","prepareSharedCaseImport"]],["process-case-join-v1","process-mining",["install","reset"]],["process-graph-v1","process-catalog",["layout","draw","drawObserved"]],["process-rule-editor-v1","process-catalog",["render","parseCondition"]],["process-decision-editor-v1","process-catalog",["render","summary"]],["process-catalog-workforce-v1","process-catalog",["install","installJournalWorkbench"]],["opportunity-review-v1","process-mining",["render","reset"]]];
   for(const [name,owner,methods] of specs){
     const api=Object.fromEntries(methods.map(method=>[method,()=>method]));
     api.privateState={};

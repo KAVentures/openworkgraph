@@ -189,7 +189,7 @@ with TestClient(app) as client:
 
 
 def test_dashboard_controls_show_bounded_trace_and_exact_source_navigation():
-    js = (ROOT / "dashboard/event_log_workspace.js").read_text(encoding="utf-8")
+    js = (ROOT / "dashboard/event_log_object_review.js").read_text(encoding="utf-8")
     routes = (ROOT / "server/event_log_routes.py").read_text(encoding="utf-8")
     assert "owgObjectRelationTraceRun" in js
     assert "owgObjectRelationTraceResult" in js

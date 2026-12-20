@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from shared.core.private_browsing import excluded_evidence_record, browser_or_explicit_exclusion_reason
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
 from shared.evidence_deletion import event_overlaps_range, normalize_range
 from shared.history_policy import event_kind
@@ -55,6 +56,16 @@ def decode_queued_event(event_id: str | bytes, payload: str | bytes) -> dict[str
         return value
     except (ValueError, TypeError, OverflowError, RecursionError):
         raise ValueError("Unreadable queued event envelope") from None
+
+
+def _protect_explicit_exclusion(event: dict[str, Any]) -> dict[str, Any]:
+    """Apply the existing explicit policy without changing ordinary envelopes."""
+    reason = browser_or_explicit_exclusion_reason(event)
+    if reason is None:
+        return event
+    safe = excluded_evidence_record(event, reason=reason)
+    safe["screenshot_path"] = None
+    return safe
 
 
 class EventOutbox:
@@ -124,7 +135,7 @@ class EventOutbox:
                         if row["event_id_type"] != "text":
                             raise ValueError("Invalid queued event key storage")
                         event = decode_queued_event(row["event_id"], row["payload_json"])
-                        safe = sanitize_event_identifiers(event)
+                        safe = sanitize_event_identifiers(_protect_explicit_exclusion(event))
                         payload = json.dumps(safe, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
                         decode_queued_event(row["event_id"], payload)
                         encoded = payload.encode("utf-8")
@@ -138,7 +149,7 @@ class EventOutbox:
                 last = rows[-1]["rowid"]
 
     def enqueue(self, event: dict[str, Any]) -> None:
-        safe = sanitize_event_identifiers(event)
+        safe = sanitize_event_identifiers(_protect_explicit_exclusion(event))
         event_id = str(safe.get("event_id") or "")
         if not event_id:
             raise ValueError("outbox event requires event_id")
@@ -193,6 +204,7 @@ class EventOutbox:
                 (wanted + _PAGE_SIZE,),
             )
             blocked = []
+            rewrites = []
             try:
                 for row in cursor:
                     try:
@@ -201,6 +213,15 @@ class EventOutbox:
                         event = decode_queued_event(row["event_id"], row["payload_json"])
                         # Nonstandard JSON constants must not enter an HTTP batch.
                         json.dumps(event, ensure_ascii=False, allow_nan=False).encode("utf-8")
+                        safe = _protect_explicit_exclusion(event)
+                        if safe != event:
+                            safe = sanitize_event_identifiers(safe)
+                            payload = json.dumps(safe, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+                            payload.encode("utf-8")
+                            decode_queued_event(row["event_id"], payload)
+                            rewrites.append((len(result), payload, row["rowid"],
+                                             row["event_id_type"], row["event_id"], row["payload_json"]))
+                        event = safe
                     except (ValueError, TypeError, OverflowError, RecursionError):
                         blocked.append((_BLOCKED, row["rowid"], row["event_id_type"], row["event_id"], row["payload_json"]))
                         continue
@@ -221,6 +242,22 @@ class EventOutbox:
                     "AND blocked_reason IS NULL",
                     blocked,
                 )
+            if rewrites:
+                # Match the exact inspected row, not just its ID. Never send
+                # a sanitized snapshot whose stored envelope was concurrently
+                # replaced/deleted, and keep acknowledgement matching exact.
+                stale = set()
+                for index, *params in rewrites:
+                    updated = conn.execute(
+                        "UPDATE pending_events SET payload_json = ? "
+                        "WHERE rowid = ? AND typeof(event_id) = ? "
+                        "AND CAST(event_id AS BLOB) IS ? AND CAST(payload_json AS BLOB) IS ? "
+                        "AND blocked_reason IS NULL",
+                        params,
+                    ).rowcount
+                    if updated != 1:
+                        stale.add(index)
+                result = [event for index, event in enumerate(result) if index not in stale]
         return result
 
     @staticmethod
@@ -338,7 +375,7 @@ class EventOutbox:
             ).rowcount
         return removed
 
-    def _prune_matching(self, predicate, *, envelope: bool) -> int:
+    def _prune_matching(self, predicate, *, envelope: bool, removed_events: list[dict[str, Any]] | None = None) -> int:
         """Delete classifiable rows by SQLite row identity under one writer slot.
 
         Legacy malformed key storage can contain an otherwise classifiable
@@ -367,6 +404,8 @@ class EventOutbox:
                         event = decoder(row["event_id"], row["payload_json"])
                         if predicate(event):
                             doomed.append(row["rowid"])
+                            if removed_events is not None:
+                                removed_events.append(event)
                     except (ValueError, TypeError, OverflowError, RecursionError):
                         continue
                 if doomed:
@@ -377,12 +416,18 @@ class EventOutbox:
                 last = rows[-1]["rowid"]
         return removed
 
-    def prune_range(self, since: str, until: str) -> int:
-        """Remove queued evidence that overlaps a durable local deletion range."""
-        since, until = normalize_range(since, until)
-        return self._prune_matching(lambda event: event_overlaps_range(event, since, until), envelope=True)
+    def prune_range(self, since: str, until: str, *, removed_events: list[dict[str, Any]] | None = None) -> int:
+        """Remove queued evidence that overlaps a durable local deletion range.
 
-    def prune_sessions(self, kind: str, session_ids: list[str]) -> int:
+        ``removed_events`` collects the pruned events, so a caller can delete
+        the local screen captures of evidence that never reached the database.
+        """
+        since, until = normalize_range(since, until)
+        return self._prune_matching(lambda event: event_overlaps_range(event, since, until), envelope=True,
+                                    removed_events=removed_events)
+
+    def prune_sessions(self, kind: str, session_ids: list[str], *,
+                       removed_events: list[dict[str, Any]] | None = None) -> int:
         """Remove queued rows belonging to expired human or agent sessions."""
         selected_kind = "agent" if str(kind).lower() == "agent" else "human"
         wanted = {str(value) for value in session_ids if str(value)}
@@ -391,6 +436,7 @@ class EventOutbox:
         return self._prune_matching(
             lambda event: str(event.get("session_id") or "") in wanted and event_kind(event) == selected_kind,
             envelope=False,
+            removed_events=removed_events,
         )
 
     def mark_failed(self, event_ids: list[str], error: str) -> None:

@@ -127,7 +127,7 @@ def test_monitoring_activity_quality_is_review_only_and_live_predictions_unchang
         lo, hi = x["p10_p90_coverage_ci95"]
         assert math.isfinite(lo) and math.isfinite(hi) and 0 <= lo <= hi <= 1
     assert predictions.predict(log_id, {"end_activities": ["Close"]})["predictions"] == original["predictions"]
-    dashboard = (Path(__file__).resolve().parents[1] / "dashboard" / "event_log_workspace.js").read_text(encoding="utf-8")
+    dashboard = (Path(__file__).resolve().parents[1] / "dashboard" / "event_log_predictions.js").read_text(encoding="utf-8")
     assert "Where prediction errors occur" in dashboard
     assert "withheld_low_support_states" in dashboard
 
