@@ -260,3 +260,48 @@ def test_linux_uninstaller_refuses_unrelated_directory(tmp_path):
                             capture_output=True, text=True, timeout=60)
     assert result.returncode == 1
     assert (target / "precious.txt").is_file()
+
+
+def _local_ai_block() -> str:
+    text = (INSTALLERS / "install_linux.sh").read_text(encoding="utf-8").replace("\r\n", "\n")
+    start = text.index("# Local AI readiness:")
+    return text[start:text.index('\nrm -rf "$TMP"', start)]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux installer")
+def test_installer_lists_local_models_without_changing_access(tmp_path):
+    install = tmp_path / "install"
+    (install / ".venv" / "bin").mkdir(parents=True)
+    (install / ".venv" / "bin" / "python").symlink_to(sys.executable)
+    # A stub of the release's catalog command: Ollama answers, llama.cpp is unreachable.
+    (install / "owg_connect.py").write_text(
+        "import json, sys\n"
+        "args = sys.argv[1:]\n"
+        "assert args[0] == 'local-model' and '--confirm-synthetic-probe' not in args and '--model' not in args\n"
+        "runtime = args[args.index('--runtime') + 1]\n"
+        "port = int(args[args.index('--port') + 1])\n"
+        "if runtime == 'ollama':\n"
+        "    print(json.dumps({'runtime': runtime, 'port': port, 'status': 'catalog_available',"
+        " 'models': ['llama3.2:3b', 'qwen2.5:7b'], 'access_changed': False}))\n"
+        "else:\n"
+        "    print(json.dumps({'runtime': runtime, 'port': port, 'status': 'catalog_unreachable'}))\n"
+        "    sys.exit(2)\n", encoding="utf-8")
+    bash = shutil.which("bash")
+    env = {**os.environ, "INSTALL_DIR": str(install), "OWG_OLLAMA_PORT": "11500"}
+
+    def run(extra=None):
+        return subprocess.run([bash, "-c", "set -euo pipefail\n" + _local_ai_block()],
+                              env={**env, **(extra or {})}, capture_output=True, text=True, timeout=60)
+
+    # Releases without the readiness module say nothing.
+    quiet = run()
+    assert quiet.returncode == 0 and quiet.stdout == "", quiet.stdout + quiet.stderr
+    (install / "shared").mkdir()
+    (install / "shared" / "local_model_readiness.py").write_text("", encoding="utf-8")
+    found = run()
+    assert found.returncode == 0, found.stderr
+    assert "Local AI: ollama on 127.0.0.1:11500 offers llama3.2:3b, qwen2.5:7b." in found.stdout
+    assert "llama.cpp" not in found.stdout.split("Local AI check")[0]
+    assert "no data was sent and AI access was not changed" in found.stdout
+    skipped = run({"OWG_INSTALL_NO_LOCAL_AI": "1"})
+    assert skipped.returncode == 0 and skipped.stdout == ""
