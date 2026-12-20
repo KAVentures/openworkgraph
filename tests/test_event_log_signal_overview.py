@@ -195,7 +195,7 @@ with TestClient(app) as client:
 
 
 def test_ui_has_real_deep_link_and_discloses_scanned_scope():
-    ui = (ROOT / "dashboard/event_log_workspace.js").read_text(encoding="utf-8")
+    ui = (ROOT / "dashboard/event_log_signals.js").read_text(encoding="utf-8")
     routes = (ROOT / "server/event_log_routes.py").read_text(encoding="utf-8")
     assert "allResults.id='owgSignalAllResults';" in ui
     assert "refreshLogs(item.log_id)" in ui

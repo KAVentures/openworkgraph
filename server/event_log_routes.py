@@ -2672,6 +2672,46 @@ async def event_log_evaluate_prediction_snapshot(request: Request, log_id: str, 
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
+@router.get("/event-log-signals.js")
+def event_log_signals_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_signals.js",media_type="application/javascript")
+
+
+@router.get("/event-log-predictions.js")
+def event_log_predictions_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_predictions.js",media_type="application/javascript")
+
+
+@router.get("/event-log-domain-packs.js")
+def event_log_domain_packs_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_domain_packs.js",media_type="application/javascript")
+
+
+@router.get("/event-log-object-review.js")
+def event_log_object_review_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_object_review.js",media_type="application/javascript")
+
+
+@router.get("/event-log-conformance.js")
+def event_log_conformance_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_conformance.js",media_type="application/javascript")
+
+
+@router.get("/event-log-analysis.js")
+def event_log_analysis_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_analysis.js",media_type="application/javascript")
+
+
+@router.get("/event-log-temporal.js")
+def event_log_temporal_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_temporal.js",media_type="application/javascript")
+
+
+@router.get("/event-log-comparison.js")
+def event_log_comparison_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_comparison.js",media_type="application/javascript")
+
+
 @router.get("/prediction-calibration.js")
 def prediction_calibration_script():
     return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"prediction_calibration.js",media_type="application/javascript")

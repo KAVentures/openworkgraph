@@ -535,7 +535,7 @@ class EventOutbox:
             ).rowcount
         return removed
 
-    def _prune_matching(self, predicate, *, envelope: bool) -> int:
+    def _prune_matching(self, predicate, *, envelope: bool, removed_events: list[dict[str, Any]] | None = None) -> int:
         """Delete classifiable rows by SQLite row identity under one writer slot.
 
         Legacy malformed key storage can contain an otherwise classifiable
@@ -564,6 +564,8 @@ class EventOutbox:
                         event = decoder(row["event_id"], row["payload_json"])
                         if predicate(event):
                             doomed.append(row["rowid"])
+                            if removed_events is not None:
+                                removed_events.append(event)
                     except (ValueError, TypeError, OverflowError, RecursionError):
                         continue
                 if doomed:
@@ -574,12 +576,18 @@ class EventOutbox:
                 last = rows[-1]["rowid"]
         return removed
 
-    def prune_range(self, since: str, until: str) -> int:
-        """Remove queued evidence that overlaps a durable local deletion range."""
-        since, until = normalize_range(since, until)
-        return self._prune_matching(lambda event: event_overlaps_range(event, since, until), envelope=True)
+    def prune_range(self, since: str, until: str, *, removed_events: list[dict[str, Any]] | None = None) -> int:
+        """Remove queued evidence that overlaps a durable local deletion range.
 
-    def prune_sessions(self, kind: str, session_ids: list[str]) -> int:
+        ``removed_events`` collects the pruned events, so a caller can delete
+        the local screen captures of evidence that never reached the database.
+        """
+        since, until = normalize_range(since, until)
+        return self._prune_matching(lambda event: event_overlaps_range(event, since, until), envelope=True,
+                                    removed_events=removed_events)
+
+    def prune_sessions(self, kind: str, session_ids: list[str], *,
+                       removed_events: list[dict[str, Any]] | None = None) -> int:
         """Remove queued rows belonging to expired human or agent sessions."""
         selected_kind = "agent" if str(kind).lower() == "agent" else "human"
         wanted = {str(value) for value in session_ids if str(value)}
@@ -588,6 +596,7 @@ class EventOutbox:
         return self._prune_matching(
             lambda event: str(event.get("session_id") or "") in wanted and event_kind(event) == selected_kind,
             envelope=False,
+            removed_events=removed_events,
         )
 
     def mark_failed(self, event_ids: list[str], error: str) -> None:

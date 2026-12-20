@@ -4,8 +4,10 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const scope={window:{},document:{}};
+vm.runInNewContext(fs.readFileSync(new URL('../../dashboard/event_log_domain_packs.js',import.meta.url),'utf8'),scope);
+const {packMapping,packGuess}=scope.window.__owgEventLogDomainPackModel;
 vm.runInNewContext(fs.readFileSync(new URL('../../dashboard/event_log_workspace.js',import.meta.url),'utf8'),scope);
-const {packMapping,packGuess,packReportRows}=scope.window.__owgEventLogModel;
+const {packReportRows}=scope.window.__owgEventLogModel;
 const plain=x=>JSON.parse(JSON.stringify(x));
 
 test('a mapping keeps only roles mapped to a log name',()=>{

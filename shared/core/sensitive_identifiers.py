@@ -1304,6 +1304,16 @@ def _unshield_tokens(text: str, tokens: list[str]) -> str:
 
 
 def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = False) -> str:
+    """Pseudonymize identifiers, also when written with Unicode spacing, dash or width variants."""
+    from .text_variants import detect_on_plain
+
+    return detect_on_plain(
+        str(text or ""),
+        lambda plain: _redact_sensitive_identifiers(plain, redact_adjacent_name=redact_adjacent_name),
+    )
+
+
+def _redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = False) -> str:
     """Pseudonymize high-confidence identifiers in human-readable text.
 
     Storage redaction is deliberately narrow: validated payment identifiers,

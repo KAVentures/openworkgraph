@@ -19,6 +19,7 @@ ANALYSIS_OPERATIONS = frozenset((
     "deployment-review",
     "deployment-decide",
     "operating-cost",
+    "case-robustness",
     "router-freeze",
     "router-review",
     "router-change-freeze",

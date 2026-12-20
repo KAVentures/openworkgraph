@@ -47,6 +47,8 @@ def _build(
     max_runs: int,
     max_events_per_run: int,
     include_canonical_evidence: bool,
+    omit_derived_indexes: bool = False,
+    exclude_execution_ids: str = "",
 ) -> dict[str, Any]:
     try:
         return build_workflow_evidence(
@@ -58,6 +60,8 @@ def _build(
             max_runs=max_runs,
             max_events_per_run=max_events_per_run,
             include_canonical_evidence=include_canonical_evidence,
+            omit_derived_indexes=omit_derived_indexes,
+            exclude_execution_ids=exclude_execution_ids,
         )
     except (TypeError, ValueError, WorkflowEvidenceError) as exc:
         raise HTTPException(status_code=422, detail=str(exc) or "invalid workflow-evidence query") from exc
@@ -573,6 +577,8 @@ def get_workflow_evidence(
     max_runs: int = 12,
     max_events_per_run: int = 100,
     include_canonical_evidence: bool = True,
+    omit_derived_indexes: bool = False,
+    exclude_execution_ids: str = "",
 ) -> dict[str, Any]:
     """Return one descriptive bundle for an external AI to turn into a skill/procedure.
 
@@ -590,6 +596,8 @@ def get_workflow_evidence(
         max_runs=max_runs,
         max_events_per_run=max_events_per_run,
         include_canonical_evidence=_bool(include_canonical_evidence),
+        omit_derived_indexes=_bool(omit_derived_indexes),
+        exclude_execution_ids=exclude_execution_ids,
     )
 
 
@@ -1156,6 +1164,11 @@ async def import_process_dmn_batch_preview(
 @router.get('/process-decision-editor.js')
 def process_decision_editor_script() -> Response:
     return FileResponse(ROOT / 'gateway' / 'process_decision_editor.js',media_type='application/javascript')
+
+
+@router.get('/process-catalog-workforce.js')
+def process_catalog_workforce_script() -> Response:
+    return FileResponse(ROOT / 'dashboard' / 'process_catalog_workforce.js',media_type='application/javascript')
 
 
 @router.get('/process-rule-editor.js')
