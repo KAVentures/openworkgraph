@@ -69,8 +69,10 @@ class FakeOllama:
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 fake.requests.append(("POST", self.path, body))
                 if self.path == "/v1/chat/completions":
-                    model = json.loads(body)["model"]
-                    content = '{"owg_probe":"ready"}' if fake.chat_ok else "no"
+                    request = json.loads(body)
+                    model = request["model"]
+                    probe = "owg_probe" in request["messages"][0]["content"]
+                    content = ('{"owg_probe":"ready"}' if probe else '{"groups": []}') if fake.chat_ok else "no"
                     self._json(200, {"model": model, "choices": [{"finish_reason": "stop", "message": {
                         "role": "assistant", "content": content}}]})
                     return
@@ -531,7 +533,8 @@ def test_dashboard_page_loads_the_setup_script(client):
 
 @pytest.mark.parametrize("platform,tools,privileged,method,runnable,shown", [
     ("linux", {"curl"}, True, "official_script", True, "curl -fsSL https://ollama.com/install.sh | sh"),
-    ("linux", {"curl"}, False, "official_script", False, "curl -fsSL https://ollama.com/install.sh | sh"),
+    # Admin rights are checked only after confirmation, so they do not change the plan.
+    ("linux", {"curl"}, False, "official_script", True, "curl -fsSL https://ollama.com/install.sh | sh"),
     ("linux", set(), True, "official_script", False, "curl -fsSL https://ollama.com/install.sh | sh"),
     ("darwin", {"brew"}, False, "brew", True, "brew install ollama"),
     ("darwin", set(), False, "download", False, "https://ollama.com/download/Ollama.dmg"),
@@ -549,3 +552,161 @@ def test_install_route_per_platform(monkeypatch, platform, tools, privileged, me
     if plan["argv"]:
         # What runs is exactly what is shown.
         assert plan["command"] in (" ".join(plan["argv"]), plan["argv"][-1])
+
+
+# The saved local AI setting is the default endpoint ---------------------------------
+
+def _save_local_ai(directory, port, model=MODEL, runtime="ollama"):
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "local_ai.json").write_text(json.dumps({
+        "format": "owg.local-ai.v1", "runtime": runtime, "port": port,
+        "base_url": f"http://127.0.0.1:{port}/v1", "model": model, "checked_at": "2026-12-20T10:00:00+00:00"}))
+
+
+@pytest.fixture
+def linker_env(setup_env, monkeypatch, tmp_path):
+    from server import semantic_linker as linker
+    monkeypatch.setattr(linker, "DATA_DIR", tmp_path / "data")
+    return linker, setup_env[1], setup_env[2]
+
+
+def _linker_events():
+    def event(n, title):
+        return {"event_id": f"e{n}", "observed_at": f"2026-10-20T10:0{n}:00+00:00", "app": "Google Chrome",
+                "event_type": "browser_click", "source": "browser_extension", "session_id": "s1",
+                "window_title": title, "target_label": title.split(" · ")[-1], "metadata": {}}
+    return [event(1, "Gmail · Renewal email"), event(2, "Sheets · Renewal price list"),
+            event(3, "Jira · Fix login bug")]
+
+
+def test_grouping_help_uses_the_saved_local_ai_endpoint_by_default(linker_env, tmp_path):
+    from server.workflow_evidence import _semantic_suggestions
+    linker, access, fake = linker_env
+    server = fake()
+    _save_local_ai(tmp_path / "data", server.port)
+    # Grouping help is switched on with its own acknowledgement but no endpoint of its own.
+    current = linker.configure({"enabled": True, "acknowledge": linker.ACK_VERSION})
+    assert current["enabled"] is True and current["endpoint_source"] == "local_ai"
+    assert current["base_url"] == f"http://127.0.0.1:{server.port}/v1"
+    assert current["model"] == MODEL
+
+    # Still refused while AI access is off: nothing reaches the saved endpoint.
+    assert "AI access is off" in _semantic_suggestions(_linker_events())["unavailable"]
+    assert server.requests == []
+
+    access.set_ai_access(True)
+    result = _semantic_suggestions(_linker_events())
+    assert "unavailable" not in result, result
+    chats = [r for r in server.requests if r[1] == "/v1/chat/completions"]
+    assert len(chats) == 1 and json.loads(chats[0][2])["model"] == MODEL
+
+
+def test_explicit_grouping_help_endpoint_overrides_the_saved_local_ai(linker_env, tmp_path):
+    linker, access, fake = linker_env
+    saved, explicit = fake(), fake()
+    _save_local_ai(tmp_path / "data", saved.port)
+    current = linker.configure({"enabled": True, "acknowledge": linker.ACK_VERSION,
+                                "base_url": f"http://127.0.0.1:{explicit.port}/v1", "model": "other:1b"})
+    assert current["endpoint_source"] == "explicit" and current["model"] == "other:1b"
+    access.set_ai_access(True)
+    linker.configured_completion()("system", "user")
+    assert saved.requests == [] and json.loads(explicit.requests[-1][2])["model"] == "other:1b"
+
+
+def test_grouping_help_without_any_endpoint_is_refused(linker_env):
+    linker, _, _ = linker_env
+    with pytest.raises(linker.SemanticLinkerError):
+        linker.configure({"enabled": True, "acknowledge": linker.ACK_VERSION})
+
+
+@pytest.mark.parametrize("bad", [
+    {"base_url": "http://10.0.0.5:11434/v1"},   # not loopback
+    {"port": 0},
+    {"model": "../x y"},
+    {"runtime": "vllm"},
+    {"format": "other"},
+])
+def test_tampered_local_ai_setting_is_ignored(linker_env, tmp_path, bad):
+    linker, access, fake = linker_env
+    server = fake()
+    _save_local_ai(tmp_path / "data", server.port)
+    path = tmp_path / "data" / "local_ai.json"
+    data = json.loads(path.read_text())
+    data.update(bad)
+    path.write_text(json.dumps(data))
+    with pytest.raises(linker.SemanticLinkerError):
+        linker.configure({"enabled": True, "acknowledge": linker.ACK_VERSION})
+    assert server.requests == []
+
+
+def test_cli_local_model_uses_the_saved_setting_by_default(setup_env, monkeypatch, tmp_path, capsys):
+    from shared import local_model_readiness as readiness
+    _, access, fake = setup_env
+    server = fake()
+    server.models.append(MODEL)
+    data = tmp_path / "cli-data"
+    _save_local_ai(data, server.port)
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(data))
+
+    # No --runtime/--port: the saved runtime and port are used.
+    assert readiness.setup([]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["port"] == server.port and result["models"] == [MODEL] and result["config_source"] == "saved"
+
+    # --confirm-synthetic-probe alone tests the saved model.
+    assert readiness.setup(["--confirm-synthetic-probe"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "synthetic_completion_passed" and result["model"] == MODEL
+    assert access.ai_access_enabled() is False
+
+    # Explicit flags override the saved setting.
+    other = _closed_port()
+    readiness.setup(["--runtime", "ollama", "--port", str(other)])
+    assert json.loads(capsys.readouterr().out)["port"] == other
+    readiness.setup(["--runtime", "llama.cpp"])
+    result = json.loads(capsys.readouterr().out)
+    assert result["port"] == 8080 and "config_source" not in result
+
+
+def test_cli_local_model_without_a_saved_setting_still_needs_a_runtime(monkeypatch, tmp_path):
+    from shared import local_model_readiness as readiness
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path / "empty"))
+    with pytest.raises(SystemExit):
+        readiness.setup([])
+    with pytest.raises(SystemExit):
+        readiness.setup(["--runtime", "ollama", "--confirm-synthetic-probe"])
+
+
+# The sudo check runs only after the person confirms the install ---------------------
+
+def test_detection_never_probes_sudo(setup_env, client, nothing_installed, monkeypatch):
+    local_ai_setup, _, _ = setup_env
+    http, person, _ = client
+    monkeypatch.setattr(local_ai_setup, "_privileged_install_possible", _forbidden("sudo probe"))
+    monkeypatch.setattr(local_ai_setup.subprocess, "run", _forbidden("subprocess.run"))
+    # Every installer tool is "present", so nothing short-circuits the check.
+    monkeypatch.setattr(local_ai_setup.shutil, "which",
+                        lambda name: None if name == "ollama" else "/usr/bin/" + name)
+    monkeypatch.setattr(local_ai_setup.sys, "platform", "linux")
+    response = http.get(f"/v1/local-ai/setup?runtime=ollama&port={_closed_port()}", headers=person)
+    assert response.status_code == 200 and response.json()["detected"]["install"] is not None
+    for platform in ("linux", "darwin", "win32"):
+        local_ai_setup.install_plan(platform)
+
+
+def test_linux_install_without_admin_rights_asks_for_a_terminal_after_confirmation(
+        setup_env, client, nothing_installed, monkeypatch):
+    local_ai_setup, _, _ = setup_env
+    http, person, _ = client
+    probes = []
+    monkeypatch.setattr(local_ai_setup.shutil, "which", lambda name: "/usr/bin/curl" if name == "curl" else None)
+    monkeypatch.setattr(local_ai_setup.sys, "platform", "linux")
+    monkeypatch.setattr(local_ai_setup, "_privileged_install_possible", lambda: probes.append(1) or False)
+    monkeypatch.setattr(local_ai_setup.subprocess, "Popen", _forbidden("Popen"))
+    port = _closed_port()
+    plan = http.get(f"/v1/local-ai/setup?runtime=ollama&port={port}", headers=person).json()["detected"]["install"]
+    assert plan["runnable"] is True and probes == []
+    _start(http, person, port, install_command=plan["command"])
+    job = _wait(local_ai_setup)
+    assert probes == [1]
+    assert job["failure"] == "install_needs_terminal" and plan["command"] in job["message"]

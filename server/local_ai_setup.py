@@ -38,11 +38,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from shared import local_ai_config
 from shared import local_model_readiness as readiness
 
 from .db import DATA_DIR
 
-FORMAT = "owg.local-ai.v1"
+FORMAT = local_ai_config.FORMAT
 RECOMMENDED_MODEL = "qwen3:0.6b"
 RECOMMENDED_MODEL_SIZE = "about 520 MB"
 # Ollama names: [namespace/]model[:tag]. No registry host, no "..", no spaces.
@@ -85,17 +86,11 @@ def catalog_id(name: str) -> str:
 
 
 def _config_path() -> Path:
-    return DATA_DIR / "local_ai.json"
+    return DATA_DIR / local_ai_config.FILENAME
 
 
 def saved_config() -> dict[str, Any] | None:
-    try:
-        data = json.loads(_config_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict) or data.get("format") != FORMAT:
-        return None
-    return {key: data.get(key) for key in ("format", "runtime", "port", "base_url", "model", "checked_at")}
+    return local_ai_config.load(_config_path())
 
 
 def _save_config(runtime: str, port: int, model: str) -> dict[str, Any]:
@@ -182,11 +177,14 @@ def install_plan(platform: str | None = None) -> dict[str, Any]:
     """The official install route for this computer, shown verbatim before anything runs."""
     platform = platform or sys.platform
     if platform.startswith("linux"):
-        runnable = bool(shutil.which("curl")) and _privileged_install_possible()
+        # Whether administrator rights are available (sudo without a password)
+        # is checked only after the person confirms, never while detecting.
+        runnable = bool(shutil.which("curl"))
         return {"method": "official_script", "argv": ["sh", "-c", LINUX_SCRIPT], "command": LINUX_SCRIPT,
-                "runnable": runnable, "source": "https://ollama.com/download/linux",
-                "note": None if runnable else
-                "Run this in a terminal. It asks for your password to install Ollama as a system service."}
+                "runnable": runnable, "source": "https://ollama.com/download/linux", "needs_admin": True,
+                "note": "The script installs Ollama as a system service and needs administrator rights. "
+                        "If OpenWorkGraph cannot get them without a password, run it in a terminal instead."
+                if runnable else "Install curl, or run this in a terminal after installing it."}
     if platform == "darwin" and shutil.which("brew"):
         argv = ["brew", "install", "ollama"]
         return {"method": "brew", "argv": argv, "command": " ".join(argv), "runnable": True,
@@ -318,6 +316,10 @@ class SetupJob:
         plan = install_plan()
         if not plan["runnable"] or self.install_command is None or self.install_command != plan["command"]:
             raise _Stop("not_installed", "Ollama is not installed on this computer.",
+                        install={key: value for key, value in plan.items() if key != "argv"})
+        if plan.get("needs_admin") and not _privileged_install_possible():
+            raise _Stop("install_needs_terminal", "Installing Ollama needs administrator rights. Run this in a "
+                        "terminal (it asks for your password), then set up again: " + plan["command"],
                         install={key: value for key, value in plan.items() if key != "argv"})
         self._update(phase="installing", message="Installing Ollama: " + plan["command"])
         try:

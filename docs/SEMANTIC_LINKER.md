@@ -13,6 +13,13 @@ Turn it on in **Privacy → AI help with grouping work**, or with
   computer (for example Ollama at `http://127.0.0.1:11434/v1`).
 - `api_key_env` is the **name** of an environment variable that holds the key.
   The key itself is never stored by OWG.
+- Leave `base_url` and `model` empty to use the local model saved by
+  **Connections → Set up local AI** (`local_ai.json`). An endpoint entered
+  here always wins. With neither, the linker refuses to turn on. The reply's
+  `base_url` and `model` show what will be used, and `endpoint_source` says
+  where it came from (`explicit`, `local_ai` or `none`). A saved setting that
+  is not a `http://127.0.0.1:<port>/v1` endpoint with a valid model ID is
+  ignored.
 
 The linker also needs the master **AI access** switch (Connections) to be on.
 While AI access is off, including on a fresh install and after a launch that

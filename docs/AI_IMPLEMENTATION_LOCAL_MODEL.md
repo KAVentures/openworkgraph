@@ -116,7 +116,7 @@ For Ollama, setup does this in order:
 
    | Computer | What setup offers |
    |---|---|
-   | Linux | `curl -fsSL https://ollama.com/install.sh \| sh`, the official script. Setup runs it only when OpenWorkGraph runs as root or `sudo` works without a password. Otherwise the dashboard shows the command to run in a terminal (it asks for your password), then you choose **Set up** again. |
+   | Linux | `curl -fsSL https://ollama.com/install.sh \| sh`, the official script. It needs administrator rights. Only after you confirm does setup check whether OpenWorkGraph runs as root or `sudo` works without a password (`sudo -n true`); detection never runs `sudo`. If neither works, setup stops and shows the command to run in a terminal (it asks for your password), then you choose **Set up** again. |
    | macOS with Homebrew | `brew install ollama` |
    | macOS without Homebrew | Opens the official installer download (`https://ollama.com/download/Ollama.dmg`) in a new tab. Nothing runs here. Install it, then choose **Set up** again. |
    | Windows with winget | `winget install --id Ollama.Ollama --exact --source winget --accept-package-agreements --accept-source-agreements` |
@@ -154,6 +154,20 @@ For installation, see the llama.cpp quick start
 separate switch on the Connections page, off until you turn it on. Saving
 the local AI setting does not turn on grouping help (the semantic linker)
 either. That has its own acknowledgement.
+
+**Where the saved setting is used.** It is a default only; anything
+explicit wins:
+
+- Grouping help (the semantic linker) uses it when grouping help is turned
+  on with no endpoint and model of its own (see `docs/SEMANTIC_LINKER.md`).
+  It still sends nothing while AI access is off.
+- `owg_connect.py local-model` without `--runtime` uses the saved runtime
+  and port, and with `--confirm-synthetic-probe` but no `--model`, the saved
+  model. `--runtime`, `--port` and `--model` override it. The JSON result
+  then includes `"config_source": "saved"`.
+- A saved file that is not exactly what setup writes (a
+  `http://127.0.0.1:<port>/v1` base URL matching the port, a known runtime
+  and a valid model ID) is ignored.
 
 Boundaries:
 

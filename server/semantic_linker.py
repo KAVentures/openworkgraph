@@ -67,6 +67,23 @@ def _path() -> Path:
     return DATA_DIR / "semantic_linker.json"
 
 
+def _local_ai_default() -> dict[str, Any] | None:
+    """The endpoint saved by Connections → Set up local AI, if any (loopback only)."""
+    from shared import local_ai_config
+    return local_ai_config.load(DATA_DIR / local_ai_config.FILENAME)
+
+
+def _effective(data: dict[str, Any]) -> tuple[str, str, str]:
+    """An endpoint entered here wins; otherwise the saved local AI setting is the default."""
+    base_url, model = data.get("base_url") or "", data.get("model") or ""
+    if base_url and model:
+        return base_url, model, "explicit"
+    saved = _local_ai_default()
+    if saved and not base_url and not model:
+        return saved["base_url"], saved["model"], "local_ai"
+    return "", "", "none"
+
+
 def settings() -> dict[str, Any]:
     try:
         data = json.loads(_path().read_text(encoding="utf-8"))
@@ -74,8 +91,11 @@ def settings() -> dict[str, Any]:
         data = {}
     if not isinstance(data, dict):
         data = {}
+    # base_url/model are what would be used: the endpoint entered here, or else
+    # the saved local AI setting ("endpoint_source" says which).
+    base_url, model, source = _effective(data)
     return {"enabled": data.get("enabled") is True and data.get("ack") == ACK_VERSION,
-            "base_url": data.get("base_url") or "", "model": data.get("model") or "",
+            "base_url": base_url, "model": model, "endpoint_source": source,
             "api_key_env": data.get("api_key_env") or "", "acknowledgement_version": ACK_VERSION,
             "sends": "app names and short screen labels of already-linked items",
             "never_sends": "URLs, record IDs, clipboard contents, raw metadata",
@@ -102,9 +122,13 @@ def configure(payload: dict[str, Any]) -> dict[str, Any]:
         base_url = str(payload.get("base_url") or "").rstrip("/")
         model = str(payload.get("model") or "")
         key_env = str(payload.get("api_key_env") or "")
-        if not _endpoint_ok(base_url):
+        if not base_url and not model:
+            # No endpoint entered: use the saved local AI setting, if there is one.
+            if _local_ai_default() is None:
+                raise SemanticLinkerError("enter a model endpoint, or set up local AI in Connections first")
+        elif not _endpoint_ok(base_url):
             raise SemanticLinkerError("use an https endpoint, or http only on this computer (127.0.0.1)")
-        if not _MODEL.fullmatch(model):
+        elif not _MODEL.fullmatch(model):
             raise SemanticLinkerError("enter the exact model name the endpoint accepts")
         if key_env and not _ENV.fullmatch(key_env):
             raise SemanticLinkerError("api_key_env must be the NAME of an environment variable, not the key")
@@ -453,6 +477,8 @@ def configured_completion() -> Completion:
     # off (or a reset-on-restart launch) stops sending immediately.
     if not ai_access_enabled():
         raise SemanticLinkerError("AI access is off; turn it on in Connections to use AI help with grouping work")
+    if current["endpoint_source"] == "none":
+        raise SemanticLinkerError("no model endpoint; enter one, or set up local AI in Connections")
     key = os.environ.get(current["api_key_env"]) if current["api_key_env"] else None
     if current["api_key_env"] and not key:
         raise SemanticLinkerError(f"environment variable {current['api_key_env']} is not set")

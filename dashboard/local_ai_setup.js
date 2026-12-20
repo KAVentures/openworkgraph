@@ -56,6 +56,7 @@
   const FAILURES={
     not_installed:'Ollama is not installed on this computer.',
     install_failed:'The Ollama installer did not finish.',
+    install_needs_terminal:'Installing Ollama needs administrator rights. Run the command below in a terminal, then set up again.',
     start_failed:'Ollama did not start.',
     not_running:'llama-server is not answering.',
     pull_failed:'The model download failed.',
