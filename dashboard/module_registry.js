@@ -19,6 +19,7 @@
     ['agent-starter-v1', ['process-mining', ['prepare']]],
     ['process-mining-v1', ['process-mining', ['setReference','showSourcePreview','useSharedCaseImport','withdrawSharedCaseImport','analyzeSharedCaseImport']]],
     ['process-catalog-v1', ['process-catalog', ['saveDesigner','draftObserved','draftDiscovered','openSaved']]],
+    ['process-catalog-workforce-v1', ['process-catalog', ['install','installJournalWorkbench']]],
     ['process-csv-mapping-v1', ['process-mining', ['inspectText','inspectFile','prepareSharedCaseImport']]],
     ['process-case-join-v1', ['process-mining', ['install','reset']]],
     ['process-graph-v1', ['process-catalog', ['layout','draw','drawObserved']]],
