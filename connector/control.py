@@ -202,9 +202,12 @@ def set_sharing(config_path: Path, enabled: bool) -> dict[str, Any]:
 
 
 def main() -> None:
+    from shared.settings_path import settings_path
+
     parser = argparse.ArgumentParser(description="Control optional OpenWorkGraph organization Gateway sharing")
     parser.add_argument("action", choices=["status", "pause", "resume"], nargs="?", default="status")
-    parser.add_argument("--config", default="config.json")
+    # WORKFLOW_OBSERVER_CONFIG, else config.json in the current folder.
+    parser.add_argument("--config", default=str(settings_path(Path.cwd())))
     args = parser.parse_args()
     config_path = Path(args.config).resolve()
     if args.action == "pause":

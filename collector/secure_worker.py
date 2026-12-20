@@ -12,6 +12,7 @@ import httpx
 from server.local_auth import ensure_api_token
 from shared.capture_control import prepare_recordable_event as _prepare_recordable, read_state
 from shared.capture_files import capture_ids, captured_at, event_capture_paths, remove_capture_files
+from shared.settings_path import settings_path
 
 _real_post = httpx.post
 
@@ -134,7 +135,7 @@ def _watch_capture_state(initial_generation: int, done: threading.Event) -> None
 def main() -> None:
     parser = argparse.ArgumentParser(description="Authenticated OpenWorkGraph capture worker")
     root = Path(__file__).resolve().parents[1]
-    parser.add_argument("--config", default=str(root / "config.json"))
+    parser.add_argument("--config", default=str(settings_path(root)))
     args = parser.parse_args()
     state = read_state()
     if state.get("state") != "recording":
