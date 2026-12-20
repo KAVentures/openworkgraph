@@ -4,6 +4,7 @@ export function mountContextTrial(host,{getState,post,lock,download}){
   const field=(label,node)=>{const n=el('label',label+' ');n.append(node);return n;};
   const button=text=>{const n=el('button',text);n.type='button';return n;};
   const order=el('select');
+  order.setAttribute('aria-label','Paired experiment order');
   for(const [value,label] of [['original-first','Original first'],['compact-first','Compact first']]){
     const o=el('option',label);o.value=value;order.append(o);
   }
