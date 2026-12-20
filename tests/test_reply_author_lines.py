@@ -12,6 +12,14 @@ def _data(tmp_path, monkeypatch):
     monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
 
 
+_TOKEN = re.compile(r"\b[A-Z][A-Z_]*_[0-9A-F]{6,}\b")
+
+
+def _untokened(text):
+    """Drop replacement tokens: their keyed hex suffix can contain the redacted digits by chance."""
+    return _TOKEN.sub("", text)
+
+
 def _both(text):
     return redact_contextually(text), PublicRedactor(secret="k" * 32, principal="o|a", owner_names=[]).text(text)
 
@@ -5540,7 +5548,7 @@ def test_gamer_ids_passports_member_cards_and_household_numbers_are_tokenized():
         ("Flugticket Quirin Habermehl ICE 597", "Quirin"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for title in (
         "Gamertag ändern - Xbox Support",
         "Skype-Name ändern",
@@ -5593,7 +5601,7 @@ def test_wallet_private_keys_and_monero_addresses_are_tokenized():
         ("Monero-Adresse 44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A", "44AFFq5k", "CRYPTO_ADDRESS_"),
     ):
         for out in _both(title):
-            assert raw not in out and kind in out, (title, out)
+            assert raw not in _untokened(out) and kind in out, (title, out)
     for out in _both("Lösegeld Bitcoin Adresse"):
         assert out == "Lösegeld Bitcoin Adresse", out
 
@@ -5628,7 +5636,7 @@ def test_german_doctoral_titles_and_abbreviated_family():
         ("Fam. Schneider - Grillabend", "Schneider"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for title in ("Dr. med. Vorlage Brief", "Fam. Urlaub Planung"):
         for out in _both(title):
             assert out == title, (title, out)
@@ -5652,7 +5660,7 @@ def test_document_names_followed_by_day_or_place_words():
         ("Skolskjuts Ylvi Habermehl", "Ylvi"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for title in ("Krankmeldung Muster Vorlage heute", "Skolskjuts Regler Stockholm"):
         for out in _both(title):
             assert out == title, (title, out)
@@ -5665,7 +5673,7 @@ def test_school_conferences_504_plans_and_unfolded_document_words():
         ("504 plan Quirin Habermehl", "Habermehl"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for title, kept in (
         ("Ergotherapie Quirin Habermehl Rezept", " Rezept"),
         ("Klassenfahrt Einverständnis Ylvi Habermehl", "Einverständnis PERSON_"),
@@ -5687,7 +5695,7 @@ def test_benefit_notices_1099_forms_and_swedish_month_tails():
         ("Form 1099 Quirin Habermehl", "Quirin"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for title in ("1099 form instructions", "Kindergeldbescheid Widerspruch Muster", "Lönespecifikation Mall Excel"):
         for out in _both(title):
             assert out == title, (title, out)
@@ -5704,7 +5712,7 @@ def test_file_label_tails_after_document_names():
         ("Resume Quirin Habermehl updated", "Habermehl"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for out in _both("Zeugnis Ylvi Habermehl Kopie"):
         assert out.endswith(" Kopie") and "Habermehl" not in out, out
     for title in ("Lebenslauf Vorlage Word final", "CV Template Modern EN", "Arbeitsvertrag Muster Teilzeit v2"):
@@ -5740,7 +5748,7 @@ def test_id_cards_card_sides_and_hyphenated_id_file_names():
         ("Krankenkassenkarte Quirin Habermehl", "Quirin"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for out in _both("Führerschein Quirin Habermehl Rückseite"):
         assert out.endswith(" Rückseite") and "Habermehl" not in out, out
     for title in ("Ausweis beantragen Bürgeramt", "Krankenkassenkarte verloren Ersatz", "ID card Template Design"):
@@ -5758,7 +5766,7 @@ def test_civil_status_certificates_protect_the_person():
         ("Divorce decree Quirin Habermehl", "Quirin"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for title in ("Abstammungsurkunde Standesamt Berlin", "Death certificate Template Word", "Taufschein Kopie Beantragen"):
         for out in _both(title):
             assert out == title, (title, out)
@@ -5772,7 +5780,7 @@ def test_organ_donor_cards_and_care_directives():
         ("Health care proxy Anna Lindqvist", "Lindqvist"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for title in ("Organspendeausweis Bestellen Online", "Living will Template Free", "Advance directive Form California"):
         for out in _both(title):
             assert out == title, (title, out)
@@ -5786,7 +5794,7 @@ def test_hiring_checks_dismissal_tails_and_day_numbers():
         ("Kündigung Quirin Habermehl fristlos", "Quirin"),
     ):
         for out in _both(title):
-            assert raw not in out, (title, out)
+            assert raw not in _untokened(out), (title, out)
     for out in _both("Onboarding Ylvi Habermehl Tag 1"):
         assert out.endswith(" Tag 1") and "Habermehl" not in out, out
     for title in ("Kündigung Muster Vorlage fristlos", "Reference check Template Questions", "Tag der offenen Tür"):
