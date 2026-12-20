@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import socket
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -60,6 +61,13 @@ def _install(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     return install, env
 
 
+def _says(result: subprocess.CompletedProcess, message: str) -> bool:
+    """PowerShell colours errors and wraps them to the console width, even mid-word."""
+    text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", result.stdout + result.stderr)
+    text = re.sub(r"\n\s*\|", "", text)
+    return "".join(message.split()) in "".join(text.split())
+
+
 def _uninstall(env: dict[str, str]) -> subprocess.CompletedProcess:
     return subprocess.run(
         [SHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALLERS / "uninstall.ps1"), "-Yes"],
@@ -89,7 +97,7 @@ def test_a_failed_integration_removal_keeps_the_runtime_and_data(tmp_path):
     env["OWG_TEST_FAIL_CLIENT"] = "cursor"
     result = _uninstall(env)
     assert result.returncode != 0
-    assert "Could not remove the cursor integration" in result.stdout + result.stderr
+    assert _says(result, "Could not remove the cursor integration")
     assert (install / "data" / "workflow_observer.db").read_bytes() == b"evidence"
     assert (tmp_path / "Programs" / "OpenWorkGraph.lnk").exists()
     assert "has been removed" not in result.stdout
@@ -103,7 +111,7 @@ def test_a_missing_runtime_python_removes_nothing(tmp_path):
     env["OWG_UNINSTALL_PYTHON"] = str(tmp_path / "missing-python")
     result = _uninstall(env)
     assert result.returncode != 0
-    assert "Python was not found" in result.stdout + result.stderr
+    assert _says(result, "Python was not found")
     assert (install / "data" / "workflow_observer.db").exists()
     assert not (tmp_path / "calls.txt").exists()
 
