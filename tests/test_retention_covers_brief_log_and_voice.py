@@ -191,3 +191,17 @@ assert sorted(p.name for p in store._directory().iterdir()) == [day + ".json"]
 voice.save(args, second)
 assert [row["category"] for row in store.list_days()["days"][0]["intervals"]] == ["meeting", "phone_call"]
 ''')
+
+
+def test_window_confirm_adds_each_take_to_the_journal(tmp_path):
+    _run(tmp_path, VOICE + r'''
+session = voice.Session(args, model=None, device=None)
+session.pending = voice.interval("phone call one one zero zero until one one three zero", day, "+00:00", "UTC")
+session.confirm()
+assert session.pending is None and "journal" in session.status, session.status
+session.pending = draft
+session.confirm()
+assert session.pending is not None and session.status.startswith("Save failed. The time may overlap"), session.status
+saved = offline_work_store.list_days()["days"]
+assert [row["category"] for row in saved[0]["intervals"]] == ["meeting", "phone_call"], saved
+''')

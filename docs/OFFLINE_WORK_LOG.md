@@ -108,9 +108,10 @@ cannot keep a declaration: history setup not finished, or history set to
 "This session only". Each take adds its interval to that day's journal
 entry, so several takes a day are kept together; a take that overlaps a
 saved interval, or uses a different time zone for an already saved day, is
-refused. Deleting any part of the day deletes the whole day. Pass `--out /private/day.json` (a new absolute path in a private,
-unsynchronized directory) only if you want a portable file instead; that file
-is outside retention and deletion and must be deleted manually.
+refused. Deleting any part of the day deletes the whole day. Pass
+`--out /private/day.json` (a new absolute path in a private, unsynchronized
+directory) only if you want a portable file instead; that file is outside
+retention and deletion and must be deleted manually.
 
 Check the microphone consent box for one take, then hold **Hold to speak**.
 Say a category followed by four digits for each 24-hour time, separated by
