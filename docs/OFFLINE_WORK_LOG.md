@@ -33,7 +33,8 @@ evidence store, Gateway sync, MCP history, labor analytics or retention system.
 There is no background writer, microphone, transcription, or AI permission.
 Delete the file (and any copies) through the operating system when no longer
 needed. Normal OWG history deletion does not cover portable files.
-The optional desktop voice helper below writes the same portable file format.
+The optional desktop voice helper below saves to the managed journal instead,
+unless you ask it for a portable file.
 
 ## Managed dashboard journal
 
@@ -62,7 +63,7 @@ Portable CLI files remain outside these controls.
 The store is in the private local auth directory, not the event database;
 there are no exports, MCP reads, auto-upload or automatic capture. A startup
 module disable hides the API and dashboard card but does not stop retention
-and deletion. The local filesystem is not encrypted by OWG. The optional native helper writes a separate portable file. The browser pilot below uses the managed journal.
+and deletion. The local filesystem is not encrypted by OWG. The browser pilot and the native helper below both use the managed journal.
 
 ## Experimental local voice entry
 
@@ -89,16 +90,26 @@ voice assistant. Unsupported browsers/languages retain manual entry.
 Synthetic state-machine tests do not establish actual microphone quality,
 browser support or real-world transcription accuracy.
 
-## Native hold-to-talk entry for a portable declaration
+## Native hold-to-talk entry
 
 The optional source-runtime helper uses Tk, PortAudio, sounddevice 0.5.3
 and Vosk 0.3.45. Install the optional libraries and a trusted English Vosk
 model locally before use. The helper loads only the supplied model directory.
 It never requests downloads, cloud recognition, background listening or AI
-access. Supply a new absolute file path in a private, unsynchronized directory.
+access.
 
     python -m shared.offline_voice --model-dir /path/to/vosk-model-small-en-us-0.15 \
-      --day 2026-09-10 --zone Europe/Stockholm --offset=+02:00 --out /private/day.json
+      --day 2026-09-10 --zone Europe/Stockholm --offset=+02:00
+
+The confirmed interval goes into the managed journal above, so your history
+retention and time-range deletion remove it like any dashboard entry. The
+helper refuses to start, before opening the microphone, when the journal
+cannot keep a declaration: history setup not finished, or history set to
+"This session only". The journal holds one file per day, so a second
+save for a day that is already saved fails; delete that day in the dashboard
+first. Pass `--out /private/day.json` (a new absolute path in a private,
+unsynchronized directory) only if you want a portable file instead; that file
+is outside retention and deletion and must be deleted manually.
 
 Check the microphone consent box for one take, then hold **Hold to speak**.
 Say a category followed by four digits for each 24-hour time, separated by
@@ -113,8 +124,8 @@ limit. It uses 16 kHz mono signed 16-bit audio in memory. It clears its
 sample buffer after each take. Neither audio nor transcript is written by
 OWG. This is not a guarantee of OS-level memory erasure. The recognizer can
 mishear words as valid categories or digits, so check the displayed interval.
-Only a separate confirmation writes the portable self-report. Cancel or
-close to discard it. Portable files must be deleted manually and do not
+Only a separate confirmation saves the self-report. Cancel or close to
+discard it. With `--out`, portable files must be deleted manually and do not
 enter the managed journal or its retention system.
 
 ### Synthetic verification

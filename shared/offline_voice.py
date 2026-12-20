@@ -1,4 +1,4 @@
-"""One native hold-to-talk interval for a portable offline-work declaration."""
+"""One native hold-to-talk interval for an offline-work declaration."""
 from __future__ import annotations
 
 import argparse
@@ -117,6 +117,37 @@ class Take:
             self.audio.clear()
 
 
+JOURNAL_NOTE = ("Saved to the offline work journal on this computer. "
+                "Your history retention and time-range deletion apply to it.")
+
+
+def journal_available() -> bool:
+    """Whether the managed journal accepts a declaration now (history set up, not session-only)."""
+    from server.offline_work_store import list_days
+
+    try:
+        return list_days()["storage_allowed"] is True
+    except (ValueError, OSError):
+        return False
+
+
+def save(args, draft) -> str:
+    """Store one confirmed interval and return the status to show.
+
+    By default it goes to the managed offline work journal, the store the
+    dashboard uses, so history retention and time-range deletion remove it.
+    Only an explicit ``--out`` writes a portable file outside those controls.
+    """
+    if getattr(args, "out", None) is None:
+        from server.offline_work_store import save_day
+
+        save_day(day=args.day, zone=args.zone, intervals=[draft], confirm_self_report=True)
+        return "Saved one self-reported interval to the offline work journal."
+    packet = build_day_log(day=args.day, zone=args.zone, intervals=[draft], confirm_self_report=True)
+    write_new(args.out, packet)
+    return "Saved one self-reported interval. Delete the file yourself when no longer needed."
+
+
 def window(args, model, device):
     import tkinter as tk
     from tkinter import ttk
@@ -173,13 +204,13 @@ def window(args, model, device):
         if pending is None:
             return
         try:
-            packet = build_day_log(day=args.day, zone=args.zone, intervals=[pending], confirm_self_report=True)
-            write_new(args.out, packet)
+            saved = save(args, pending)
         except (ValueError, OSError):
-            status.set("Save failed. Check output path and existing files.")
+            status.set("Save failed. Check output path and existing files." if args.out is not None else
+                       "Save failed. The day may already be saved, or be outside your history retention.")
             return
         reset()
-        status.set("Saved one self-reported interval. Delete the file yourself when no longer needed.")
+        status.set(saved)
 
     ttk.Label(frame, text=f"{args.day} · {args.zone} · UTC{args.offset}").pack()
     ttk.Label(frame, text="Say a category and digits, e.g. meeting zero nine zero zero until one zero zero zero.").pack(pady=8)
@@ -190,7 +221,8 @@ def window(args, model, device):
     hold.bind("<ButtonPress-1>", press)
     hold.bind("<ButtonRelease-1>", release)
     ttk.Label(frame, textvariable=status).pack(pady=8)
-    ttk.Label(frame, text=f"Portable file outside managed retention: {args.out}", wraplength=480).pack()
+    ttk.Label(frame, text=JOURNAL_NOTE if args.out is None else
+              f"Portable file outside managed retention: {args.out}", wraplength=480).pack()
     save = ttk.Button(frame, text="I confirm this self-report · save new file", command=confirm)
     save.state(["disabled"])
     save.pack(pady=8)
@@ -207,12 +239,20 @@ def window(args, model, device):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-dir", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=Path, default=None,
+                        help="Write a new portable file instead of the managed journal. "
+                             "Retention and deletion do not cover it.")
     for name in ("day", "offset", "zone"):
         parser.add_argument("--" + name, required=True)
     args = parser.parse_args()
-    if not args.model_dir.is_dir() or not args.out.is_absolute() or args.out.exists():
-        parser.error("Choose an installed Vosk model directory and a new absolute file path")
+    if not args.model_dir.is_dir():
+        parser.error("Choose an installed Vosk model directory")
+    if args.out is not None and (not args.out.is_absolute() or args.out.exists()):
+        parser.error("Choose a new absolute file path for --out")
+    # Never open the microphone for a take that could not be kept under retention.
+    if args.out is None and not journal_available():
+        parser.error("The offline work journal is unavailable. Finish history setup and choose a "
+                     "history retention other than \"This session only\", or pass --out.")
     try:
         import sounddevice
         import vosk

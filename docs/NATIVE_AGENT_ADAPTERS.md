@@ -173,7 +173,7 @@ When the person turns on "Brief agents at session start" for Claude Code (Histor
 - **What it never holds:** titles, paths, prompts or content. It says it is observational, not instructions.
 - **Token:** the hook uses its own `.agent_brief_token`, which can fetch briefs and nothing else. The write-only ingest token cannot read briefs.
 - **Failure:** the hook times out after 2 seconds and never prints anything on failure.
-- **Log:** each delivery is logged locally (when, scope, size) and counted in the dashboard. Deleting the session deletes its log rows.
+- **Log:** each delivery is logged locally (when, scope, size) and counted in the dashboard. Deleting the session, or a time range that includes the delivery, deletes its log rows. The log follows your agent history retention: rows older than the chosen number of days are removed on each cleanup, and with "This session only" only briefs delivered since OpenWorkGraph last started are kept.
 - **Off:** turning briefs off removes only that hook. It never touches the observation hooks or your own hooks.
 
 ## Codex
