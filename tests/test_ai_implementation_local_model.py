@@ -221,3 +221,43 @@ def test_local_model_catalog_refuses_redirect_and_bad_data(endpoint, capsys, sta
     assert main(["local-model", "--runtime", "ollama", "--port", str(port)]) == 2
     assert json.loads(capsys.readouterr().out)["status"] == expected
     assert len(requests) == 1
+
+
+@pytest.mark.parametrize("runtime", ["ollama", "llama.cpp"])
+def test_linux_setup_probes_only_confirmed_catalog_model(tmp_path, endpoint, runtime):
+    import os
+    import subprocess
+    import sys
+
+    if not sys.platform.startswith("linux"):
+        pytest.skip("Linux installer")
+    from shared.local_model_readiness import SYSTEM, USER
+    from test_linux_install_lifecycle import ROOT, _local_ai_block
+
+    reply = {"model": MODEL, "choices": [{"finish_reason": "stop", "message": {
+        "role": "assistant", "content": '{"owg_probe":"ready"}'}}]}
+    port, requests = endpoint(reply, catalog={"data": [{"id": MODEL}]})
+    (tmp_path / ".venv/bin").mkdir(parents=True)
+    (tmp_path / ".venv/bin/python").symlink_to(sys.executable)
+    (tmp_path / "shared").symlink_to(ROOT / "shared")
+    (tmp_path / "owg_connect.py").symlink_to(ROOT / "integrations/agents/owg_connect.py")
+    env = {"HOME": str(tmp_path), "PATH": os.environ["PATH"], "INSTALL_DIR": str(tmp_path),
+           "OWG_INSTALL_RUNTIME": runtime, "OWG_INSTALL_MODEL": MODEL,
+           "OWG_OLLAMA_PORT": str(port), "OWG_LLAMACPP_PORT": str(port)}
+
+    def run(**options):
+        return subprocess.run(["bash", "-c", "set -euo pipefail\n" + _local_ai_block()],
+                              env={**env, **options}, check=True, capture_output=True, text=True, timeout=30)
+
+    run()
+    assert [r[0] for r in requests] == ["/v1/models"] * 2
+    env["OWG_INSTALL_CONFIRM_SYNTHETIC_PROBE"] = "1"
+    assert "model_unavailable" in run(OWG_INSTALL_MODEL="absent").stdout
+    assert "Probe skipped" in run(OWG_INSTALL_RUNTIME="other").stderr
+    run(OWG_INSTALL_NO_LOCAL_AI="1")
+    assert len(requests) == 3
+    result = json.loads(run().stdout.splitlines()[-1])
+    assert result["status"] == "synthetic_completion_passed"
+    assert result["runtime"] == runtime and result["access_changed"] is False
+    assert [r[0] for r in requests] == ["/v1/models"] * 4 + ["/v1/chat/completions"]
+    assert [m["content"] for m in requests[-1][2]["messages"]] == [SYSTEM, USER]
