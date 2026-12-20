@@ -304,3 +304,89 @@ def test_repair_runtime_cli_prints_json(home, tmp_path):
     payload = json.loads(proc.stdout)
     assert payload["repaired"][0]["client"] == "claude_desktop"
     assert json.loads(desktop.read_text())["mcpServers"]["openworkgraph"]["command"] == sys.executable
+
+
+# --- status and "on" for entries that can no longer start --------------------------------
+
+
+def _write_desktop_entry(command: str, launcher: str) -> Path:
+    desktop = connections.CLIENTS["claude_desktop"].mcp.path()
+    desktop.parent.mkdir(parents=True, exist_ok=True)
+    desktop.write_text(json.dumps({"mcpServers": {"openworkgraph": {
+        "command": command, "args": [launcher, "--client", "claude_desktop"]}}}))
+    return desktop
+
+
+def test_status_reports_missing_interpreter_as_needing_repair_and_on_repairs_it(home, tmp_path):
+    desktop = _write_desktop_entry(_old_python(tmp_path), str(connections.LAUNCHER))
+
+    status = connections.client_status("claude_desktop")["mcp"]
+    assert status["installed"] is True and status["enabled"] is True
+    assert status["on"] is False
+    assert status["needs_repair"] is True
+    assert "no longer exists" in status["repair_reason"]
+
+    result = connections.change("claude_desktop", "on", ("mcp",))
+
+    entry = json.loads(desktop.read_text())["mcpServers"]["openworkgraph"]
+    assert entry == {"command": sys.executable, "args": [str(connections.LAUNCHER), "--client", "claude_desktop"]}
+    assert result["changes"]["mcp"]["repaired"]
+    assert result["changes"]["mcp"]["backup"]
+    assert result["mcp"]["on"] is True
+    assert "needs_repair" not in result["mcp"]
+
+
+def test_status_reports_missing_launcher_as_needing_repair_and_on_repairs_it(home, tmp_path):
+    gone = tmp_path / "old-install" / "mcp_server" / "launcher.py"
+    desktop = _write_desktop_entry(sys.executable, str(gone))
+
+    status = connections.client_status("claude_desktop")["mcp"]
+    assert status["on"] is False and status["needs_repair"] is True
+    assert "launcher" in status["repair_reason"].lower()
+
+    connections.change("claude_desktop", "on", ("mcp",))
+    entry = json.loads(desktop.read_text())["mcpServers"]["openworkgraph"]
+    assert entry["args"][0] == str(connections.LAUNCHER)
+    assert connections.client_status("claude_desktop")["mcp"]["on"] is True
+
+
+def test_healthy_and_switched_off_entries_are_not_flagged(home):
+    connections.change("claude_desktop", "on", ("mcp",))
+    status = connections.client_status("claude_desktop")["mcp"]
+    assert status["on"] is True and "needs_repair" not in status
+    connections.change("claude_desktop", "off", ("mcp",))
+    status = connections.client_status("claude_desktop")["mcp"]
+    assert status["on"] is False and "needs_repair" not in status
+
+
+def test_codex_and_observe_hooks_report_and_repair_stale_interpreters(home, tmp_path):
+    from adapters import claude_code_hook, cursor_hook
+    from server import agent_brief
+
+    old = _old_python(tmp_path)
+    connections.change("codex", "on", ("mcp",))
+    codex = writer.codex_config_path()
+    codex.write_text(codex.read_text().replace(json.dumps(sys.executable), json.dumps(old)))
+    writer.claude_connect(lambda: claude_code_hook.settings_fragment(old))
+    agent_brief.set_enabled("claude-code", False, install_hook=False)
+    cursor = home / ".cursor" / "hooks.json"
+    cursor.parent.mkdir(parents=True)
+    cursor.write_text(json.dumps(cursor_hook.hooks_fragment(old)))
+
+    assert connections.client_status("codex")["mcp"]["needs_repair"] is True
+    assert connections.client_status("claude_code")["observe"]["needs_repair"] is True
+    assert connections.client_status("cursor")["observe"]["needs_repair"] is True
+    assert connections.client_status("claude_code")["observe"]["on"] is False
+
+    connections.change("codex", "on", ("mcp",))
+    connections.change("claude_code", "on", ("observe",))
+    connections.change("cursor", "on", ("observe",))
+
+    assert tomllib.loads(codex.read_text())["mcp_servers"]["openworkgraph"]["command"] == sys.executable
+    assert old not in writer.claude_settings_path().read_text()
+    assert old not in cursor.read_text()
+    for client_id, kind in (("codex", "mcp"), ("claude_code", "observe"), ("cursor", "observe")):
+        status = connections.client_status(client_id)[kind]
+        assert status["on"] is True and "needs_repair" not in status, (client_id, kind)
+    # Repairing Observe does not switch the session brief back on.
+    assert agent_brief._settings().get("enabled", {}).get("claude-code") is False

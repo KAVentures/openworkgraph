@@ -542,26 +542,38 @@ def _replacement_interpreter(old: str) -> str:
     return str(sibling if name and sibling.is_file() else current)
 
 
-def _hook_interpreter(command: Any, marker: str) -> str | None:
-    """Interpreter of an OpenWorkGraph hook command for this installation, else None."""
-    from adapters.claude_code_hook import PROJECT_ROOT, _shell_quote
+def _hook_parts(command: Any, marker: str) -> tuple[str, str] | None:
+    """(root folder, interpreter) of an OpenWorkGraph hook command, else None.
+
+    Hook commands are ``cd [/d] <root> && <python> -m <marker>`` (see
+    adapters.claude_code_hook.hook_command), quoted for the platform's shell.
+    """
+    import shlex
 
     if not isinstance(command, str):
         return None
-    root = _shell_quote(PROJECT_ROOT)
-    prefix = f"cd /d {root} && " if os.name == "nt" else f"cd {root} && "
-    suffix = f" -m {marker}"
-    if not (command.startswith(prefix) and command.endswith(suffix)):
-        return None
-    quoted = command[len(prefix):-len(suffix)].strip()
-    if os.name == "nt":
-        return quoted[1:-1] if len(quoted) >= 2 and quoted[0] == quoted[-1] == '"' else quoted
-    import shlex
+    windows = os.name == "nt"
     try:
-        parts = shlex.split(quoted)
+        parts = shlex.split(command, posix=not windows)
     except ValueError:
         return None
-    return parts[0] if len(parts) == 1 else None
+    if windows:
+        parts = [p[1:-1] if len(p) >= 2 and p[0] == p[-1] == '"' else p for p in parts]
+    head = ["cd", "/d"] if windows else ["cd"]
+    n = len(head)
+    if parts[:n] != head or len(parts) != n + 5 or parts[n + 1] != "&&" or parts[n + 3:] != ["-m", marker]:
+        return None
+    return parts[n], parts[n + 2]
+
+
+def _hook_interpreter(command: Any, marker: str) -> str | None:
+    """Interpreter of an OpenWorkGraph hook command for this installation, else None."""
+    from adapters.claude_code_hook import PROJECT_ROOT
+
+    parsed = _hook_parts(command, marker)
+    if parsed is None or not _same_path(Path(parsed[0]), Path(PROJECT_ROOT)):
+        return None
+    return parsed[1]
 
 
 def _stale_hook_interpreter(commands: list[Any], marker: str) -> str | None:
@@ -570,6 +582,87 @@ def _stale_hook_interpreter(commands: list[Any], marker: str) -> str | None:
         if python is not None and _missing_interpreter(python):
             return python
     return None
+
+
+def _hook_problem(commands: list[Any], marker: str) -> str | None:
+    """Why an OpenWorkGraph hook can no longer start, else None."""
+    for command in commands:
+        parsed = _hook_parts(command, marker)
+        if parsed is None:
+            continue
+        root, python = parsed
+        if Path(root).is_absolute() and not Path(root).is_dir():
+            return f"The OpenWorkGraph folder it starts from ({root}) no longer exists."
+        if _missing_interpreter(python):
+            return f"The Python it starts ({python}) no longer exists."
+    return None
+
+
+def _mcp_entry_problem(command: Any, args: Any) -> str | None:
+    """Why an OpenWorkGraph MCP entry can no longer start, else None."""
+    if isinstance(args, list) and args and isinstance(args[0], str):
+        launcher = Path(args[0])
+        if (launcher.name == "launcher.py" and launcher.parent.name == "mcp_server"
+                and launcher.is_absolute() and not launcher.is_file()):
+            return f"The OpenWorkGraph launcher it starts ({launcher}) no longer exists."
+    if _missing_interpreter(command):
+        return f"The Python it starts ({command}) no longer exists."
+    return None
+
+
+def _json_mcp_problem(path: Path, key: str) -> str | None:
+    servers = _load_json(path).get(key)
+    entry = servers.get(SERVER_NAME) if isinstance(servers, dict) else None
+    return _mcp_entry_problem(entry.get("command"), entry.get("args")) if isinstance(entry, dict) else None
+
+
+def _codex_mcp_server() -> dict[str, Any]:
+    path = _codex_mcp_path()
+    server = (writer._parse_toml(path.read_text(encoding="utf-8"), path).get("mcp_servers") or {}).get(SERVER_NAME)
+    return server if isinstance(server, dict) else {}
+
+
+def _codex_mcp_problem() -> str | None:
+    if not _codex_mcp_installed():
+        return None
+    server = _codex_mcp_server()
+    return _mcp_entry_problem(server.get("command"), server.get("args"))
+
+
+def _cursor_hook_commands() -> list[Any]:
+    from server import agent_observe_presets as presets
+
+    path = _home() / ".cursor" / "hooks.json"
+    if not path.exists():
+        return []
+    hooks = presets._load_cursor(path).get("hooks") or {}
+    return [h.get("command") for handlers in hooks.values() for h in handlers if isinstance(h, dict)]
+
+
+def _cursor_observe_problem() -> str | None:
+    from adapters.cursor_hook import OWG_MARKER
+
+    return _hook_problem(_cursor_hook_commands(), OWG_MARKER)
+
+
+def _claude_observe_problem() -> str | None:
+    commands = _claude_handler_commands(writer._load_claude(writer.claude_settings_path()))
+    return _hook_problem(commands, writer.CLAUDE_HOOK_MARKER)
+
+
+def _claude_observe_repair() -> dict[str, Any]:
+    """Rewrite Claude Code's OpenWorkGraph hooks for this installation.
+
+    Unlike a first install, this never switches the session brief on; it only
+    re-points the brief hook when one is already installed and broken.
+    """
+    from adapters import claude_code_brief, claude_code_hook
+
+    result = writer.claude_connect(claude_code_hook.settings_fragment)
+    commands = _claude_handler_commands(writer._load_claude(writer.claude_settings_path()))
+    if _hook_problem(commands, writer.CLAUDE_BRIEF_MARKER):
+        result["session_start_brief"] = writer.claude_brief_connect(claude_code_brief.hook_handler)
+    return result
 
 
 def _claude_handler_commands(data: dict[str, Any]) -> list[Any]:
@@ -604,9 +697,8 @@ def _repair_json_mcp(path: Path, key: str) -> Repaired:
 def _repair_codex_mcp() -> Repaired:
     if not _codex_mcp_installed():
         return []
-    path = _codex_mcp_path()
-    server = (writer._parse_toml(path.read_text(encoding="utf-8"), path).get("mcp_servers") or {}).get(SERVER_NAME) or {}
-    args = server.get("args") if isinstance(server, dict) else None
+    server = _codex_mcp_server()
+    args = server.get("args")
     if not (isinstance(args, list) and args and isinstance(args[0], str) and _same_path(Path(args[0]), LAUNCHER)):
         return []
     old = server.get("command")
@@ -636,14 +728,10 @@ def _repair_cursor_hooks() -> Repaired:
     from adapters.cursor_hook import OWG_MARKER
     from server import agent_observe_presets as presets
 
-    path = _home() / ".cursor" / "hooks.json"
-    if not path.exists():
-        return []
-    hooks = presets._load_cursor(path).get("hooks") or {}
-    commands = [h.get("command") for handlers in hooks.values() for h in handlers if isinstance(h, dict)]
-    old = _stale_hook_interpreter(commands, OWG_MARKER)
+    old = _stale_hook_interpreter(_cursor_hook_commands(), OWG_MARKER)
     if not old:
         return []
+    path = _home() / ".cursor" / "hooks.json"
     return [("observe", old, presets.cursor_connect(path, command=_replacement_interpreter(old)))]
 
 
@@ -692,6 +780,11 @@ class Target:
     # a matching process that started before the install is reported as
     # "restart needed" instead of silently waiting.
     process: Callable[[str, list[str]], str] | None = None
+    # Why an installed entry can no longer start (e.g. its Python or launcher
+    # was removed by an upgrade), else None. Status then reports needs_repair.
+    problem: Callable[[], str | None] | None = None
+    # How "on" fixes such an entry; defaults to install(), which rewrites it.
+    repair: Callable[[], dict[str, Any]] | None = None
 
 
 def _json_target(path_fn: Callable[[], Path], key: str, client: str, style: str, applies: str,
@@ -703,6 +796,7 @@ def _json_target(path_fn: Callable[[], Path], key: str, client: str, style: str,
         remove=lambda: _json_mcp_remove(path_fn(), key),
         applies=applies,
         process=process,
+        problem=lambda: _json_mcp_problem(path_fn(), key),
     )
 
 
@@ -808,10 +902,13 @@ def _claude_observe() -> Target:
         install=install,
         remove=remove,
         applies="in new Claude Code sessions",
+        problem=_claude_observe_problem,
+        repair=_claude_observe_repair,
     )
 
 
-def _preset_target(path_fn: Callable[[], Path], name: str, applies: str) -> Target:
+def _preset_target(path_fn: Callable[[], Path], name: str, applies: str,
+                   problem: Callable[[], str | None] | None = None) -> Target:
     from server import agent_observe_presets as presets
 
     status = getattr(presets, f"{name}_status")
@@ -823,6 +920,7 @@ def _preset_target(path_fn: Callable[[], Path], name: str, applies: str) -> Targ
         install=lambda: connect(path_fn()),
         remove=lambda: disconnect(path_fn()),
         applies=applies,
+        problem=problem,
     )
 
 
@@ -835,7 +933,8 @@ def _gemini_observe() -> Target:
 
 
 def _cursor_observe() -> Target:
-    return _preset_target(lambda: _home() / ".cursor" / "hooks.json", "cursor", "after Cursor restarts")
+    return _preset_target(lambda: _home() / ".cursor" / "hooks.json", "cursor", "after Cursor restarts",
+                          _cursor_observe_problem)
 
 
 def _codex_observe() -> Target:
@@ -886,7 +985,7 @@ CLIENTS: dict[str, Client] = {
                None, "Claude Desktop has no execution hooks to observe."),
         Client("codex", "Codex", _codex_home,
                Target(_codex_mcp_path, _codex_mcp_installed, _codex_mcp_install, _codex_mcp_remove,
-                      "in new Codex chats"),
+                      "in new Codex chats", problem=_codex_mcp_problem),
                _codex_observe),
         Client("cursor", "Cursor", lambda: _home() / ".cursor",
                _json_target(lambda: _home() / ".cursor" / "mcp.json", "mcpServers", "cursor", "plain",
@@ -1054,6 +1153,15 @@ def hidden_frameworks() -> set[str]:
 
 # --- public operations ----------------------------------------------------------
 
+def _target_problem(target: Target) -> str | None:
+    if target.problem is None:
+        return None
+    try:
+        return target.problem()
+    except (writer.ConfigConflict, OSError, ValueError):
+        return None  # unreadable files are reported through "error" instead
+
+
 def _kind_status(client: Client, kind: str) -> dict[str, Any]:
     if kind == "observe" and client.observe is None:
         return {"supported": False, "reason": client.observe_unavailable}
@@ -1064,16 +1172,21 @@ def _kind_status(client: Client, kind: str) -> dict[str, Any]:
     except writer.ConfigConflict as exc:
         installed, error = False, str(exc)
     enabled = is_enabled(client.id, kind)
+    problem = _target_problem(target) if installed else None
     status = {
         "supported": True,
         "installed": installed,
         "enabled": enabled,
-        "on": installed and enabled,
+        # An entry whose Python or launcher is gone cannot start: never "on".
+        "on": installed and enabled and not problem,
         "path": str(target.path()),
     }
     if error:
         status["error"] = error
-    if installed and enabled:
+    if problem:
+        status["needs_repair"] = True
+        status["repair_reason"] = problem + " Turn it on again to repair it."
+    if installed and enabled and not problem:
         restart = _restart_needed(client.id, kind, target)
         if restart:
             status["restart_needed"] = restart
@@ -1123,8 +1236,14 @@ def change(client_id: str, action: str, kinds: tuple[str, ...] = KINDS) -> dict[
         target = _target(client, kind)
         if action == "on":
             result = {"backup": None}
-            if not target.installed():
-                result = target.install()
+            installed = target.installed()
+            problem = _target_problem(target) if installed else None
+            if not installed or problem:
+                # An existing entry that can no longer start is repaired, not
+                # treated as already set up.
+                result = (target.repair or target.install)() if problem else target.install()
+                if problem:
+                    result["repaired"] = problem
                 result["takes_effect"] = target.applies
                 _record_install(client.id, kind)
             _write_switch(client.id, kind, True)
