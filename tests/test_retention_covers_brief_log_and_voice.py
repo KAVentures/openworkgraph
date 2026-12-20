@@ -141,3 +141,53 @@ assert "sounddevice" not in sys.modules and "vosk" not in sys.modules
 print("refused")
 ''')
     assert "refused" in out
+
+
+def test_several_voice_takes_on_one_day_all_survive_and_range_deletion_removes_them(tmp_path):
+    _run(tmp_path, VOICE + r'''
+import pytest
+from server.evidence_delete_routes import delete_evidence_range
+second = voice.interval("phone call one one zero zero until one one three zero", day, "+00:00", "UTC")
+assert "journal" in voice.save(args, second)
+# An overlapping take is refused and leaves the day as it was.
+with pytest.raises(ValueError):
+    voice.save(args, voice.interval("training zero nine three zero until one zero three zero", day, "+00:00", "UTC"))
+# A different time zone for the same day is refused rather than rewritten.
+with pytest.raises(ValueError):
+    voice.save(SimpleNamespace(day=day, zone="Europe/Stockholm", offset="+00:00", out=None), second)
+saved = offline_work_store.list_days()["days"]
+assert len(saved) == 1, saved
+assert [row["category"] for row in saved[0]["intervals"]] == ["meeting", "phone_call"], saved
+assert saved[0]["summary"]["declared_elapsed_seconds"] == 5400
+assert sorted(p.name for p in offline_work_store._directory().iterdir()) == [day + ".json"]
+# Deleting a range that touches only the second take removes the whole day.
+result = delete_evidence_range((start + timedelta(hours=2, minutes=10)).isoformat(),
+                               (start + timedelta(hours=2, minutes=20)).isoformat())
+assert result["deleted_offline_work_days"] == 1, result
+assert result["verification"]["verified_clean"] is True, result["verification"]
+assert offline_work_store.list_days()["days"] == []
+''')
+
+
+def test_interrupted_merge_keeps_the_published_day(tmp_path):
+    _run(tmp_path, VOICE + r'''
+import os
+from server import offline_work_store as store
+second = voice.interval("phone call one one zero zero until one one three zero", day, "+00:00", "UTC")
+original = os.replace
+def crash(*a, **k):
+    raise OSError("simulated crash before the swap")
+store.os.replace = crash
+try:
+    voice.save(args, second)
+except OSError:
+    pass
+else:
+    raise AssertionError("expected the simulated crash")
+store.os.replace = original
+saved = store.list_days()["days"]
+assert [row["category"] for row in saved[0]["intervals"]] == ["meeting"], saved
+assert sorted(p.name for p in store._directory().iterdir()) == [day + ".json"]
+voice.save(args, second)
+assert [row["category"] for row in store.list_days()["days"][0]["intervals"]] == ["meeting", "phone_call"]
+''')

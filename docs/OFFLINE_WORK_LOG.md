@@ -105,9 +105,10 @@ The confirmed interval goes into the managed journal above, so your history
 retention and time-range deletion remove it like any dashboard entry. The
 helper refuses to start, before opening the microphone, when the journal
 cannot keep a declaration: history setup not finished, or history set to
-"This session only". The journal holds one file per day, so a second
-save for a day that is already saved fails; delete that day in the dashboard
-first. Pass `--out /private/day.json` (a new absolute path in a private,
+"This session only". Each take adds its interval to that day's journal
+entry, so several takes a day are kept together; a take that overlaps a
+saved interval, or uses a different time zone for an already saved day, is
+refused. Deleting any part of the day deletes the whole day. Pass `--out /private/day.json` (a new absolute path in a private,
 unsynchronized directory) only if you want a portable file instead; that file
 is outside retention and deletion and must be deleted manually.
 

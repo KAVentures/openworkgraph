@@ -1,6 +1,7 @@
 """Owner-managed offline declarations, separate from captured evidence.
 
-One immutable canonical file per declared local day. No AI or Gateway reads.
+One canonical file per declared local day, replaced whole when intervals are
+added to it (``add_to_day``). No AI or Gateway reads.
 Existing retention and time-range deletion invoke this store explicitly.
 """
 from __future__ import annotations
@@ -178,31 +179,96 @@ def list_days() -> dict:
                 "provenance": "explicit_user_self_report_unverified"}
 
 
+def _replace(target: Path, packet: dict) -> None:
+    """Atomically swap a published day for a new canonical packet.
+
+    The staging file is the same reserved name as a new save, so an
+    interruption before the swap leaves the published day and a draft that
+    the next journal operation discards.
+    """
+    pending = target.with_name(".owg-day-v1.pending")
+    contract.write_new(pending, packet)
+    try:
+        os.replace(pending, target)
+    except OSError:
+        _recover(target.parent)
+        raise
+    if os.name == "posix":
+        fd = os.open(target.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def _check_admissible(packet: dict, now: datetime, *, other_days: list[Path]) -> None:
+    if not _eligible(packet, _cutoff(now), now, read_state()):
+        raise ValueError("declaration outside current retention or deletion boundary")
+    # No duplicate time across calendar days/time zones.
+    for path in other_days:
+        for a in _read(path)["intervals"]:
+            for b in packet["intervals"]:
+                if event_overlaps_range(_event(a), b["started_at"], b["ended_at"]):
+                    raise ValueError("declaration overlaps a saved day")
+
+
+def add_to_day(*, day: str, zone: str, intervals: Any, confirm_self_report: bool) -> dict:
+    """Add intervals to a day's declaration, creating the day when it has none.
+
+    The merged day is rebuilt and validated as one canonical declaration, so
+    overlapping intervals are refused, and it replaces the earlier file
+    atomically under the journal lock. Retention, range deletion and the
+    receipt treat it like any other saved day.
+    """
+    addition = contract.build_day_log(day=day, zone=zone, intervals=intervals,
+                                      confirm_self_report=confirm_self_report)
+    with _journal():
+        now = datetime.now(timezone.utc)
+        _prune(now)
+        existing = _files()
+        current = [path for path in existing if path.name == day + ".json"]
+        if not current:
+            return _save_new(addition, now, existing)
+        target = current[0]
+        previous = _read(target)
+        if previous["time_zone"] != zone:
+            raise ValueError("day already saved with a different time zone")
+        rows = [{key: row[key] for key in ("category", "started_at", "ended_at")}
+                for row in previous["intervals"] + addition["intervals"]]
+        packet = contract.build_day_log(day=day, zone=zone, intervals=rows, confirm_self_report=True)
+        _check_admissible(packet, now, other_days=[path for path in existing if path != target])
+        _replace(target, packet)
+        later = datetime.now(timezone.utc)
+        if not _eligible(packet, _cutoff(later), later, read_state()):
+            # Put the earlier day back; pruning judges it on its own.
+            _replace(target, previous)
+            _prune(later)
+            raise ValueError("declaration boundary changed")
+        return packet
+
+
 def save_day(*, day: str, zone: str, intervals: Any, confirm_self_report: bool) -> dict:
     packet = contract.build_day_log(day=day, zone=zone, intervals=intervals,
                                     confirm_self_report=confirm_self_report)
     with _journal():
         now = datetime.now(timezone.utc)
         _prune(now)
-        if not _eligible(packet, _cutoff(now), now, read_state()):
-            raise ValueError("declaration outside current retention or deletion boundary")
-        existing = _files()
-        if len(existing) >= _MAX_FILES:
-            raise ValueError("offline declaration capacity reached")
-        # No duplicate time across calendar days/time zones.
-        for path in existing:
-            for a in _read(path)["intervals"]:
-                for b in packet["intervals"]:
-                    if event_overlaps_range(_event(a), b["started_at"], b["ended_at"]):
-                        raise ValueError("declaration overlaps a saved day")
-        target = _directory(create=True) / (day + ".json")
-        _publish(target, packet)
-        # Recheck policy/tombstone after creation. Normal range deletion also
-        # uses this store lock, and readers prune against the current boundary.
-        if not _eligible(packet, _cutoff(datetime.now(timezone.utc)), datetime.now(timezone.utc), read_state()):
-            target.unlink()
-            raise ValueError("declaration boundary changed")
-        return packet
+        return _save_new(packet, now, _files())
+
+
+def _save_new(packet: dict, now: datetime, existing: list[Path]) -> dict:
+    day = packet["local_day"]
+    _check_admissible(packet, now, other_days=existing)
+    if len(existing) >= _MAX_FILES:
+        raise ValueError("offline declaration capacity reached")
+    target = _directory(create=True) / (day + ".json")
+    _publish(target, packet)
+    # Recheck policy/tombstone after creation. Normal range deletion also
+    # uses this store lock, and readers prune against the current boundary.
+    if not _eligible(packet, _cutoff(datetime.now(timezone.utc)), datetime.now(timezone.utc), read_state()):
+        target.unlink()
+        raise ValueError("declaration boundary changed")
+    return packet
 
 
 def delete_day(day: str) -> int:

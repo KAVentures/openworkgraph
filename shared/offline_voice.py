@@ -139,9 +139,10 @@ def save(args, draft) -> str:
     Only an explicit ``--out`` writes a portable file outside those controls.
     """
     if getattr(args, "out", None) is None:
-        from server.offline_work_store import save_day
+        from server.offline_work_store import add_to_day
 
-        save_day(day=args.day, zone=args.zone, intervals=[draft], confirm_self_report=True)
+        # Several takes a day add to that day's entry instead of failing.
+        add_to_day(day=args.day, zone=args.zone, intervals=[draft], confirm_self_report=True)
         return "Saved one self-reported interval to the offline work journal."
     packet = build_day_log(day=args.day, zone=args.zone, intervals=[draft], confirm_self_report=True)
     write_new(args.out, packet)
@@ -207,7 +208,7 @@ def window(args, model, device):
             saved = save(args, pending)
         except (ValueError, OSError):
             status.set("Save failed. Check output path and existing files." if args.out is not None else
-                       "Save failed. The day may already be saved, or be outside your history retention.")
+                       "Save failed. The time may overlap a saved interval, or be outside your history retention.")
             return
         reset()
         status.set(saved)
