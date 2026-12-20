@@ -14,7 +14,7 @@ from pathlib import Path
 
 import httpx
 
-from . import screen_capture
+from . import screen_capture, visible_windows
 from .platform import active_window, screen_locked, system_idle_seconds
 from .accessibility import element_at_position
 from .interactions import (
@@ -35,6 +35,7 @@ from .business_context import capture_business_context
 from .instance_lock import EXIT_ALREADY_RUNNING, CollectorLock
 from .permissions import missing as missing_permissions, sensor_permissions
 from shared.core.browser_utils import is_browser_app, normalized_browser_title
+from shared.core.browser_privacy import host_is_excluded
 from shared.core.private_browsing import excluded_evidence_record, explicit_surface_exclusion_reason
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
 from shared.evidence_deletion import (
@@ -94,9 +95,12 @@ def load_config(path: Path) -> dict:
         # interaction and every screenshot_interval_seconds; stays on device.
         "screen_capture_mode": "off",
         "screen_text_ocr_enabled": False,
+        # Ignored: screenshots never leave this device (sync strips the path).
+        # Dropping the local path made the files impossible to delete.
         "upload_screenshots": False,
         "excluded_apps": ["1Password", "Bitwarden", "KeePass", "Keychain Access", "Messages", "iMessage", "WhatsApp", "Signal", "Telegram"],
         "excluded_title_patterns": ["password", "private", "incognito", "bank"],
+        "excluded_browser_host_patterns": [],
         "window_title_mode": "full",
         "screen_interactions_enabled": True,
         "capture_clicks": True,
@@ -119,7 +123,7 @@ def load_config(path: Path) -> dict:
 
 
 
-_LIVE_EXCLUSION_KEYS = ("excluded_apps", "excluded_title_patterns")
+_LIVE_EXCLUSION_KEYS = ("excluded_apps", "excluded_title_patterns", "excluded_browser_host_patterns")
 # Full screen capture is a user choice that must also stop immediately when
 # turned off, so it hot-reloads with the exclusions.
 _LIVE_CAPTURE_KEYS = ("screen_capture_mode", "screen_text_ocr_enabled")
@@ -184,10 +188,20 @@ def _capture(event_id: str, cfg: dict) -> str | None:
     return screenshot(event_id, cfg) if screen_capture.full_mode(cfg) else screenshot(event_id)
 
 
+def _never_record_masks(cfg: dict | None) -> tuple[list, str]:
+    """Never-record windows visible anywhere on screen, to black out of captures."""
+    windows, status = visible_windows.visible_windows()
+    if windows is None:
+        return [], status
+    return visible_windows.never_record_windows(cfg or {}, windows), status
+
+
 def screenshot(event_id: str, cfg: dict | None = None) -> str | None:
+    masks, mask_status = _never_record_masks(cfg)
     if screen_capture.full_mode(cfg):
         manifest = screen_capture.capture_all_monitors(
-            event_id, S_SCREEN, ocr=bool((cfg or {}).get("screen_text_ocr_enabled")))
+            event_id, S_SCREEN, ocr=bool((cfg or {}).get("screen_text_ocr_enabled")),
+            mask_windows=masks, mask_status=mask_status)
         if manifest is None:
             return None
         _SCREEN_MANIFESTS[event_id] = manifest
@@ -199,6 +213,7 @@ def screenshot(event_id: str, cfg: dict | None = None) -> str | None:
             monitor = sct.monitors[1]
             shot = sct.grab(monitor)
             image = Image.frombytes("RGB", shot.size, shot.rgb)
+            screen_capture.mask_regions(image, monitor, masks)
             path = S_SCREEN / f"{event_id}.jpg"
             image.thumbnail((1600, 1000))
             image.save(path, format="JPEG", quality=70, optimize=True)
@@ -229,7 +244,9 @@ def _sanitize_existing_jsonl() -> None:
                     except (ValueError, TypeError, RecursionError, OverflowError):
                         # Unclassifiable pre-existing bytes must remain visible
                         # to deletion verification; never upload them as events.
-                        dst.write(line)
+                        # A line torn by a crash gets its newline back, so the
+                        # next appended event is not joined onto it.
+                        dst.write(line if line.endswith(b"\n") else line + b"\n")
                 dst.flush()
                 os.fsync(dst.fileno())
             os.replace(tmp, path)
@@ -435,6 +452,21 @@ def _identity_fields(cfg: dict, *, source: str = "desktop") -> dict:
     }
 
 
+# Browser windows whose page host matched the never-record websites list,
+# keyed by (app, title hash). Interaction snapshots do not look up the page,
+# so they reuse the decision made when the window was last polled. Never
+# persisted; reset whenever the websites list changes.
+_HOST_EXCLUDED_WINDOWS: dict = {"patterns": (), "windows": {}}
+_HOST_EXCLUDED_LIMIT = 256
+
+
+def _host_excluded_windows(cfg: dict) -> dict:
+    patterns = tuple(cfg.get("excluded_browser_host_patterns") or ())
+    if _HOST_EXCLUDED_WINDOWS["patterns"] != patterns:
+        _HOST_EXCLUDED_WINDOWS.update(patterns=patterns, windows={})
+    return _HOST_EXCLUDED_WINDOWS["windows"]
+
+
 def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> dict:
     reason = explicit_surface_exclusion_reason({"app": w.app, "window_title": w.title})
     excluded = reason is not None or should_exclude(
@@ -443,6 +475,24 @@ def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> di
         cfg["excluded_apps"],
         cfg["excluded_title_patterns"],
     )
+    context: dict = {}
+    if not excluded and cfg.get("excluded_browser_host_patterns"):
+        remembered = _host_excluded_windows(cfg)
+        window_key = f"{w.app or ''}\0{title_for_mode(w.title or '', 'hash')}"
+        if window_key in remembered:
+            excluded = True
+        elif include_business_context:
+            # The page host is only known once the browser is asked for it;
+            # the answer is used for this decision and never stored.
+            context = capture_business_context(w.app or "", w.title or "")
+            page = context.get("page") if isinstance(context.get("page"), dict) else {}
+            if host_is_excluded(str(page.get("hostname") or ""), cfg):
+                excluded, context = True, {}
+                if len(remembered) >= _HOST_EXCLUDED_LIMIT:
+                    remembered.pop(next(iter(remembered)))
+                remembered[window_key] = True
+    elif not excluded and include_business_context:
+        context = capture_business_context(w.app or "", w.title or "")
     mode = cfg.get("window_title_mode", "full")
     return {
         "app": "Excluded" if excluded else (w.app or "Unknown"),
@@ -455,7 +505,7 @@ def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> di
         "document_key": "" if excluded or mode == "none" else document_key(w.title),
         # Additive local business context. Excluded windows never invoke native
         # app/browser automation, and no email/file/page contents are read.
-        "business_context": {} if excluded or not include_business_context else capture_business_context(w.app or "", w.title or ""),
+        "business_context": {} if excluded else context,
     }
 
 
@@ -527,7 +577,9 @@ def _focus_span_event(
     capture_summary = screen_capture.event_summary(captures[0]) if captures else {}
     if capture_summary:
         capture_summary["screen_capture"]["capture_count"] = len(captures)
-        capture_summary["screen_capture"]["capture_ids"] = [item["event_id"] for item in captures[:50]]
+        # Every capture is listed: deleting or expiring the span finds its
+        # interval captures only through these ids. Checkpoints bound the count.
+        capture_summary["screen_capture"]["capture_ids"] = [item["event_id"] for item in captures]
     return {
         "event_id": str(uuid.uuid4()),
         "observed_at": started_at,
@@ -537,7 +589,7 @@ def _focus_span_event(
         "window_title": state["window_title"],
         "event_type": "focus_span",
         "duration_seconds": max(0.0, float(duration_seconds)),
-        "screenshot_path": screenshot_path if screenshot_path and not cfg.get("upload_screenshots") else None,
+        "screenshot_path": screenshot_path or None,
         "metadata": {
             "source": "desktop",
             "excluded": state["excluded"],
@@ -797,7 +849,7 @@ def _interaction_event(*, raw: RawInteraction, cfg: dict, session_id: str) -> di
         "window_title": state["window_title"],
         "event_type": f"screen_{raw.kind}",
         "duration_seconds": 0.0,
-        "screenshot_path": shot if shot and not cfg.get("upload_screenshots") else None,
+        "screenshot_path": shot or None,
         "metadata": metadata | {
             "excluded": state["excluded"],
             "screenshot_captured_locally": bool(shot),

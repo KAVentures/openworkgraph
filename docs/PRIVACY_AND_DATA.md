@@ -155,10 +155,12 @@ When capture is disabled, future snapshots are rejected and saved work-text
 rows are deleted using SQLite secure deletion and VACUUM, subject to normal
 filesystem backup and snapshot limitations. The dashboard's Delete recorded
 activity action also deletes work-text snapshots inside the selected time range.
-The separate work-text retention setting still defaults to 7 days and does not
-follow the main history-retention selector; this should be surfaced more clearly
-before general availability. The default retention is 7 days
-(maximum 30 days and 500 rows); setting a shorter retention prunes the store.
+Work text keeps its own retention, 7 days by default (maximum 30 days and 500
+rows); setting a shorter retention prunes the store. It never outlives the main
+history retention: when your history is kept for fewer days, snapshots older
+than that are deleted with it, and with "delete when the session ends" saved
+work text is cleared when the session ends (and at startup) together with the
+rest of history.
 The recorder's Pause/Stop state also blocks new text snapshots.
 
 Automatic Gateway text synchronization is **disabled by default** on both the
@@ -301,12 +303,22 @@ or document span starts, on each click and scroll, and every `screenshot_interva
 each image.
 
 - Off by default; turning it on needs the explicit acknowledgement above.
-- Deleting a time range, history retention, Discovery purge and a server-side never-record match remove the whole capture: every monitor's image, the manifest and the recognized-text file, not only the first monitor's image stored on the event.
+- Deleting a time range, history retention, Discovery purge and a server-side never-record match remove the whole capture: every monitor's image, the manifest and the recognized-text file, not only the first monitor's image stored on the event. They also remove every interval capture taken while the span was open, which the event lists by id in `screen_capture.capture_ids`. Evidence that never reached the database goes the same way: captures of events still queued for delivery are removed when a range or session is deleted, a span that began inside a deleted range is dropped with its captures, and a span clipped at a deleted range loses the captures taken after its new end (each manifest records `captured_at`).
 - Images, recognized text and a per-capture manifest (`<id>.json`) stay in the local
   screenshots folder. Events only carry a `screen_capture` summary: capture ids, monitor
   count, OCR status and whether text was recognized. They never carry paths or text.
-- Never record lists, private-window markers and Pause still apply. The setting
-  hot-reloads, so turning it off stops new captures at the next poll.
+- Never record lists, private-window markers and Pause still apply. Nothing is
+  captured while a never-record app, site or title is focused. A never-record
+  app or title can also be visible elsewhere: on another monitor or beside the
+  focused window. Where the system lists window positions (macOS via the Quartz
+  window list, Windows via EnumWindows, X11 via `wmctrl` or `xdotool`), those
+  windows are blacked out of every monitor image before it is saved and before
+  text recognition reads it. Wayland does not list other applications' windows,
+  so there only the focused window is checked. Each capture's
+  `never_record_masking` records the status (`listed`, `unavailable` or
+  `failed`) and how many regions were masked. Sites are matched by the focused
+  tab's address, so a never-record site in a background window is not masked.
+- The setting hot-reloads, so turning it off stops new captures at the next poll.
 
 ## Titles: kept, with sensitive details tokenized (v0.108)
 
@@ -1060,7 +1072,7 @@ This is a deliberate utility/privacy tradeoff. A rich export should be reviewed 
 
 Configured excluded applications/title patterns and excluded browser contexts are handled specially. Excluded rows can retain timing/activity evidence while omitting sensitive content labels/titles.
 
-Since v0.118 the lists are visible and editable in the dashboard (**Privacy → Never record**: apps, websites, and words in a window title). They are stored in the local `config.json` (`excluded_apps`, `excluded_browser_host_patterns`, `excluded_title_patterns`). The desktop recorder reads them when it starts, and the server applies them again when desktop activity arrives, so a change takes effect immediately without restarting the recorder. Changes apply to new activity; already recorded activity is not rewritten (use **Delete recorded activity**). The default list (1Password, Bitwarden, KeePass, Keychain Access; titles containing password, private, incognito or bank) can be restored at any time.
+Since v0.118 the lists are visible and editable in the dashboard (**Privacy → Never record**: apps, websites, and words in a window title). They are stored in the local `config.json` (`excluded_apps`, `excluded_browser_host_patterns`, `excluded_title_patterns`). The desktop recorder re-reads all three lists while it runs, and the server applies them again when desktop activity arrives. The websites list also covers browser windows that the desktop recorder observes directly (on Windows it reads the active page address), not only the browser extension: a window on a listed website is recorded as excluded, without its title or page. A website entry such as `example.com`, `.example.com` or `*.example.com` covers that site and its subdomains. Entries written as a regular expression or a word keep matching as before. The same rule decides for browser activity, desktop browser windows and work text, so a page cannot be excluded from one and kept by another. The browser extension checks the same rule, including words in page titles, before it builds or queues anything, so listed activity does not wait in its offline queue for the server to drop it. Activity captured or queued just before a change, or sent by an older recorder, is therefore blanked too. An excluded event keeps only its time, duration, interaction counts and other structural fields. Its title, UI labels (including a drag's drop target), file and message references, page details and screen-capture summary are not stored. Changes apply to new activity; already recorded activity is not rewritten (use **Delete recorded activity**). The default list (1Password, Bitwarden, KeePass, Keychain Access; titles containing password, private, incognito or bank) can be restored at any time.
 
 This lets broad effort timing remain useful without preserving content from deliberately excluded surfaces. v0.114 checks these exclusions before a Rich enterprise resource locator enters the browser retry queue and again at server ingest.
 
@@ -1110,7 +1122,7 @@ provider masking to rows that carry no profile marker.
 
 ### Verifying browser privacy end to end
 
-`python scripts/browser_privacy_smoke.py [--profile privacy_first|context]` starts the local server the way the desktop app does (fresh temporary data directory), pairs an unpacked copy of the browser extension, drives Chromium through 20 provider URLs and then checks every stored column and the MCP `get_current_work_context` response for title slugs, IDs, query values and personal data. Page responses are served locally, so provider sites are not contacted; it validates the extension → server → storage → MCP path, not provider page behavior. In `context` mode it also requires an opaque `owg:r:` reference for each recognised provider.
+`python scripts/browser_privacy_smoke.py [--profile privacy_first|context]` starts the local server the way the desktop app does (fresh temporary data directory), pairs an unpacked copy of the browser extension, drives Chromium through 20 provider URLs, turns AI access on from a dashboard session (as a person would; it starts off) and then checks every stored column and the MCP `get_current_work_context` response for title slugs, IDs, query values and personal data. Page responses are served locally, so provider sites are not contacted; it validates the extension → server → storage → MCP path, not provider page behavior. In `context` mode it also requires an opaque `owg:r:` reference for each recognised provider.
 
 ## AI access switch
 

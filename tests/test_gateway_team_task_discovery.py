@@ -193,3 +193,46 @@ def test_invalid_aggregate_floor_rejected_without_coercion():
         with pytest.raises(ValueError):
             normalize_policy({"aggregate_min_contributors": value})
     assert normalize_policy(None)["aggregate_min_contributors"] == 3
+
+
+def test_admin_cannot_lower_deployment_floor_with_query_or_source_limits(tmp_path):
+    from dataclasses import replace
+    app = create_human_enterprise_app(
+        settings=_settings(tmp_path), hardening=HardeningSettings(),
+        human_access=replace(_human_settings(), aggregate_min_actors=8), verifier=FakeVerifier({}))
+    with TestClient(app) as client:
+        for index in range(4):
+            actor = f"eng-{index}"
+            _assign(client, app, actor, ["engineering"])
+            _work(app, actor, INVOICE)
+        for route in ("team-insights", "team-coverage", "manager-insights"):
+            path = f"/v1/admin/{route}/acme"
+            baseline = client.get(path, headers=ADMIN, params=WINDOW)
+            assert baseline.status_code == 200, baseline.text
+            report = baseline.json()
+            assert report.get("overview", report)["minimum_contributors"] == 8
+            assert report.get("teams", report.get("workflows")) == []
+            attempt = client.get(path, headers=ADMIN, params={
+                **WINDOW, "event_limit": 101, "min_actors": 3, "actor_id": "eng-1"})
+            assert attempt.json() == report
+
+
+def test_standalone_admin_respects_explicit_deployment_floor(tmp_path, monkeypatch):
+    from gateway.enterprise_app import create_enterprise_app
+    monkeypatch.setenv("OWG_GATEWAY_AGGREGATE_MIN_ACTORS", "9")
+    with TestClient(create_enterprise_app(settings=_settings(tmp_path), hardening=HardeningSettings())) as client:
+        result = client.get("/v1/admin/manager-insights/acme", headers=ADMIN)
+        assert result.json()["overview"]["minimum_contributors"] == 9
+
+
+def test_deployment_floor_cannot_be_lowered_by_injected_settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("OWG_GATEWAY_AGGREGATE_MIN_ACTORS", "12")
+    app, client = _seeded(tmp_path)
+    try:
+        admin = client.get("/v1/admin/manager-insights/acme", headers=ADMIN).json()
+        human = client.get("/v1/human/aggregate/patterns", headers=_headers("aggregate-org"),
+                           params={**WINDOW, "min_actors": 3}).json()
+        assert admin["overview"]["minimum_contributors"] == human["minimum_actors"] == 12
+        assert admin["workflows"] == human["patterns"] == []
+    finally:
+        client.__exit__(None, None, None)

@@ -16,6 +16,7 @@ from typing import Any
 
 from shared.process_model import ProcessModel
 from shared.process_conformance import compare_paths
+from shared.structural_label import is_structural_label
 
 FORMAT = "openworkgraph.process-mining-csv-preview.v1"
 MAX_BYTES = 1024 * 1024
@@ -29,7 +30,6 @@ MAX_VARIANT_EXAMPLES = 5
 _REQUIRED = {"case_id", "activity", "timestamp"}
 _ALLOWED = _REQUIRED | {"source", "participant", "team", "origin"}
 PARTICIPANT_DIMENSIONS = ("participant", "team")
-_ACTIVITY = re.compile(r"^[A-Za-z][A-Za-z0-9 _-]{0,63}$")
 
 
 class ProcessMiningCSVError(ValueError):
@@ -102,7 +102,7 @@ def parse_csv_event_records(raw_bytes: bytes, *, participant_labels_authorized=F
             activity = str(data["activity"]).strip()
             if not case_id or len(case_id) > 120:
                 raise ProcessMiningCSVError("case_id must be nonempty and at most 120 characters")
-            if not _ACTIVITY.fullmatch(activity):
+            if not is_structural_label(activity):
                 raise ProcessMiningCSVError(
                     "activity must be a short structural label (letters, numbers, spaces, dash, underscore)"
                 )
