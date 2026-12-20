@@ -16,6 +16,7 @@ data/
 .env
 config.json
 .config.json.lock
+config.json.last-good
 browser_extension/pairing.json
 
 # OS / logs

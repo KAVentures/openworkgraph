@@ -476,6 +476,11 @@ def harden_existing_browser_events(
 
     if type(batch_size) is not int or batch_size <= 0:
         raise ValueError("browser hardening batch_size must be a positive integer")
+    from shared.config_file import EXCLUDE_EVERYTHING
+    if EXCLUDE_EVERYTHING in (config.get("excluded_title_patterns") or []):
+        # Stands in for an unreadable config.json: it protects new evidence
+        # but must never permanently blank stored history. Runs once repaired.
+        return 0
     changed = 0
     migration_key = _browser_privacy_migration_key(config)
     deadline = None if time_budget_seconds is None else _time.monotonic() + time_budget_seconds

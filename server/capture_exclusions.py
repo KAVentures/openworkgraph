@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from collector.privacy import should_exclude
-from shared.config_file import update_config
+from shared.config_file import EXCLUDE_EVERYTHING, read_config_fail_closed, update_config
 from shared.core.browser_privacy import host_is_excluded, reharden_synced_browser_event
 from shared.core.private_browsing import browser_or_explicit_exclusion_reason
 
@@ -89,8 +89,13 @@ def _clean(values: Any, *, host: bool = False) -> list[str]:
 
 
 def current() -> dict[str, Any]:
-    cfg = _read(_config_path())
-    result = {public: list(cfg.get(key, DEFAULTS[key]) or []) for public, key in _PUBLIC.items()}
+    # A damaged file shows the lists actually in force (the last readable
+    # ones), not the defaults, plus a plain "settings file damaged" state.
+    read = read_config_fail_closed(_config_path())
+    cfg = read.values
+    result = {public: [value for value in cfg.get(key, DEFAULTS[key]) or [] if value != EXCLUDE_EVERYTHING]
+              for public, key in _PUBLIC.items()}
+    result["settings_file"] = read.status()
     result["defaults"] = {public: list(DEFAULTS[key]) for public, key in _PUBLIC.items()}
     result["applies_to"] = "new activity from now on"
     return result

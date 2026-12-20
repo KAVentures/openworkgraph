@@ -14,6 +14,13 @@ that two saves cannot lose one another's change:
 If the existing file cannot be read as a JSON object, nothing is written and
 :class:`ConfigFileUnreadable` is raised. The damaged file is kept as it is, so
 a save can never replace the user's other settings with a single section.
+
+Readers of privacy settings use :func:`read_config_fail_closed`. Every
+successful read or save keeps a copy of the never-record lists and the AI
+context redaction settings in ``config.json.last-good``; while ``config.json``
+cannot be read those values come from that copy instead of the defaults, and
+with no copy :data:`EXCLUDE_EVERYTHING` tells callers to record nothing that
+identifies a window.
 """
 
 import json
@@ -23,6 +30,7 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterator, TypeVar
 
@@ -180,4 +188,130 @@ def update_config(path: Path, mutate: Callable[[dict[str, Any]], T]) -> T:
         cfg = read_config(path)
         result = mutate(cfg)
         write_config(path, cfg)
+        _write_last_good(path, cfg)
     return result
+
+
+# --- last known good privacy settings --------------------------------------------
+
+# Settings whose loss would record what the user asked never to record, or
+# send it to an AI tool unredacted. Only these are kept in the last-good copy.
+PRIVACY_KEYS = ("excluded_apps", "excluded_title_patterns", "excluded_browser_host_patterns", "ai_context")
+# A title pattern that matches every window, including an untitled one. Used
+# while config.json is damaged and no last-good copy exists: every capture
+# path already treats a title-pattern match as "never record", so this keeps
+# only the structural activity an excluded window keeps.
+EXCLUDE_EVERYTHING = "(?s).*"
+_LAST_GOOD_FORMAT = 1
+_LAST_GOOD_SEEN: dict[str, str] = {}
+
+
+def last_good_path(path: Path) -> Path:
+    path = Path(path)
+    return path.with_name(path.name + ".last-good")
+
+
+def _privacy_subset(cfg: dict[str, Any]) -> dict[str, Any]:
+    return {key: cfg[key] for key in PRIVACY_KEYS if key in cfg}
+
+
+def _encoded(subset: dict[str, Any]) -> str:
+    return json.dumps(subset, sort_keys=True, ensure_ascii=False)
+
+
+def _write_last_good(path: Path, cfg: dict[str, Any]) -> None:
+    """Atomically record the privacy settings of ``cfg``; caller holds the lock."""
+    subset = _privacy_subset(cfg)
+    encoded = _encoded(subset)
+    target = last_good_path(path)
+    if _LAST_GOOD_SEEN.get(str(target)) == encoded and target.is_file():
+        return
+    if read_last_good(path) != subset:
+        write_config(target, {"format": _LAST_GOOD_FORMAT, "settings": subset})
+    _LAST_GOOD_SEEN[str(target)] = encoded
+
+
+def read_last_good(path: Path) -> dict[str, Any] | None:
+    """The privacy settings saved from the last readable config, or None."""
+    try:
+        value = read_config(last_good_path(path))
+    except ConfigFileUnreadable:
+        return None
+    settings = value.get("settings")
+    if value.get("format") != _LAST_GOOD_FORMAT or not isinstance(settings, dict):
+        return None
+    return _privacy_subset(settings)
+
+
+def remember_last_good(path: Path, cfg: dict[str, Any]) -> None:
+    """Keep the last-good copy current after a successful read of ``path``.
+
+    Cheap when nothing changed. Otherwise the file is read again under the
+    settings lock, so a reader holding an older read cannot overwrite the copy
+    a concurrent save just wrote. Failure to update the copy is not an error:
+    the previous copy stays.
+    """
+    path = Path(path)
+    target = str(last_good_path(path))
+    if _LAST_GOOD_SEEN.get(target) == _encoded(_privacy_subset(cfg)) and os.path.isfile(target):
+        return
+    try:
+        with config_lock(path, timeout=1.0):
+            if path.exists():
+                _write_last_good(path, read_config(path))
+    except (ConfigFileUnreadable, ConfigFileBusy, OSError):
+        return
+
+
+@dataclass(frozen=True)
+class ConfigRead:
+    """What a privacy-relevant reader may rely on.
+
+    ``values`` is the parsed config when it was readable. When it was damaged
+    it holds only the privacy settings from the last-good copy (``last_good``
+    is True) or, without a copy, :data:`EXCLUDE_EVERYTHING` as the only title
+    pattern.
+    """
+
+    values: dict[str, Any] = field(default_factory=dict)
+    damaged: bool = False
+    last_good: bool = False
+    reason: str = ""
+
+    def status(self) -> dict[str, Any]:
+        """A plain, content-free description for status endpoints."""
+        if not self.damaged:
+            return {"state": "ok", "damaged": False}
+        if self.last_good:
+            protection = "last_saved_lists"
+            message = ("The settings file config.json is damaged and cannot be read. Until it is repaired "
+                       "or removed, the never-record lists from the last time it could be read are used, "
+                       "screen capture is off and other settings use their defaults.")
+        else:
+            protection = "everything_excluded"
+            message = ("The settings file config.json is damaged and cannot be read, and no earlier copy "
+                       "of the never-record lists exists. Until it is repaired or removed, only active "
+                       "time is recorded: no app names, window titles, web addresses, labels or screenshots.")
+        return {"state": "damaged", "damaged": True, "reason": self.reason,
+                "never_record_lists": protection, "message": message}
+
+
+def read_config_fail_closed(path: Path) -> ConfigRead:
+    """Read ``path`` for privacy decisions without ever widening what is recorded.
+
+    A missing file is a normal fresh install (``{}``, defaults apply). A file
+    that exists but cannot be read falls back to the last-good copy, and with
+    no copy to :data:`EXCLUDE_EVERYTHING`.
+    """
+    path = Path(path)
+    try:
+        cfg = read_config(path)
+    except ConfigFileUnreadable as exc:
+        good = read_last_good(path)
+        if good is not None:
+            return ConfigRead(values=good, damaged=True, last_good=True, reason=exc.reason)
+        return ConfigRead(values={"excluded_title_patterns": [EXCLUDE_EVERYTHING]},
+                          damaged=True, last_good=False, reason=exc.reason)
+    if path.exists():
+        remember_last_good(path, cfg)
+    return ConfigRead(values=cfg)

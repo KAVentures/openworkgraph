@@ -483,6 +483,8 @@
   function renderLists() {
     const lists = privacy.lists;
     if (!lists) return;
+    const damaged = $('#pvNeverStatus');
+    if (damaged && lists.settings_file?.damaged) damaged.textContent = lists.settings_file.message || 'The settings file is damaged.';
     document.querySelectorAll('#pvNeverRecord .pv-list').forEach(box => {
       const key = box.dataset.list;
       const values = lists[key] || [];

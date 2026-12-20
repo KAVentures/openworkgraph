@@ -8,6 +8,7 @@ import sqlite3
 import time
 import uuid
 import queue
+import sys
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -34,6 +35,7 @@ from .boundaries import document_key, document_boundary_candidate
 from .business_context import capture_business_context
 from .instance_lock import EXIT_ALREADY_RUNNING, CollectorLock
 from .permissions import missing as missing_permissions, sensor_permissions
+from shared.config_file import EXCLUDE_EVERYTHING, ConfigRead, read_config_fail_closed
 from shared.core.browser_utils import is_browser_app, normalized_browser_title
 from shared.core.browser_privacy import host_is_excluded
 from shared.core.private_browsing import excluded_evidence_record, explicit_surface_exclusion_reason
@@ -115,9 +117,27 @@ def load_config(path: Path) -> dict:
         "activity_active_window_seconds": 5,
         "engaged_grace_seconds": 60,
     }
-    if path.exists():
-        cfg.update(json.loads(path.read_text(encoding="utf-8")))
+    _DEFAULT_LISTS.update({key: list(cfg[key]) for key in _LIVE_EXCLUSION_KEYS})
+    read = read_config_fail_closed(path)
+    cfg.update(read.values)
+    _set_settings_file_state(cfg, read)
+    if read.damaged:
+        # Plain message instead of a JSON traceback; the recorder still starts,
+        # with the never-record lists failing closed (see shared/config_file).
+        print(read.status()["message"], file=sys.stderr, flush=True)
     return cfg
+
+
+_DEFAULT_LISTS: dict[str, list[str]] = {}
+
+
+def _set_settings_file_state(cfg: dict, read: ConfigRead) -> None:
+    status = read.status()
+    cfg["settings_file"] = status
+    if read.damaged:
+        # Unreadable settings never keep (or turn on) full screen capture.
+        cfg["screen_capture_mode"] = "off"
+        cfg["screen_text_ocr_enabled"] = False
 
 
 
@@ -147,24 +167,32 @@ def refresh_live_exclusions(config_path: Path, cfg: dict, cache: dict) -> bool:
         return False
     if cache.get("stamp") == stamp:
         return False
-    try:
-        value = json.loads(config_path.read_text(encoding="utf-8"))
-        # A concurrent atomic replacement must not cache the previous
-        # contents under the new version or apply an already stale read.
-        if _privacy_config_stamp(config_path) != stamp:
-            return False
-    except Exception:
-        # Keep the last known-good exclusions.  Do not cache a malformed file so
-        # a subsequent repaired write is picked up immediately.
+    read = read_config_fail_closed(config_path)
+    # A concurrent atomic replacement must not cache the previous
+    # contents under the new version or apply an already stale read.
+    if _privacy_config_stamp(config_path) != stamp:
         return False
-    if not isinstance(value, dict):
-        return False
+    if read.damaged:
+        # Keep the exclusions already in memory (the last ones read, or the
+        # fail-closed ones from startup), and stop full screen capture. The
+        # stamp is cached; a repaired or replaced file changes it.
+        _set_settings_file_state(cfg, read)
+        cache["stamp"] = stamp
+        return True
+    value = read.values
     for key in _LIVE_EXCLUSION_KEYS:
         raw = value.get(key)
         if isinstance(raw, list) and all(isinstance(item, str) for item in raw):
             cfg[key] = list(raw)
     cfg["screen_capture_mode"] = screen_capture.mode(value)
     cfg["screen_text_ocr_enabled"] = value.get("screen_text_ocr_enabled") is True
+    if EXCLUDE_EVERYTHING in (cfg.get("excluded_title_patterns") or []):
+        # Repaired after starting without any readable lists: lists the file
+        # does not set go back to their defaults.
+        for key in _LIVE_EXCLUSION_KEYS:
+            if not isinstance(value.get(key), list):
+                cfg[key] = list(_DEFAULT_LISTS.get(key, []))
+    _set_settings_file_state(cfg, read)
     cache["stamp"] = stamp
     return True
 
@@ -1418,6 +1446,7 @@ def _run_locked(config_path: Path) -> None:
             heartbeat_activity["diagnostics"] = dict(diagnostics)
             heartbeat_activity["permissions"] = dict(permissions)
             heartbeat_activity["away"] = away
+            heartbeat_activity["settings_file"] = dict(cfg.get("settings_file") or {"state": "ok"})
             outbox_counts = outbox.status_counts(include_breakdown=True)
             heartbeat_activity["outbox"] = outbox_counts
             post_heartbeat(

@@ -97,9 +97,19 @@ def config_path() -> Path:
 def _read_config() -> dict[str, Any]:
     try:
         value = _presentation.read_json_cached(config_path())
-        return value if isinstance(value, dict) else {}
-    except Exception:
+        if isinstance(value, dict):
+            return value
+    except FileNotFoundError:
         return {}
+    except Exception:
+        pass
+    # Damaged file: keep the phrases the user asked to always redact (from the
+    # last readable copy), drop exceptions to redaction and stay redacted.
+    from shared.config_file import read_config_fail_closed
+
+    section = read_config_fail_closed(config_path()).values.get("ai_context")
+    section = section if isinstance(section, dict) else {}
+    return {"ai_context": {"detail": DETAIL_REDACTED, "always_redact": section.get("always_redact") or []}}
 
 
 def _phrases(value: Any) -> list[str]:

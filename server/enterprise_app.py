@@ -136,6 +136,10 @@ def _capture_status() -> dict[str, Any]:
     value.update(sensor_state(main_module.COLLECTOR_STATUS))
     value["browser_sensor_alive"] = bool(main_module.BROWSER_STATUS)
     value["demo"] = _demo_mode()
+    # A damaged config.json changes what is recorded (see shared/config_file).
+    from shared.config_file import read_config_fail_closed
+
+    value["settings_file"] = read_config_fail_closed(main_module.CONFIG_PATH).status()
     return value
 
 
