@@ -135,8 +135,24 @@ _JOINED_WORDS_RE = re.compile(r"(?<![\w-])[A-Za-z][A-Za-z0-9]*(?:([_-])[A-Za-z0-
 _PERSON_TOKEN_RE = re.compile(r"\bPERSON_[0-9A-F]{6}\b")
 
 
+# Account-style dotted names in file names and handles ("payroll_jane.doe_2026.xlsx").
+_DOTTED_NAME_RE = re.compile(r"(?<![A-Za-z0-9.@])([A-Za-z]{2,})\.([A-Za-z]{2,})(?![A-Za-z0-9@])")
+
+
+def _split_dotted_names(text: str, run: Any) -> str:
+    """Tokenize first.last only when both halves read as a full name when capitalized."""
+    def repl(m: re.Match[str]) -> str:
+        spaced = f"{m.group(1).capitalize()} {m.group(2).capitalize()}"
+        protected = run(spaced)
+        if isinstance(protected, str) and _PERSON_TOKEN_RE.fullmatch(protected.strip()):
+            return protected.strip()
+        return m.group(0)
+    return _DOTTED_NAME_RE.sub(repl, text)
+
+
 def _split_joined_words(text: str, run: Any) -> str:
     """Tokenize names inside joined words; other joined words stay as written."""
+    text = _split_dotted_names(text, run)
     def repl(m: re.Match[str]) -> str:
         sep = m.group(1)
         spaced = m.group(0).replace(sep, " ")

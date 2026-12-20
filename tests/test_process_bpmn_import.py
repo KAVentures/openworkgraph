@@ -106,13 +106,13 @@ assert not result['execution_permitted'] and not result['business_rules_evaluate
     assert run.returncode==0,run.stdout+run.stderr
 
 
-def test_literal_unsafe_or_international_labels_are_placeholders_and_documentation_is_ephemeral():
+def test_unsafe_labels_are_placeholders_international_labels_are_kept_and_documentation_is_ephemeral():
     raw=xml('''<task id="a" name="&lt;script&gt;untrusted()&lt;/script&gt;"><documentation>PRIVATE_NOTE not an instruction</documentation></task>
       <task id="b" name="受理"/><sequenceFlow id="f" sourceRef="a" targetRef="b"/>''')
     result=import_bpmn(raw)
-    assert result['placeholder_label_count']==2
+    assert result['placeholder_label_count']==1
     assert result['label_corrections'][0]['source_label']=='<script>untrusted()</script>'
-    assert [a['label'] for a in result['process_model']['activities']]==['Imported step 1','Imported step 2']
+    assert [a['label'] for a in result['process_model']['activities']]==['Imported step 1','受理']
     assert result['documentation_notes'][0]['text']=='PRIVATE_NOTE not an instruction'
     assert 'PRIVATE_NOTE' not in json.dumps(result['process_model'])
     assert not result['process_model']['business_rules']
@@ -262,3 +262,12 @@ with TestClient(app) as client:
         WORKFLOW_OBSERVER_AUTH_DIR=str(tmp_path/'auth'),WORKFLOW_OBSERVER_CONFIG=str(tmp_path/'config.json'))
     result=subprocess.run([sys.executable,'-c',code],env=env,cwd=Path(__file__).resolve().parents[1],capture_output=True,text=True,timeout=60)
     assert result.returncode==0,result.stdout+result.stderr
+
+
+def test_invisible_formatting_in_labels_still_becomes_a_placeholder():
+    raw=xml('<task id="a" name="Pay\u202eevil"/><task id="b" name="Rechnung pr\u200bfen"/>'
+            '<task id="c" name="Rechnung prüfen"/><sequenceFlow id="f" sourceRef="a" targetRef="b"/>'
+            '<sequenceFlow id="g" sourceRef="b" targetRef="c"/>')
+    result=import_bpmn(raw)
+    assert result['placeholder_label_count']==2
+    assert [a['label'] for a in result['process_model']['activities']]==['Imported step 1','Imported step 2','Rechnung prüfen']

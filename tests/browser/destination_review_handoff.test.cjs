@@ -74,7 +74,7 @@ async function scenario(name,options={}){
  await scenario('stale saved revision denied',{approved:{review_revision:3}});
  await scenario('wrong project denied',{approved:{project_id:'other'}});
  await scenario('execution authority cannot be smuggled in',{approved:{execution_authorized:true}});
- await scenario('missing saved approval revision denied',{handoff:{review_revision:undefined}});
+ await scenario('missing saved approval revision denied before fetching',{handoff:{review_revision:undefined},invalid:true});
  await scenario('missing project cannot open generic pipeline',{handoff:{project_id:undefined},invalid:true});
  await scenario('synthetic empty opportunity denied before fetching',{handoff:{idea_id:''},invalid:true});
  await scenario('oversized project identifier denied before fetching',{handoff:{project_id:'x'.repeat(129)},invalid:true});

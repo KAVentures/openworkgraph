@@ -1,3 +1,14 @@
+// Shorten a title without splitting a word: a cut through an email or ID
+// leaves a fragment the local detectors can no longer recognise.
+function owgCutAtWord(value, max) {
+  const text = String(value || "");
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  if (/\s/.test(text[max])) return cut.trimEnd();
+  const space = cut.lastIndexOf(" ");
+  return space > 0 ? cut.slice(0, space).trimEnd() : "";
+}
+
 const API = "http://127.0.0.1:8787";
 const ext = globalThis.browser ?? globalThis.chrome;
 const manifest = ext.runtime.getManifest();
@@ -123,7 +134,7 @@ function sanitizeBrowserEvent(body) {
   const rawPage = page.origin ? `${page.origin}${page.pathname || "/"}` : "";
   const safePage = safeUrl(rawPage) || (page.hostname ? {origin: page.origin || "", hostname: String(page.hostname), pathname: sanitizePathname(page.pathname || "/")} : null);
   out.page = safePage
-    ? {...safePage, title: String(urlTitle(page.title, safePage.hostname, safePage.pathname) || "").slice(0, 240)}
+    ? {...safePage, title: owgCutAtWord(String(urlTitle(page.title, safePage.hostname, safePage.pathname) || ""), 240)}
     : {};
   out.metadata = sanitizeMetadata(out.metadata || {});
   return out;
@@ -446,7 +457,7 @@ async function heartbeat(status = "connected", epoch = browserCaptureEpoch) {
     const tab = Array.isArray(tabs) ? tabs[0] : null;
     if (tab) {
       const safe = safeUrl(tab.url || "");
-      const title = String(tab.title || "").slice(0, 240);
+      const title = owgCutAtWord(String(tab.title || ""), 240);
       if (safe && !tab.incognito && !excludedBrowserPage({...safe, title})) {
         page = {...safe, title};
         pageState = "observed";
@@ -486,7 +497,7 @@ async function emitTab(tab, action, extra = {}, urlOverride = null, epoch = brow
   await sendBrowserEvent({
     observed_at: new Date().toISOString(),
     action,
-    page: {...page, title: String(tab?.title || "").slice(0, 240)},
+    page: {...page, title: owgCutAtWord(String(tab?.title || ""), 240)},
     target: {},
     metadata: {tab_id: tab?.id ?? extra.tab_id ?? null, window_id: tab?.windowId ?? null, ...extra}
   }, epoch);
@@ -512,20 +523,13 @@ function shouldEmitNav(tabId, url, kind) {
 function workTextAllowedByLiveContext(fresh, page, title) {
   if (fresh?.work_text_capture !== true || !page?.hostname ||
       !Array.isArray(fresh.excluded_browser_host_patterns) || !Array.isArray(fresh.excluded_title_patterns)) return false;
-  const host = String(page.hostname).toLowerCase();
-  const titleLower = String(title || "").toLowerCase();
-  const blocked = Array.isArray(fresh.excluded_browser_host_patterns)
-    ? fresh.excluded_browser_host_patterns : [];
-  const terms = Array.isArray(fresh.excluded_title_patterns)
-    ? fresh.excluded_title_patterns : [];
-  if (blocked.some(item => {
-    const value = String(item || "").toLowerCase().trim();
-    const pattern = value.startsWith("*.") ? value.slice(2) : value;
-    return pattern && (host === pattern || host.endsWith("." + pattern));
-  })) return false;
-  if (terms.some(item => String(item || "").trim() &&
-      titleLower.includes(String(item).toLowerCase()))) return false;
-  return true;
+  const blocked = fresh.excluded_browser_host_patterns.filter(item => String(item || "").trim());
+  const terms = fresh.excluded_title_patterns.filter(item => String(item || "").trim());
+  // browser_capture_exclusions.js holds the one matching rule; without it no
+  // listed entry can be checked, so nothing is sent.
+  const rules = globalThis.OWGBrowserExclusions;
+  if (!rules?.matchesHost || !rules?.matchesText) return !blocked.length && !terms.length;
+  return !rules.matchesHost(page.hostname, blocked) && !rules.matchesText(title, terms);
 }
 
 // A distinct non-queued channel for optional work text; structural telemetry
@@ -564,7 +568,7 @@ async function deliverWorkTextSnapshot(message, sender, epoch = browserCaptureEp
   await evidencePost("/v1/work-text/ingest", {
     hostname: source.hostname,
     pathname: source.pathname,
-    title: String(sender.tab.title || "").slice(0, 240),
+    title: owgCutAtWord(String(sender.tab.title || ""), 240),
     kind: message.kind,
     text: message.text,
     page_identity: pageIdentity,
@@ -612,7 +616,7 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
   sendBrowserEvent({
     observed_at: message.observed_at || new Date().toISOString(),
     action: String(message.action || "browser_event"),
-    page: {...page, title: String(topFrame ? (message.page?.title || sender.tab?.title || "") : (sender.tab?.title || "")).slice(0, 240)},
+    page: {...page, title: owgCutAtWord(String(topFrame ? (message.page?.title || sender.tab?.title || "") : (sender.tab?.title || "")), 240)},
     target: message.target || {},
     metadata: {...metadata, tab_id: sender.tab?.id ?? null, window_id: sender.tab?.windowId ?? null}
   });

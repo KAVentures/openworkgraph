@@ -275,3 +275,35 @@ def test_human_me_exposes_effective_scope_not_raw_oidc_subject(tmp_path):
         assert payload["principal_id"].startswith("oidc:")
         assert "team:engineering:evidence:read" in payload["scopes"]
         assert "subject-manager" not in str(payload)
+
+
+def test_aggregate_queries_cannot_split_rounded_actor_buckets():
+    from gateway.human_access import _aggregate_request_floor, _coarse_count
+
+    for minimum in (3, 4, 5, 6, 8, 10, 12, 101, 999, 1000):
+        assert _aggregate_request_floor(minimum, None) == minimum
+        for request in range(3, 1001):
+            effective = _aggregate_request_floor(minimum, request)
+            assert effective >= max(minimum, request)
+            if effective > minimum:
+                assert (_coarse_count(effective - 1, minimum=minimum)
+                        < _coarse_count(effective, minimum=minimum))
+
+
+def test_aggregate_stricter_minimum_does_not_identify_fourth_contributor(tmp_path):
+    app = _app(tmp_path)
+    with TestClient(app) as client:
+        _seed(app, ["alice", "bob", "carol", "david"])
+
+        def report(request):
+            result = client.get("/v1/human/aggregate/patterns", headers=_headers("aggregate"),
+                                params={"since": "2026-09-14T00:00:00Z", "until": "2026-09-21T00:00:00Z",
+                                        "min_actors": request})
+            assert result.status_code == 200
+            return result.json()
+
+        assert report(3)["patterns"]
+        four = report(4)
+        assert four == report(5)
+        assert four["minimum_actors"] == 5
+        assert four["suppressed"] and not four["patterns"]

@@ -25,7 +25,14 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 
 EMAIL_RE = re.compile(
-    r"(?<![\w.+-])([A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+)(?![\w.-])",
+    # A sentence-ending full stop is not part of the address ("mail lena@firma.se.").
+    # "/", "?", "=" and "&" separate URL parts, so "?email=anna@firma.se" masks
+    # only the address and the rest of the link stays.
+    # The address starts with a letter, digit or underscore, so wrapping quotes,
+    # backticks and braces ("`jane@acme.com`", "{jane@acme.com}") stay outside it
+    # and the token matches the bare address.
+    # The top-level domain is alphabetic: "employee_onboarding@1.0.0" is a version pin.
+    r"(?<![\w.+-])([A-Z0-9_][A-Z0-9.!#$%'*+^_`{|}~-]*@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z][A-Z-]*[A-Z])(?![\w-]|\.[\w-])",
     re.IGNORECASE,
 )
 DISPLAY_EMAIL_RE = re.compile(
@@ -34,7 +41,12 @@ DISPLAY_EMAIL_RE = re.compile(
 )
 PHONE_CANDIDATE_RE = re.compile(
     r"(?<!\w)(?:\+\d[\d\s().-]{6,}\d|\(\d{2,4}\)[\d\s.-]{5,}\d|00\d{1,3}[\s-]\d{1,4}(?:[\s-]\d{2,8}){1,3}"
-    r"|0\d{1,3}-\d{2,4}(?:[\s-]\d{2,4}){1,3}|\d{2,4}[\s]\d{2,4}(?:[\s-]\d{2,4}){1,3})(?!\w)"
+    r"|0\d{1,3}-\d{2,4}(?:[\s-]\d{2,4}){1,3}|\d{2,4}[\s]\d{2,4}(?:[\s-]\d{2,4}){1,3}"
+    # An area code and an unbroken subscriber number: "030 12345678", "089/1234567".
+    r"|(?<!/)0\d{1,4}[ /]\d{6,8}(?!/)"
+    # Dotted groups with a trunk 0 and at least nine digits: "070.123.45.67";
+    # "01.02.2026" is a date.
+    r"|(?!\d{1,2}\.\d{1,2}\.(?:19|20)\d\d)0(?=(?:\.?\d){9})\d{1,3}\.\d{2,4}(?:\.\d{2,4}){1,3}(?!\.\d))(?!\w)"
 )
 CUE_RE = re.compile(
     r"\b(reply\s+to|from|to|cc|bcc|sender|recipient|message|call|meeting\s+with|assigned\s+to|owner|contact|participant|attendee)\s*[:\-]?\s+",
@@ -88,6 +100,27 @@ _TOKEN_CACHE: dict[tuple[str, str], str] = {}
 _KEY_CACHE: dict[str, bytes] = {}
 _OWNER_CACHE: dict[str, tuple[dict[str, str], set[str], set[str]]] = {}
 _REGISTRY_LOCK = threading.RLock()
+_RESOLVED_DATA_DIRS: dict[str, str] = {}
+_JSON_FILE_CACHE: dict[str, tuple[tuple[int, int, int], Any]] = {}
+
+
+def read_json_cached(path: Path) -> Any:
+    """Parsed JSON of a small settings file, re-read only when the file changes.
+
+    Title protection consults the config and people registry for every title;
+    re-reading them each time dominated its cost. A change to the file's
+    mtime, size or inode is picked up on the next call. Callers get a deep
+    copy, so they may mutate the result. Raises like ``read_text`` would.
+    """
+    import copy
+
+    st = path.stat()
+    stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+    key = str(path)
+    hit = _JSON_FILE_CACHE.get(key)
+    if hit is None or hit[0] != stamp:
+        hit = _JSON_FILE_CACHE[key] = (stamp, json.loads(path.read_text(encoding="utf-8")))
+    return copy.deepcopy(hit[1])
 
 
 def _data_dir() -> Path:
@@ -97,7 +130,12 @@ def _data_dir() -> Path:
 def _local_key() -> bytes:
     """Return a stable installation-local key without an external service."""
     data_dir = _data_dir()
-    cache_key = str(data_dir.resolve())
+    # Resolving the path costs filesystem calls on every token; remember it per
+    # configured data-directory string (a new WORKFLOW_OBSERVER_DATA is a new entry).
+    raw_dir = str(data_dir)
+    cache_key = _RESOLVED_DATA_DIRS.get(raw_dir)
+    if cache_key is None:
+        cache_key = _RESOLVED_DATA_DIRS[raw_dir] = str(data_dir.resolve())
     if cache_key in _KEY_CACHE:
         return _KEY_CACHE[cache_key]
 
@@ -196,9 +234,39 @@ def _looks_like_person_name(value: str, *, allow_single: bool = False) -> bool:
     return True
 
 
+# Words that open a line before "Name <email>" and are never the surname half
+# of an Outlook-style "Kessling, Torvald": "Hi, Anna Berg <…>", "On Tue, … <…>".
+_NOT_SURNAME_BEFORE_COMMA = frozenset(
+    "hi hello hey dear hej hallo hola bonjour ciao hei moi ahoj cześć olá oi thanks tack danke merci gracias "
+    "on am le el il em den op w mon tue wed thu fri sat sun mån tis ons tor fre lör sön mo di mi do fr sa so "
+    "lun mar mer jeu ven sam dim mié jue vie sáb lu ma me gi ve seg ter qua qui sex sáb".split()
+)
+
+
+# Mail header labels in the client's language: "Från: Ylvi Brennecke <…>"
+# keeps its label, as "From:" does.
+_HEADER_LABELS = (
+    r"from|to|cc|bcc|sender|recipient|reply-to|från|till|kopia|avsändare|mottagare|von|an|absender|empfänger|"
+    r"kopie|de|à|para|da|fra|til|kopi"
+)
+
+
 def _tail_name_candidate(value: str) -> tuple[str, str]:
     raw = str(value or "")
-    pieces = re.split(r"(\s+(?:[-–—|·])\s+|\b(?:from|to|cc|bcc|sender|recipient)\s*:\s*)", raw, flags=re.I)
+    head, comma, tail = raw.rpartition(",")
+    if comma and tail.strip():
+        candidate = _clean_name_candidate(tail)
+        if candidate and _looks_like_person_name(candidate, allow_single=True):
+            surname = re.split(r"\b(?:" + _HEADER_LABELS + r")\s*:\s*", head, flags=re.I)[-1]
+            first = _clean_name_candidate(surname)
+            # "Kessling, Torvald": one surname word before the only comma.
+            if not ("," in surname or " " in first or not first[:1].isupper()
+                    or first.casefold().rstrip(".") in _NOT_SURNAME_BEFORE_COMMA):
+                if _looks_like_person_name(f"{candidate} {first}", allow_single=False):
+                    start = len(head) - len(surname.lstrip())
+                    return raw[:start], _clean_name_candidate(raw[start:])
+            return raw[: len(raw) - len(tail)] + tail[: len(tail) - len(tail.lstrip())], candidate
+    pieces = re.split(r"(\s+(?:[-–—|·])\s+|\b(?:" + _HEADER_LABELS + r")\s*:\s*)", raw, flags=re.I)
     for i in range(len(pieces) - 1, -1, -1):
         candidate = _clean_name_candidate(pieces[i])
         if candidate and _looks_like_person_name(candidate, allow_single=True):
@@ -259,7 +327,11 @@ def _posix_display_name() -> str:
 
 
 def _owner_identity() -> tuple[dict[str, str], set[str], set[str]]:
-    cache_key = str(_config_path().resolve()) + "|" + str(_data_dir().resolve())
+    raw = (str(_config_path()), str(_data_dir()))
+    cache_key = _RESOLVED_DATA_DIRS.get("|".join(raw))
+    if cache_key is None:
+        cache_key = _RESOLVED_DATA_DIRS["|".join(raw)] = (
+            str(_config_path().resolve()) + "|" + str(_data_dir().resolve()))
     if cache_key in _OWNER_CACHE:
         return _OWNER_CACHE[cache_key]
 

@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
-  function mount(){
+  function build(){
     const panel=document.getElementById('panel-evidence');
     if(!panel||document.getElementById('owgReviewChoiceWorkbench'))return;
     const card=node('section');card.className='card';card.id='owgReviewChoiceWorkbench';
@@ -160,9 +160,11 @@
                 const result=await response.json();
                 // Parsing a delayed response is another async boundary: the user may
                 // have changed the selected opportunity, review or consent meanwhile.
+                // A different selection owns the screen now, so stay silent. A changed
+                // consent or review falls through to the check below, which fails closed
+                // and tells the person the decision review expired.
                 if(token!==generation||choice.value!==projectId||input.value.trim()!==id||
-                   consentEpoch!==startedConsentEpoch||notesEpoch!==startedNotesEpoch||
-                   !reviewTrusted||!consent.checked||!reviewStillSelected())return;
+                   !reviewStillSelected())return;
                 if(result.format!=='openworkgraph.reviewed-handoff-preflight.v1'||
                    result.idea_id!==id||result.project_id!==projectId||
                    result.idea_revision!==snapshot.idea.revision||
@@ -381,5 +383,7 @@
       recoveryLoad,recoveryRevoke,recoveryStatus);
     card.append(heading,intro,label,input,load,status,results,details,recovery);panel.append(card);
   }
-  document.addEventListener('DOMContentLoaded',mount);
+  if(window.owgDashboardModules)window.owgDashboardModules.register('review-choice',build);
+  else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build,{once:true});
+  else build();
 })();

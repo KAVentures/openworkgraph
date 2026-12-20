@@ -55,7 +55,7 @@ OpenWorkGraph has one list of AI apps, on the dashboard's **Connect** tab under 
 ## How the switches behave
 
 - **First time on.** OpenWorkGraph adds its entry to the app's config file. The app picks it up when it next starts or reloads; the dashboard says which.
-  - It writes a timestamped `*.owg-backup-*` copy first.
+  - It writes a timestamped `*.owg-backup-*` copy first, readable only by you. Backups never overwrite each other. OpenWorkGraph keeps the oldest copy, which is the file as it was before OpenWorkGraph first changed it, plus the three newest. Uninstalling removes OpenWorkGraph's entries but leaves these copies, so you can restore or delete them yourself.
   - It keeps every other setting and server.
   - It never duplicates its own entry.
   - It refuses (and changes nothing) if the file is not valid JSON/TOML, or if you already have a hand-written entry it should not overwrite.
@@ -63,7 +63,7 @@ OpenWorkGraph has one list of AI apps, on the dashboard's **Connect** tab under 
 - **Restart needed.** Some apps load this config only when they start. The ChatGPT app (Codex engine) does this for Observe, and Claude Desktop does it for Context. If the app has been running since before OpenWorkGraph changed its config, the row says so ("Quit and reopen the ChatGPT app (⌘Q)…"). Opening a new chat is not enough.
 - **Agents tab history.** Runs from an agent whose Observe is off or removed are hidden by default. Tick *Show past runs from agents whose Observe is off* to see them. Nothing is deleted.
 - **Remove** deletes OpenWorkGraph's entry from the app's config file (with a backup).
-- **Context also needs AI access.** The dashboard's **AI access** master switch (top of **AI apps**, and in **Privacy**) is the one gate for every app. It is off on a new install; since v0.118 your choice is remembered after a restart unless you turn on **Turn AI access off every time OpenWorkGraph starts** (Privacy, Advanced view). Turning a Context switch on also turns AI access on.
+- **Context also needs AI access.** The dashboard's **AI access** master switch (top of **AI apps**, and in **Privacy**) is the one gate for every app. It is off on a new install; since v0.118 your choice is remembered after a restart unless you turn on **Turn AI access off every time OpenWorkGraph starts** (Privacy, Advanced view). Turning a Context switch on only connects that app. Use the separate AI access switch to authorize reads for connected clients.
 
 ## For agents and scripts
 

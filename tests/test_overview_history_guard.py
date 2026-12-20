@@ -154,3 +154,18 @@ def test_current_work_overview_does_not_release_mixed_history(monkeypatch, stage
         if stage == "before_first":
             assert calls == ["/v1/history/ai-access"]
         assert state["finished"] == (1 if stage in ("during_finish", "final_unavailable") else 0)
+
+
+def test_a_recheck_the_service_rejects_asks_the_caller_to_retry():
+    # After a confirmed start, a rejected or unanswered recheck means the state
+    # changed mid-overview (e.g. post-upgrade re-protection finished), not that
+    # the service needs updating.
+    original = read_overview_history_fence(lambda path: policy())
+
+    def rejected(path):
+        raise ToolError("OpenWorkGraph could not confirm a consistent overview policy.")
+
+    with pytest.raises(ToolError, match="changed while preparing this overview") as exc:
+        require_unchanged_overview_history(original, rejected)
+    assert "No assembled overview was released" in str(exc.value)
+    assert "update the local service" not in str(exc.value)

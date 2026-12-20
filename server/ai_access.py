@@ -8,12 +8,13 @@ from datetime import datetime, timezone
 from typing import Any
 
 _LOCK = threading.RLock()
-_ENABLED = True
+_ENABLED = False
 _LOADED = False
 _REVISION = 0
-# New installs default AI access ON at the separate Redacted context level.
-# Explicit user choices are still remembered across restarts, and the optional
-# reset-on-restart privacy setting still forces access OFF for that launch.
+# AI access is OFF until the person explicitly turns it on, independently of
+# whether they authorized capture. Explicit choices are remembered across
+# restarts, and the optional reset-on-restart privacy setting still forces
+# access OFF for that launch.
 _RESET_ON_RESTART = False
 _ACTIVITY: deque[dict[str, Any]] = deque(maxlen=200)
 _STATE_FILE = "ai_access.json"
@@ -25,27 +26,34 @@ def _state_path():
     return auth_dir() / _STATE_FILE
 
 
+def parse_switches(raw: str | bytes) -> dict[str, bool]:
+    """Accept unambiguous boolean choices only, including on upgrade."""
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Duplicate AI access setting")
+        return result
+
+    data = json.loads(raw, object_pairs_hook=unique)
+    reset = "reset_on_restart"
+    if (not isinstance(data, dict) or not data or set(data) - {"enabled", reset}
+            or any(type(value) is not bool for value in data.values())):
+        raise ValueError("Invalid AI access setting")
+    return data
+
+
 def _load_unlocked() -> None:
     global _ENABLED, _LOADED, _RESET_ON_RESTART
     if _LOADED:
         return
     _LOADED = True
+    _ENABLED = _RESET_ON_RESTART = False
     try:
-        value = json.loads(_state_path().read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        # No state file means a genuinely new install: AI access defaults ON
-        # at the separate Redacted context level.
+        value = parse_switches(_state_path().read_bytes())
+    except (OSError, ValueError, RecursionError):
         return
-    except Exception:
-        # A state file exists but cannot be trusted. Fail closed rather than
-        # reinterpreting corruption as a fresh install.
-        _ENABLED = False
-        _RESET_ON_RESTART = False
-        return
-    if not isinstance(value, dict):
-        return
-    _RESET_ON_RESTART = bool(value.get("reset_on_restart", False))
-    _ENABLED = False if _RESET_ON_RESTART else bool(value.get("enabled", False))
+    _RESET_ON_RESTART = value.get("reset_on_restart", False)
+    _ENABLED = value.get("enabled", False) and not _RESET_ON_RESTART
 
 
 def _save_unlocked() -> None:

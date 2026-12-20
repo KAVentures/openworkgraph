@@ -75,6 +75,7 @@ def test_agent_route(tmp_path):
     code = r'''
 from fastapi.testclient import TestClient
 from server.secure_app import app
+from server.ai_access import set_ai_access; set_ai_access(True)  # the person turned AI access on
 from server import local_auth, event_log_agent_sharing as sharing
 from tests.test_process_intelligence_impact import _log
 from server import event_log_workspace as workspace

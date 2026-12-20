@@ -27,6 +27,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from shared.process_model import ProcessModel
+from shared.structural_label import is_structural_label, structural_text
 
 from . import event_log_cohorts as cohorts
 from . import event_log_workspace as workspace
@@ -40,7 +41,6 @@ MAX_MODEL_NODES = 40             # catalog process bound
 MAX_DEPTH = 60
 MAX_PARALLEL_BRANCHES = 8    # catalog parallel split bound
 TAU = {"op": "tau"}
-_LABEL = re.compile(r"^[A-Za-z][A-Za-z0-9 _-]{0,63}$")
 _CHOICE_OPS = {"xor", "loop"}
 
 
@@ -466,12 +466,12 @@ def _accepts(tree, trace) -> bool:
 # --- catalog model -----------------------------------------------------------
 
 def _label(activity: str, fallback: str) -> str:
-    text = re.sub(r"[^A-Za-z0-9 _-]+", " ", activity).strip()
+    text = structural_text(activity).strip()
     text = re.sub(r" {2,}", " ", text)
     if text and not text[0].isalpha():
         text = "Step " + text
     text = text[:64].rstrip()
-    return text if _LABEL.match(text) else fallback
+    return text if is_structural_label(text) else fallback
 
 
 def _pct(n, total):

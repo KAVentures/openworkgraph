@@ -152,5 +152,6 @@
     anchor.append(panel);invalidate('Load saved snapshots to begin.');
   }
   function start(){new MutationObserver(mount).observe(document.body,{childList:true,subtree:true});mount();}
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+  if(globalThis.window?.owgDashboardModules?.registerExtension)window.owgDashboardModules.registerExtension('event-log','prediction-calibration',mount,true);
+  else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();

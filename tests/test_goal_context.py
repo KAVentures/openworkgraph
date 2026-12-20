@@ -11,9 +11,12 @@ from gateway.goal_context import build_goal_context, gateway_goal_context
 
 
 def event(event_id, title, minute=0, **kwargs):
+    # Pass one ``now`` to every event of a test that checks exact gaps:
+    # separate clock reads drift apart on a loaded machine (60.001 s, not 60 s).
+    now = kwargs.get("now") or datetime.now(timezone.utc)
     return {
         "event_id": event_id,
-        "observed_at": (datetime.now(timezone.utc) - timedelta(minutes=60-minute)).isoformat(),
+        "observed_at": (now - timedelta(minutes=60-minute)).isoformat(),
         "app": kwargs.get("app", "Google Chrome"),
         "event_type": kwargs.get("event_type", "screen_click"),
         "window_title": title,

@@ -79,9 +79,9 @@ def test_review_is_additive_to_existing_csv_minimal_case_ui():
     routes=(ROOT/"server/workflow_evidence_routes.py").read_text(encoding="utf-8")
     ci=(ROOT/".github/workflows/tests.yml").read_text(encoding="utf-8")
     assert '<script src="/opportunity-review.js"></script>' in dashboard
-    assert 'window.owgOpportunityReview?.reset?.()' in miner
-    assert 'window.owgOpportunityReview?.render?.(report)' in miner
-    assert '@app.get("/opportunity-review.js")' in routes
+    assert 'opportunityContract()?.reset?.()' in miner
+    assert 'opportunityContract()?.render?.(report)' in miner
+    assert '@router.get("/opportunity-review.js")' in routes
     assert "FileResponse" in routes
     assert "node --check dashboard/opportunity_review.js" in ci
     assert "review_signals" in app

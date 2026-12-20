@@ -162,7 +162,7 @@ with TestClient(app) as client:
     result = subprocess.run([sys.executable, "-c", script], cwd=ROOT,
                             env=env, capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, f"stdout={result.stdout}\\nstderr={result.stderr}"
-    dashboard = (ROOT / "dashboard" / "event_log_workspace.js").read_text(encoding="utf-8")
+    dashboard = (ROOT / "dashboard" / "event_log_signals.js").read_text(encoding="utf-8")
     assert "owgSignalBulkAcknowledge" in dashboard
     assert "acknowledge-batch" in dashboard
     assert "selected.size>20" in dashboard

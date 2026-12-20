@@ -12,7 +12,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8787)
     args = parser.parse_args()
 
-    import server.enterprise_app  # noqa: F401
+    import server.enterprise_app
     import server.history_routes  # noqa: F401
     import server.history_capture_integration  # noqa: F401
     import server.history_ai_access_integration  # noqa: F401
@@ -28,7 +28,7 @@ def main() -> None:
     import server.first_value_activation  # noqa: F401
     import server.org_join_routes as org_join_routes
     import server.dashboard_privacy  # noqa: F401
-    import server.outcome_routes  # noqa: F401
+    server.enterprise_app.install_outcome_routes()
     import server.agent_brief_routes  # noqa: F401
     import server.playbook_routes  # noqa: F401
     import server.agent_session_routes  # noqa: F401

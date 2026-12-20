@@ -9,26 +9,10 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_COMPACT_TOOLS = {
-    "get_current_work_context",
-    "get_context_pulse",
-    "list_history",
-    "search_work",
-    "get_workflow_trace",
-    "get_work_profile",
-    "find_repeated_workflows",
-    "get_workflow_evidence",
-    "get_workflow_knowledge",
-    "save_workflow_knowledge",
-    "forget_workflow_knowledge",
-    "get_task_context",
-    "how_did_similar_runs_go",
-    "get_agent_runs",
-    "get_agent_handoff",
-    "get_playbooks",
-    "get_automation_capabilities",
-    "read_evidence_file",
-}
+# The release job runs this script without installing third-party dependencies.
+sys.path.insert(0, str(ROOT))
+from shared.compact_mcp_catalog import MCP_TOOLS as EXPECTED_COMPACT_TOOLS  # noqa: E402
+
 
 
 def smoke(bundle: Path) -> None:
@@ -53,7 +37,8 @@ def smoke(bundle: Path) -> None:
             for item in list(manifest.get("tools") or [])
             if isinstance(item, dict) and item.get("name")
         }
-        if tool_names != EXPECTED_COMPACT_TOOLS:
+        if (tool_names != EXPECTED_COMPACT_TOOLS
+                or len(manifest.get("tools") or []) != len(tool_names)):
             missing = sorted(EXPECTED_COMPACT_TOOLS - tool_names)
             extra = sorted(tool_names - EXPECTED_COMPACT_TOOLS)
             raise SystemExit(f"Unexpected MCPB tool manifest; missing={missing}, extra={extra}")
