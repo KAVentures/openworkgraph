@@ -83,8 +83,9 @@ selection. Reloading the page clears it too. Every check goes to
 127.0.0.1 only.
 
 Only a local dashboard session can run the check. It leaves AI access,
-capture settings and MCP connections unchanged. OpenWorkGraph does not
-install a runtime or download a model.
+capture settings and MCP connections unchanged. The check itself does not
+install a runtime or download a model; **Set up local AI** (below) does,
+after you confirm.
 
 What the check reports:
 
@@ -99,6 +100,72 @@ What the check reports:
 
 "Not found" is a hint only: OpenWorkGraph looks on its own PATH and a few
 usual install locations, which can differ from your terminal's PATH.
+
+## One-click local AI setup
+
+In the local dashboard, open **Connections → Set up local AI**. Ollama is
+the main path. Choose **Set up**. The dashboard first lists every step it
+will take and asks you to confirm. Nothing runs before you confirm.
+
+For Ollama, setup does this in order:
+
+1. **Detect.** It asks `http://127.0.0.1:<port>/api/version` whether
+   Ollama is running (usual port 11434).
+2. **Install, only if Ollama is missing.** The confirmation shows the exact
+   official command, and setup runs only that command:
+
+   | Computer | What setup offers |
+   |---|---|
+   | Linux | `curl -fsSL https://ollama.com/install.sh \| sh`, the official script. Setup runs it only when OpenWorkGraph runs as root or `sudo` works without a password. Otherwise the dashboard shows the command to run in a terminal (it asks for your password), then you choose **Set up** again. |
+   | macOS with Homebrew | `brew install ollama` |
+   | macOS without Homebrew | Opens the official installer download (`https://ollama.com/download/Ollama.dmg`) in a new tab. Nothing runs here. Install it, then choose **Set up** again. |
+   | Windows with winget | `winget install --id Ollama.Ollama --exact --source winget --accept-package-agreements --accept-source-agreements` |
+   | Windows without winget | Opens the official installer download (`https://ollama.com/download/OllamaSetup.exe`) in a new tab. Nothing runs here. |
+
+   The server refuses an install request unless it names exactly the command
+   it would run on this computer.
+3. **Start.** If Ollama is installed but not answering, setup runs
+   `ollama serve` with `OLLAMA_HOST=127.0.0.1:<port>`, detached, with its
+   output in `ollama-serve.log` in the OpenWorkGraph data folder. It waits
+   up to 60 seconds. The Linux installer and the macOS and Windows apps
+   usually start Ollama themselves, so this step is often skipped.
+4. **Download the model** through Ollama's `/api/pull`. The recommended
+   model is `qwen3:0.6b` (about 520 MB). You can enter another Ollama
+   model name. A model that is already downloaded is not downloaded again.
+   The dashboard shows streamed progress and has a **Cancel** button.
+   Cancel closes the download stream. Ollama keeps what it has already
+   downloaded, so **Set up again** resumes. A lost connection or a stall of
+   more than 120 seconds is reported the same way.
+5. **Check** with the synthetic test described above (up to 120 seconds,
+   because the first reply loads the model).
+6. **Save** the endpoint and model only if the check passed. The setting is
+   stored in `local_ai.json` in the OpenWorkGraph data folder as
+   `{"runtime", "port", "base_url": "http://127.0.0.1:<port>/v1", "model",
+   "checked_at"}`.
+
+For **llama.cpp**, setup never installs anything. Start `llama-server` with
+a model yourself (for example
+`llama-server -hf ggml-org/Qwen3-0.6B-GGUF --port 8080`). Then choose its
+model in **Set up local AI**. Setup runs the check and saves the setting.
+For installation, see the llama.cpp quick start
+(`https://github.com/ggml-org/llama.cpp#quick-start`).
+
+**AI access stays off.** Setup never changes AI access. It remains a
+separate switch on the Connections page, off until you turn it on. Saving
+the local AI setting does not turn on grouping help (the semantic linker)
+either. That has its own acknowledgement.
+
+Boundaries:
+
+- Only a local dashboard session can detect, start or cancel setup. An API
+  or MCP bearer token gets HTTP 403.
+- Every request goes to 127.0.0.1. The request takes only a port, never a
+  host.
+- Ollama model names must match
+  `[namespace/]name[:tag]`: lowercase letters, digits, `.`, `_` and `-`
+  (the tag may also use capitals), with no `..`, spaces or registry host.
+- One setup runs at a time. A second start returns HTTP 409.
+- No captured work is sent at any step.
 
 Before sending any selected evidence to an operator-controlled Ollama or
 llama.cpp OpenAI-compatible endpoint, run the synthetic probe:
