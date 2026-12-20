@@ -244,7 +244,9 @@ def _sanitize_existing_jsonl() -> None:
                     except (ValueError, TypeError, RecursionError, OverflowError):
                         # Unclassifiable pre-existing bytes must remain visible
                         # to deletion verification; never upload them as events.
-                        dst.write(line)
+                        # A line torn by a crash gets its newline back, so the
+                        # next appended event is not joined onto it.
+                        dst.write(line if line.endswith(b"\n") else line + b"\n")
                 dst.flush()
                 os.fsync(dst.fileno())
             os.replace(tmp, path)
