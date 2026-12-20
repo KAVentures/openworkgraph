@@ -1506,7 +1506,7 @@
     refreshOAuth();
     panel.querySelector('#pvWorkTextSwitch').onclick = async () => {
       const enabled = !!privacy.workText?.capture_enabled;
-      if (!enabled && !confirm('Enable automatic browser work-text capture? Email/page text and drafts may contain sensitive information that filters cannot always detect. Content stays local unless you separately opt into cloud synchronization below. Local retention defaults to 7 days. Turning capture off deletes saved text.')) return;
+      if (!enabled && !confirm('Enable automatic browser work-text capture? Email/page text and drafts may contain sensitive information that filters cannot always detect. Content stays local unless you separately opt into cloud synchronization below. Local retention defaults to 7 days, and never exceeds your history retention. Turning capture off deletes saved text.')) return;
       if (enabled && !confirm('Turn off work-text capture and delete all previously saved browser work text?')) return;
       try {
         privacy.workText = await api('/v1/work-text/policy', send('POST', {capture_enabled: !enabled}));
