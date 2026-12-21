@@ -7,8 +7,8 @@
   const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=String(text);return n;};
   const status=text=>{const n=document.getElementById('owgCatalogStatus');if(n)n.textContent=String(text);};
   const button=(text,fn)=>{const n=el('button',text);n.type='button';n.className='secondary';n.addEventListener('click',()=>Promise.resolve().then(fn).catch(error=>status(error.message)));return n;};
-  const catalogContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-catalog-v1'):window.owgProcessCatalog;
+  const catalogContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-catalog-workforce','process-catalog-v1'):window.owgProcessCatalog;
   async function request(path,body){
     await window.__owgAuthReady;
     const response=await fetch(path,{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});

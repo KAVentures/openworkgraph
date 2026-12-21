@@ -22,8 +22,8 @@
   const button=(text,fn)=>{const n=el('button',text);n.type='button';n.className='secondary';n.addEventListener('click',()=>Promise.resolve().then(fn).catch(error=>status(error.message)));return n;};
   const status=text=>{const n=document.getElementById('owgCatalogStatus');if(n)n.textContent=String(text);};
   const copy=value=>JSON.parse(JSON.stringify(value));
-  const workforceContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-catalog-workforce-v1'):window.owgProcessCatalogWorkforce;
+  const workforceContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-catalog','process-catalog-workforce-v1'):window.owgProcessCatalogWorkforce;
   function clearProcurementReview(){procurementGeneration++;document.getElementById('owgCatalogProcurementResult')?.replaceChildren();}
   function clearShadowReview(){shadowGeneration++;document.getElementById('owgCatalogShadowResult')?.replaceChildren();clearProcurementReview();}
   function renderDecisionDomainLab(host){
