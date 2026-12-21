@@ -1595,8 +1595,33 @@ const path=require('node:path');
    const reviewRow=activityTable.getByRole('row').filter({has:page.getByRole('cell',{name:'Review',exact:true})});
    assert.equal(await reviewRow.count(),1);
    const reviewCells=await reviewRow.getByRole('cell').allTextContents();
+   assert.match(waitingText,/Cohort-wide timestamp coverage:\s*8 \/ 8 processing observations \(100\.0%\);\s*4 \/ 8 waiting observations \(50\.0%\)/);
+   // The first activity of each case has no observed preceding end; only the four reviews have a waiting duration.
+   assert.match(waitingText,/Coverage is not a measure of data quality or workflow performance/);
    assert.deepEqual(reviewCells.map(value=>value.trim()),['Review','4','4 / 4 (100.0%)','2.0 h','2.0 h','0 s','4 / 4 (100.0%)','2.0 h','2.0 h – 2.0 h','0 s','8.0 h','100.0%'],'Review: observed processing and waiting durations, spread and coverage');
    assert.doesNotMatch(waitingText,/comment|note/);
+   page.once('dialog',dialog=>dialog.accept());await page.locator('#owgEventLogDelete').click();
+   await page.locator('#owgEventLogStatus').filter({hasText:'Event log deleted.'}).waitFor();
+   // More than 25 returned activities must be visible; the API itself caps at 100.
+   const manyRows=['case_id,activity,time,lifecycle:transition'];
+   for(let j=0;j<30;j++){
+     const activity='Step'+String(j).padStart(2,'0');
+     manyRows.push('C'+j+','+activity+',2024-02-01T00:00:00Z,start');
+     manyRows.push('C'+j+','+activity+',2024-02-01T00:01:00Z,complete');
+   }
+   await page.locator('#owgEventLogFile').setInputFiles({name:'many-lifecycle.csv',mimeType:'text/csv',buffer:Buffer.from(manyRows.join('\n'))});
+   await page.locator('#owgEventLogDelimiter').selectOption(',');
+   await page.waitForFunction(()=>document.querySelector('#owgEventLogAttributes').options.length===4);
+   await page.locator('#owgEventLogAttributes').selectOption(['lifecycle:transition']);
+   await page.locator('#owgEventLogCase').selectOption('case_id');await page.locator('#owgEventLogActivity').selectOption('activity');
+   await page.locator('#owgEventLogTime').selectOption('time');await page.locator('#owgEventLogResource').selectOption('');
+   await page.locator('#owgEventLogConsent').check();await page.locator('#owgEventLogImport').click();
+   await page.locator('#owgEventLogStatus').filter({hasText:'Imported 60 events'}).waitFor();
+   await page.locator('#owgEventLogAnalyze').click();
+   await page.locator('#owgWaitingRun').click();
+   await page.locator('#owgWaitingStatus').filter({hasText:'30 of 30 activity instances'}).waitFor();
+   assert.equal(await page.locator('#owgWaitingResults').getByRole('table').filter({has:page.getByRole('columnheader',{name:'Processing with known duration',exact:true})}).getByRole('row').count()-1,30,
+     'all 30 returned activities, including ranks 26–30, are visible');
    page.once('dialog',dialog=>dialog.accept());await page.locator('#owgEventLogDelete').click();
    await page.locator('#owgEventLogStatus').filter({hasText:'Event log deleted.'}).waitFor();
    // Use the real 10,000-case history cap, without a server-side test override.

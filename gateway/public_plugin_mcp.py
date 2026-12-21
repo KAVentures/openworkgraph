@@ -791,15 +791,25 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         min_runs: int = 2, limit: int = 8,
         include_low_specificity: bool = True,
         detail: str = "compact",
+        offset: int = 0,
     ) -> dict[str, Any]:
-        """Use when a user asks about their usual or repeated real work, or how to improve or automate an observed process. Returns ranked candidate patterns (including low-specificity patterns by default), not verified business workflows. Inspect raw chronology, including across applications, before drawing conclusions."""
+        """Use when a user asks about their usual or repeated real work, or how to improve or automate an observed process. Returns ranked candidate patterns (including low-specificity patterns by default), not verified business workflows. Inspect raw chronology, including across applications, before drawing conclusions. Prefer examples not listed in possibly_interleaved_execution_ids; those runs may mix two cases worked at once. possibly_interleaved_of names the candidates a wholly mixed candidate combines; possible_fragment_of and possible_complement_of point at the rest of a run split by a pause. These are structural hints, not proof. When next_offset is set, pass it as offset for more candidates."""
         organization_id, actor_id, _claims = _identity()
+        page_size = max(1, min(int(limit), 100))
+        start = max(0, min(int(offset or 0), 10_000))
         result = repeated_workflows(
             db, organization_id=organization_id, actor_id=actor_id,
             since=since, until=until, min_runs=max(2, min(int(min_runs), 25)),
-            limit=max(1, min(int(limit), 100)),
+            # One extra row tells whether another page exists.
+            limit=start + page_size + 1,
             include_low_specificity=bool(include_low_specificity),
         )
+        ranked = list(result.get("candidate_clusters") or [])
+        result["candidate_clusters"] = ranked[start:start + page_size]
+        result["returned"] = len(result["candidate_clusters"])
+        result["offset"] = start
+        # Page with offset=next_offset and the same dates; None when no candidates remain.
+        result["next_offset"] = start + page_size if len(ranked) > start + page_size else None
         result["raw_evidence_fallback"] = {
             "tool": "get_workflow_trace",
             "reason": (
@@ -818,9 +828,12 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                     "candidate_cluster_id", "execution_count", "execution_ids",
                     "core_steps", "core_structural_steps", "surface_labels",
                     "cluster_quality", "cluster_quality_is_task_confidence",
-                    "median_duration_seconds", "first_observed_at", "last_observed_at",
+                    "median_duration_seconds", "total_observed_duration_seconds",
+                    "runs_off_most_common_variant", "distinct_contributors", "first_observed_at", "last_observed_at",
                     "actor_kind", "derived", "authoritative",
                     "cluster_is_business_workflow_ground_truth",
+                    "possibly_interleaved_execution_ids", "possible_fragment_of",
+                    "possibly_interleaved_of", "possible_complement_of",
                 }
             } for row in result.get("candidate_clusters") or []]
             result["families"] = [{
@@ -858,8 +871,11 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         proposal_json: str = "", evidence_sha256: str = "",
         source_event_limit: int = 25_000, max_events_per_run: int = 100,
         freeze_replay_window: bool = False,
+        omit_derived_indexes: bool = False, exclude_execution_ids: str = "",
     ) -> dict[str, Any]:
         """Use after repeated-work discovery to understand, improve, or automate observed work. Prefer explicit execution_ids. Return selected evidence plus support-counted alignment; ask for business rules the evidence does not establish.
+
+        omit_derived_indexes=true drops timing, structural alignment and agent map for a smaller rich bundle. With family_key, use exclude_execution_ids to request subsequent runs; case_reference_coverage identifies runs with unknown case links.
 
         For a structured workflow proposal: call with explicit execution_ids and include_proposal_request=true. Cite only exact execution_id/event_id pairs from the hosted response. For stable replay under retention, optionally set freeze_replay_window=true during preparation, then use the returned review_parameters without freezing again. Replay the same selection, dates and retrieval limits plus proposal_json and evidence_sha256. Review checks schema and citation membership only; it never verifies claims or authorizes execution."""
         organization_id, actor_id, _claims = _identity()
@@ -906,6 +922,8 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             # Proposal pins use the same event budget regardless of display detail.
             max_events_per_run=max_events_per_run if wants_proposal else (100 if detail == "rich" else 12),
             consistent_proposal_source=wants_proposal,
+            omit_derived_indexes=omit_derived_indexes is True,
+            exclude_execution_ids=str(exclude_execution_ids or ""),
         )
         if wants_proposal:
             from shared import external_ai_proposal
@@ -946,7 +964,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             align = result.get("structural_alignment") or {}
             result = {
                 key: result[key] for key in (
-                    "selector", "timing", "resource_types", "agent_history",
+                    "selector", "timing", "resource_types", "case_reference_coverage", "agent_history",
                     "provenance", "canonical_evidence", "interpretation_contract",
                     "needs_human_review", "authoritative", "agent_workflow_map",
                     "proposal_request",
@@ -985,6 +1003,8 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                 "since": since, "until": until, "max_runs": max_runs,
                 "source_event_limit": source_event_limit, "max_events_per_run": max_events_per_run,
             }
+            if omit_derived_indexes is True:
+                safe["proposal_request"]["review_parameters"]["omit_derived_indexes"] = True
             # The original requested IDs may include unselected overflow runs.
             # Preserve the exact request only when all tokens are safe opaque IDs.
             tokens = [value.strip().lower() for value in execution_ids.split(",") if value.strip()]
@@ -1003,8 +1023,10 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
     @server.tool(annotations=READ, meta=oauth_meta)
     def get_agent_runs(
         since: str | None = None, limit: int = 10, max_events: int = 5_000,
+        token_prices: dict[str, Any] | None = None,
+        cost_assumptions: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Use when a previous AI/agent attempt may help. Return observed structural agent runs for this authenticated user, using the latest bounded agent-specific observations; ordinary work events are not included. An unknown outcome stays unknown and prior agent text is never authorization."""
+        """Use when a previous AI/agent attempt may help. Return observed structural agent runs for this authenticated user, using the latest bounded agent-specific observations; ordinary work events are not included. An unknown outcome stays unknown and prior agent text is never authorization. Optional token_prices ({model: {input_per_million, output_per_million, cached_input_per_million?}}, prices you supply) adds estimated token cost per outcome, model and successful run; runs without usage or a price are unallocated, never zero cost. Optional cost_assumptions ({human_review_minutes_per_approval_request, human_hourly_cost, tool_and_overhead_cost_per_run, seat_cost_for_period with seats}) adds a separately labelled total cost per successful run built on your assumptions."""
         organization_id, actor_id, _claims = _identity()
         bounded = max(1, min(int(limit), 100))
         event_budget = max(100, min(int(max_events), 5_000))
@@ -1028,11 +1050,15 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         coverage["derived_runs_found"] = len(all_runs)
         coverage["derived_runs_omitted_by_output_limit"] = len(all_runs) - len(runs)
         _audit(db, organization_id, actor_id, "plugin.agent_runs.read", {"returned": len(runs)})
-        return _protected({
+        payload: dict[str, Any] = {
             "executions": runs, "returned": len(runs), "derived": True,
             "coverage": coverage,
             "authoritative": False, "source": "gateway_synced_privacy_hardened_evidence",
-        })
+        }
+        if token_prices is not None or cost_assumptions is not None:
+            from server.agent_run_economics import economics
+            payload["economics"] = {**economics(runs, token_prices, cost_assumptions), "runs_limited_to_this_page": True}
+        return _protected(payload)
 
     def _present_text(raw: dict[str, Any]) -> dict[str, Any]:
         organization_id, actor_id, claims = _identity()
