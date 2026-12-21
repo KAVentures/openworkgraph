@@ -67,6 +67,7 @@
           <option value="ollama">Ollama · 11434</option>
           <option value="llama.cpp">llama.cpp · 8080</option>
         </select></label>
+        <label>Port <input type="number" id="owgModelPort" min="1" max="65535" inputmode="numeric" placeholder="11434" style="width:7em"></label>
         <button type="button" class="ghost" id="owgModelList">List models</button>
         <label>Model <select id="owgModelChoice" disabled></select></label>
         <button type="button" class="ghost" id="owgModelTest" disabled>Send synthetic test</button>
@@ -79,21 +80,34 @@
     const list=section.querySelector('#owgModelList');
     const test=section.querySelector('#owgModelTest');
     const status=section.querySelector('#owgModelStatus');
+    const port=section.querySelector('#owgModelPort');
+    const names={ollama:'Ollama','llama.cpp':'llama.cpp'};
+    const defaults={ollama:'11434','llama.cpp':'8080'};
     const reset=()=>{
       choice.replaceChildren();
       choice.disabled=test.disabled=true;
       status.textContent='';
     };
-    runtime.onchange=reset;
+    runtime.onchange=()=>{port.value='';port.placeholder=defaults[runtime.value];reset();};
+    port.oninput=reset;
     choice.onchange=()=>{status.textContent='';};
     async function check(probe){
       if(!probe)reset();
       const request={runtime:runtime.value};
+      // Empty means the server's usual port; any other value is checked on this computer only.
+      if(port.value.trim()){
+        const chosen=Number(port.value);
+        if(!Number.isInteger(chosen)||chosen<1||chosen>65535){
+          status.textContent='Enter a port number from 1 to 65535.';
+          return;
+        }
+        request.port=chosen;
+      }
       if(probe){
         request.model=choice.value;
         request.confirm_synthetic_probe=true;
       }
-      runtime.disabled=list.disabled=choice.disabled=test.disabled=true;
+      runtime.disabled=port.disabled=list.disabled=choice.disabled=test.disabled=true;
       status.textContent=probe?'Waiting for a synthetic reply…':'Checking the local model list…';
       try{
         const result=await api('/v1/connections/local-model',{
@@ -106,9 +120,15 @@
         const messages={
           catalog_available:'Select a model to test.',
           no_models:'No models found. Load a model on the server and list again.',
-          catalog_unreachable:'Start the selected server on the displayed port and try again.',
+          catalog_unreachable:result.runtime_found===false
+            ?`OpenWorkGraph could not find ${names[request.runtime]} on this computer. Install it if needed, start it, then list models again.`
+            :`${names[request.runtime]} is not answering on port ${result.port}. Start it, or enter the port it uses, and try again.`,
+          catalog_loading:'The server is still loading or downloading its model. Wait a moment and list models again.',
+          catalog_timeout:'The server did not answer in time. Check that it is running and try again.',
           catalog_incompatible:'Check that the server supports the OpenAI-compatible models endpoint.',
           model_unavailable:'The selected model is no longer available. List models again.',
+          probe_loading:'The server is still loading this model. Wait a moment and send the test again.',
+          probe_timeout:'The model did not answer within 30 seconds. The first reply can take longer while the model loads; send the test again.',
           probe_unreachable:'The server did not respond. Check the server and retry.',
           probe_incompatible:'The reply did not pass the compatibility check. Try another model.',
           synthetic_completion_passed:`Synthetic test passed for ${request.model} in ${result.elapsed_ms} ms.`
@@ -117,7 +137,7 @@
       }catch(_){
         status.textContent='Could not run the check. Reload the local dashboard and try again.';
       }finally{
-        runtime.disabled=list.disabled=false;
+        runtime.disabled=port.disabled=list.disabled=false;
         choice.disabled=test.disabled=!choice.value;
       }
     }
@@ -182,6 +202,16 @@
     finally{busy.delete(key);await refresh();window.refreshHistory?.();}
   }
 
+  function repairLine(client){
+    // The app's entry points at a Python or launcher that no longer exists
+    // (for example after an upgrade); the switch shows off until repaired.
+    for(const [kind,label] of [['mcp','Context'],['observe','Observe']]){
+      const info=client[kind];if(!info?.needs_repair)continue;
+      return `<div class="sub warn">${label} needs repair. ${esc(info.repair_reason||'Turn it on again to repair it.')}</div>`;
+    }
+    return '';
+  }
+
   function restartLine(client){
     // The app loads this config only at startup and has not restarted since.
     for(const [kind,label] of [['observe','Observe'],['mcp','Context']]){
@@ -220,6 +250,7 @@
   }
 
   function subline(client){
+    const repair=repairLine(client);if(repair)return repair;
     const restart=restartLine(client);if(restart)return restart;
     const msg=lastMessage[client.id];
     if(msg)return `<div class="sub${msg.warn?' warn':''}">${esc(msg.text)}</div>`;
@@ -317,6 +348,7 @@
     const what=kind==='mcp'?'Context':'Observe';
     if(action==='off')return {text:`${what} off. Takes effect immediately.`};
     if(action==='remove')return {text:'Removed from the app\'s settings.'};
+    if(change.repaired)return {text:`${what} repaired.${change.takes_effect&&change.takes_effect!=='immediately'?` Takes effect ${change.takes_effect}.`:''}`,warn:true};
     if(change.takes_effect&&change.takes_effect!=='immediately')return {text:`${what} set up. Takes effect ${change.takes_effect}.`,warn:true};
     return {text:`${what} on.`};
   }

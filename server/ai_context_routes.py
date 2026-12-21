@@ -353,7 +353,12 @@ async def update_ai_context(request: Request) -> Response:
             if not isinstance(value, list):
                 return JSONResponse({"detail": f"{key} must be a list"}, status_code=400)
             lists[key] = [str(item) for item in value]
-    result = ai_context.save_user_settings(detail=detail, **lists)
+    from shared.config_file import ConfigFileUnreadable
+
+    try:
+        result = ai_context.save_user_settings(detail=detail, **lists)
+    except ConfigFileUnreadable as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=409, headers={"Cache-Control": "no-store"})
     return JSONResponse({**result, "lexicon": lexicon_stats()}, headers={"Cache-Control": "no-store"})
 
 

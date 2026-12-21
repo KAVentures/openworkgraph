@@ -55,12 +55,11 @@ def _runtime_config() -> dict[str, Any]:
         "excluded_title_patterns": ["password", "private", "incognito", "bank"],
         "excluded_browser_host_patterns": [],
     }
-    try:
-        value = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        if isinstance(value, dict):
-            cfg.update(value)
-    except Exception:
-        pass
+    # A damaged config.json must not switch the never-record lists back to
+    # the defaults: the last readable lists apply, or with none, every window.
+    from shared.config_file import read_config_fail_closed
+
+    cfg.update(read_config_fail_closed(CONFIG_PATH).values)
     return cfg
 
 

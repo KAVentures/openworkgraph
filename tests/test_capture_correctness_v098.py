@@ -40,7 +40,7 @@ class Clock:
 
 
 def drive(tmp_path, monkeypatch, world, *, end: float, permissions=None, config=None, keyboard=False,
-          business_context=None):
+          business_context=None, foreground=None):
     """Run the real collector loop; ``world(t)`` returns (app, title, idle_seconds, locked)."""
     clock = Clock(end)
 
@@ -65,6 +65,7 @@ def drive(tmp_path, monkeypatch, world, *, end: float, permissions=None, config=
     monkeypatch.setattr(cm, "system_idle_seconds", lambda: world(clock.t)[2])
     monkeypatch.setattr(cm, "screen_locked", lambda: world(clock.t)[3])
     monkeypatch.setattr(cm, "sensor_permissions", lambda: dict(permissions or {}))
+    monkeypatch.setattr(cm, "foreground_capture_status", lambda: dict(foreground or {}))
     if business_context is not None:
         monkeypatch.setattr(cm, "capture_business_context", lambda app, title: business_context(clock.t, app, title))
     if keyboard:
@@ -540,16 +541,19 @@ def test_live_privacy_config_does_not_apply_a_version_replaced_during_read(tmp_p
     replacement = tmp_path / "replacement.json"
     path.write_text(json.dumps({"excluded_apps": ["First"]}))
     replacement.write_text(json.dumps({"excluded_apps": ["Other"]}))
-    original_read = Path.read_text
     changed = False
-    def read_then_replace(self, *args, **kwargs):
-        nonlocal changed
-        value = original_read(self, *args, **kwargs)
-        if self == path and not changed:
-            os.replace(replacement, path)
-            changed = True
-        return value
-    monkeypatch.setattr(Path, "read_text", read_then_replace)
+
+    def read_then_replace(original):
+        def read(self, *args, **kwargs):
+            nonlocal changed
+            value = original(self, *args, **kwargs)
+            if self == path and not changed:
+                os.replace(replacement, path)
+                changed = True
+            return value
+        return read
+    monkeypatch.setattr(Path, "read_text", read_then_replace(Path.read_text))
+    monkeypatch.setattr(Path, "read_bytes", read_then_replace(Path.read_bytes))
     cfg, cache = {"excluded_apps": ["Previous"]}, {}
     assert not cm.refresh_live_exclusions(path, cfg, cache)
     assert cfg["excluded_apps"] == ["Previous"] and "stamp" not in cache

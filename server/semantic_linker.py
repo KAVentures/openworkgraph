@@ -79,7 +79,7 @@ def settings() -> dict[str, Any]:
             "api_key_env": data.get("api_key_env") or "", "acknowledgement_version": ACK_VERSION,
             "sends": "app names and short screen labels of already-linked items",
             "never_sends": "URLs, record IDs, clipboard contents, raw metadata",
-            "suggestions_are_merged_automatically": False}
+            "suggestions_are_merged_automatically": False, "requires_ai_access": True}
 
 
 def _endpoint_ok(url: str) -> bool:
@@ -429,7 +429,10 @@ def http_completion(base_url: str, model: str, api_key: str | None, *, timeout: 
                                              {"role": "user", "content": user}],
                 "response_format": {"type": "json_object"}, "temperature": 0}
         try:
-            with httpx.Client(timeout=timeout, transport=transport) as client:
+            with httpx.Client(
+                timeout=timeout, transport=transport, follow_redirects=False,
+                trust_env=urlsplit(base_url).hostname not in {"127.0.0.1", "localhost", "::1"},
+            ) as client:
                 response = client.post(base_url.rstrip("/") + "/chat/completions", json=body, headers=headers)
         except httpx.HTTPError:
             raise SemanticLinkerError("the model endpoint could not be reached") from None
@@ -443,13 +446,41 @@ def http_completion(base_url: str, model: str, api_key: str | None, *, timeout: 
 
 
 def configured_completion() -> Completion:
+    from .ai_access import ai_access_snapshot
+
     current = settings()
     if not current["enabled"]:
         raise SemanticLinkerError("the semantic linker is switched off")
+    enabled, revision = ai_access_snapshot()
+    if not enabled:
+        raise SemanticLinkerError("AI access is off; turn it on in Connections to use AI help with grouping work")
     key = os.environ.get(current["api_key_env"]) if current["api_key_env"] else None
     if current["api_key_env"] and not key:
         raise SemanticLinkerError(f"environment variable {current['api_key_env']} is not set")
-    return http_completion(current["base_url"], current["model"], key)
+    completion = http_completion(current["base_url"], current["model"], key)
+
+    def verify() -> None:
+        enabled, current_revision = ai_access_snapshot()
+        if not enabled:
+            raise SemanticLinkerError("AI access is off; turn it on in Connections to use AI help with grouping work")
+        if current_revision != revision:
+            raise SemanticLinkerError("AI access changed; start a new grouping request")
+        fresh = settings()
+        if not fresh["enabled"]:
+            raise SemanticLinkerError("the semantic linker is switched off")
+        fresh_key = os.environ.get(current["api_key_env"]) if current["api_key_env"] else None
+        if fresh != current or fresh_key != key:
+            raise SemanticLinkerError("the model endpoint or settings changed; start a new grouping request")
+
+    def guarded(system: str, user: str) -> str:
+        # Consensus can call the same callback twice. Never reuse revoked
+        # permissions or stale endpoint settings for a later model request.
+        verify()
+        result = completion(system, user)
+        verify()
+        return result
+
+    return guarded
 
 
 __all__ = ["ACK_VERSION", "SemanticLinkerError", "build_items", "configure", "configured_completion",

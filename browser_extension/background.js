@@ -231,18 +231,21 @@ function applyBrowserContext(observation) {
     browserContextAppliedOrdinal = ordinal;
     const completeExclusions = Array.isArray(fresh?.excluded_browser_host_patterns) &&
       Array.isArray(fresh?.excluded_title_patterns);
+    // The server's settings file is damaged with no saved lists: record no page.
+    const everything = fresh?.never_record_everything === true;
     const values = {
-      openworkgraph_work_text_capture_v1: fresh?.work_text_capture === true && completeExclusions,
+      openworkgraph_work_text_capture_v1: fresh?.work_text_capture === true && completeExclusions && !everything,
       openworkgraph_capture_depth_v1: fresh?.capture_depth && typeof fresh.capture_depth === "object" ? fresh.capture_depth : null
     };
     let context = null;
     if (fresh) {
       // A partial/older server response is not permission to clear saved
       // Never record lists. Only an explicit complete list pair replaces them.
-      if (completeExclusions) {
+      if (completeExclusions || everything) {
         const exclusions = {
-          hosts: fresh.excluded_browser_host_patterns.slice(0, 100),
-          titles: fresh.excluded_title_patterns.slice(0, 100)
+          hosts: (fresh.excluded_browser_host_patterns || []).slice(0, 100),
+          titles: (fresh.excluded_title_patterns || []).slice(0, 100),
+          everything
         };
         globalThis.OWGBrowserExclusions?.setPolicy?.(exclusions);
         values[EXCLUSIONS_KEY] = exclusions;
@@ -521,7 +524,7 @@ function shouldEmitNav(tabId, url, kind) {
 // Apply the latest Never record lists again in the background before sending
 // untrusted browser text over loopback. Cached content-script policy may lag.
 function workTextAllowedByLiveContext(fresh, page, title) {
-  if (fresh?.work_text_capture !== true || !page?.hostname ||
+  if (fresh?.work_text_capture !== true || fresh.never_record_everything === true || !page?.hostname ||
       !Array.isArray(fresh.excluded_browser_host_patterns) || !Array.isArray(fresh.excluded_title_patterns)) return false;
   const blocked = fresh.excluded_browser_host_patterns.filter(item => String(item || "").trim());
   const terms = fresh.excluded_title_patterns.filter(item => String(item || "").trim());

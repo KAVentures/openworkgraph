@@ -81,3 +81,29 @@ Older concurrently running collector binaries do not honor the new blocked
 and retry markers, so update local collector/server components together.
 No automatic raw-payload upload, repair, or deletion of unclassifiable
 rows is performed. See [local evidence deletion](LOCAL_EVIDENCE_DELETION.md).
+
+## When the disk is full or a local file is damaged
+
+The recorder keeps recording window and document spans when part of local
+storage fails, and says what it could not do:
+
+- **Screenshots.** If screenshots or full screen capture are on and a capture
+  cannot be saved (full disk, no display access), the span is still recorded
+  without a screenshot. `capture_health.screen_capture_failures` in the
+  heartbeat counts these, and a `capture_health` event reports it like other
+  capture problems. A capture that fails partway is removed whole, so no
+  image is left on disk without the manifest that deletion and retention use
+  to find it.
+- **Delivery queue.** If the queue cannot be read for the heartbeat,
+  `activity.outbox` is `{"unavailable": true}` instead of a count, and
+  recording continues. Events that cannot be queued are counted in
+  `capture_health.persistence_errors`.
+- **Device identity.** `identity.json` is replaced in one step and only when
+  it changes, so a crash or full disk cannot leave it empty and give this
+  computer a new device and sensor id on the next start. A file that cannot
+  be parsed is kept as `identity.json.unreadable-<time>` before a new identity
+  is written. A file that exists but cannot be read is left alone.
+- **Wall clock changes.** Span durations come from the monotonic clock, so
+  they are never negative. A forward jump of the wall clock larger than the
+  capture-gap threshold is recorded as a `capture_gap`, the same way as sleep,
+  because the two cannot be told apart from inside the recorder.

@@ -300,7 +300,7 @@ def cursor_status(path: Path) -> dict[str, Any]:
     return {"configured": set(SUPPORTED_EVENTS) <= present, "path": str(path)}
 
 
-def cursor_connect(path: Path) -> dict[str, Any]:
+def cursor_connect(path: Path, command: str | None = None) -> dict[str, Any]:
     from adapters.cursor_hook import hooks_fragment
 
     data = _load_cursor(path)
@@ -310,7 +310,7 @@ def cursor_connect(path: Path) -> dict[str, Any]:
     _strip_cursor(data)
     data["version"] = 1
     hooks = data.setdefault("hooks", {})
-    for event, handlers in hooks_fragment()["hooks"].items():
+    for event, handlers in hooks_fragment(command)["hooks"].items():
         hooks.setdefault(event, []).extend(handlers)
     backup = _write(path, data)
     return {"configured": True, "path": str(path), "backup": backup, "note": "Takes effect after Cursor restarts."}

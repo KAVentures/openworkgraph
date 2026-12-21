@@ -254,9 +254,12 @@
       const names={accessibility:'Accessibility',input_monitoring:'Input Monitoring'};
       const missing=(s.missing_permissions||[]).map(p=>names[p]||p);
       // Short enough for the header; the hover text names each missing permission.
-      clock={base:Number(s.run_elapsed_seconds)||0,at:Date.now(),suffix:(s.collector_alive===false?' · waiting for the recorder':'')+(s.away?' · away':'')+(missing.length?' · macOS permission missing':'')};
+      // Linux: a desktop session where the active window cannot be read.
+      const blindWindows=s.foreground_capture?.available===false;
+      clock={base:Number(s.run_elapsed_seconds)||0,at:Date.now(),suffix:(s.collector_alive===false?' · waiting for the recorder':'')+(s.away?' · away':'')+(missing.length?' · macOS permission missing':'')+(blindWindows?' · window titles unavailable':'')};
       tickClock();
-      label.title=missing.length?`OpenWorkGraph cannot see everything: allow it under System Settings → Privacy & Security → ${missing.join(' / ')}, then restart OpenWorkGraph.`:'';
+      label.title=missing.length?`OpenWorkGraph cannot see everything: allow it under System Settings → Privacy & Security → ${missing.join(' / ')}, then restart OpenWorkGraph.`
+        :blindWindows?`OpenWorkGraph cannot see which window is active: ${String(s.foreground_capture.message||'this desktop is not supported.')}`:'';
       dot.style.background='#d25a5a';
       buttons.innerHTML='<button class="secondary" id="pauseCapture">Pause</button><button class="secondary" id="stopCapture">Stop</button>';
       buttons.querySelector('#pauseCapture').onclick=()=>captureAction('pause');

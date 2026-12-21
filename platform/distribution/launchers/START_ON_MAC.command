@@ -48,7 +48,7 @@ rsync -a --delete \
   --exclude '.pytest_cache/' \
   --exclude '__pycache__/' \
   --exclude 'data/' \
-  --exclude 'config.json' \
+  --exclude 'config.json' --exclude 'config.json.last-good' --exclude '.config.json.lock' --exclude '.config-*.tmp' \
   "$SOURCE_DIR/" "$INSTALL_DIR/"
 
 # A source checkout keeps implementation helpers organized below apps/,

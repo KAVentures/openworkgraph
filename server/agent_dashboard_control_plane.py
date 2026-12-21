@@ -198,10 +198,13 @@ async def check_local_model(request: Request) -> JSONResponse:
                 raise ValueError
             body.extend(chunk)
         payload = _decode(bytes(body))
-        if not isinstance(payload, dict) or set(payload) not in (
+        if not isinstance(payload, dict) or set(payload) - {"port"} not in (
                 {"runtime"}, {"runtime", "model", "confirm_synthetic_probe"}):
             raise ValueError
         if "model" in payload and payload["confirm_synthetic_probe"] is not True:
+            raise ValueError
+        # A server on a non-default port is still checked on IPv4 loopback only.
+        if "port" in payload and not (type(payload["port"]) is int and 1 <= payload["port"] <= 65535):
             raise ValueError
         result = await run_in_threadpool(check, timeout=30 if "model" in payload else 3, **payload)
     except (ValueError, RecursionError):

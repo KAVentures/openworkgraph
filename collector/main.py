@@ -8,6 +8,7 @@ import sqlite3
 import time
 import uuid
 import queue
+import sys
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -15,7 +16,7 @@ from pathlib import Path
 import httpx
 
 from . import screen_capture, visible_windows
-from .platform import active_window, screen_locked, system_idle_seconds
+from .platform import active_window, foreground_capture_status, screen_locked, system_idle_seconds
 from .accessibility import element_at_position
 from .interactions import (
     InteractionSensor,
@@ -34,6 +35,7 @@ from .boundaries import document_key, document_boundary_candidate
 from .business_context import capture_business_context
 from .instance_lock import EXIT_ALREADY_RUNNING, CollectorLock
 from .permissions import missing as missing_permissions, sensor_permissions
+from shared.config_file import EXCLUDE_EVERYTHING, ConfigRead, read_config_fail_closed
 from shared.core.browser_utils import is_browser_app, normalized_browser_title
 from shared.core.browser_privacy import host_is_excluded
 from shared.core.private_browsing import excluded_evidence_record, explicit_surface_exclusion_reason
@@ -117,9 +119,27 @@ def load_config(path: Path) -> dict:
         "activity_active_window_seconds": 5,
         "engaged_grace_seconds": 60,
     }
-    if path.exists():
-        cfg.update(json.loads(path.read_text(encoding="utf-8")))
+    _DEFAULT_LISTS.update({key: list(cfg[key]) for key in _LIVE_EXCLUSION_KEYS})
+    read = read_config_fail_closed(path)
+    cfg.update(read.values)
+    _set_settings_file_state(cfg, read)
+    if read.damaged:
+        # Plain message instead of a JSON traceback; the recorder still starts,
+        # with the never-record lists failing closed (see shared/config_file).
+        print(read.status()["message"], file=sys.stderr, flush=True)
     return cfg
+
+
+_DEFAULT_LISTS: dict[str, list[str]] = {}
+
+
+def _set_settings_file_state(cfg: dict, read: ConfigRead) -> None:
+    status = read.status()
+    cfg["settings_file"] = status
+    if read.damaged:
+        # Unreadable settings never keep (or turn on) full screen capture.
+        cfg["screen_capture_mode"] = "off"
+        cfg["screen_text_ocr_enabled"] = False
 
 
 
@@ -149,24 +169,32 @@ def refresh_live_exclusions(config_path: Path, cfg: dict, cache: dict) -> bool:
         return False
     if cache.get("stamp") == stamp:
         return False
-    try:
-        value = json.loads(config_path.read_text(encoding="utf-8"))
-        # A concurrent atomic replacement must not cache the previous
-        # contents under the new version or apply an already stale read.
-        if _privacy_config_stamp(config_path) != stamp:
-            return False
-    except Exception:
-        # Keep the last known-good exclusions.  Do not cache a malformed file so
-        # a subsequent repaired write is picked up immediately.
+    read = read_config_fail_closed(config_path)
+    # A concurrent atomic replacement must not cache the previous
+    # contents under the new version or apply an already stale read.
+    if _privacy_config_stamp(config_path) != stamp:
         return False
-    if not isinstance(value, dict):
-        return False
+    if read.damaged:
+        # Keep the exclusions already in memory (the last ones read, or the
+        # fail-closed ones from startup), and stop full screen capture. The
+        # stamp is cached; a repaired or replaced file changes it.
+        _set_settings_file_state(cfg, read)
+        cache["stamp"] = stamp
+        return True
+    value = read.values
     for key in _LIVE_EXCLUSION_KEYS:
         raw = value.get(key)
         if isinstance(raw, list) and all(isinstance(item, str) for item in raw):
             cfg[key] = list(raw)
     cfg["screen_capture_mode"] = screen_capture.mode(value)
     cfg["screen_text_ocr_enabled"] = value.get("screen_text_ocr_enabled") is True
+    if EXCLUDE_EVERYTHING in (cfg.get("excluded_title_patterns") or []):
+        # Repaired after starting without any readable lists: lists the file
+        # does not set go back to their defaults.
+        for key in _LIVE_EXCLUSION_KEYS:
+            if not isinstance(value.get(key), list):
+                cfg[key] = list(_DEFAULT_LISTS.get(key, []))
+    _set_settings_file_state(cfg, read)
     cache["stamp"] = stamp
     return True
 
@@ -197,6 +225,11 @@ def _never_record_masks(cfg: dict | None) -> tuple[list, str]:
 
 
 def screenshot(event_id: str, cfg: dict | None = None) -> str | None:
+    # A Wayland desktop cannot be grabbed through XWayland (frames are blank
+    # or partial) and never-record windows cannot be located to black them
+    # out, so no capture is taken. The capture status says so.
+    if foreground_capture_status().get("session_type") == "wayland":
+        return None
     masks, mask_status = _never_record_masks(cfg)
     if screen_capture.full_mode(cfg):
         manifest = screen_capture.capture_all_monitors(
@@ -452,19 +485,26 @@ def _identity_fields(cfg: dict, *, source: str = "desktop") -> dict:
     }
 
 
-# Browser windows whose page host matched the never-record websites list,
-# keyed by (app, title hash). Interaction snapshots do not look up the page,
-# so they reuse the decision made when the window was last polled. Never
-# persisted; reset whenever the websites list changes.
-_HOST_EXCLUDED_WINDOWS: dict = {"patterns": (), "windows": {}}
+# Browser windows whose page host matched the never-record websites list
+# ("windows") or was checked and allowed ("checked"), keyed by (app, title
+# hash). Interaction snapshots do not look up the page, so they reuse the
+# decision made when the window was last polled. Never persisted; reset
+# whenever the websites list changes.
+_HOST_EXCLUDED_WINDOWS: dict = {"patterns": (), "windows": {}, "checked": {}}
 _HOST_EXCLUDED_LIMIT = 256
 
 
 def _host_excluded_windows(cfg: dict) -> dict:
     patterns = tuple(cfg.get("excluded_browser_host_patterns") or ())
     if _HOST_EXCLUDED_WINDOWS["patterns"] != patterns:
-        _HOST_EXCLUDED_WINDOWS.update(patterns=patterns, windows={})
+        _HOST_EXCLUDED_WINDOWS.update(patterns=patterns, windows={}, checked={})
     return _HOST_EXCLUDED_WINDOWS["windows"]
+
+
+def _remember_window(windows: dict, window_key: str) -> None:
+    if len(windows) >= _HOST_EXCLUDED_LIMIT:
+        windows.pop(next(iter(windows)))
+    windows[window_key] = True
 
 
 def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> dict:
@@ -476,8 +516,10 @@ def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> di
         cfg["excluded_title_patterns"],
     )
     context: dict = {}
+    address_unchecked = False
     if not excluded and cfg.get("excluded_browser_host_patterns"):
         remembered = _host_excluded_windows(cfg)
+        checked = _HOST_EXCLUDED_WINDOWS.setdefault("checked", {})
         window_key = f"{w.app or ''}\0{title_for_mode(w.title or '', 'hash')}"
         if window_key in remembered:
             excluded = True
@@ -486,23 +528,38 @@ def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> di
             # the answer is used for this decision and never stored.
             context = capture_business_context(w.app or "", w.title or "")
             page = context.get("page") if isinstance(context.get("page"), dict) else {}
-            if host_is_excluded(str(page.get("hostname") or ""), cfg):
+            hostname = str(page.get("hostname") or "").strip()
+            if host_is_excluded(hostname, cfg):
                 excluded, context = True, {}
-                if len(remembered) >= _HOST_EXCLUDED_LIMIT:
-                    remembered.pop(next(iter(remembered)))
-                remembered[window_key] = True
+                _remember_window(remembered, window_key)
+            elif hostname:
+                _remember_window(checked, window_key)
+            else:
+                # An unavailable native address is not a successful check.
+                # If an earlier poll allowed this title, revoke that allowance
+                # until a subsequent poll observes a real host again.
+                checked.pop(window_key, None)
+        elif window_key not in checked and is_browser_app(w.app or "", cfg.get("browser_app_patterns")):
+            # Fail closed: an interaction in a browser window (new, or with a
+            # new title) whose address the poll has not checked yet keeps no
+            # title, UI labels or screenshot. Looking the address up here
+            # would walk the browser's UI tree inside the input hook.
+            address_unchecked = True
     elif not excluded and include_business_context:
         context = capture_business_context(w.app or "", w.title or "")
     mode = cfg.get("window_title_mode", "full")
+    withheld = excluded or address_unchecked
     return {
         "app": "Excluded" if excluded else (w.app or "Unknown"),
-        "window_title": "" if excluded else title_for_mode(w.title, mode),
+        "window_title": "" if withheld else title_for_mode(w.title, mode),
         "excluded": excluded,
         **({"excluded_by": reason} if reason is not None else {}),
+        # Transient (never copied into an event): no title, labels or screenshot.
+        **({"_page_address_unchecked": True} if address_unchecked else {}),
         # In-memory only (event builders copy app/window_title/excluded, never
         # this): a noise-normalized document identity for same-app boundaries.
         # Empty when titles are excluded or the user chose not to record them.
-        "document_key": "" if excluded or mode == "none" else document_key(w.title),
+        "document_key": "" if withheld or mode == "none" else document_key(w.title),
         # Additive local business context. Excluded windows never invoke native
         # app/browser automation, and no email/file/page contents are read.
         "business_context": {} if excluded else context,
@@ -669,6 +726,8 @@ DEGRADATION_KEYS = (
     "clipboard_queue_dropped",
     "active_window_unavailable",
     "persistence_errors",
+    # Screenshots were turned on but none was saved (full disk, no display).
+    "screen_capture_failures",
 )
 HEALTH_REPEAT_SECONDS = 600.0
 
@@ -680,7 +739,9 @@ def _capture_health_event(
     session_id: str,
     diagnostics: dict[str, int] | None = None,
     permissions: dict[str, bool | None] | None = None,
+    foreground: dict | None = None,
 ) -> dict:
+    extra = {"foreground_capture": dict(foreground)} if foreground else {}
     return {
         "event_id": str(uuid.uuid4()),
         "observed_at": utcnow(),
@@ -697,6 +758,7 @@ def _capture_health_event(
             "diagnostics": dict(diagnostics or {}),
             "permissions": dict(permissions or {}),
             "missing_permissions": missing_permissions(dict(permissions or {})),
+            **extra,
             "interpretation": "Nonzero counters or missing permissions indicate known capture degradation; zero counters are not proof that no external capture limitation existed.",
             "privacy": {"key_identities": False, "typed_values": False, "clipboard_contents": False},
         },
@@ -713,7 +775,8 @@ def _interaction_snapshot(w, cfg: dict) -> dict:
     # This guard is transient and never included in an evidence event. An
     # empty title cannot distinguish windows, and an excluded window must
     # never acquire an enrichment guard.
-    if not state["excluded"] and state["app"] != "Unknown" and w.title:
+    if (not state["excluded"] and not state.get("_page_address_unchecked")
+            and state["app"] != "Unknown" and w.title):
         state["_foreground_guard"] = (state["app"], title_for_mode(w.title, "hash"))
         state["_snapshot_mono"] = time.monotonic()
     return state
@@ -731,6 +794,8 @@ def _interaction_state(context) -> tuple[dict, bool]:
 
 
 def _interaction_enrichment_status(state: dict, cfg: dict) -> str:
+    if state.get("_page_address_unchecked") and not state["excluded"]:
+        return "page_address_unchecked"
     if state["excluded"] or not state.get("_foreground_guard"):
         return "unavailable"
     stamp = state.get("_snapshot_mono")
@@ -1034,9 +1099,12 @@ def _run_locked(config_path: Path) -> None:
         "away_count": 0,
     }
     permissions = sensor_permissions()
+    # Linux only: whether the active window can be read in this session.
+    foreground = foreground_capture_status()
     last_permission_check = time.monotonic()
     last_health_evidence: dict[str, int] = dict(capture_health)
     last_health_permissions: list[str] = []
+    last_health_foreground = ""  # an unreadable session is stated once at startup
     last_health_evidence_at = 0.0
     _sanitize_existing_jsonl()
     outbox = EventOutbox(LOCAL_DIR / "collector_outbox.db")
@@ -1197,6 +1265,9 @@ def _run_locked(config_path: Path) -> None:
     print(sensor_line("Clipboard behavior", clipboard_started, keyboard_needs, "ON (copy/cut/paste shortcuts only; contents never read)"))
     if permissions:
         print(sensor_line("Window titles and UI labels", True, ("accessibility",), "ON"))
+    if foreground:
+        print(f"Window titles: ON ({foreground['method']})" if foreground["available"]
+              else f"Window titles: UNAVAILABLE ({foreground['message']})")
     print("Typed text, ordinary key identities, and clipboard contents are never stored. Ctrl+C stops collection.")
 
     def idle_seconds(now_mono: float) -> tuple[float | None, str]:
@@ -1239,6 +1310,16 @@ def _run_locked(config_path: Path) -> None:
             boundary_reason=reason,
         ), outbox, health=capture_health)
 
+    def capture_screen(capture_id: str) -> str | None:
+        # A full disk or unavailable display must not stop the recorder.
+        try:
+            path = _capture(capture_id, cfg)
+        except Exception:
+            path = None
+        if not path:
+            capture_health["screen_capture_failures"] += 1
+        return path
+
     def clear_pending() -> None:
         nonlocal pending_doc, pending_count, pending_wall, pending_mono, pending_state
         pending_doc, pending_count, pending_wall, pending_mono, pending_state = None, 0, "", 0.0, None
@@ -1254,7 +1335,7 @@ def _run_locked(config_path: Path) -> None:
         current_captures = []
         if (cfg.get("screenshots_enabled") or screen_capture.full_mode(cfg)) and not state["excluded"]:
             capture_id = str(uuid.uuid4())
-            current_screenshot = _capture(capture_id, cfg)
+            current_screenshot = capture_screen(capture_id)
             manifest = take_screen_manifest(capture_id)
             if manifest:
                 current_captures.append(manifest)
@@ -1401,7 +1482,7 @@ def _run_locked(config_path: Path) -> None:
                 and screen_capture.full_mode(cfg)
                 and now_mono - last_capture_mono >= screen_capture.interval_seconds(cfg)):
             capture_id = str(uuid.uuid4())
-            if _capture(capture_id, cfg):
+            if capture_screen(capture_id):
                 manifest = take_screen_manifest(capture_id)
                 if manifest:
                     current_captures.append(manifest)
@@ -1421,6 +1502,7 @@ def _run_locked(config_path: Path) -> None:
 
         if now_mono - last_permission_check >= 60:
             permissions = sensor_permissions()
+            foreground = foreground_capture_status()
             last_permission_check = now_mono
 
         if now_mono - last_heartbeat >= float(cfg.get("heartbeat_seconds", 5)):
@@ -1434,8 +1516,16 @@ def _run_locked(config_path: Path) -> None:
             heartbeat_activity["capture_health"] = dict(capture_health)
             heartbeat_activity["diagnostics"] = dict(diagnostics)
             heartbeat_activity["permissions"] = dict(permissions)
+            if foreground:
+                heartbeat_activity["foreground_capture"] = dict(foreground)
             heartbeat_activity["away"] = away
-            outbox_counts = outbox.status_counts(include_breakdown=True)
+            heartbeat_activity["settings_file"] = dict(cfg.get("settings_file") or {"state": "ok"})
+            try:
+                outbox_counts = outbox.status_counts(include_breakdown=True)
+            except (OSError, sqlite3.Error):
+                # An unreadable queue must not stop recording. Say so rather
+                # than report an empty queue.
+                outbox_counts = {"unavailable": True}
             heartbeat_activity["outbox"] = outbox_counts
             post_heartbeat(
                 {
@@ -1450,7 +1540,7 @@ def _run_locked(config_path: Path) -> None:
                     "focus_elapsed_seconds": round(max(0.0, now_mono - (away_started_mono if away else current_started_mono)), 3),
                     "activity": heartbeat_activity,
                     "keyboard_sensor": keyboard_receiving(),
-                    "outbox_pending": outbox_counts["total"],
+                    "outbox_pending": outbox_counts.get("total", 0),
                 },
                 cfg["backend_url"],
             )
@@ -1460,7 +1550,8 @@ def _run_locked(config_path: Path) -> None:
             missing_now = missing_permissions(permissions)
             new_kind = any(capture_health[k] and not last_health_evidence.get(k) for k in DEGRADATION_KEYS)
             grew = capture_health != last_health_evidence
-            if missing_now != last_health_permissions or new_kind or (
+            foreground_changed = foreground.get("reason", "") != last_health_foreground
+            if missing_now != last_health_permissions or new_kind or foreground_changed or (
                 grew and now_mono - last_health_evidence_at >= HEALTH_REPEAT_SECONDS
             ):
                 persist_event(_capture_health_event(
@@ -1469,9 +1560,11 @@ def _run_locked(config_path: Path) -> None:
                     session_id=session_id,
                     diagnostics=diagnostics,
                     permissions=permissions,
+                    foreground=foreground,
                 ), outbox, health=capture_health)
                 last_health_evidence = dict(capture_health)
                 last_health_permissions = missing_now
+                last_health_foreground = foreground.get("reason", "")
                 last_health_evidence_at = now_mono
             last_heartbeat = now_mono
 
@@ -1502,6 +1595,7 @@ def _run_locked(config_path: Path) -> None:
             session_id=session_id,
             diagnostics=diagnostics,
             permissions=permissions,
+            foreground=foreground,
         ), outbox, health=capture_health)
 
     # Do not race a second sender against the existing worker. If its

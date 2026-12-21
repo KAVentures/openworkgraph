@@ -8,6 +8,8 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+import os
+import shutil
 import sys
 
 from . import ai_implementation_local_model as adapter
@@ -58,6 +60,9 @@ def discover(*, port: int, timeout: int) -> list[str]:
     adapter._bounded_integer(timeout, 1, 300, "timeout")
     reply, _, _ = adapter._local_request(None, port=port, timeout=timeout)
     items = reply.get("data") if isinstance(reply, dict) else None
+    if items is None and isinstance(reply, dict) and reply.get("object") == "list":
+        # Ollama before v0.40.25 encodes an empty model list as null.
+        items = []
     adapter._check(isinstance(items, list) and len(items) <= 1024, "invalid catalog")
     models = set()
     for item in items:
@@ -70,6 +75,24 @@ def discover(*, port: int, timeout: int) -> list[str]:
 
 
 PORTS = {"ollama": 11434, "llama.cpp": 8080}
+_COMMANDS = {"ollama": ("ollama",), "llama.cpp": ("llama-server",)}
+_LOCALAPPDATA = os.environ.get("LOCALAPPDATA") or ""
+_KNOWN_LOCATIONS = {
+    "ollama": ("/Applications/Ollama.app", "/usr/local/bin/ollama", "/opt/homebrew/bin/ollama",
+               "/usr/bin/ollama", *((os.path.join(_LOCALAPPDATA, "Programs", "Ollama", "ollama.exe"),)
+                                    if _LOCALAPPDATA else ())),
+    "llama.cpp": ("/usr/local/bin/llama-server", "/opt/homebrew/bin/llama-server", "/usr/bin/llama-server"),
+}
+
+
+def runtime_found(runtime: str) -> bool:
+    """Best-effort hint for a server that does not answer; never launches anything.
+
+    The OpenWorkGraph service can have a shorter PATH than the person's shell,
+    so False means "not found here", not proof that the runtime is absent.
+    """
+    return (any(shutil.which(name) for name in _COMMANDS[runtime])
+            or any(os.path.exists(path) for path in _KNOWN_LOCATIONS.get(runtime, ())))
 
 
 def check(*, runtime: str, model: str | None = None, port: int | None = None,
@@ -95,8 +118,14 @@ def check(*, runtime: str, model: str | None = None, port: int | None = None,
                 stage = "probe"
                 result.update(probe(model=model, port=port, timeout=timeout, runtime=runtime,
                                     confirm_synthetic_probe=confirm_synthetic_probe))
+    except adapter.EndpointBusy:
+        result["status"] = stage + "_loading"
+    except TimeoutError:
+        result["status"] = stage + "_timeout"
     except (OSError, http.client.HTTPException):
         result["status"] = stage + "_unreachable"
+        if stage == "catalog":
+            result["runtime_found"] = runtime_found(runtime)
     except (ValueError, RecursionError):
         result["status"] = stage + "_incompatible"
     return result

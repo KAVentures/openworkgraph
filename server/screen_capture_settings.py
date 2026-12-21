@@ -10,14 +10,12 @@ captured. The recorder hot-reloads this setting, so turning it off stops new
 captures at the next poll. The never-record lists keep applying.
 """
 
-import json
-import os
-import tempfile
 from typing import Any
 
 from collector.screen_capture import MODES, MIN_INTERVAL_SECONDS
+from shared.config_file import update_config
 
-from .capture_exclusions import _LOCK, _config_path, _read
+from .capture_exclusions import _config_path, _read
 
 ACK_VERSION = "full-screen-capture-v1"
 MAX_INTERVAL_SECONDS = 3600
@@ -59,9 +57,8 @@ def current() -> dict[str, Any]:
 def update(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("expected an object")
-    path = _config_path()
-    with _LOCK:
-        cfg = _read(path)
+
+    def apply(cfg: dict[str, Any]) -> None:
         if "mode" in payload:
             mode = payload["mode"]
             if mode not in MODES:
@@ -83,16 +80,9 @@ def update(payload: dict[str, Any]) -> dict[str, Any]:
                     MIN_INTERVAL_SECONDS <= value <= MAX_INTERVAL_SECONDS):
                 raise ValueError(f"interval_seconds must be {MIN_INTERVAL_SECONDS:g}-{MAX_INTERVAL_SECONDS}")
             cfg["screenshot_interval_seconds"] = float(value)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".config-", suffix=".json")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(cfg, handle, indent=2, ensure_ascii=False)
-            os.replace(tmp, path)
-        except Exception:
-            from pathlib import Path
-            Path(tmp).unlink(missing_ok=True)
-            raise
+
+    # Shared lock with every other config.json writer; refuses a damaged file.
+    update_config(_config_path(), apply)
     return current()
 
 

@@ -46,7 +46,7 @@ const path=require('node:path');
    const catalog='{"runtime":"ollama"}';
    assert.equal((await send(auth.Authorization,catalog)).status,403);
    for(const body of [
-     '{"runtime":"ollama","port":9999}',
+     '{"runtime":"ollama","port":"9999"}','{"runtime":"ollama","port":0}',
      '{"runtime":"ollama","model":"tiny"}',
      '{"runtime":"ollama","model":"tiny","confirm_synthetic_probe":1}',
      '{"runtime":"ollama","model":"tiny","confirm_synthetic_probe":false,"confirm_synthetic_probe":true}',

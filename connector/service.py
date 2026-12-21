@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 from pathlib import Path
@@ -10,6 +9,7 @@ from urllib.parse import urlparse
 import httpx
 
 from collector.identity import load_or_create_identity
+from shared.config_file import read_config, update_config
 from .config import load_device_token, load_gateway_settings, store_device_token
 from .state import SyncState
 
@@ -33,25 +33,6 @@ def _max_local_event_id(data_dir: Path) -> int:
         return 0
     finally:
         conn.close()
-
-
-def _read_config(config_path: Path) -> dict[str, Any]:
-    try:
-        value = json.loads(config_path.read_text(encoding="utf-8"))
-        return value if isinstance(value, dict) else {}
-    except Exception:
-        return {}
-
-
-def _write_config(config_path: Path, value: dict[str, Any]) -> None:
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = config_path.with_name(config_path.name + ".tmp")
-    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    try:
-        os.chmod(tmp, 0o600)
-    except Exception:
-        pass
-    os.replace(tmp, config_path)
 
 
 def normalize_gateway_url(value: str, *, allow_insecure_http: bool = False) -> str:
@@ -93,6 +74,8 @@ def enroll_endpoint(
     if not enrollment_token:
         raise ValueError("enrollment token is required")
 
+    # Refuse before contacting the Gateway if the settings cannot be saved.
+    read_config(config_path)
     _, data_dir, auth_dir = _paths(config_path)
     identity = load_or_create_identity(data_dir, {"device_id": device_id, "sensor_id": ""})
     resolved_device_id = str(device_id or identity.get("device_id") or "").strip()
@@ -131,26 +114,27 @@ def enroll_endpoint(
     credential_path = auth_dir / ".gateway_device_token"
     store_device_token(credential_path, token)
 
-    root = _read_config(config_path)
-    gateway = root.get("gateway") if isinstance(root.get("gateway"), dict) else {}
-    gateway = dict(gateway)
-    gateway.update({
-        "enabled": True,
-        "url": gateway_url,
-        "verify_tls": bool(verify_tls),
-    })
-    gateway.setdefault("batch_size", 100)
-    gateway.setdefault("poll_seconds", 2)
-    gateway.setdefault("policy_refresh_seconds", 60)
-    gateway.setdefault("local_policy", {
-        "share_excluded": False,
-        "share_window_titles": True,
-        "share_metadata": True,
-        "allowed_event_types": [],
-        "strip_metadata_keys": [],
-    })
-    root["gateway"] = gateway
-    _write_config(config_path, root)
+    def apply(root: dict[str, Any]) -> None:
+        gateway = root.get("gateway") if isinstance(root.get("gateway"), dict) else {}
+        gateway = dict(gateway)
+        gateway.update({
+            "enabled": True,
+            "url": gateway_url,
+            "verify_tls": bool(verify_tls),
+        })
+        gateway.setdefault("batch_size", 100)
+        gateway.setdefault("poll_seconds", 2)
+        gateway.setdefault("policy_refresh_seconds", 60)
+        gateway.setdefault("local_policy", {
+            "share_excluded": False,
+            "share_window_titles": True,
+            "share_metadata": True,
+            "allowed_event_types": [],
+            "strip_metadata_keys": [],
+        })
+        root["gateway"] = gateway
+
+    update_config(config_path, apply)
 
     state = SyncState(data_dir / "gateway_sync_state.db")
     # Privacy-safe default: connecting now does not silently backfill historical
@@ -186,6 +170,8 @@ def enroll_endpoint(
 
 def disconnect_endpoint(config_path: Path, *, require_remote_revoke: bool = True) -> dict[str, Any]:
     """Revoke the current device credential and return the endpoint to local-only mode."""
+    # Refuse before revoking anything if the settings cannot be saved.
+    read_config(config_path)
     _, data_dir, auth_dir = _paths(config_path)
     settings = load_gateway_settings(config_path, auth_dir=auth_dir)
     token = load_device_token(settings)
@@ -207,12 +193,13 @@ def disconnect_endpoint(config_path: Path, *, require_remote_revoke: bool = True
     except Exception as exc:
         raise RuntimeError("Could not remove the local Gateway device credential") from exc
 
-    root = _read_config(config_path)
-    gateway = root.get("gateway") if isinstance(root.get("gateway"), dict) else {}
-    gateway = dict(gateway)
-    gateway["enabled"] = False
-    root["gateway"] = gateway
-    _write_config(config_path, root)
+    def apply(root: dict[str, Any]) -> None:
+        gateway = root.get("gateway") if isinstance(root.get("gateway"), dict) else {}
+        gateway = dict(gateway)
+        gateway["enabled"] = False
+        root["gateway"] = gateway
+
+    update_config(config_path, apply)
 
     state = SyncState(data_dir / "gateway_sync_state.db")
     state.set_bool("sharing_paused", True)

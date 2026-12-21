@@ -19,6 +19,7 @@ from shared.capture_control import (
     read_state,
     set_state,
 )
+from shared.config_file import ConfigFileUnreadable
 from shared.lifespan import extend_lifespan
 from .collector_status import sensor_state
 from . import main as main_module
@@ -135,6 +136,10 @@ def _capture_status() -> dict[str, Any]:
     value.update(sensor_state(main_module.COLLECTOR_STATUS))
     value["browser_sensor_alive"] = bool(main_module.BROWSER_STATUS)
     value["demo"] = _demo_mode()
+    # A damaged config.json changes what is recorded (see shared/config_file).
+    from shared.config_file import read_config_fail_closed
+
+    value["settings_file"] = read_config_fail_closed(main_module.CONFIG_PATH).status()
     return value
 
 
@@ -322,6 +327,8 @@ def enroll_gateway(request: GatewayEnrollmentRequest) -> dict[str, Any]:
         )
         restart_sync_worker(CONFIG_PATH)
         return {**result, **_combined_status()}
+    except ConfigFileUnreadable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -349,6 +356,9 @@ def disconnect_gateway(request: GatewayDisconnectRequest) -> dict[str, Any]:
         stop_sync_worker()
         result = disconnect_endpoint(CONFIG_PATH, require_remote_revoke=not request.force_local)
         return {**result, **worker_status()}
+    except ConfigFileUnreadable as exc:
+        start_sync_worker(CONFIG_PATH)
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
         start_sync_worker(CONFIG_PATH)
         raise HTTPException(

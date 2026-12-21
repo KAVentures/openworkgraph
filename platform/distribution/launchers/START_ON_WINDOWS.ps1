@@ -61,7 +61,7 @@ function Invoke-AppMirror([string]$From, [string]$To) {
         "/NJS",
         "/NP",
         "/XD", ".git", ".github", ".venv", ".runtime", ".pytest_cache", "__pycache__", "data", "dist", "logs",
-        "/XF", "config.json"
+        "/XF", "config.json", "config.json.last-good", ".config.json.lock", ".config-*.tmp"
     )
     & robocopy @robocopyArgs | Out-Host
     # Robocopy codes 0-7 are success/informational; >=8 is failure.
