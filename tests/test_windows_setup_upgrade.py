@@ -390,3 +390,51 @@ def test_codex_and_observe_hooks_report_and_repair_stale_interpreters(home, tmp_
         assert status["on"] is True and "needs_repair" not in status, (client_id, kind)
     # Repairing Observe does not switch the session brief back on.
     assert agent_brief._settings().get("enabled", {}).get("claude-code") is False
+
+
+def _check_codex_repair_preserves_settings(home, tmp_path, automatic):
+    old = _old_python(tmp_path)
+    connections.change("codex", "on", ("mcp",))
+    path = writer.codex_config_path()
+    original = path.read_text().replace(json.dumps(sys.executable), json.dumps(old))
+    original = original.replace(
+        connections.CODEX_MCP_END,
+        'startup_timeout_sec = 45\nenv = { OWG_CUSTOM = "keep" }\n'
+        + connections.CODEX_MCP_END,
+    )
+    original = original.replace('"codex"]', '"codex", "--extra"]')
+    original = original.replace(f'command = {json.dumps(old)}', f'command = {json.dumps(old)} # keep comment')
+    original += '\n[mcp_servers.other]\ncommand = "other-command"\n'
+    path.write_text(original)
+    expected = original.replace(json.dumps(old), json.dumps(sys.executable))
+    if automatic:
+        connections.repair_runtime_paths()
+    else:
+        assert connections.change("codex", "on", ("mcp",))["changes"]["mcp"]["backup"]
+    assert path.read_text() == expected
+    assert not connections.repair_runtime_paths()["repaired"]
+    assert path.read_text() == expected
+
+
+def test_auto_codex_repair_preserves_settings(home, tmp_path):
+    _check_codex_repair_preserves_settings(home, tmp_path, True)
+
+
+def test_manual_codex_repair_preserves_settings(home, tmp_path):
+    _check_codex_repair_preserves_settings(home, tmp_path, False)
+
+
+def test_auto_codex_repair_refuses_ambiguous_command(home, tmp_path):
+    old = _old_python(tmp_path)
+    connections.change("codex", "on", ("mcp",))
+    path = writer.codex_config_path()
+    # Valid TOML, but not the generated command representation. Do not
+    # rewrite the whole block or silently drop custom configuration.
+    original = path.read_text().replace(
+        json.dumps(sys.executable), "'" + old + "'"
+    )
+    path.write_text(original)
+    result = connections.repair_runtime_paths()
+    assert not result["repaired"]
+    assert any(e["client"] == "codex" and e["kind"] == "mcp" for e in result["errors"])
+    assert path.read_text() == original

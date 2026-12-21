@@ -694,6 +694,54 @@ def _repair_json_mcp(path: Path, key: str) -> Repaired:
     return [("mcp", old, _json_mcp_install(path, key, {**entry, "command": _replacement_interpreter(old)}))]
 
 
+def _codex_mcp_repoint(old: str) -> dict[str, Any]:
+    """Change only the stale, generated command; preserve all other TOML."""
+    path = _codex_mcp_path()
+    original = path.read_text(encoding="utf-8")
+    conflict = writer.ConfigConflict(
+        f"{path}: cannot safely re-point the managed MCP command; nothing was changed. Repair manually."
+    )
+    if original.count(CODEX_MCP_START) != 1 or original.count(CODEX_MCP_END) != 1:
+        raise conflict
+    start = original.index(CODEX_MCP_START)
+    end = original.find(CODEX_MCP_END, start)
+    if end < 0:
+        raise conflict
+    expected = writer._parse_toml(original, path)
+    server = (expected.get("mcp_servers") or {}).get(SERVER_NAME)
+    if not isinstance(server, dict) or server.get("command") != old:
+        raise conflict
+    args = server.get("args")
+    if not (isinstance(args, list) and args and isinstance(args[0], str) and _same_path(Path(args[0]), LAUNCHER)):
+        raise conflict
+
+    command = _replacement_interpreter(old)
+    # Only a single matching generated literal inside the managed block is
+    # supported. Refuse ambiguous or hand-altered representations rather than
+    # regenerate the block and discard timeout, env, args, or comments.
+    pattern = r"(?m)^([ \t]*command[ \t]*=[ \t]*)" + re.escape(json.dumps(old)) + r"(?=[ \t]*(?:#.*)?$)"
+    block, matches = re.subn(pattern, lambda m: m.group(1) + json.dumps(command), original[start:end])
+    updated = original[:start] + block + original[end:]
+    server["command"] = command
+    if matches != 1 or writer._parse_toml(updated, path) != expected:
+        raise conflict
+    if path.read_text(encoding="utf-8") != original:
+        raise conflict
+    backup = writer._backup(path)
+    writer._atomic_write(path, updated)
+    return {"path": str(path), "backup": backup}
+
+
+def _codex_mcp_repair() -> dict[str, Any]:
+    server = _codex_mcp_server()
+    args = server.get("args")
+    old = server.get("command")
+    if (isinstance(args, list) and args and isinstance(args[0], str)
+            and _same_path(Path(args[0]), LAUNCHER) and _missing_interpreter(old)):
+        return _codex_mcp_repoint(old)
+    return _codex_mcp_install()
+
+
 def _repair_codex_mcp() -> Repaired:
     if not _codex_mcp_installed():
         return []
@@ -704,7 +752,7 @@ def _repair_codex_mcp() -> Repaired:
     old = server.get("command")
     if not _missing_interpreter(old):
         return []
-    return [("mcp", old, _codex_mcp_install(_replacement_interpreter(old)))]
+    return [("mcp", old, _codex_mcp_repoint(old))]
 
 
 def _repair_claude_hooks() -> Repaired:
@@ -985,7 +1033,7 @@ CLIENTS: dict[str, Client] = {
                None, "Claude Desktop has no execution hooks to observe."),
         Client("codex", "Codex", _codex_home,
                Target(_codex_mcp_path, _codex_mcp_installed, _codex_mcp_install, _codex_mcp_remove,
-                      "in new Codex chats", problem=_codex_mcp_problem),
+                      "in new Codex chats", problem=_codex_mcp_problem, repair=_codex_mcp_repair),
                _codex_observe),
         Client("cursor", "Cursor", lambda: _home() / ".cursor",
                _json_target(lambda: _home() / ".cursor" / "mcp.json", "mcpServers", "cursor", "plain",
