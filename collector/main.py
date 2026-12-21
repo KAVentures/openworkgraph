@@ -480,19 +480,26 @@ def _identity_fields(cfg: dict, *, source: str = "desktop") -> dict:
     }
 
 
-# Browser windows whose page host matched the never-record websites list,
-# keyed by (app, title hash). Interaction snapshots do not look up the page,
-# so they reuse the decision made when the window was last polled. Never
-# persisted; reset whenever the websites list changes.
-_HOST_EXCLUDED_WINDOWS: dict = {"patterns": (), "windows": {}}
+# Browser windows whose page host matched the never-record websites list
+# ("windows") or was checked and allowed ("checked"), keyed by (app, title
+# hash). Interaction snapshots do not look up the page, so they reuse the
+# decision made when the window was last polled. Never persisted; reset
+# whenever the websites list changes.
+_HOST_EXCLUDED_WINDOWS: dict = {"patterns": (), "windows": {}, "checked": {}}
 _HOST_EXCLUDED_LIMIT = 256
 
 
 def _host_excluded_windows(cfg: dict) -> dict:
     patterns = tuple(cfg.get("excluded_browser_host_patterns") or ())
     if _HOST_EXCLUDED_WINDOWS["patterns"] != patterns:
-        _HOST_EXCLUDED_WINDOWS.update(patterns=patterns, windows={})
+        _HOST_EXCLUDED_WINDOWS.update(patterns=patterns, windows={}, checked={})
     return _HOST_EXCLUDED_WINDOWS["windows"]
+
+
+def _remember_window(windows: dict, window_key: str) -> None:
+    if len(windows) >= _HOST_EXCLUDED_LIMIT:
+        windows.pop(next(iter(windows)))
+    windows[window_key] = True
 
 
 def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> dict:
@@ -504,8 +511,10 @@ def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> di
         cfg["excluded_title_patterns"],
     )
     context: dict = {}
+    address_unchecked = False
     if not excluded and cfg.get("excluded_browser_host_patterns"):
         remembered = _host_excluded_windows(cfg)
+        checked = _HOST_EXCLUDED_WINDOWS.setdefault("checked", {})
         window_key = f"{w.app or ''}\0{title_for_mode(w.title or '', 'hash')}"
         if window_key in remembered:
             excluded = True
@@ -514,23 +523,38 @@ def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> di
             # the answer is used for this decision and never stored.
             context = capture_business_context(w.app or "", w.title or "")
             page = context.get("page") if isinstance(context.get("page"), dict) else {}
-            if host_is_excluded(str(page.get("hostname") or ""), cfg):
+            hostname = str(page.get("hostname") or "").strip()
+            if host_is_excluded(hostname, cfg):
                 excluded, context = True, {}
-                if len(remembered) >= _HOST_EXCLUDED_LIMIT:
-                    remembered.pop(next(iter(remembered)))
-                remembered[window_key] = True
+                _remember_window(remembered, window_key)
+            elif hostname:
+                _remember_window(checked, window_key)
+            else:
+                # An unavailable native address is not a successful check.
+                # If an earlier poll allowed this title, revoke that allowance
+                # until a subsequent poll observes a real host again.
+                checked.pop(window_key, None)
+        elif window_key not in checked and is_browser_app(w.app or "", cfg.get("browser_app_patterns")):
+            # Fail closed: an interaction in a browser window (new, or with a
+            # new title) whose address the poll has not checked yet keeps no
+            # title, UI labels or screenshot. Looking the address up here
+            # would walk the browser's UI tree inside the input hook.
+            address_unchecked = True
     elif not excluded and include_business_context:
         context = capture_business_context(w.app or "", w.title or "")
     mode = cfg.get("window_title_mode", "full")
+    withheld = excluded or address_unchecked
     return {
         "app": "Excluded" if excluded else (w.app or "Unknown"),
-        "window_title": "" if excluded else title_for_mode(w.title, mode),
+        "window_title": "" if withheld else title_for_mode(w.title, mode),
         "excluded": excluded,
         **({"excluded_by": reason} if reason is not None else {}),
+        # Transient (never copied into an event): no title, labels or screenshot.
+        **({"_page_address_unchecked": True} if address_unchecked else {}),
         # In-memory only (event builders copy app/window_title/excluded, never
         # this): a noise-normalized document identity for same-app boundaries.
         # Empty when titles are excluded or the user chose not to record them.
-        "document_key": "" if excluded or mode == "none" else document_key(w.title),
+        "document_key": "" if withheld or mode == "none" else document_key(w.title),
         # Additive local business context. Excluded windows never invoke native
         # app/browser automation, and no email/file/page contents are read.
         "business_context": {} if excluded else context,
@@ -741,7 +765,8 @@ def _interaction_snapshot(w, cfg: dict) -> dict:
     # This guard is transient and never included in an evidence event. An
     # empty title cannot distinguish windows, and an excluded window must
     # never acquire an enrichment guard.
-    if not state["excluded"] and state["app"] != "Unknown" and w.title:
+    if (not state["excluded"] and not state.get("_page_address_unchecked")
+            and state["app"] != "Unknown" and w.title):
         state["_foreground_guard"] = (state["app"], title_for_mode(w.title, "hash"))
         state["_snapshot_mono"] = time.monotonic()
     return state
@@ -759,6 +784,8 @@ def _interaction_state(context) -> tuple[dict, bool]:
 
 
 def _interaction_enrichment_status(state: dict, cfg: dict) -> str:
+    if state.get("_page_address_unchecked") and not state["excluded"]:
+        return "page_address_unchecked"
     if state["excluded"] or not state.get("_foreground_guard"):
         return "unavailable"
     stamp = state.get("_snapshot_mono")
