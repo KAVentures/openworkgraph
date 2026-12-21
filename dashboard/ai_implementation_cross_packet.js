@@ -315,6 +315,8 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
   applyConsent=check(),applyButton=button('Use selected cross-packet proposal in ordinary editor');
  let items=[],inv=null,work=null,drafts=[],current='',comparison=null,comparisonPlan=null,reconciliation=null,selected=null,epoch=0,busy=false,disposed=false,planningPanel=null,workspacePanel=null,advicePanel=null,registrationPanel=null,batchPlanningPanel=null,continuationPanel=null;
  const planningHost=el('div'),workspaceHost=el('div'),adviceHost=el('div'),registrationHost=el('div'),batchPlanningHost=el('div'),continuationHost=el('div');
+ // Keep the select's accessible name stable as its dynamic options are rebuilt.
+ choose.setAttribute('aria-label','Distinct cross-packet candidate');
  const alive=()=>!disposed&&root.isConnected,ready=()=>alive()&&!busy&&!getState().busy;
  const save=(name,x)=>download(name,'application/json',x.raw);
  function invalidateSelection(){selected=null;selectConsent.checked=applyConsent.checked=false;chosenHost.replaceChildren();}
