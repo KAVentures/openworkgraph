@@ -27,6 +27,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -250,15 +251,10 @@ class SetupJob:
     def cancel(self) -> None:
         self.cancel_event.set()
         with self._lock:
-            conn, process = self._conn, self._process
+            conn = self._conn
         if conn is not None and conn.sock is not None:
             try:
                 conn.sock.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-        if process is not None and process.poll() is None:
-            try:
-                process.terminate()
             except OSError:
                 pass
 
@@ -322,27 +318,55 @@ class SetupJob:
                         "terminal (it asks for your password), then set up again: " + plan["command"],
                         install={key: value for key, value in plan.items() if key != "argv"})
         self._update(phase="installing", message="Installing Ollama: " + plan["command"])
-        try:
-            process = subprocess.Popen(plan["argv"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                       stderr=subprocess.STDOUT)
-        except OSError:
-            raise _Stop("install_failed", "Could not run the installer. Install Ollama from ollama.com.") from None
-        with self._lock:
-            self._process = process
-        deadline = time.monotonic() + INSTALL_TIMEOUT_SECONDS
-        assert process.stdout is not None
-        for raw in iter(process.stdout.readline, b""):
-            line = _clean(raw.decode("utf-8", "replace"), 300)
-            if line:
-                with self._lock:
-                    self.state["install_log"] = (self.state["install_log"] + [line])[-20:]
-            if time.monotonic() > deadline:
-                process.kill()
-                break
-        code = process.wait()
-        with self._lock:
-            self._process = None
-        self._cancelled()
+        # A silent installer (or one that writes without newlines) must not
+        # block the deadline or cancellation on a pipe read. Spool output in
+        # a private temporary directory and independently read its bounded tail.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            output = Path(directory) / "installer.log"
+
+            def refresh_log() -> None:
+                with output.open("rb") as reader:
+                    reader.seek(max(0, output.stat().st_size - 32768))
+                    raw_lines = reader.read(32768).splitlines()
+                lines = [_clean(raw.decode("utf-8", "replace"), 300) for raw in raw_lines]
+                self._update(install_log=[line for line in lines if line][-20:])
+
+            try:
+                with output.open("wb") as writer:
+                    process = subprocess.Popen(plan["argv"], stdin=subprocess.DEVNULL, stdout=writer,
+                                               stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
+            except OSError:
+                raise _Stop("install_failed", "Could not run the installer. Install Ollama from ollama.com.") from None
+            with self._lock:
+                self._process = process
+            deadline = time.monotonic() + INSTALL_TIMEOUT_SECONDS
+            try:
+                while process.poll() is None:
+                    self._cancelled()
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise _Stop("install_failed", "The Ollama installer timed out. See its last lines below.")
+                    refresh_log()
+                    self.cancel_event.wait(min(0.2, remaining))
+                self._cancelled()
+                code = process.returncode
+            finally:
+                try:
+                    if process.poll() is None:
+                        # Stop the private installer process group on POSIX;
+                        # on Windows the directly launched process is stopped.
+                        try:
+                            if os.name == "nt":
+                                process.kill()
+                            else:
+                                os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        process.wait(timeout=5)
+                    refresh_log()
+                finally:
+                    with self._lock:
+                        self._process = None
         if code != 0:
             raise _Stop("install_failed", "The Ollama installer did not finish. See its last lines below.")
         self._step("install", plan["method"])

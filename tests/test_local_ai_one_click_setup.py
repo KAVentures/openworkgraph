@@ -710,3 +710,63 @@ def test_linux_install_without_admin_rights_asks_for_a_terminal_after_confirmati
     job = _wait(local_ai_setup)
     assert probes == [1]
     assert job["failure"] == "install_needs_terminal" and plan["command"] in job["message"]
+
+
+def test_silent_installer_obeys_deadline(monkeypatch):
+    from server import local_ai_setup
+
+    plan = {"method": "test", "argv": [sys.executable, "-c", "import time; time.sleep(6)"],
+            "command": "test installer", "runnable": True}
+    monkeypatch.setattr(local_ai_setup, "install_plan", lambda: dict(plan))
+    monkeypatch.setattr(local_ai_setup, "INSTALL_TIMEOUT_SECONDS", 0.25)
+    job = local_ai_setup.SetupJob(runtime="ollama", port=11434, model=MODEL, install_command=plan["command"])
+    started = time.monotonic()
+    with pytest.raises(local_ai_setup._Stop, match="install_failed") as failure:
+        job._install()
+    assert "timed out" in failure.value.message
+    assert time.monotonic() - started < 4
+    assert job._process is None
+
+
+def test_installer_retains_only_recent_bounded_output(monkeypatch):
+    from server import local_ai_setup
+
+    script = "print('x' * 100000); [print(f'line {i}') for i in range(30)]"
+    plan = {"method": "test", "argv": [sys.executable, "-c", script],
+            "command": "test installer", "runnable": True}
+    monkeypatch.setattr(local_ai_setup, "install_plan", lambda: dict(plan))
+    job = local_ai_setup.SetupJob(runtime="ollama", port=11434, model=MODEL, install_command=plan["command"])
+    job._install()
+    assert job.snapshot()["install_log"] == [f"line {i}" for i in range(10, 30)]
+    assert job.snapshot()["steps"] == [{"step": "install", "outcome": "test"}]
+    assert job._process is None
+
+
+def test_silent_installer_can_be_cancelled(monkeypatch):
+    from server import local_ai_setup
+
+    plan = {"method": "test", "argv": [sys.executable, "-c", "import time; time.sleep(8)"],
+            "command": "test installer", "runnable": True}
+    monkeypatch.setattr(local_ai_setup, "install_plan", lambda: dict(plan))
+    job = local_ai_setup.SetupJob(runtime="ollama", port=11434, model=MODEL, install_command=plan["command"])
+    failures = []
+
+    def install():
+        try:
+            job._install()
+        except local_ai_setup._Stop as failure:
+            failures.append(failure.status)
+
+    worker = threading.Thread(target=install, daemon=True)
+    worker.start()
+    try:
+        deadline = time.monotonic() + 3
+        while job._process is None and worker.is_alive() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert job._process is not None
+    finally:
+        job.cancel()
+        worker.join(timeout=3)
+    assert not worker.is_alive()
+    assert failures == ["cancelled"]
+    assert job._process is None
