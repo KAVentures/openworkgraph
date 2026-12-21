@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 
 const require = createRequire(import.meta.url);
 const mod = require('../../.github/scripts/merge_on_green.cjs');
@@ -186,4 +188,58 @@ test('explicit incomplete or do-not-merge acceptance blocks override exact-head 
   ]) {
     assert.match(verdict({pr:pr({body})}), /author-explicit-acceptance-blocker/);
   }
+});
+
+test('reviewed heldout workflow hash pins the exact applicability contract', () => {
+  const b = readFileSync(new URL('../../' + mod.HELDOUT_WORKFLOW_PATH, import.meta.url));
+  assert.equal(createHash('sha1').update('blob ' + b.length).update(Buffer.from([0])).update(b).digest('hex'),
+    mod.HELDOUT_SCOPE_BLOB, 'Re-review the exact scope policy before changing the workflow pin');
+});
+
+test('only an exact proven inapplicable heldout skip can be accepted', () => {
+  const run = {id: 900, name:'heldout-runtime-acceptance', path:mod.HELDOUT_WORKFLOW_PATH,
+    head_branch:pr().head.ref, head_sha:sha, event:'pull_request', status:'completed', conclusion:'skipped'};
+  const withRun = (r, overrides={}) => verdict({workflowRuns:[...workflows(),r], ...overrides});
+  assert.match(withRun(run), /incomplete-specialized-workflow/);
+  assert.equal(withRun(run, {heldoutScopeVerified:true}), null);
+  for (const r of [{...run,path:'other.yml'}, {...run,name:'other'}, {...run,head_branch:'different'},
+    {...run,conclusion:'failure'}, {...run,conclusion:'cancelled'}, {...run,status:'in_progress'}]) {
+    assert.match(withRun(r,{heldoutScopeVerified:true}), /incomplete-specialized-workflow/);
+  }
+  const applicable = pr({head:{...pr().head,ref:'feat/r17-blind-holdout-acceptance-candidate'}});
+  assert.match(withRun({...run,head_branch:applicable.head.ref}, {pr:applicable,heldoutScopeVerified:true}), /heldout-runtime-acceptance/);
+  assert.match(verdict({pr:applicable}), /heldout-runtime-acceptance/);
+  assert.equal(withRun({...run,head_branch:applicable.head.ref,conclusion:'success'}, {pr:applicable}), null);
+});
+
+test('coordinator checks exact trusted and candidate workflow blobs before accepting heldout skip', async () => {
+  const approved = pr(), merges = [], requests = [];
+  const skip = {id:900,name:'heldout-runtime-acceptance',path:mod.HELDOUT_WORKFLOW_PATH,
+    head_branch:approved.head.ref,head_sha:sha,event:'pull_request',status:'completed',conclusion:'skipped'};
+  const runs=async()=>{}, listJobs=async()=>{}, reviews=async()=>{};
+  let verified=true;
+  const github={rest:{
+    repos:{
+      listPullRequestsAssociatedWithCommit:async()=>({data:[{number:700,state:'open',head:{sha}}]}),
+      getBranch:async()=>({data:{commit:{sha:'main-head'}}}),
+      compareCommits:async()=>({data:{status:'ahead'}}),
+      getContent:async arg=>{requests.push(arg);return {data:{type:'file',sha:verified || arg.ref==='main-head' ? mod.HELDOUT_SCOPE_BLOB : 'wrong'}};},
+    },
+    pulls:{get:async()=>({data:approved}),listReviews:reviews,merge:async arg=>{merges.push(arg);return {data:{sha:'merged'}};}},
+    actions:{listWorkflowRunsForRepo:runs,listJobsForWorkflowRun:listJobs},
+  },paginate:async fn=>fn===runs?[...workflows(),skip]:fn===listJobs?jobs():fn===reviews?[]:Promise.reject(Error('unexpected')),
+    graphql:async()=>({repository:{pullRequest:{reviewThreads:{pageInfo:{hasNextPage:false},nodes:[]}}}})};
+  const context={repo:{owner:'KAVentures',repo:'openworkgraph'},payload:{workflow_run:{
+    event:'pull_request',conclusion:'success',head_sha:sha,head_repository:{full_name:'KAVentures/openworkgraph'},
+  }}};
+  await mod.run({github,context,core:{info:()=>{}}});
+  assert.equal(merges.length,1);
+  assert.deepEqual(requests.map(r=>r.ref).sort(),[sha,'main-head'].sort());
+  assert.ok(requests.every(r=>r.path===mod.HELDOUT_WORKFLOW_PATH));
+  verified=false;
+  await mod.run({github,context,core:{info:()=>{}}});
+  assert.equal(merges.length,1,'modified candidate workflow must not gain a skip exception');
+  github.rest.repos.getContent=async()=>{throw Error('unavailable');};
+  await mod.run({github,context,core:{info:()=>{}}});
+  assert.equal(merges.length,1,'unavailable definition must fail closed');
 });

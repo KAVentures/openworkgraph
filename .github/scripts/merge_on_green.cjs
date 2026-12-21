@@ -23,6 +23,32 @@ const REQUIRED_TEST_JOBS = Object.freeze([
   'chatgpt-plugin-container',
 ]);
 const OPT_IN_PREFIX = '<!-- OWG-MERGE-ON-GREEN:';
+const HELDOUT_WORKFLOW_NAME = 'heldout-runtime-acceptance';
+const HELDOUT_WORKFLOW_PATH = '.github/workflows/heldout-runtime-acceptance.yml';
+const HELDOUT_BRANCH_PREFIX = 'feat/r17-blind-holdout-acceptance-';
+// This exact reviewed workflow has one job, guarded by startsWith(head_ref,
+// HELDOUT_BRANCH_PREFIX). Pin its blob: changes to its scope must be reviewed;
+// an arbitrary skipped job or workflow is never an acceptance result.
+const HELDOUT_SCOPE_BLOB = '4e8ddb0002d6780247109e6d36c54e30eb65b28d';
+
+function isInapplicableHeldoutSkip(pr, run) {
+  return typeof pr.head.ref === 'string' &&
+    !pr.head.ref.startsWith(HELDOUT_BRANCH_PREFIX) &&
+    run.name === HELDOUT_WORKFLOW_NAME && run.path === HELDOUT_WORKFLOW_PATH &&
+    run.head_branch === pr.head.ref && run.head_sha === pr.head.sha &&
+    run.event === 'pull_request' && run.status === 'completed' && run.conclusion === 'skipped';
+}
+
+async function verifyHeldoutScope({github, owner, repo, mainSha, pr}) {
+  try {
+    const results = await Promise.all([mainSha, pr.head.sha].map(ref =>
+      github.rest.repos.getContent({owner, repo, path: HELDOUT_WORKFLOW_PATH, ref})));
+    return results.every(({data}) =>
+      data && data.type === 'file' && data.sha === HELDOUT_SCOPE_BLOB);
+  } catch {
+    return false;
+  }
+}
 
 function exactOptIn(pr) {
   return String(pr.body || '').includes(OPT_IN_PREFIX + pr.head.sha + ' -->');
@@ -69,7 +95,7 @@ function latestReviewStates(reviews) {
 }
 
 function decision({pr, owner, repo, workflowRuns, testJobs, reviewThreads, hasMoreReviewThreads,
-                   reviews, upToDateWithMain}) {
+                   reviews, upToDateWithMain, heldoutScopeVerified = false}) {
   if (!pr || pr.state !== 'open' || pr.number === 1) return 'closed-or-excluded';
   if (pr.base?.ref !== 'main' || pr.base?.repo?.full_name !== owner + '/' + repo ||
       pr.head?.repo?.full_name !== owner + '/' + repo) return 'cross-repository-or-base';
@@ -91,7 +117,14 @@ function decision({pr, owner, repo, workflowRuns, testJobs, reviewThreads, hasMo
     if (!run || run.status !== 'completed' || run.conclusion !== 'success')
       return 'incomplete-exact-head-workflow:' + name;
   }
-  for (const [name, run] of latestSpecializedRunsForHead(workflowRuns, pr.head.sha)) {
+  const specialized = latestSpecializedRunsForHead(workflowRuns, pr.head.sha);
+  // A branch for which the heldout runtime suite applies must have its
+  // successful exact-head run even when GitHub omits it from a listing.
+  if (typeof pr.head.ref === 'string' && pr.head.ref.startsWith(HELDOUT_BRANCH_PREFIX) &&
+      !specialized.has(HELDOUT_WORKFLOW_NAME))
+    return 'incomplete-specialized-workflow:' + HELDOUT_WORKFLOW_NAME;
+  for (const [name, run] of specialized) {
+    if (heldoutScopeVerified && isInapplicableHeldoutSkip(pr, run)) continue;
     if (run.status !== 'completed' || run.conclusion !== 'success')
       return 'incomplete-specialized-workflow:' + name;
   }
@@ -170,11 +203,14 @@ async function run({github, context, core}) {
     // Re-fetch immediately before evaluating and attempting merge; the exact
     // SHA is also enforced atomically by GitHub's merge API.
     const current = (await github.rest.pulls.get({owner, repo, pull_number: number})).data;
+    const heldout = latestSpecializedRunsForHead(runs, current.head.sha).get(HELDOUT_WORKFLOW_NAME);
+    const heldoutScopeVerified = !!heldout && isInapplicableHeldoutSkip(current, heldout) &&
+      await verifyHeldoutScope({github, owner, repo, mainSha, pr: current});
     const reason = decision({
       pr: current, owner, repo, workflowRuns: runs, testJobs: jobs,
       reviewThreads: reviewThreads.nodes,
       hasMoreReviewThreads: reviewThreads.pageInfo.hasNextPage,
-      reviews: rv, upToDateWithMain,
+      reviews: rv, upToDateWithMain, heldoutScopeVerified,
     });
     if (reason) {
       core.info('PR #' + number + ': no merge (' + reason + ')');
@@ -194,4 +230,5 @@ async function run({github, context, core}) {
 }
 
 module.exports = {REQUIRED_WORKFLOWS, REQUIRED_TEST_JOBS, OPT_IN_PREFIX,
+  HELDOUT_WORKFLOW_PATH, HELDOUT_SCOPE_BLOB,
   exactOptIn, latestRunsForHead, latestSpecializedRunsForHead, latestReviewStates, decision, run};
