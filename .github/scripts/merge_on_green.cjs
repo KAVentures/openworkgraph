@@ -31,20 +31,66 @@ const HELDOUT_BRANCH_PREFIX = 'feat/r17-blind-holdout-acceptance-';
 // an arbitrary skipped job or workflow is never an acceptance result.
 const HELDOUT_SCOPE_BLOB = '4e8ddb0002d6780247109e6d36c54e30eb65b28d';
 
-function isInapplicableHeldoutSkip(pr, run) {
-  return typeof pr.head.ref === 'string' &&
-    !pr.head.ref.startsWith(HELDOUT_BRANCH_PREFIX) &&
-    run.name === HELDOUT_WORKFLOW_NAME && run.path === HELDOUT_WORKFLOW_PATH &&
+const ENTERPRISE_BRANCHES = Object.freeze([
+    "feat/enterprise-databricks-approved-views",
+    "feat/enterprise-snowflake-approved-views",
+    "feat/enterprise-netsuite-suiteql-events",
+    "feat/enterprise-workday-raas-events",
+    "feat/enterprise-oracle-fusion-procurement",
+    "feat/enterprise-new-provider-crosswalk-batch",
+    "feat/enterprise-bigquery-approved-views",
+    "feat/enterprise-reviewed-ingestion-tuning",
+    "feat/enterprise-ingestion-run-ledger",
+    "feat/enterprise-source-onboarding-readiness",
+    "feat/enterprise-retained-integrity-review",
+    "feat/enterprise-zendesk-ticket-audits",
+    "feat/enterprise-committed-window-coverage",
+    "feat/enterprise-reviewed-case-exclusions",
+    "integration/enterprise-historical-recovery-current",
+    "integration/enterprise-monitoring-recovery-current",
+    "integration/enterprise-fleet-current",
+    "feat/enterprise-reviewed-catchup",
+    "feat/enterprise-routine-intent-reconciliation",
+    "feat/enterprise-reviewed-followup-packets-20261127",
+    "feat/enterprise-followup-evidence-reassessment-20261127",
+    "feat/enterprise-guided-reassessment-20261127",
+    "feat/enterprise-followup-mapping-workbench-20261127",
+    "feat/enterprise-mapping-feasibility-20261127"
+  ]);
+const SCOPED_WORKFLOWS = Object.freeze({
+  [HELDOUT_WORKFLOW_NAME]: Object.freeze({
+    path: HELDOUT_WORKFLOW_PATH, blob: HELDOUT_SCOPE_BLOB,
+    applies: pr => pr.head.ref.toLowerCase().startsWith(HELDOUT_BRANCH_PREFIX),
+  }),
+  'enterprise-stack-acceptance': Object.freeze({
+    path: '.github/workflows/enterprise-stack-acceptance.yml',
+    blob: 'b4d4871971a17d8711425b1b80bc6f4ee6de958d',
+    applies: pr => pr.head.ref.toLowerCase().startsWith('integration/enterprise-connectors-') ||
+      ENTERPRISE_BRANCHES.includes(pr.head.ref.toLowerCase()),
+  }),
+  'procurement-draft-integration': Object.freeze({
+    path: '.github/workflows/procurement-draft-integration.yml',
+    blob: '71b7fc1b6d847621b5c56c002810d4fde014a00e',
+    applies: pr => pr.draft !== false,
+  }),
+});
+
+function inapplicableScopedSkip(pr, run) {
+  if (!Object.hasOwn(SCOPED_WORKFLOWS, run.name) ||
+      typeof pr.head.ref !== 'string' || !pr.head.ref) return null;
+  const scope = SCOPED_WORKFLOWS[run.name];
+  return !scope.applies(pr) && run.path === scope.path &&
     run.head_branch === pr.head.ref && run.head_sha === pr.head.sha &&
-    run.event === 'pull_request' && run.status === 'completed' && run.conclusion === 'skipped';
+    run.event === 'pull_request' && run.status === 'completed' && run.conclusion === 'skipped'
+    ? scope : null;
 }
 
-async function verifyHeldoutScope({github, owner, repo, mainSha, pr}) {
+async function verifyScopedWorkflow({github, owner, repo, mainSha, pr, scope}) {
   try {
     const results = await Promise.all([mainSha, pr.head.sha].map(ref =>
-      github.rest.repos.getContent({owner, repo, path: HELDOUT_WORKFLOW_PATH, ref})));
+      github.rest.repos.getContent({owner, repo, path: scope.path, ref})));
     return results.every(({data}) =>
-      data && data.type === 'file' && data.sha === HELDOUT_SCOPE_BLOB);
+      data && data.type === 'file' && data.sha === scope.blob);
   } catch {
     return false;
   }
@@ -95,7 +141,7 @@ function latestReviewStates(reviews) {
 }
 
 function decision({pr, owner, repo, workflowRuns, testJobs, reviewThreads, hasMoreReviewThreads,
-                   reviews, upToDateWithMain, heldoutScopeVerified = false}) {
+                   reviews, upToDateWithMain, verifiedInapplicableScopes = new Set()}) {
   if (!pr || pr.state !== 'open' || pr.number === 1) return 'closed-or-excluded';
   if (pr.base?.ref !== 'main' || pr.base?.repo?.full_name !== owner + '/' + repo ||
       pr.head?.repo?.full_name !== owner + '/' + repo) return 'cross-repository-or-base';
@@ -120,11 +166,11 @@ function decision({pr, owner, repo, workflowRuns, testJobs, reviewThreads, hasMo
   const specialized = latestSpecializedRunsForHead(workflowRuns, pr.head.sha);
   // A branch for which the heldout runtime suite applies must have its
   // successful exact-head run even when GitHub omits it from a listing.
-  if (typeof pr.head.ref === 'string' && pr.head.ref.startsWith(HELDOUT_BRANCH_PREFIX) &&
+  if (typeof pr.head.ref === 'string' && pr.head.ref.toLowerCase().startsWith(HELDOUT_BRANCH_PREFIX) &&
       !specialized.has(HELDOUT_WORKFLOW_NAME))
     return 'incomplete-specialized-workflow:' + HELDOUT_WORKFLOW_NAME;
   for (const [name, run] of specialized) {
-    if (heldoutScopeVerified && isInapplicableHeldoutSkip(pr, run)) continue;
+    if (verifiedInapplicableScopes.has(name) && inapplicableScopedSkip(pr, run)) continue;
     if (run.status !== 'completed' || run.conclusion !== 'success')
       return 'incomplete-specialized-workflow:' + name;
   }
@@ -203,14 +249,17 @@ async function run({github, context, core}) {
     // Re-fetch immediately before evaluating and attempting merge; the exact
     // SHA is also enforced atomically by GitHub's merge API.
     const current = (await github.rest.pulls.get({owner, repo, pull_number: number})).data;
-    const heldout = latestSpecializedRunsForHead(runs, current.head.sha).get(HELDOUT_WORKFLOW_NAME);
-    const heldoutScopeVerified = !!heldout && isInapplicableHeldoutSkip(current, heldout) &&
-      await verifyHeldoutScope({github, owner, repo, mainSha, pr: current});
+    const verifiedInapplicableScopes = new Set();
+    for (const [name, run] of latestSpecializedRunsForHead(runs, current.head.sha)) {
+      const scope = inapplicableScopedSkip(current, run);
+      if (scope && await verifyScopedWorkflow({github, owner, repo, mainSha, pr: current, scope}))
+        verifiedInapplicableScopes.add(name);
+    }
     const reason = decision({
       pr: current, owner, repo, workflowRuns: runs, testJobs: jobs,
       reviewThreads: reviewThreads.nodes,
       hasMoreReviewThreads: reviewThreads.pageInfo.hasNextPage,
-      reviews: rv, upToDateWithMain, heldoutScopeVerified,
+      reviews: rv, upToDateWithMain, verifiedInapplicableScopes,
     });
     if (reason) {
       core.info('PR #' + number + ': no merge (' + reason + ')');
@@ -230,5 +279,5 @@ async function run({github, context, core}) {
 }
 
 module.exports = {REQUIRED_WORKFLOWS, REQUIRED_TEST_JOBS, OPT_IN_PREFIX,
-  HELDOUT_WORKFLOW_PATH, HELDOUT_SCOPE_BLOB,
+  HELDOUT_WORKFLOW_PATH, HELDOUT_SCOPE_BLOB, SCOPED_WORKFLOWS, ENTERPRISE_BRANCHES,
   exactOptIn, latestRunsForHead, latestSpecializedRunsForHead, latestReviewStates, decision, run};
