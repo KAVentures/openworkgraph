@@ -85,19 +85,41 @@ def _protect_explicit_exclusion(event: dict[str, Any]) -> dict[str, Any]:
     return safe
 
 
-def _readable_rows(path: Path) -> list[tuple[Any, Any]]:
+def _recovered_text(value: Any) -> str | None:
+    try:
+        return value.decode("utf-8") if isinstance(value, bytes) else None
+    except UnicodeDecodeError:
+        return None
+
+
+def _readable_rows(path: Path) -> list[tuple[Any, ...]]:
     """Every queued row a damaged file still yields, in row order.
 
     Rows are read in small row-id ranges, and one by one inside a range that
     fails, so a damaged page loses only the rows stored on it.
     """
-    select = "SELECT CAST(event_id AS BLOB), CAST(payload_json AS BLOB) FROM pending_events "
-    rows: list[tuple[Any, Any]] = []
+    rows: list[tuple[Any, ...]] = []
     try:
         source = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=1)
     except sqlite3.Error:
         return rows
     try:
+        try:
+            columns = {row[1] for row in source.execute("PRAGMA table_info(pending_events)")}
+        except sqlite3.Error:
+            return rows
+        # Older queues may not have all retry/block fields. Read the fields
+        # that exist without resetting a retained row's original age.
+        metadata = (
+            ("created_at", "CAST(created_at AS BLOB)"),
+            ("attempts", "attempts"),
+            ("last_error", "CAST(last_error AS BLOB)"),
+            ("blocked_reason", "CAST(blocked_reason AS BLOB)"),
+            ("retry_after", "retry_after"),
+        )
+        fields = ", ".join(sql if name in columns else "NULL" for name, sql in metadata)
+        select = ("SELECT CAST(event_id AS BLOB), CAST(payload_json AS BLOB), "
+                  "typeof(event_id), " + fields + " FROM pending_events ")
         try:
             last = int(source.execute("SELECT max(rowid) FROM pending_events").fetchone()[0] or 0)
         except sqlite3.Error:
@@ -201,16 +223,47 @@ class EventOutbox:
         conn = self._connect()
         try:
             with conn:
-                for event_id, payload in rows:
-                    try:
-                        key = bytes(event_id).decode("utf-8")
-                        text = bytes(payload).decode("utf-8")
-                    except (TypeError, UnicodeDecodeError):
+                for event_id, payload, key_type, queued_at, attempts, error, blocked, retry in rows:
+                    if not event_id or payload is None:
                         continue
-                    if key:
-                        copied += conn.execute(
-                            "INSERT OR IGNORE INTO pending_events(event_id, payload_json) VALUES (?, ?)",
-                            (key, text)).rowcount
+                    key = _recovered_text(event_id) if key_type == "text" else None
+                    text = _recovered_text(payload)
+                    reason = _recovered_text(blocked)
+                    # Never normalize an invalid storage key into a deliverable
+                    # text identity; do not clear a prior block or retry.
+                    if key is None or text is None or (blocked is not None and not reason):
+                        reason, retry = _BLOCKED, None
+                    elif reason:
+                        # The ordinary startup pass skips blocked rows. An
+                        # unreadable recovered envelope must remain eligible
+                        # for age-based deletion rather than just retry.
+                        try:
+                            value = decode_queued_event(key, text)
+                            json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+                        except (ValueError, TypeError, OverflowError, RecursionError):
+                            reason, retry = _BLOCKED, None
+                    key_value = event_id if key is None else key
+                    payload_value = payload if text is None else text
+                    queued = _recovered_text(queued_at)
+                    try:
+                        # The schema writes UTC SQLite timestamps. Only a
+                        # canonical readable age can be carried forward.
+                        if queued is None or datetime.strptime(
+                            queued, "%Y-%m-%d %H:%M:%S"
+                        ).strftime("%Y-%m-%d %H:%M:%S") != queued:
+                            queued = None
+                    except ValueError:
+                        queued = None
+                    error_text = _recovered_text(error)
+                    copied += conn.execute(
+                        """INSERT OR IGNORE INTO pending_events
+                        (event_id, payload_json, created_at, attempts, last_error, blocked_reason, retry_after)
+                        VALUES (?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?, ?, ?, ?)""",
+                        (key_value, payload_value, queued,
+                         attempts if type(attempts) is int and attempts >= 0 else 0,
+                         error_text[:500] if error_text is not None else None, reason,
+                         retry if type(retry) is int and retry >= 0 else None),
+                    ).rowcount
         finally:
             conn.close()
         for leftover in (aside, Path(f"{aside}-wal"), Path(f"{aside}-shm")):

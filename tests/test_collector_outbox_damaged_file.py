@@ -158,3 +158,82 @@ def test_recovery_works_where_an_open_file_cannot_be_moved(tmp_path, monkeypatch
     outbox = EventOutbox(path)
     assert outbox.recovered and outbox.recovered > 300
     assert _siblings(path) == []
+
+
+def test_recovery_keeps_queue_age_retry_state_and_invalid_key_blocked(tmp_path):
+    import time
+
+    path = tmp_path / "collector_outbox.db"
+    _filled(path, 400)
+    queued_at = "2024-01-02 03:04:05"
+    retry_after = int(time.time()) + 240
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute(
+            "UPDATE pending_events SET created_at=?, payload_json='{bad json', "
+            "blocked_reason='unreadable_local_payload' WHERE event_id='evt_0399'",
+            (queued_at,),
+        )
+        conn.execute(
+            "UPDATE pending_events SET created_at=?, attempts=3, last_error='validation rejected', "
+            "blocked_reason='server_validation_rejected',retry_after=? WHERE event_id='evt_0398'",
+            (queued_at, retry_after),
+        )
+        conn.execute("UPDATE pending_events SET event_id=CAST(event_id AS BLOB) WHERE event_id='evt_0397'")
+        conn.commit()
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        conn.close()
+    data = bytearray(path.read_bytes())
+    data[40960:60000] = b"\xab" * (60000 - 40960)
+    path.write_bytes(bytes(data))
+
+    outbox = EventOutbox(path)
+    conn = sqlite3.connect(path)
+    try:
+        rows = conn.execute(
+            "SELECT event_id,created_at,attempts,last_error,blocked_reason,retry_after "
+            "FROM pending_events WHERE event_id IN ('evt_0398','evt_0399') ORDER BY event_id"
+        ).fetchall()
+        assert rows == [
+            ("evt_0398", queued_at, 3, "validation rejected", "server_validation_rejected", retry_after),
+            ("evt_0399", queued_at, 0, None, "unreadable_local_payload", None),
+        ]
+        row = conn.execute("SELECT blocked_reason FROM pending_events WHERE event_id=?", (b"evt_0397",)).fetchone()
+        assert row == ("unreadable_local_payload",)
+    finally:
+        conn.close()
+    deliverable = {event["event_id"] for event in outbox.pending(limit=500)}
+    assert deliverable.isdisjoint({"evt_0397", "evt_0398", "evt_0399"})
+    assert _siblings(path) == []
+
+
+def test_recovery_of_legacy_queue_without_retry_columns_preserves_age(tmp_path):
+    import json
+
+    path = tmp_path / "collector_outbox.db"
+    queued_at = "2024-01-02 03:04:05"
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute("""CREATE TABLE pending_events (
+            event_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT)""")
+        conn.executemany("INSERT INTO pending_events(event_id,payload_json,created_at) VALUES (?,?,?)",
+                         [(f"evt_{index:04d}", json.dumps(_event(index)), queued_at) for index in range(400)])
+        conn.commit()
+    finally:
+        conn.close()
+    data = bytearray(path.read_bytes())
+    data[40960:60000] = b"\xab" * (60000 - 40960)
+    path.write_bytes(bytes(data))
+
+    outbox = EventOutbox(path)
+    assert outbox.recovered and outbox.recovered > 300
+    conn = sqlite3.connect(path)
+    try:
+        assert conn.execute("SELECT DISTINCT created_at FROM pending_events").fetchall() == [(queued_at,)]
+        assert conn.execute("SELECT COUNT(*) FROM pending_events WHERE blocked_reason IS NOT NULL").fetchone()[0] == 0
+    finally:
+        conn.close()
+    assert _siblings(path) == []
