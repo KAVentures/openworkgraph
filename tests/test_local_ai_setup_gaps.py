@@ -274,3 +274,56 @@ def test_synthetic_model_check_needs_no_ai_access_and_leaves_it_off(fake_server,
     assert result["captured_evidence_sent"] is False and result["access_changed"] is False
     assert access.ai_access_enabled() is False
     assert json.loads(requests[-1][2])["messages"][1]["content"] == readiness.USER
+
+
+def test_configured_grouping_completion_rechecks_access_and_endpoint_before_each_send(
+        fake_server, access, monkeypatch, tmp_path):
+    port, requests = fake_server({"POST /v1/chat/completions": (200, {"choices": [
+        {"message": {"role": "assistant", "content": '{"groups": []}'}}]})})
+    linker = _linker_on(monkeypatch, tmp_path, port)
+    access.set_ai_access(True)
+
+    # A configured completion may be reused by the consensus grouping pass.
+    complete = linker.configured_completion()
+    assert complete("synthetic system", "synthetic labels") == '{"groups": []}'
+    assert len(requests) == 1
+    access.set_ai_access(False)
+    with pytest.raises(linker.SemanticLinkerError, match="AI access is off"):
+        complete("synthetic system", "must not send")
+    assert len(requests) == 1
+
+    # Re-enabling access must not revive the old, revoked grouping request.
+    access.set_ai_access(True)
+    with pytest.raises(linker.SemanticLinkerError, match="AI access changed"):
+        complete("synthetic system", "must not send")
+    assert len(requests) == 1
+    complete = linker.configured_completion()
+
+    linker.configure({"enabled": True, "acknowledge": linker.ACK_VERSION,
+                      "base_url": f"http://127.0.0.1:{port}/v1", "model": "changed-model"})
+    with pytest.raises(linker.SemanticLinkerError, match="settings changed"):
+        complete("synthetic system", "must not send")
+    assert len(requests) == 1
+    complete = linker.configured_completion()
+
+    # Revocation of the linker's acknowledgement stops the cached callback too.
+    linker.configure({"enabled": False})
+    with pytest.raises(linker.SemanticLinkerError, match="semantic linker is switched off"):
+        complete("synthetic system", "must not send")
+    assert len(requests) == 1
+
+
+def test_configured_loopback_grouping_does_not_use_environment_proxy(fake_server, access, monkeypatch, tmp_path):
+    port, requests = fake_server({"POST /v1/chat/completions": (200, {"choices": [
+        {"message": {"role": "assistant", "content": '{"groups": []}'}}]})})
+    linker = _linker_on(monkeypatch, tmp_path, port)
+    access.set_ai_access(True)
+    # A loopback model endpoint must stay local even without a NO_PROXY rule.
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("ALL_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("NO_PROXY", "")
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
+    monkeypatch.setenv("all_proxy", "http://127.0.0.1:1")
+    monkeypatch.setenv("no_proxy", "")
+    assert linker.configured_completion()("synthetic system", "synthetic labels") == '{"groups": []}'
+    assert len(requests) == 1
