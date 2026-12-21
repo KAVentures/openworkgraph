@@ -196,20 +196,43 @@ def create_from_process(payload: Any) -> dict[str, Any]:
     return _create(idea, ref.model_dump())
 
 
-def _create(idea: NewIdea, process_reference: dict[str, Any] | None = None) -> dict[str, Any]:
+def create_from_ai_review(idea: dict[str, Any], lineage: dict[str, Any]) -> dict[str, Any]:
+    """Internal handoff only; the authenticated caller recomputes the exact review."""
+    return _create(_validate(NewIdea, idea), ai_proposal_handoff=lineage)
+
+
+def _create(idea: NewIdea, process_reference: dict[str, Any] | None = None,
+            *, ai_proposal_handoff: dict[str, Any] | None = None) -> dict[str, Any]:
     if not idea.title.strip():
         raise PipelineError("title must not be blank")
     with _LOCK, closing(_connect()) as conn, conn:
+        if ai_proposal_handoff is not None:
+            # Serialize the duplicate check and insertion across local processes.
+            conn.execute("BEGIN IMMEDIATE")
+            for (raw,) in conn.execute("SELECT body FROM ideas"):
+                existing = json.loads(raw).get("ai_proposal_handoff")
+                if existing and existing.get("packet_sha256") == ai_proposal_handoff["packet_sha256"] and existing.get("proposal_sha256") == ai_proposal_handoff["proposal_sha256"]:
+                    raise PipelineError("AI proposal already recorded in the pipeline")
         if conn.execute("SELECT count(*) FROM ideas").fetchone()[0] >= MAX_IDEAS:
             raise PipelineError(f"the pipeline holds at most {MAX_IDEAS} ideas; delete some first")
-        idea_id, now = "idea_" + secrets.token_hex(8), _now()
-        history = [{"state": "idea", "at": now, "note": "created"}]
-        body = idea.model_dump()
-        if process_reference is not None:
-            body["process_reference"] = process_reference
-        conn.execute("INSERT INTO ideas VALUES (?, ?, ?, 1, 'idea', ?, NULL, ?)",
-                     [idea_id, now, now, json.dumps(body), json.dumps(history)])
-        return _public(_get(conn, idea_id))
+        return _insert_idea(conn, idea, process_reference, ai_proposal_handoff=ai_proposal_handoff)
+
+
+def _insert_idea(conn, idea: NewIdea, process_reference: dict[str, Any] | None = None,
+                 *, ai_proposal_handoff: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Ordinary row insertion. Caller owns transaction, capacity and duplicate checks."""
+    if not idea.title.strip():
+        raise PipelineError("title must not be blank")
+    idea_id, now = "idea_" + secrets.token_hex(8), _now()
+    history = [{"state": "idea", "at": now, "note": "created"}]
+    body = idea.model_dump()
+    if process_reference is not None:
+        body["process_reference"] = process_reference
+    if ai_proposal_handoff is not None:
+        body["ai_proposal_handoff"] = ai_proposal_handoff
+    conn.execute("INSERT INTO ideas VALUES (?, ?, ?, 1, 'idea', ?, NULL, ?)",
+                 [idea_id, now, now, json.dumps(body), json.dumps(history)])
+    return _public(_get(conn, idea_id))
 
 
 def process_status(idea_id: str) -> dict[str, Any]:
@@ -301,29 +324,35 @@ def plan(idea_id: str, payload: Any) -> dict[str, Any]:
     """
     planning = _validate(Planning, payload)
     with _LOCK, closing(_connect()) as conn, conn:
-        row = _get(conn, idea_id)
-        _check_revision(row, planning.expected_revision)
-        depends = list(dict.fromkeys(planning.depends_on))
-        if idea_id in depends:
-            raise PipelineError("an idea cannot depend on itself")
-        graph = _dependency_graph(conn)
-        missing = [d for d in depends if d not in graph]
-        if missing:
-            raise PipelineError("unknown dependency: " + ", ".join(missing))
-        cycle = [d for d in depends if _reaches(graph, d, idea_id)]
-        if cycle:
-            raise PipelineError("dependency would create a cycle through " + ", ".join(cycle))
-        data = planning.model_dump(exclude={"expected_revision"})
-        data["owner"], data["team"], data["depends_on"] = data["owner"].strip(), data["team"].strip(), depends
-        body = json.loads(row[5])
-        previous = body.get("planning")
-        body["planning"] = data
-        now = _now()
-        history = json.loads(row[7]) + [{"action": "planning_saved", "state": row[4], "at": now,
-                                         "revision": row[3] + 1, "planning": data, "previous_planning": previous}]
-        conn.execute("UPDATE ideas SET body = ?, history = ?, revision = revision + 1, updated_at = ? WHERE idea_id = ?",
-                     [json.dumps(body), json.dumps(history[-100:]), now, row[0]])
-        return _public(_get(conn, idea_id))
+        conn.execute("BEGIN IMMEDIATE")
+        return _save_planning(conn, idea_id, planning)
+
+
+def _save_planning(conn, idea_id: str, planning: Planning) -> dict[str, Any]:
+    """Ordinary revision and graph validation within caller-owned transaction."""
+    row = _get(conn, idea_id)
+    _check_revision(row, planning.expected_revision)
+    depends = list(dict.fromkeys(planning.depends_on))
+    if idea_id in depends:
+        raise PipelineError("an idea cannot depend on itself")
+    graph = _dependency_graph(conn)
+    missing = [d for d in depends if d not in graph]
+    if missing:
+        raise PipelineError("unknown dependency: " + ", ".join(missing))
+    cycle = [d for d in depends if _reaches(graph, d, idea_id)]
+    if cycle:
+        raise PipelineError("dependency would create a cycle through " + ", ".join(cycle))
+    data = planning.model_dump(exclude={"expected_revision"})
+    data["owner"], data["team"], data["depends_on"] = data["owner"].strip(), data["team"].strip(), depends
+    body = json.loads(row[5])
+    previous = body.get("planning")
+    body["planning"] = data
+    now = _now()
+    history = json.loads(row[7]) + [{"action": "planning_saved", "state": row[4], "at": now,
+                                     "revision": row[3] + 1, "planning": data, "previous_planning": previous}]
+    conn.execute("UPDATE ideas SET body = ?, history = ?, revision = revision + 1, updated_at = ? WHERE idea_id = ?",
+                 [json.dumps(body), json.dumps(history[-100:]), now, row[0]])
+    return _public(_get(conn, idea_id))
 
 
 def _unfinished_dependencies(conn, body: dict[str, Any]) -> list[dict[str, str]]:

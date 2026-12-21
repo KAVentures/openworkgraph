@@ -55,6 +55,12 @@ AGENT_MODULES = (
     CoreRouterManifest("agent-execution-trace", "server.agent_execution_trace_routes", (
         ("GET", "/v1/agent-execution-traces"),
         ("GET", "/v1/browser-ai-runs"),
+        ("GET", "/native-shadow-review.js"),
+        ("GET", "/v1/native-shadow-review/snapshot"),
+        ("POST", "/v1/native-shadow-review/review"),
+        ("GET", "/native-shadow-roster.js"),
+        ("POST", "/v1/native-shadow-roster/freeze"),
+        ("POST", "/v1/native-shadow-roster/review"),
     )),
     CoreRouterManifest("context-outcome", "server.context_outcome_routes", (
         ("GET", "/v1/task-context/outcome-associations"),
