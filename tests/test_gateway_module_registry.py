@@ -64,10 +64,14 @@ def test_gateway_route_ownership_resolves_intentional_replacements():
     enterprise = expected_route_owners("enterprise")
     human = expected_route_owners("human")
     assert len(core) == 30
-    assert len(enterprise) == 181
-    assert len(human) == 313
+    assert len(enterprise) == 183
+    assert len(human) == 315
     assert core[("POST", "/v1/devices/enroll")] == "core"
     assert enterprise[("POST", "/v1/devices/enroll")] == "identity"
+    followups = "/v1/admin/connector-events/{organization_id}/exception-queues/{queue_id}/followups"
+    for route in (("GET", followups + "/worklist"), ("POST", followups + "/worklist-export")):
+        assert enterprise[route] == human[route] == "connector-events"
+        assert route not in core
     assert human[("GET", "/v1/devices/join-preview")] == "identity"
     assert human[("GET", "/health")] == "human-runtime"
     assert human[("GET", "/v1/admin/runtime")] == "human-runtime"
