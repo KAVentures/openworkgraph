@@ -61,6 +61,7 @@ test('extensions respect feature policy and start only once in registration orde
   const values=[];
   const {register,registerExtension,callbacks}=registry({
     modules:{'event-log':{card:'x',panel:'y'}},
+    companions:{quality:'event-log',simulation:'event-log-simulation'},
     features:{'event-log':true,'event-log-simulation':false}
   },'loading');
   register('event-log',()=>values.push('card'));
@@ -156,4 +157,62 @@ test('contract consumers are explicit, late-bound and feature-gated',()=>{
   assert.equal(consumeContract('unknown-asset','process-catalog-v1'),undefined);
   assert.equal(consumeContract('event-log-workspace','process-catalog-v1'),undefined);
   assert.equal(consumeContract('process-catalog','unknown-v1'),undefined);
+});
+
+test('startup ownership survives mutation and rejects stale or misattributed companions',()=>{
+  const config={
+    modules:{'event-log':{card:'x',panel:'y'},disabled:{card:'z',panel:'y'}},
+    features:{'event-log':true,disabled:false,'event-log-simulation':true},
+    companions:{compare:'event-log-simulation',blocked:'disabled'}
+  };
+  const api=registry(config);
+  config.companions.compare='event-log';
+  config.features.disabled=true;
+  config.modules.extra={};
+  const calls=[];
+  api.register('disabled',()=>calls.push('disabled'));
+  api.register('extra',()=>calls.push('extra'));
+  api.registerExtension('disabled','blocked',()=>calls.push('blocked'));
+  api.registerExtension('event-log','compare',()=>calls.push('wrong owner'));
+  api.registerExtension('event-log','unknown',()=>calls.push('unknown'));
+  api.registerExtension('event-log-simulation','compare',()=>calls.push('correct'));
+  assert.deepEqual(calls,['correct']);
+  assert.equal(api.enabled('disabled'),false);
+  assert.equal(api.featureEnabled('disabled'),false);
+});
+
+test('missing companion inventory cannot mount extensions on a served page',()=>{
+  const api=registry({modules:{'event-log':{}}});
+  assert.equal(api.featureEnabled('event-log-simulation'),false);
+  api.registerExtension('event-log','unknown',()=>assert.fail('unlisted companion'));
+});
+
+test('dashboard reporting requires startup opt-in and honors withdrawal',()=>{
+  for(const [initial,current,expected] of [[false,true,0],[true,false,0],[true,true,1]]){
+    const config={modules:{demo:{card:'card',panel:'panel'}},features:{demo:true},usageEnabled:initial};
+    const requests=[];
+    const window={__owgDashboardModuleConfig:config,fetch:async(...args)=>requests.push(args)};
+    let click;
+    const card={contains:()=>true,getClientRects:()=>[{}]};
+    const panel={contains:node=>node===card};
+    const document={
+      readyState:'complete',
+      getElementById:id=>({card,panel})[id],
+      addEventListener:(name,fn)=>{if(name==='click')click=fn;}
+    };
+    vm.runInNewContext(source,{window,document});
+    window.owgDashboardModules.register('demo',()=>{});
+    config.usageEnabled=current;
+    config.modules.demo.card='other';
+    const target={closest:()=>({value:'private content'})};
+    click({isTrusted:false,target});
+    assert.equal(requests.length,0);
+    click({isTrusted:true,target});
+    click({isTrusted:true,target});
+    assert.equal(requests.length,expected);
+    if(expected){
+      assert.equal(requests[0][0],'/v1/module-usage/dashboard/demo');
+      assert.equal(requests[0][1].body,undefined);
+    }
+  }
 });

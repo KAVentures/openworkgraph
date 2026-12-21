@@ -32,11 +32,13 @@ EMAIL_RE = re.compile(
     # backticks and braces ("`jane@acme.com`", "{jane@acme.com}") stay outside it
     # and the token matches the bare address.
     # The top-level domain is alphabetic: "employee_onboarding@1.0.0" is a version pin.
-    r"(?<![\w.+-])([A-Z0-9_][A-Z0-9.!#$%'*+^_`{|}~-]*@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z][A-Z-]*[A-Z])(?![\w-]|\.[\w-])",
+    # Letters outside ASCII count, as in the gateway: "åsa.ström@företag.se".
+    r"(?<![\w.+-])(\w[\w.!#$%'*+^`{|}~-]*@[^\W_](?:[\w-]*[^\W_])?(?:\.[^\W_](?:[\w-]*[^\W_])?)*"
+    r"\.[^\W\d_](?:[^\W\d_-]|-)*[^\W\d_])(?![\w-]|\.[\w-])",
     re.IGNORECASE,
 )
 DISPLAY_EMAIL_RE = re.compile(
-    r"(?P<name>[^<>\n]{2,100}?)\s*<\s*(?P<email>[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+)\s*>",
+    r"(?P<name>[^<>\n]{2,100}?)\s*<\s*(?P<email>[\w.!#$%&'*+/=?^`{|}~-]+@[\w-]+(?:\.[\w-]+)+)\s*>",
     re.IGNORECASE,
 )
 PHONE_CANDIDATE_RE = re.compile(

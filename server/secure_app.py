@@ -360,12 +360,13 @@ def _connection_override_script() -> str:
 def _dashboard_html() -> str:
     html = DASHBOARD.read_text(encoding="utf-8")
     # Omit the inventoried module script as well as its API routes at startup.
-    from .module_registry import dashboard_inventory, dashboard_scripts_html, feature_inventory
+    from .module_registry import dashboard_companions, dashboard_inventory, dashboard_scripts_html, feature_inventory
     from .procurement_surface_policy import dashboard_policy as procurement_dashboard_policy
     html = dashboard_scripts_html(html, _disabled_local_modules)
     module_config = json.dumps({
         "pipelineAnalysisEnabled": "pipeline-analysis" not in _disabled_local_modules,
         "modules": dashboard_inventory(_disabled_local_modules),
+        "companions": dashboard_companions(_disabled_local_modules),
         "features": feature_inventory(_disabled_local_modules),
         "procurement": procurement_dashboard_policy(),
         "usageEnabled": _module_usage.configured_db() is not None,
@@ -703,7 +704,13 @@ async def record_dashboard_module_interaction(request: Request, module: str):
     async for chunk in request.stream():
         if chunk:
             return _json_error("dashboard usage accepts no body", 422)
-    if _module_usage.configured_db() is not None:
+    ratings = request.headers.getlist("x-owg-utility")
+    if ratings:
+        if len(ratings) != 1 or ratings[0] not in ("helpful", "unhelpful"):
+            return _json_error("unknown utility response", 422)
+        if not await _to_thread(_module_usage.record_dashboard_utility, module, ratings[0]):
+            return _json_error("local feedback unavailable", 503)
+    elif _module_usage.configured_db() is not None:
         await _to_thread(_module_usage.record_dashboard_interaction, module)
     return Response(status_code=204)
 

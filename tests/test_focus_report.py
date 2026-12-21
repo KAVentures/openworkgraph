@@ -120,7 +120,18 @@ with TestClient(app) as client:
     assert client.post(dashboard, headers=owner).status_code == 204
     result = snapshot(counter_path)
     assert result["reported_dashboard_interactions"] == {"focus-report": 1}
+    rating = {"X-OWG-Utility": "helpful"}
+    assert client.post(dashboard, headers={**bearer, **rating}).status_code == 403
+    assert client.post(dashboard, headers={**owner, "X-OWG-Utility": "private text"}).status_code == 422
+    assert client.post(dashboard, headers={**owner, **rating}, content=b"private text").status_code == 422
+    assert snapshot(counter_path) == result
+    for value in ("helpful", "unhelpful", "helpful"):
+        assert client.post(dashboard, headers={**owner, "X-OWG-Utility": value}).status_code == 204
+    result = snapshot(counter_path)
+    assert result["reported_dashboard_interactions"] == {"focus-report": 1}
+    assert result["reported_dashboard_utility"] == {"focus-report": {"helpful": 2, "unhelpful": 1}}
     os.environ.pop(ENV)
+    assert client.post(dashboard, headers={**owner, **rating}).status_code == 503
     assert client.get(path, headers=owner).status_code == 200
     assert client.post(dashboard, headers=owner).status_code == 204
     assert snapshot(counter_path) == result

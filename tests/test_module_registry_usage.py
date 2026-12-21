@@ -273,12 +273,17 @@ def test_combined_disable_policy_has_no_inventoried_routes(tmp_path):
     env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(tmp_path / "data"),
                WORKFLOW_OBSERVER_AUTH_DIR=str(tmp_path / "auth"),
                WORKFLOW_OBSERVER_CONFIG=str(tmp_path / "config.json"),
-               OWG_DISABLED_LOCAL_MODULES="focus-report,time-allocation,offline-work-log,communications,automation-monitoring,process-pdd")
+               OWG_DISABLED_LOCAL_MODULES="focus-report,time-allocation,offline-work-log,communications,automation-monitoring,process-pdd,event-log-simulation")
     code = r'''
 from server.secure_app import app, _module_registry, _disabled_local_modules, _dashboard_html
 from server.module_registry import MANIFESTS
 _module_registry.assert_disabled_routes_absent(app.routes, _disabled_local_modules)
 html = _dashboard_html()
+import json
+policy, _ = json.JSONDecoder().raw_decode(html.split("window.__owgDashboardModuleConfig=", 1)[1])
+assert policy["companions"]["event-log-case-mix"] == "event-log"
+assert "simulation-report-compare" not in policy["companions"]
+assert policy["features"]["event-log-simulation"] is False
 for item in MANIFESTS:
     if item.key in _disabled_local_modules:
         assert '<script src="' + item.dashboard_script_url + '"></script>' not in html
@@ -595,6 +600,24 @@ def test_all_root_external_feature_scripts_have_ownership_and_simulation_compani
         dashboard_scripts_html(wrong, disabled)
 
 
+def test_registered_dashboard_extensions_match_served_companion_ownership():
+    import re
+    from server.module_registry import dashboard_companions
+
+    owners = dashboard_companions()
+    root = Path(__file__).resolve().parents[1]
+    registrations = {}
+    for path in (root / "dashboard").glob("*.js"):
+        text = path.read_text(encoding="utf-8")
+        for owner, key in re.findall(r"\.registerExtension\('([^']+)','([^']+)'", text):
+            assert key not in registrations
+            assert key == path.stem.replace("_", "-")
+            assert owners[key] == owner
+            registrations[key] = owner
+    assert registrations["simulation-report-compare"] == "event-log-simulation"
+    assert registrations["event-log-case-mix"] == "event-log"
+
+
 def test_companion_inventory_validates_source_and_exclusive_slot():
     from dataclasses import replace
     event = next(item for item in MANIFESTS if item.key == "event-log")
@@ -763,3 +786,24 @@ def test_enabled_route_guard_rejects_later_duplicate_mount():
     app.include_router(router)
     with pytest.raises(ValueError, match="registered more than once"):
         registry.assert_enabled_routes_present(app.routes, frozenset())
+
+
+def test_explicit_utility_preserves_prior_counts_and_filters_unknown_values(tmp_path, monkeypatch):
+    from server.module_usage import record_dashboard_utility
+
+    db = tmp_path / "feedback.sqlite"
+    monkeypatch.delenv(ENV, raising=False)
+    assert not record_dashboard_utility("focus-report", "helpful")
+    monkeypatch.setenv(ENV, str(db))
+    for module, rating in (("private", "helpful"), ("focus-report", "private"), ("focus-report", [])):
+        assert not record_dashboard_utility(module, rating)
+    assert not db.exists()
+    assert record_success("event-log")
+    assert snapshot(db)["schema"] == "owg.module-usage.v3"
+    assert record_dashboard_utility("focus-report", "unhelpful")
+    assert record_dashboard_interaction("focus-report")
+    report = snapshot(db)
+    assert report["schema"] == "owg.module-usage.v4"
+    assert report["counts"] == {"event-log": 1}
+    assert report["reported_dashboard_utility"] == {"focus-report": {"helpful": 0, "unhelpful": 1}}
+    assert report["reported_dashboard_interactions"] == {"focus-report": 1}

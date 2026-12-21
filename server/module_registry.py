@@ -81,6 +81,8 @@ MANIFESTS = (
             ("/event-log-object-review.js", "dashboard/event_log_object_review.js"),
             ("/event-log-conformance.js", "dashboard/event_log_conformance.js"),
             ("/event-log-analysis.js", "dashboard/event_log_analysis.js"),
+            ("/event-log-temporal.js", "dashboard/event_log_temporal.js"),
+            ("/event-log-comparison.js", "dashboard/event_log_comparison.js"),
         ),
     ),
     ModuleManifest(
@@ -453,6 +455,12 @@ def feature_inventory(disabled: frozenset[str] = frozenset()) -> dict[str, bool]
     This is not permission to access records or to execute an automation.
     """
     return {item.key: item.key not in disabled for item in MANIFESTS}
+
+
+def dashboard_companions(disabled: frozenset[str] = frozenset()) -> dict[str, str]:
+    """Map validated companion script URL stems to their enabled owners."""
+    return {url[1:-3]: item.key for item in MANIFESTS if item.key not in disabled
+            for url, _ in item.companion_scripts}
 
 
 def dashboard_inventory(disabled: frozenset[str] = frozenset()) -> dict[str, dict[str, str]]:
