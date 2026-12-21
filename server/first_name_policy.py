@@ -19,6 +19,7 @@ import re
 import threading
 from typing import Any
 from shared.core.sensitive_identifiers import UUID_RE, redact_fr_nir
+from shared.core.text_variants import detect_on_plain
 
 AMBIGUOUS_SINGLE_NAME_WORDS = {
     "april", "august", "bill", "charity", "chase", "dawn", "faith", "grace",
@@ -562,8 +563,11 @@ def build_redactor(presentation: Any, *, persist_registry: bool = False):
             if isinstance(item, str):
                 if field_name in PROTECTED_FIELDS:
                     return item
-                return redact_text(
-                    item,
+                # Emails and phone numbers written with fullwidth, dash or
+                # spacing variants are found too; text with nothing to hide
+                # keeps its original spelling.
+                return detect_on_plain(item, lambda text: redact_text(
+                    text,
                     aliases=aliases,
                     owner_aliases=owner_aliases,
                     owner_emails=owner_emails,
@@ -572,7 +576,7 @@ def build_redactor(presentation: Any, *, persist_registry: bool = False):
                     email_context=inherited_email_context,
                     name_sensitive_context=inherited_name_sensitive_context,
                     field_name=field_name,
-                )
+                ))
             return item
 
         return transform(value)
