@@ -33,7 +33,8 @@ evidence store, Gateway sync, MCP history, labor analytics or retention system.
 There is no background writer, microphone, transcription, or AI permission.
 Delete the file (and any copies) through the operating system when no longer
 needed. Normal OWG history deletion does not cover portable files.
-The optional desktop voice helper below writes the same portable file format.
+The optional desktop voice helper below saves to the managed journal instead,
+unless you ask it for a portable file.
 
 ## Managed dashboard journal
 
@@ -62,7 +63,7 @@ Portable CLI files remain outside these controls.
 The store is in the private local auth directory, not the event database;
 there are no exports, MCP reads, auto-upload or automatic capture. A startup
 module disable hides the API and dashboard card but does not stop retention
-and deletion. The local filesystem is not encrypted by OWG. The optional native helper writes a separate portable file. The browser pilot below uses the managed journal.
+and deletion. The local filesystem is not encrypted by OWG. The browser pilot and the native helper below both use the managed journal.
 
 ## Experimental local voice entry
 
@@ -89,16 +90,28 @@ voice assistant. Unsupported browsers/languages retain manual entry.
 Synthetic state-machine tests do not establish actual microphone quality,
 browser support or real-world transcription accuracy.
 
-## Native hold-to-talk entry for a portable declaration
+## Native hold-to-talk entry
 
 The optional source-runtime helper uses Tk, PortAudio, sounddevice 0.5.3
 and Vosk 0.3.45. Install the optional libraries and a trusted English Vosk
 model locally before use. The helper loads only the supplied model directory.
 It never requests downloads, cloud recognition, background listening or AI
-access. Supply a new absolute file path in a private, unsynchronized directory.
+access.
 
     python -m shared.offline_voice --model-dir /path/to/vosk-model-small-en-us-0.15 \
-      --day 2026-09-10 --zone Europe/Stockholm --offset=+02:00 --out /private/day.json
+      --day 2026-09-10 --zone Europe/Stockholm --offset=+02:00
+
+The confirmed interval goes into the managed journal above, so your history
+retention and time-range deletion remove it like any dashboard entry. The
+helper refuses to start, before opening the microphone, when the journal
+cannot keep a declaration: history setup not finished, or history set to
+"This session only". Each take adds its interval to that day's journal
+entry, so several takes a day are kept together; a take that overlaps a
+saved interval, or uses a different time zone for an already saved day, is
+refused. Deleting any part of the day deletes the whole day. Pass
+`--out /private/day.json` (a new absolute path in a private, unsynchronized
+directory) only if you want a portable file instead; that file is outside
+retention and deletion and must be deleted manually.
 
 Check the microphone consent box for one take, then hold **Hold to speak**.
 Say a category followed by four digits for each 24-hour time, separated by
@@ -107,14 +120,31 @@ The categories are meeting, phone call, paper work, field work, in person
 service, training, travel for work and other. Use one date and one UTC
 offset for both times. Enter intervals across a clock change manually.
 
+The microphone opens only while the button is held and only while the
+consent box is checked. The box stays checked during the take and clears
+after it, so each take needs its own consent. Unchecking it during a take
+closes the microphone and discards the recording and any draft. This
+consent is separate from screen capture, Observe and AI access; none of
+them turns the microphone on, and it turns none of them on.
+
 Release to stop the microphone before local recognition. The app drops
-the recording on Escape, focus loss, hiding, stream error or the 15-second
-limit. It uses 16 kHz mono signed 16-bit audio in memory. It clears its
-sample buffer after each take. Neither audio nor transcript is written by
-OWG. This is not a guarantee of OS-level memory erasure. The recognizer can
+the recording on Escape, focus loss (also when the release is lost because
+another window took focus), hiding, stream error, a microphone that stops
+delivering audio, the 15-second limit, or system sleep during a take. The
+status line stops saying "Recording" as soon as the microphone closes, and
+names the reason: no microphone, no audio received, microphone stopped or
+disconnected, time limit or sleep, or a local speech model failure. None
+of these closes the window; check the box and try again.
+
+It uses 16 kHz mono signed 16-bit audio in memory. It clears its sample
+buffer after each take, also when recognition raises an error. Neither
+audio nor transcript is written by OWG, including to temporary
+directories, and nothing is sent over the network. Only the category and
+two times are kept for review; any other recognized words are discarded.
+This is not a guarantee of OS-level memory erasure. The recognizer can
 mishear words as valid categories or digits, so check the displayed interval.
-Only a separate confirmation writes the portable self-report. Cancel or
-close to discard it. Portable files must be deleted manually and do not
+Only a separate confirmation saves the self-report. Cancel or close to
+discard it. With `--out`, portable files must be deleted manually and do not
 enter the managed journal or its retention system.
 
 ### Synthetic verification

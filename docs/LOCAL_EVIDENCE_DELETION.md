@@ -82,6 +82,46 @@ review/retry the purge before resuming sharing. The verifier is not a
 single atomic snapshot across every store or a forensic disk-erasure
 certificate.
 
+## History retention and the recorder's raw copies
+
+History retention (a number of days) checks the recorder's queue
+(`collector_outbox.db`) and its raw copies (`events.jsonl`, `events.jsonl.1`)
+on every cleanup, separately from the database. Those copies can hold
+observations the database never received: rows the local API rejected or
+could not read, rows still waiting for delivery, and lines whose database row
+an earlier cleanup already removed. A queued row or raw line observed before
+the retention cutoff for its kind (person or agent) is deleted, delivered or
+not. A queued row whose time or identity cannot be read is deleted once it was
+queued before both cutoffs; if either kind keeps history forever it is kept,
+because its kind is unknown. Unreadable raw lines are kept byte for byte, as
+with range deletion. A raw file is rewritten only when something in it has
+expired, under the same lock the recorder uses to append and rotate it.
+
+Deleting a session (by hand, at Stop/Start under "Don't keep after session",
+or by retention) removes its queued rows and its raw lines too. The raw files
+are rewritten under the same lock, so a line the recorder appends or a
+rotation it does at that moment is neither lost nor able to carry the deleted
+session's lines past the rewrite. Unreadable raw lines are kept byte for byte.
+
+Under "Don't keep after session", startup also removes queue rows and raw
+lines whose session never reached the database, for example after the
+recorder crashed before delivering. A row or line goes only when all of these
+hold:
+
+- no recorder is running for this data folder (its single-instance lock is
+  free). A freshly started server has not heard from a running recorder yet
+  and cannot tell its session apart, so while one runs nothing is removed and
+  the leftovers wait for the next startup;
+- it was observed more than two minutes before the server started. A
+  recorder that starts after the check begins a new session observed after
+  that moment, so it is never touched;
+- it is not from the session the recorder last reported to the server;
+- its kind (person or agent) is the one kept only for the session.
+
+Unreadable raw lines are kept; an unreadable queued row goes only when both
+kinds are kept only for the session and it was queued before that moment.
+The same check also runs when the server shuts down.
+
 ## AI conversation messages
 
 The confirmation includes **Also delete AI conversation messages and agent
@@ -121,4 +161,6 @@ established. An explicit full local evidence deletion is the way to remove
 an unreadable outbox without relying on range attribution.
 
 Tests: `tests/test_v057_evidence_deletion.py`,
+`tests/test_retention_covers_queue_and_raw_copies.py`,
+`tests/test_session_deletion_covers_raw_copies.py`,
 `tests/test_evidence_deletion_receipt.py` and `tests/js/evidence_delete.test.mjs`.

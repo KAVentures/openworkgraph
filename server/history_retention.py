@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from collector.outbox import EventOutbox
 from connector.state import SyncState
+from shared.evidence_deletion import local_evidence_write_lock
 from shared.history_policy import (
     add_session_tombstones,
     initialize_policy,
@@ -87,42 +89,67 @@ def _delete_ids(conn, table: str, event_ids: list[str]) -> None:
         conn.execute(f"DELETE FROM {table} WHERE event_id IN ({placeholders})", tuple(chunk))
 
 
-def _rewrite_jsonl_sessions(kind: str, session_ids: set[str]) -> int:
+def _jsonl_event(line: bytes) -> dict[str, Any] | None:
+    try:
+        event = json.loads(line.decode("utf-8"))
+    except (ValueError, TypeError, RecursionError):
+        return None  # unclassifiable bytes stay exactly as they are
+    return event if isinstance(event, dict) else None
+
+
+def _rewrite_jsonl_matching(doomed: Callable[[dict[str, Any]], bool]) -> int:
+    """Drop the recorder's raw JSONL lines whose event ``doomed`` selects.
+
+    A read-only pass finds out whether a file holds such a line; only then
+    is it rewritten, under the lock the recorder holds to append and rotate,
+    so a concurrent append is never lost and a rotation cannot move doomed
+    lines past the rewrite. Lines are copied as bytes: unreadable lines stay
+    exactly as they were.
+    """
+    def matches(line: bytes) -> bool:
+        event = _jsonl_event(line)
+        return event is not None and doomed(event)
+
     removed = 0
-    if not session_ids:
-        return 0
     for path in (DATA_DIR / "events.jsonl", DATA_DIR / "events.jsonl.1"):
-        if not path.exists() or not path.is_file():
+        if not path.is_file():
             continue
-        fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".history-", suffix=".tmp", dir=str(path.parent))
-        try:
-            with path.open("r", encoding="utf-8", errors="replace") as source, os.fdopen(fd, "w", encoding="utf-8") as target:
-                for line in source:
-                    try:
-                        event = json.loads(line)
-                    except Exception:
-                        target.write(line)
-                        continue
-                    if isinstance(event, dict):
-                        row_kind = "agent" if _is_agent(event) else "human"
-                        if row_kind == kind and str(event.get("session_id") or "") in session_ids:
+        with path.open("rb") as source:
+            if not any(matches(line) for line in source):
+                continue
+        with local_evidence_write_lock(DATA_DIR):
+            if not path.is_file():
+                continue
+            fd, temporary = tempfile.mkstemp(
+                prefix=path.name + ".history-", suffix=".tmp", dir=path.parent
+            )
+            try:
+                with path.open("rb") as source, os.fdopen(fd, "wb") as target:
+                    for line in source:
+                        if matches(line):
                             removed += 1
                             continue
-                    target.write(line)
-                target.flush()
-                os.fsync(target.fileno())
-            os.replace(tmp_name, path)
-            try:
-                os.chmod(path, 0o600)
-            except Exception:
-                pass
-        finally:
-            try:
-                if os.path.exists(tmp_name):
-                    os.unlink(tmp_name)
-            except Exception:
-                pass
+                        target.write(line)
+                    target.flush()
+                    os.fsync(target.fileno())
+                os.replace(temporary, path)
+                try:
+                    os.chmod(path, 0o600)
+                except OSError:
+                    pass
+            finally:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
     return removed
+
+
+def _rewrite_jsonl_sessions(kind: str, session_ids: set[str]) -> int:
+    if not session_ids:
+        return 0
+    return _rewrite_jsonl_matching(
+        lambda event: ("agent" if _is_agent(event) else "human") == kind
+        and str(event.get("session_id") or "") in session_ids
+    )
 
 
 def delete_sessions(kind: str, session_ids: list[str], *, reason: str) -> dict[str, Any]:
@@ -220,40 +247,108 @@ def initialize_history_retention() -> dict[str, Any]:
     return policy
 
 
-def _rewrite_jsonl_expired(cutoffs: dict[str, datetime]) -> int:
-    """One atomic streaming pass, not one file rewrite per expired event."""
-    removed = 0
-    for path in (DATA_DIR / "events.jsonl", DATA_DIR / "events.jsonl.1"):
-        if not path.is_file():
-            continue
-        fd, temporary = tempfile.mkstemp(
-            prefix=path.name + ".retention-", suffix=".tmp", dir=path.parent
-        )
-        try:
-            with path.open("r", encoding="utf-8", errors="replace") as source, os.fdopen(
-                fd, "w", encoding="utf-8"
-            ) as target:
-                for line in source:
-                    try:
-                        event = json.loads(line)
-                    except (ValueError, TypeError):
-                        target.write(line)
-                        continue
-                    if isinstance(event, dict):
-                        kind = "agent" if _is_agent(event) else "human"
-                        at = _parse(event.get("observed_at"))
-                        if at is not None and kind in cutoffs and at < cutoffs[kind]:
-                            removed += 1
-                            continue
-                    target.write(line)
-                target.flush()
-                os.fsync(target.fileno())
-            os.replace(temporary, path)
-            os.chmod(path, 0o600)
-        finally:
-            if os.path.exists(temporary):
-                os.unlink(temporary)
-    return removed
+def _expired_event(cutoffs: dict[str, datetime], keep_session_ids: frozenset[str] = frozenset()):
+    def expired(event: dict[str, Any]) -> bool:
+        if keep_session_ids and str(event.get("session_id") or "") in keep_session_ids:
+            return False
+        kind = "agent" if _is_agent(event) else "human"
+        at = _parse(event.get("observed_at"))
+        return at is not None and kind in cutoffs and at < cutoffs[kind]
+    return expired
+
+
+def _rewrite_jsonl_expired(cutoffs: dict[str, datetime],
+                           keep_session_ids: frozenset[str] = frozenset()) -> int:
+    """Drop expired lines from the recorder's raw copies, whatever the database holds.
+
+    A line can be the only local copy of an observation that never reached
+    the database (rejected, still queued, or deleted by an earlier run that
+    stopped before this step), so the files are checked on every cleanup.
+    """
+    return _rewrite_jsonl_matching(_expired_event(cutoffs, keep_session_ids))
+
+
+def _prune_expired_auxiliary(cutoffs: dict[str, datetime], *, kind: str = "mixed",
+                             reason: str = "retention_expired",
+                             keep_session_ids: frozenset[str] = frozenset()) -> dict[str, Any] | None:
+    """Expire the recorder's raw JSONL copies and queue independently of the database.
+
+    Both can hold observations the database never received, so pruning
+    them only alongside deleted database rows would keep those forever.
+    """
+    jsonl_removed = _rewrite_jsonl_expired(cutoffs, keep_session_ids)
+    outbox_removed = EventOutbox(DATA_DIR / "collector_outbox.db").prune_expired(
+        cutoffs, keep_session_ids=keep_session_ids)
+    if not (jsonl_removed or outbox_removed):
+        return None
+    return {"kind": kind, "reason": reason, "jsonl_events_removed": jsonl_removed,
+            "collector_outbox_events_removed": outbox_removed}
+
+
+# When this server process started. "Don't keep after session" startup
+# cleanup removes leftovers observed before it, less a margin for clock
+# jitter; see _prune_ephemeral_leftovers.
+_PROCESS_STARTED_AT = datetime.now(timezone.utc)
+_EPHEMERAL_STARTUP_MARGIN = timedelta(minutes=2)
+
+
+def _current_recorder_session() -> str:
+    """The session the recorder last reported to this server, if any.
+
+    Read from the already-loaded server module only; a freshly started
+    server has not heard from the recorder yet and knows none.
+    """
+    module = sys.modules.get(f"{__package__}.main")
+    status = getattr(module, "COLLECTOR_STATUS", None)
+    return str(status.get("session_id") or "").strip() if isinstance(status, dict) else ""
+
+
+def _recorder_running() -> bool:
+    """Whether a recorder holds this data folder's single-instance lock.
+
+    The probe holds the lock only for an instant. A recorder that starts
+    in that instant exits as "already running" and its supervisor retries.
+    Any failure to probe counts as running, so nothing is deleted.
+    """
+    from collector.instance_lock import CollectorLock
+
+    if not DATA_DIR.is_dir():
+        return False
+    probe = CollectorLock(DATA_DIR)
+    try:
+        if not probe.acquire():
+            return True
+    except OSError:
+        return True
+    probe.release()
+    return False
+
+
+def _prune_ephemeral_leftovers(kinds: list[str]) -> dict[str, Any] | None:
+    """Remove queue rows and raw lines left behind by earlier recorder runs.
+
+    Under "Don't keep after session", sessions the database knows are
+    deleted at startup, but a run that crashed before delivering left rows
+    and lines whose session the database never saw. They are removed when
+    all of these hold:
+
+    * no recorder holds the data folder's lock, so no session is being
+      recorded whose rows a fresh server cannot recognize;
+    * they were observed before this server started, less a small margin,
+      so a recorder that starts after the check (it starts a new session,
+      observed after that moment) is never touched;
+    * they are not from the session the recorder last reported.
+    """
+    if not kinds or _recorder_running():
+        return None
+    before = min(_PROCESS_STARTED_AT, datetime.now(timezone.utc)) - _EPHEMERAL_STARTUP_MARGIN
+    current = _current_recorder_session()
+    return _prune_expired_auxiliary(
+        {kind: before for kind in kinds},
+        kind=kinds[0] if len(kinds) == 1 else "mixed",
+        reason="ephemeral_startup",
+        keep_session_ids=frozenset({current} if current else ()),
+    )
 
 
 def _cleanup_expired_rows(cutoffs: dict[str, datetime]) -> dict[str, Any]:
@@ -319,7 +414,6 @@ def _cleanup_expired_rows(cutoffs: dict[str, datetime]) -> dict[str, Any]:
     if screenshots:
         remove_local_screenshots(screenshots)
     if deleted:
-        _rewrite_jsonl_expired(cutoffs)
         analytics.clear_summary_cache()
     return {"events_deleted": deleted, "active_sessions_preserved": True}
 
@@ -368,8 +462,14 @@ def cleanup_expired_history(*, startup: bool = False) -> dict[str, Any]:
             ids = _session_ids(kind, rows)
             if ids:
                 results.append(delete_sessions(kind, ids, reason="retention_expired"))
+        leftovers = _prune_ephemeral_leftovers(ephemeral)
+        if leftovers:
+            results.append(leftovers)
 
     if cutoffs:
+        auxiliary = _prune_expired_auxiliary(cutoffs)
+        if auxiliary:
+            results.append(auxiliary)
         changed = _cleanup_expired_rows(cutoffs)
         if changed["events_deleted"]:
             results.append({"kind": "mixed", **changed})
