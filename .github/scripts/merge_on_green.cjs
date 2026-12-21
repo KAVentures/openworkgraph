@@ -249,6 +249,12 @@ async function run({github, context, core}) {
     // Re-fetch immediately before evaluating and attempting merge; the exact
     // SHA is also enforced atomically by GitHub's merge API.
     const current = (await github.rest.pulls.get({owner, repo, pull_number: number})).data;
+    // The test jobs, reviews and main comparison above belong to the initial
+    // head. A concurrently pushed, separately opted-in head must start over.
+    if (current.head?.sha !== pr.head.sha || current.head?.ref !== pr.head.ref) {
+      core.info('PR #' + number + ': head changed during validation; retry later.');
+      continue;
+    }
     const verifiedInapplicableScopes = new Set();
     for (const [name, run] of latestSpecializedRunsForHead(runs, current.head.sha)) {
       const scope = inapplicableScopedSkip(current, run);

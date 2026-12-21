@@ -279,3 +279,32 @@ test('enterprise and draft-only procurement scopes never excuse applicable or un
     }
   }
 });
+
+test('a concurrent new opted-in head cannot reuse the old head jobs or base comparison', async () => {
+  const prior = pr();
+  const nextSha = 'b'.repeat(40);
+  const next = pr({head:{...prior.head,sha:nextSha},body:'<!-- OWG-MERGE-ON-GREEN:'+nextSha+' -->'});
+  let reads=0;
+  const merges=[], notices=[];
+  const listRuns=async()=>{}, listJobs=async()=>{}, listReviews=async()=>{};
+  const github={rest:{
+    repos:{
+      listPullRequestsAssociatedWithCommit:async()=>({data:[{number:700,state:'open',head:{sha}}]}),
+      getBranch:async()=>({data:{commit:{sha:'main-head'}}}),
+      compareCommits:async args=>{assert.equal(args.head,sha);return {data:{status:'ahead'}};},
+    },
+    pulls:{
+      get:async()=>({data:++reads===1?prior:next}),
+      listReviews,merge:async arg=>{merges.push(arg);return {data:{sha:'merged'}};},
+    },
+    actions:{listWorkflowRunsForRepo:listRuns,listJobsForWorkflowRun:listJobs},
+  },paginate:async fn=>fn===listRuns?[...workflows(),...workflows().map(r=>({...r,head_sha:nextSha,id:r.id+1000}))]:
+      fn===listJobs?jobs():fn===listReviews?[]:Promise.reject(Error('unexpected')),
+    graphql:async()=>({repository:{pullRequest:{reviewThreads:{pageInfo:{hasNextPage:false},nodes:[]}}}})};
+  const context={repo:{owner:'KAVentures',repo:'openworkgraph'},payload:{workflow_run:{
+    event:'pull_request',conclusion:'success',head_sha:sha,head_repository:{full_name:'KAVentures/openworkgraph'},
+  }}};
+  await mod.run({github,context,core:{info:x=>notices.push(x)}});
+  assert.equal(merges.length,0);
+  assert.ok(notices.some(x=>x.includes('head changed during validation')));
+});
