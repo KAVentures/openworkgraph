@@ -159,5 +159,6 @@
     anchor.append(panel);syncMetric();invalidate('Select the source and review explicit settings.');
   }
   function start(){new MutationObserver(mount).observe(document.body,{childList:true,subtree:true});mount();}
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+  if(globalThis.window?.owgDashboardModules?.registerExtension)window.owgDashboardModules.registerExtension('event-log','event-log-case-mix',mount,true);
+  else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();

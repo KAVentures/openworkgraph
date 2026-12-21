@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import subprocess
@@ -92,6 +93,25 @@ def _port_in_use(port: int = 8787) -> bool:
         return sock.connect_ex(("127.0.0.1", port)) == 0
 
 
+def _post_json(path: str, body: dict, headers: dict[str, str] | None = None) -> dict:
+    request = urllib.request.Request("http://127.0.0.1:8787" + path, data=json.dumps(body).encode("utf-8"),
+                                     headers={"Content-Type": "application/json", **(headers or {})}, method="POST")
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _turn_on_ai_access(bootstrap: str) -> None:
+    """Switch AI access on the way a person does: from a dashboard session.
+
+    AI access starts OFF on every run, so without this the MCP read below is
+    refused and the smoke could not check what an AI client receives.
+    """
+    session = _post_json("/v1/dashboard-session", {"bootstrap": bootstrap})["session"]
+    state = _post_json("/v1/ai-access", {"enabled": True}, {"Authorization": f"OWG-Session {session}"})
+    if state.get("enabled") is not True:
+        raise SystemExit("could not turn AI access on for the MCP check")
+
+
 def _wait_health(server: subprocess.Popen | None = None, timeout: float = 60) -> None:
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -124,8 +144,10 @@ def main() -> int:
     from datetime import datetime, timezone
     # Set exactly as apps/desktop/start.py does; it bounds "current work".
     run_start = datetime.now(timezone.utc).isoformat()
+    bootstrap = secrets.token_urlsafe(24)
     env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(data), WORKFLOW_OBSERVER_AUTH_DIR=str(data / "auth"),
-               WORKFLOW_OBSERVER_RUN_STARTED_AT=run_start, PYTHONPATH=str(ROOT))
+               WORKFLOW_OBSERVER_RUN_STARTED_AT=run_start, WORKFLOW_OBSERVER_DASHBOARD_BOOTSTRAP=bootstrap,
+               PYTHONPATH=str(ROOT))
     shutil.copytree(ROOT / "browser_extension", ext, ignore=shutil.ignore_patterns("pairing.json"))
     subprocess.run([sys.executable, "-c", "from pathlib import Path; import sys;"
                     "from server.local_auth import write_browser_pairing_bundle as w;"
@@ -141,6 +163,7 @@ def main() -> int:
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         _wait_health(server)
+        _turn_on_ai_access(bootstrap)
         driver = work / "drive.js"
         driver.write_text(DRIVER, encoding="utf-8")
         subprocess.run(["node", str(driver), str(ext), json.dumps(CASES), str(profile)], check=True,

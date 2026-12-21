@@ -19,7 +19,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from shared.work_text_context import bounded_context
+from shared.work_text_context import bounded_context, cut_at_word
 
 from .db import DATA_DIR
 
@@ -57,6 +57,19 @@ _SECRETS = re.compile(
     r"password|passwd|passcode|otp|verification[_ -]?code)"
     r"\s*[:=]\s*\S{5,})", re.I
 )
+
+
+def _mask_urls(text: str) -> str:
+    """Provider-path masking for URLs inside captured text, as for page titles.
+
+    Query strings and fragments (reset tokens, signatures, session IDs) are
+    removed and secret/person path segments (invite tokens, webhook secrets,
+    /patients/<id>) masked. Rich enterprise locators keep provider paths but
+    still mask person segments and drop queries.
+    """
+    from shared.core.browser_privacy import mask_urls_in_text
+    from shared.core.browser_title_privacy import _minimize_url_titles
+    return mask_urls_in_text(str(text), person_only=not _minimize_url_titles())
 
 
 def _now() -> datetime:
@@ -177,6 +190,32 @@ def delete_range(since: str, until: str) -> int:
             return count
 
 
+def delete_observed_before(cutoff: datetime | None) -> int:
+    """Delete snapshots observed before ``cutoff``; ``None`` deletes every one.
+
+    History retention calls this so opted-in page text never outlives the
+    history it was captured with: the shorter of the two retentions wins.
+    """
+    with _LOCK:
+        if not _DB.exists():
+            return 0
+        db = _conn()
+        try:
+            with db:
+                if cutoff is None:
+                    cursor = db.execute("DELETE FROM work_text")
+                else:
+                    cursor = db.execute("DELETE FROM work_text WHERE observed_at < ?",
+                                        (cutoff.astimezone(timezone.utc).isoformat(),))
+                count = max(0, int(cursor.rowcount or 0))
+            if count:
+                db.execute("VACUUM")
+            return count
+        finally:
+            # Release the file now; an open handle blocks deletion on Windows.
+            db.close()
+
+
 def set_policy(payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("Expected policy object")
@@ -235,12 +274,16 @@ def _host_allowed(hostname: str, title: str, pathname: str) -> bool:
     if path_parts & sensitive_parts or _SENSITIVE_PATH.search(str(pathname)) or _SENSITIVE_TITLE.search(str(title)):
         return False
     exclusions = current()
-    if any(host == (pattern or "").lower().lstrip("*.") or
-           host.endswith("." + (pattern or "").lower().lstrip("*."))
-           for pattern in exclusions["hosts"] if pattern):
+    # The same website and title-word rules as browser and desktop evidence:
+    # page text must never be kept for a page whose activity is excluded.
+    from collector.privacy import should_exclude
+    from shared.core.browser_privacy import host_is_excluded
+    if host_is_excluded(host, {"excluded_browser_host_patterns": exclusions["hosts"]}):
         return False
     if any(str(word).casefold() in str(title).casefold()
            for word in exclusions["title_words"] if word):
+        return False
+    if should_exclude("", str(title), [], exclusions["title_words"]):
         return False
     return True
 
@@ -262,7 +305,7 @@ def ingest(payload: Any) -> dict[str, Any]:
     kind = str(payload.get("kind") or "")
     text = payload.get("text")
     hostname = str(payload.get("hostname") or "")
-    title = str(payload.get("title") or "")[:240]
+    title = cut_at_word(str(payload.get("title") or ""), 240)  # never split an identifier before redaction
     path = str(payload.get("pathname") or "")[:512]
     if kind not in {"page", "draft"} or not isinstance(text, str) or not (1 <= len(text) <= MAX_CHARS):
         raise ValueError("Invalid work-content snapshot")
@@ -279,7 +322,7 @@ def ingest(payload: Any) -> dict[str, Any]:
         # A tab without a document title reports its URL; keep host + masked path only.
         title = _url_as_title(title, hostname.lower(),
                               minimize_known_resource_path(hostname.lower(), sanitize_pathname(path)))
-        safe = redact_contextually({"body": text, "page_title": title})
+        safe = redact_contextually({"body": _mask_urls(text), "page_title": title})
         body = str(safe["body"]).strip()
         safe_title = str(safe["page_title"]).strip()[:160]
     except Exception as exc:
@@ -390,10 +433,10 @@ def cloud_sync_snapshot() -> dict[str, Any]:
                 "hostname": row["hostname"],
                 "page_title": row["page_title"],
                 "kind": row["kind"],
-                "redacted_text": str(row["redacted_text"])[:1600],
+                "redacted_text": (synced := cut_at_word(_mask_urls(row["redacted_text"]), 1600)),
                 "context": {**bounded_context(json.loads(row["context_json"])),
-                            "sync_truncated": len(row["redacted_text"]) > 1600,
-                            "synced_characters": min(len(row["redacted_text"]), 1600)},
+                            "sync_truncated": len(_mask_urls(row["redacted_text"])) > len(synced),
+                            "synced_characters": len(synced)},
             })
         return {"items": items, "consent_version": CLOUD_ACK_VERSION,
                 "granted_at": granted_at.isoformat()}
@@ -417,7 +460,8 @@ def recent_for_ai(*, limit: int = 20) -> dict[str, Any]:
                 (max(1, min(int(limit), 50)),),
             ).fetchall()
     return {
-        "items": [{**{k: row[k] for k in row.keys() if k != "context_json"},
+        "items": [{**{k: (_mask_urls(row[k]) if k == "redacted_text" else row[k])
+                      for k in row.keys() if k != "context_json"},
                    "context": bounded_context(json.loads(row["context_json"]))}
                   for row in _outside_deleted_ranges(rows, deletion_state=deletion_state)],
         "source": "local_opt_in_browser_text",

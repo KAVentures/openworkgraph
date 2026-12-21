@@ -10,18 +10,18 @@ from __future__ import annotations
 import hashlib
 from io import BytesIO
 import json
-import re
 from typing import Any
 from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 from shared.process_diagram import add_process_diagram
+from shared.structural_label import is_structural_label
 from .process_design_documents import design_files
+from .portable_review_assets import portable_review_files
 
 FORMAT = "openworkgraph.agent-starter.v1"
 SOURCE_FORMAT = "openworkgraph.proposed-process-design.v1"
 MAX_REQUEST_BYTES = 32 * 1024
 _MAX_STEPS = 40
-_STEP = re.compile(r"^[A-Za-z][A-Za-z0-9 _-]{0,63}$")
 
 
 class AgentStarterError(ValueError):
@@ -31,7 +31,7 @@ class AgentStarterError(ValueError):
 def _steps(value: Any) -> list[str]:
     if not isinstance(value, list) or not 1 <= len(value) <= _MAX_STEPS:
         raise AgentStarterError("proposal must have between 1 and 40 steps")
-    if any(not isinstance(item, str) or not _STEP.fullmatch(item) or item != item.strip()
+    if any(not isinstance(item, str) or not is_structural_label(item) or item != item.strip()
            for item in value):
         raise AgentStarterError("step labels must be short structural activity names")
     return list(value)
@@ -134,7 +134,7 @@ def _review_conditions(raw: Any, proposed: list[str]) -> list[dict[str, Any]]:
                 or not isinstance(kind, str) or kind not in kinds
                 or not isinstance(response, str) or response not in responses
                 or not isinstance(condition, str)
-                or not _STEP.fullmatch(condition) or condition != condition.strip()
+                or not is_structural_label(condition) or condition != condition.strip()
                 or item.get("at_activity") != proposed[index]
                 or item.get("source") != "user_declared_unverified"
                 or item.get("evaluated_by_owg") is not False
@@ -233,6 +233,8 @@ def build_agent_starter(packet: Any) -> bytes:
         "integrations/ai-sdk/ is a Vercel AI SDK starter whose tools refuse to run until mapped;\n"
         ".claude/skills/ is a Claude Code skill and chatgpt/ holds ChatGPT agent instructions,\n"
         "both fixed text that points at workflow.spec.json; mcp/README.md connects OWG evidence.\n"
+        "prompts/review-workflow.txt is a plain review prompt; integrations/openai-agents/\n"
+        "contains an OWG review-only SDK template with no tools or automatic model invocation.\n"
         "RELEASE.md gives the package version and how to record, verify and roll back a deployment.\n\n"
         "Nothing in this ZIP executes business actions or grants an agent access.\n"
     )
@@ -351,6 +353,7 @@ def build_agent_starter(packet: Any) -> bytes:
         ".claude/skills/reviewed-workflow-implementation/SKILL.md": claude_skill,
         "chatgpt/agent-instructions.md": chatgpt_instructions,
         "mcp/README.md": mcp_readme,
+        **portable_review_files(),
     }
     files.update(_release_files(files))
     memory = BytesIO()

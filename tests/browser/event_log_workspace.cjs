@@ -890,7 +890,7 @@ const path=require('node:path');
    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    assert.equal(await page.locator('#owgEventLogOrgResults').textContent(),'');
 
-   const ruleBody=await page.evaluate(()=>window.__owgEventLogModel.signalRule({name:'Rework',kind:'kpi',metric:'rework_rate',operator:'above',threshold:'25'}));
+   const ruleBody=await page.evaluate(()=>window.__owgEventLogSignalModel.signalRule({name:'Rework',kind:'kpi',metric:'rework_rate',operator:'above',threshold:'25'}));
    assert.deepEqual(ruleBody,{name:'Rework',when:{kind:'kpi',metric:'rework_rate',operator:'above',threshold:0.25}});
    await page.locator('#owgSignalName').fill('Skipped approval');await page.locator('#owgSignalCondition').selectOption('lacks_activity');
    await page.locator('#owgSignalActivity').selectOption('Approve');await page.locator('#owgSignalAdd').click();
@@ -1155,7 +1155,7 @@ const path=require('node:path');
    await page.locator('#owgAnalysisStatus').filter({hasText:'Analysis saved.'}).waitFor();
    await page.locator('#owgAnalysisSaved').getByRole('button',{name:'Run saved analysis Rework split'}).click();
    await page.locator('#owgAnalysisStatus').filter({hasText:'Analysis complete.'}).waitFor();
-   const badSpec=await page.evaluate(()=>{try{window.__owgEventLogModel.analysisSpec({level:'cases',dim1:'attribute',attr1:' ',measure1:'count'});return 'accepted';}catch(e){return e.message;}});
+   const badSpec=await page.evaluate(()=>{try{window.__owgEventLogAnalysisModel.analysisSpec({level:'cases',dim1:'attribute',attr1:' ',measure1:'count'});return 'accepted';}catch(e){return e.message;}});
    assert.equal(badSpec,'Enter the attribute name.');
    // A typed case metric: time from Receive to Approve, measured per rework group, then saved for reuse.
    await page.locator('#owgMetricName').fill('to_approval');
@@ -1172,7 +1172,7 @@ const path=require('node:path');
    await page.getByRole('button',{name:'Add saved metric to_approval',exact:true}).waitFor();
    await page.getByRole('button',{name:'Add saved metric to_approval',exact:true}).click();
    await page.locator('#owgAnalysisStatus').filter({hasText:'already has a metric named to_approval'}).waitFor();
-   const badMetric=await page.evaluate(()=>{try{window.__owgEventLogModel.caseMetric({kind:'event_attribute_sum',name:'spend',attribute:'amount',unit:''});return 'accepted';}catch(e){return e.message;}});
+   const badMetric=await page.evaluate(()=>{try{window.__owgEventLogAnalysisModel.caseMetric({kind:'event_attribute_sum',name:'spend',attribute:'amount',unit:''});return 'accepted';}catch(e){return e.message;}});
    assert.match(badMetric,/unit/);
    // Arithmetic preserves source definitions, diagnoses invalid units and survives save/export/reuse.
    await page.locator('#owgMetricKind').selectOption('arithmetic');await page.locator('#owgMetricName').fill('half_wait');
@@ -1219,7 +1219,7 @@ const path=require('node:path');
    // Missing, conflicting, cyclic and over-budget dependencies never partially
    // modify a draft; identical existing definitions are safely reused.
    const bundleCases=await page.evaluate(()=>{
-     const resolve=window.__owgEventLogModel.savedMetricBundle;
+     const resolve=window.__owgEventLogAnalysisModel.savedMetricBundle;
      const base={name:'base',kind:'activity_count',activity:'Receive'};
      const derived={name:'derived',kind:'arithmetic',expression_version:'1',operation:'add',
        left:{kind:'metric',name:'base'},right:{kind:'constant',value:1,unit:'ratio'}};
@@ -1264,10 +1264,10 @@ const path=require('node:path');
    await page.locator('#owgPredictResults').getByText('open cases;').waitFor();
    const predictText=await page.locator('#owgPredictResults').textContent();
    assert.match(predictText,/0 open cases/);assert.match(predictText,/Backtest on \d+ later steps/);assert.match(predictText,/Brier score/);
-   const predictSpec=await page.evaluate(()=>{try{window.__owgEventLogModel.predictionSpec({ends:[],outcome:''});return 'accepted';}catch(e){return e.message;}});
+   const predictSpec=await page.evaluate(()=>{try{window.__owgEventLogPredictionModel.predictionSpec({ends:[],outcome:''});return 'accepted';}catch(e){return e.message;}});
    assert.equal(predictSpec,'List the activities that end a case.');
-   assert.equal(await page.evaluate(()=>{try{window.__owgEventLogModel.predictionSpec({ends:'Close',outcome:''});return 'accepted';}catch(e){return e.message;}}),'List the activities that end a case.');
-   assert.deepEqual(await page.evaluate(()=>window.__owgEventLogModel.predictionSpec({ends:['Close, archived','  Close  '],outcome:''}).end_activities),['Close, archived','  Close  ']);
+   assert.equal(await page.evaluate(()=>{try{window.__owgEventLogPredictionModel.predictionSpec({ends:'Close',outcome:''});return 'accepted';}catch(e){return e.message;}}),'List the activities that end a case.');
+   assert.deepEqual(await page.evaluate(()=>window.__owgEventLogPredictionModel.predictionSpec({ends:['Close, archived','  Close  '],outcome:''}).end_activities),['Close, archived','  Close  ']);
    // Censoring-aware estimates: still-open cases are learned from, and the backtest replays the log as of a cutoff.
    await page.locator('#owgPredictOutcome').selectOption('');await page.locator('#owgPredictEstimator').selectOption('survival');
    const [survivalResponse]=await Promise.all([page.waitForResponse(r=>r.url().includes('/predictions')),page.locator('#owgPredictRun').click()]);
@@ -1275,7 +1275,7 @@ const path=require('node:path');
    assert.equal(survivalResponse.status(),200);assert.equal(survivalResult.estimator,'survival');assert.equal(survivalResult.backtest.design,'as_of_replay');
    await page.locator('#owgPredictResults').getByText(/As-of backtest at \d{4}-\d{2}-\d{2}: \d+ cases were in progress/).waitFor();
    if(survivalResult.predictions.length)assert.match(await page.locator('#owgPredictResults').textContent(),/from now|withheld/);
-   assert.equal(await page.evaluate(()=>{try{window.__owgEventLogModel.predictionSpec({ends:['Close'],estimator:'magic'});return 'accepted';}catch(e){return e.message;}}),'Choose what to learn from.');
+   assert.equal(await page.evaluate(()=>{try{window.__owgEventLogPredictionModel.predictionSpec({ends:['Close'],estimator:'magic'});return 'accepted';}catch(e){return e.message;}}),'Choose what to learn from.');
    await page.locator('#owgPredictEstimator').selectOption('completed_cases');
 
    await page.locator('#owgComplianceTemplate').selectOption('response');
@@ -1595,8 +1595,33 @@ const path=require('node:path');
    const reviewRow=activityTable.getByRole('row').filter({has:page.getByRole('cell',{name:'Review',exact:true})});
    assert.equal(await reviewRow.count(),1);
    const reviewCells=await reviewRow.getByRole('cell').allTextContents();
+   assert.match(waitingText,/Cohort-wide timestamp coverage:\s*8 \/ 8 processing observations \(100\.0%\);\s*4 \/ 8 waiting observations \(50\.0%\)/);
+   // The first activity of each case has no observed preceding end; only the four reviews have a waiting duration.
+   assert.match(waitingText,/Coverage is not a measure of data quality or workflow performance/);
    assert.deepEqual(reviewCells.map(value=>value.trim()),['Review','4','4 / 4 (100.0%)','2.0 h','2.0 h','0 s','4 / 4 (100.0%)','2.0 h','2.0 h – 2.0 h','0 s','8.0 h','100.0%'],'Review: observed processing and waiting durations, spread and coverage');
    assert.doesNotMatch(waitingText,/comment|note/);
+   page.once('dialog',dialog=>dialog.accept());await page.locator('#owgEventLogDelete').click();
+   await page.locator('#owgEventLogStatus').filter({hasText:'Event log deleted.'}).waitFor();
+   // More than 25 returned activities must be visible; the API itself caps at 100.
+   const manyRows=['case_id,activity,time,lifecycle:transition'];
+   for(let j=0;j<30;j++){
+     const activity='Step'+String(j).padStart(2,'0');
+     manyRows.push('C'+j+','+activity+',2024-02-01T00:00:00Z,start');
+     manyRows.push('C'+j+','+activity+',2024-02-01T00:01:00Z,complete');
+   }
+   await page.locator('#owgEventLogFile').setInputFiles({name:'many-lifecycle.csv',mimeType:'text/csv',buffer:Buffer.from(manyRows.join('\n'))});
+   await page.locator('#owgEventLogDelimiter').selectOption(',');
+   await page.waitForFunction(()=>document.querySelector('#owgEventLogAttributes').options.length===4);
+   await page.locator('#owgEventLogAttributes').selectOption(['lifecycle:transition']);
+   await page.locator('#owgEventLogCase').selectOption('case_id');await page.locator('#owgEventLogActivity').selectOption('activity');
+   await page.locator('#owgEventLogTime').selectOption('time');await page.locator('#owgEventLogResource').selectOption('');
+   await page.locator('#owgEventLogConsent').check();await page.locator('#owgEventLogImport').click();
+   await page.locator('#owgEventLogStatus').filter({hasText:'Imported 60 events'}).waitFor();
+   await page.locator('#owgEventLogAnalyze').click();
+   await page.locator('#owgWaitingRun').click();
+   await page.locator('#owgWaitingStatus').filter({hasText:'30 of 30 activity instances'}).waitFor();
+   assert.equal(await page.locator('#owgWaitingResults').getByRole('table').filter({has:page.getByRole('columnheader',{name:'Processing with known duration',exact:true})}).getByRole('row').count()-1,30,
+     'all 30 returned activities, including ranks 26–30, are visible');
    page.once('dialog',dialog=>dialog.accept());await page.locator('#owgEventLogDelete').click();
    await page.locator('#owgEventLogStatus').filter({hasText:'Event log deleted.'}).waitFor();
    // Use the real 10,000-case history cap, without a server-side test override.
@@ -1667,7 +1692,7 @@ const path=require('node:path');
    await page.locator('#owgEventLogStatus').filter({hasText:'Event log deleted.'}).waitFor();
    // R9 dashboard authoring: an actual numeric CSV, not a mocked API or hand-written spec.
    const statValidation=await page.evaluate(()=>{
-     const build=window.__owgEventLogModel.caseMetric;
+     const build=window.__owgEventLogAnalysisModel.caseMetric;
      const base={kind:'event_attribute_statistic',name:'amounts',attribute:'amount',unit:'EUR',
        statistic:'population_stddev',missingPolicy:'available',stageFrom:'Start',stageTo:'End',stageOccurrence:'last_completed'};
      const good=build(base);
@@ -1808,7 +1833,7 @@ const path=require('node:path');
    await page.locator('#owgAnalysisStatus').filter({hasText:'identical units'}).waitFor();
    await page.getByRole('button',{name:'Remove metric bad_pair_units',exact:true}).click();
    const unknownPairOperation=await page.evaluate(()=>{
-     try{window.__owgEventLogModel.caseMetric({kind:'arithmetic',name:'bad_op',
+     try{window.__owgEventLogAnalysisModel.caseMetric({kind:'arithmetic',name:'bad_op',
        operation:'sql',leftKind:'constant',leftValue:'1',leftUnit:'EUR',
        rightKind:'constant',rightValue:'2',rightUnit:'EUR'});return 'accepted';}
      catch(error){return error.message;}
@@ -2013,8 +2038,8 @@ const path=require('node:path');
    assert.equal(await page.locator('#owgMetricList button[aria-label^="Remove metric "]').count(),2,'capacity refusal is atomic');
    for(const name of ['capacity_one','capacity_two'])
      await page.getByRole('button',{name:'Remove metric '+name,exact:true}).click();
-   const activityPure=await page.evaluate(()=>window.__owgEventLogModel.activityComparisonMetrics(
-     window.__owgEventLogModel.caseMetric({kind:'event_attribute_statistic',name:'step',attribute:'amount',
+   const activityPure=await page.evaluate(()=>window.__owgEventLogAnalysisModel.activityComparisonMetrics(
+     window.__owgEventLogAnalysisModel.caseMetric({kind:'event_attribute_statistic',name:'step',attribute:'amount',
        unit:'EUR',statistic:'total',missingPolicy:'available'}),'Start','Work'));
    assert.deepEqual(activityPure.map(m=>m.name),['step_a','step_b','step_delta']);
    assert.equal(activityPure[0].activity,'Start');
@@ -2094,8 +2119,8 @@ const path=require('node:path');
    assert.equal(await page.locator('#owgMetricList button[aria-label^="Remove metric "]').count(),2,'capacity refusal cannot partially add');
    for(const n of ['fraction_cap_one','fraction_cap_two'])
      await page.getByRole('button',{name:'Remove metric '+n,exact:true}).click();
-   const sharePure=await page.evaluate(()=>window.__owgEventLogModel.activityShareMetrics(
-     window.__owgEventLogModel.caseMetric({kind:'event_attribute_statistic',name:'work',
+   const sharePure=await page.evaluate(()=>window.__owgEventLogAnalysisModel.activityShareMetrics(
+     window.__owgEventLogAnalysisModel.caseMetric({kind:'event_attribute_statistic',name:'work',
        attribute:'amount',unit:'EUR',statistic:'total',missingPolicy:'available',statActivity:'Work'})));
    assert.deepEqual(sharePure.map(m=>m.name),['work_selected','work_all','work_fraction']);
    assert.equal(sharePure[0].activity,'Work');
@@ -2133,18 +2158,18 @@ const path=require('node:path');
    assert.match(await fs.readFile(await shareCsv.path(),'utf8'),/avg_metric:work_fraction\r\n0\.1129/);
    // Saved analyses are editable, not just runnable. Loading is explicit and
    // restores the full ordered typed metric graph, dimensions, filters and measure.
-   const originalDraft=await page.evaluate(spec=>window.__owgEventLogModel.analysisDraft(spec,spec.case_type||''),shareSpec);
+   const originalDraft=await page.evaluate(spec=>window.__owgEventLogAnalysisModel.analysisDraft(spec,spec.case_type||''),shareSpec);
    assert.deepEqual(originalDraft.metrics,sharePure);
    assert.equal(originalDraft.measure1,'avg:metric:work_fraction');
    const refusedDraft=await page.evaluate(spec=>{
      const invalid={...spec,metrics:spec.metrics.map(m=>({...m}))};
      invalid.metrics[2].left={kind:'metric',name:'not_an_earlier_metric'};
-     try{window.__owgEventLogModel.analysisDraft(invalid,invalid.case_type||'');return 'accepted';}
+     try{window.__owgEventLogAnalysisModel.analysisDraft(invalid,invalid.case_type||'');return 'accepted';}
      catch(error){return error.message;}
    },shareSpec);
    assert.match(refusedDraft,/out-of-order metric dependency/);
    const refusedFilter=await page.evaluate(spec=>{
-     try{window.__owgEventLogModel.analysisDraft({...spec,where:{source_only:true}},spec.case_type||'');return 'accepted';}
+     try{window.__owgEventLogAnalysisModel.analysisDraft({...spec,where:{source_only:true}},spec.case_type||'');return 'accepted';}
      catch(error){return error.message;}
    },shareSpec);
    assert.match(refusedFilter,/filters not supported/);
@@ -2163,7 +2188,7 @@ const path=require('node:path');
    // A rename is a graph refactor: exact arithmetic references and selected
    // measures follow it, while the saved original remains unchanged.
    const pureRefactor=await page.evaluate(ms=>{
-     const model=window.__owgEventLogModel;
+     const model=window.__owgEventLogAnalysisModel;
      const result=model.refactorMetricGraph(ms,'work_selected',{...ms[0],name:'renamed_selected'},['avg:metric:work_selected','sum:metric:work_fraction']);
      let refused='';
      try{model.refactorMetricGraph(ms,'work_selected',{...ms[0],name:'work_all'},['avg:metric:work_selected']);}

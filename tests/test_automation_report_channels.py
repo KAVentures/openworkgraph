@@ -458,3 +458,48 @@ with TestClient(app) as client:
     script = f"DOC = {json.dumps(json.dumps(report(['f1'], status='failed')))}\n" + code
     result = subprocess.run([sys.executable, "-c", script], cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
+
+
+def test_monitoring_dashboard_disable_preserves_signed_transport_and_owner_revocation(tmp_path):
+    code = r'''
+import json
+from fastapi.testclient import TestClient
+from server.secure_app import app, _module_registry
+from server import local_auth, automation_monitoring as monitoring, automation_report_channels as channels
+from shared import automation_report_signing as signing
+report = json.loads(DOC)
+dep = monitoring.import_report(report)["deployment"]["deployment_id"]
+channel = channels.create(dep)
+with TestClient(app) as client:
+    owner = {"Authorization": "OWG-Session " + local_auth.create_dashboard_session()}
+    bearer = {"Authorization": "Bearer " + local_auth.ensure_api_token(), "Content-Type": "application/json"}
+    for url in ("/automation-monitoring.js", "/automation-incident-batch.js", "/automation-run-concurrency.js"):
+        assert client.get(url).status_code == 404, url
+    assert client.get("/v1/automation-monitoring/deployments", headers=owner).status_code == 404
+    assert client.get("/v1/automation-monitoring/incidents", headers=owner).status_code == 404
+    assert '<script src="/automation-monitoring.js"></script>' not in client.get("/").text
+    assert client.post("/v1/module-usage/dashboard/automation-monitoring", headers=owner).status_code == 422
+    path = f"/v1/automation-monitoring/channels/{channel['channel_id']}/reports"
+    body = json.dumps({"format": channels.ENVELOPE, "version_label": "v1", "report": report}).encode()
+    signed_headers = {**bearer, **signing.headers(channel["secret"], 1, body)}
+    assert client.post(path, content=body, headers={"Content-Type": "application/json"}).status_code == 401
+    assert client.post(path, content=body, headers=bearer).status_code == 401
+    receipt = client.post(path, content=body, headers=signed_headers)
+    assert receipt.status_code == 200 and receipt.json()["outcome"] == "imported", receipt.text
+    assert client.post(path, content=body, headers=signed_headers).json()["duplicate"] is True
+    listed = client.get("/v1/automation-monitoring/channels", headers=owner)
+    assert listed.status_code == 200 and channel["secret"] not in listed.text
+    revoke = f"/v1/automation-monitoring/channels/{channel['channel_id']}/revoke"
+    assert client.post(revoke, headers=bearer).status_code == 403
+    assert client.post(revoke, headers=owner).status_code == 200
+    assert client.post(path, content=body, headers=signed_headers).status_code == 403
+    assert _module_registry.owner("POST", "/v1/automation-monitoring/channels/{channel_id}/reports") == "automation-report-channels"
+'''
+    env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(tmp_path / "data"),
+               WORKFLOW_OBSERVER_AUTH_DIR=str(tmp_path / "auth"),
+               WORKFLOW_OBSERVER_CONFIG=str(tmp_path / "config.json"),
+               OWG_DISABLED_LOCAL_MODULES="automation-monitoring")
+    script = f"DOC = {json.dumps(json.dumps(report(['seed'])))}\n" + code
+    result = subprocess.run([sys.executable, "-c", script], cwd=ROOT, env=env,
+                            text=True, capture_output=True, timeout=120)
+    assert result.returncode == 0, result.stderr + result.stdout

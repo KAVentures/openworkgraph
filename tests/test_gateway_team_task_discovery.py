@@ -77,6 +77,8 @@ def test_admin_sees_team_patterns_only_above_the_floor(tmp_path):
     assert sorted(p["apps"][0] for p in teams["finance"]["patterns"]) == ["Gmail", "Zendesk"]
     invoice = teams["engineering"]["patterns"][0]
     assert invoice["contributing_people"] == 3 and invoice["also_in_other_teams"] == 1  # 4 is reported as the floor
+    # Coverage is coarse like the pattern counts: 4 assigned engineers, all with evidence, read as the floor.
+    assert (teams["engineering"]["assigned_members"], teams["engineering"]["members_with_evidence"]) == (3, 3)
     assert report["cross_team_patterns"] == [{"apps": ["Gmail", "Excel", "Fortnox", "Gmail"],
                                              "teams": ["engineering", "finance"], "team_count": 2,
                                              "each_team_meets_minimum_independently": True}]
@@ -98,6 +100,7 @@ def test_work_before_a_team_assignment_never_counts(tmp_path):
     report = client.get("/v1/admin/team-insights/acme", headers=ADMIN, params=WINDOW).json()
     teams = {team["team_id"]: team for team in report["teams"]}
     assert teams["engineering"]["patterns"] == [] and report["cross_team_patterns"] == []
+    assert teams["engineering"]["members_with_evidence"] == "fewer_than_3"
     # Assignments made after the window ends do not count at all.
     for index in range(3):
         _assign(client, app, f"fin-{index}", ["finance"], at="2026-10-01T00:00:00.000000Z")
@@ -147,3 +150,92 @@ def test_admin_route_works_without_oidc_human_access(tmp_path):
         report = client.get("/v1/admin/team-insights/acme", headers=ADMIN, params=WINDOW)
         assert report.status_code == 200, report.text
         assert report.json()["teams"] == [] and report.json()["suppressed_teams"] == []
+
+
+def test_organization_floor_applies_to_admin_and_human_aggregate_routes(tmp_path):
+    app, client = _seeded(tmp_path)
+    try:
+        response = client.put("/v1/admin/policy/acme", headers=ADMIN,
+                              json={"policy": {"aggregate_min_contributors": 5}})
+        assert response.status_code == 200, response.text
+        assert response.json()["policy"]["aggregate_min_contributors"] == 5
+        for path in ("/v1/admin/team-insights/acme", "/v1/admin/team-coverage/acme"):
+            result = client.get(path, headers=ADMIN, params=WINDOW)
+            assert result.status_code == 200, result.text
+            assert result.json()["minimum_contributors"] == 5
+            assert result.json()["teams"] == []
+        for path in ("/v1/human/aggregate/team-patterns", "/v1/human/aggregate/team-coverage"):
+            result = client.get(path, headers=_headers("aggregate-org"), params=WINDOW)
+            assert result.status_code == 200, result.text
+            assert result.json()["minimum_contributors"] == 5
+            assert result.json()["teams"] == []
+        report = client.get("/v1/admin/manager-insights/acme", headers=ADMIN).json()
+        assert report["overview"]["minimum_contributors"] == 5
+        assert all(row["contributing_people"] >= 5 for row in report["workflows"])
+        generic = client.get("/v1/human/aggregate/patterns", headers=_headers("aggregate-org"),
+                             params={**WINDOW, "min_actors": 3})
+        assert generic.status_code == 200, generic.text
+        assert generic.json()["minimum_actors"] == 5
+        assert all(row["actors"] >= 5 for row in generic.json()["patterns"])
+        app.state.db.set_policy("acme", {"aggregate_min_contributors": 101})
+        report = client.get("/v1/admin/manager-insights/acme", headers=ADMIN).json()
+        assert report["overview"]["minimum_contributors"] == 101
+        assert report["workflows"] == []
+        for path in ("/v1/admin/team-insights/acme", "/v1/admin/team-coverage/acme"):
+            result = client.get(path, headers=ADMIN, params=WINDOW).json()
+            assert result["minimum_contributors"] == 101 and result["teams"] == []
+        assert app.state.db.get_policy("other")["aggregate_min_contributors"] == 3
+    finally:
+        client.__exit__(None, None, None)
+
+
+def test_invalid_aggregate_floor_rejected_without_coercion():
+    import pytest
+    from gateway.policy import normalize_policy
+    for value in (True, "5", 2, 1001, 5.0, None):
+        with pytest.raises(ValueError):
+            normalize_policy({"aggregate_min_contributors": value})
+    assert normalize_policy(None)["aggregate_min_contributors"] == 3
+
+
+def test_admin_cannot_lower_deployment_floor_with_query_or_source_limits(tmp_path):
+    from dataclasses import replace
+    app = create_human_enterprise_app(
+        settings=_settings(tmp_path), hardening=HardeningSettings(),
+        human_access=replace(_human_settings(), aggregate_min_actors=8), verifier=FakeVerifier({}))
+    with TestClient(app) as client:
+        for index in range(4):
+            actor = f"eng-{index}"
+            _assign(client, app, actor, ["engineering"])
+            _work(app, actor, INVOICE)
+        for route in ("team-insights", "team-coverage", "manager-insights"):
+            path = f"/v1/admin/{route}/acme"
+            baseline = client.get(path, headers=ADMIN, params=WINDOW)
+            assert baseline.status_code == 200, baseline.text
+            report = baseline.json()
+            assert report.get("overview", report)["minimum_contributors"] == 8
+            assert report.get("teams", report.get("workflows")) == []
+            attempt = client.get(path, headers=ADMIN, params={
+                **WINDOW, "event_limit": 101, "min_actors": 3, "actor_id": "eng-1"})
+            assert attempt.json() == report
+
+
+def test_standalone_admin_respects_explicit_deployment_floor(tmp_path, monkeypatch):
+    from gateway.enterprise_app import create_enterprise_app
+    monkeypatch.setenv("OWG_GATEWAY_AGGREGATE_MIN_ACTORS", "9")
+    with TestClient(create_enterprise_app(settings=_settings(tmp_path), hardening=HardeningSettings())) as client:
+        result = client.get("/v1/admin/manager-insights/acme", headers=ADMIN)
+        assert result.json()["overview"]["minimum_contributors"] == 9
+
+
+def test_deployment_floor_cannot_be_lowered_by_injected_settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("OWG_GATEWAY_AGGREGATE_MIN_ACTORS", "12")
+    app, client = _seeded(tmp_path)
+    try:
+        admin = client.get("/v1/admin/manager-insights/acme", headers=ADMIN).json()
+        human = client.get("/v1/human/aggregate/patterns", headers=_headers("aggregate-org"),
+                           params={**WINDOW, "min_actors": 3}).json()
+        assert admin["overview"]["minimum_contributors"] == human["minimum_actors"] == 12
+        assert admin["workflows"] == human["patterns"] == []
+    finally:
+        client.__exit__(None, None, None)

@@ -358,35 +358,130 @@ async function showSavedDay(append=false){
 document.addEventListener('DOMContentLoaded',()=>{const picker=document.querySelector('#savedDayPicker');if(!picker)return;const now=new Date();picker.value=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');document.querySelector('#savedDayLoad')?.addEventListener('click',()=>showSavedDay(false));document.querySelector('#savedDayNext')?.addEventListener('click',()=>showSavedDay(true));document.querySelector('#savedDayPrevious')?.addEventListener('click',()=>{const b=savedDayBounds(picker.value);if(!b)return;const [year,month,day]=picker.value.split('-').map(Number);const prior=new Date(year,month-1,day-1);picker.value=[prior.getFullYear(),String(prior.getMonth()+1).padStart(2,'0'),String(prior.getDate()).padStart(2,'0')].join('-');showSavedDay(false);});});
 document.addEventListener('DOMContentLoaded',()=>{initTabs();const tabBar=document.querySelector('.tabs');tabBar?.addEventListener('scroll',updateTabScrollHint,{passive:true});window.addEventListener('resize',updateTabScrollHint);new MutationObserver(updateTabScrollHint).observe(tabBar,{childList:true});updateTabScrollHint();document.querySelector('#evidenceSearch').addEventListener('input',()=>{if(window.__owgLastSummary)renderEvidence(window.__owgLastSummary);});document.querySelectorAll('[data-evidence-view]').forEach(b=>b.onclick=()=>setEvidenceView(b.dataset.evidenceView));document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});load();});document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
 </script>
+<script src="/dashboard-module-registry.js"></script>
+<!-- owg-module:process-mining:process-csv-mapping -->
 <script src="/process-csv-mapping.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:process-mining:process-case-join -->
 <script src="/process-case-join.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:process-mining -->
 <script src="/process-mining.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:process-mining:process-designer -->
 <script src="/process-designer.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:process-catalog:process-graph -->
 <script src="/process-graph.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:focus-report -->
 <script src="/focus-report.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:offline-work-log -->
+<script src="/offline-work-log.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:workflow-groupings -->
 <script src="/workflow-groupings.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:process-catalog -->
 <script src="/process-catalog.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:process-catalog:process-rule-editor -->
 <script src="/process-rule-editor.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:process-catalog:process-decision-editor -->
 <script src="/process-decision-editor.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:process-catalog:process-catalog-workforce -->
+<script src="/process-catalog-workforce.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:process-mining:process-decisions -->
 <script src="/process-decisions.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:process-mining:agent-starter -->
 <script src="/agent-starter.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:agent-preflight -->
 <script src="/agent-preflight.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:time-allocation -->
 <script src="/time-allocation.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:process-mining:opportunity-review -->
 <script src="/opportunity-review.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log-simulation -->
+<script src="/event-log-simulation.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log-cost-review -->
+<script src="/event-log-cost-review.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log -->
 <script src="/event-log-workspace.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log:prediction-triage-policy -->
 <script src="/prediction-triage-policy.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log-simulation:simulation-report-compare -->
 <script src="/simulation-report-compare.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log:event-log-linked-attributes -->
 <script src="/event-log-linked-attributes.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log:event-log-quality-trends -->
 <script src="/event-log-quality-trends.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log:event-log-case-mix -->
 <script src="/event-log-case-mix.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log:prediction-calibration -->
 <script src="/prediction-calibration.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log:event-log-signals -->
+<script src="/event-log-signals.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log:event-log-predictions -->
+<script src="/event-log-predictions.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log:event-log-domain-packs -->
+<script src="/event-log-domain-packs.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log:event-log-object-review -->
+<script src="/event-log-object-review.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log:event-log-conformance -->
+<script src="/event-log-conformance.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log:event-log-analysis -->
+<script src="/event-log-analysis.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log:event-log-temporal -->
+<script src="/event-log-temporal.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:event-log:event-log-comparison -->
+<script src="/event-log-comparison.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:automation-monitoring -->
 <script src="/automation-monitoring.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:communications -->
 <script src="/communications-mining.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:sap-o2c-management -->
 <script src="/sap-o2c.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:process-pdd -->
 <script src="/process-pdd.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:automation-pipeline -->
 <script src="/automation-pipeline.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:review-choice -->
 <script src="/review-choice-workbench.js"></script>
+<!-- /owg-module -->
+<!-- owg-module:open-work-dependencies -->
 <script src="/open_work_dependencies.js"></script>
+<!-- /owg-module -->
 <script>
 /* Navigation only. Never infer consent, approval, verified outcomes or agent authority. */
 document.addEventListener('DOMContentLoaded', () => {

@@ -18,6 +18,8 @@ import json
 import re
 import threading
 from typing import Any
+from shared.core.sensitive_identifiers import UUID_RE, redact_fr_nir
+from shared.core.text_variants import detect_on_plain
 
 AMBIGUOUS_SINGLE_NAME_WORDS = {
     "april", "august", "bill", "charity", "chase", "dawn", "faith", "grace",
@@ -44,6 +46,10 @@ PROTECTED_FIELDS = {
 _MEMORY_LOCK = threading.RLock()
 _MEMORY_REGISTRY: dict[str, dict[str, set[str]]] = {}
 _MEMORY_VERSION = [0]
+
+_CURRENCY_AFTER_RE = re.compile(
+    r"[ \u00a0\u202f]?(?:kr\b|sek|nok|dkk|eur|usd|gbp|chf|jpy|:-|€|\$|£|%)", re.IGNORECASE
+)
 
 
 def memory_registry(presentation: Any) -> dict[str, set[str]]:
@@ -84,7 +90,9 @@ def build_redactor(presentation: Any, *, persist_registry: bool = False):
 
     def load_file_registry() -> dict[str, set[str]]:
         try:
-            data = json.loads(presentation._people_registry_path().read_text(encoding="utf-8"))
+            reader = getattr(presentation, "read_json_cached", None)
+            path = presentation._people_registry_path()
+            data = reader(path) if reader else json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 return {}
             out: dict[str, set[str]] = {}
@@ -418,7 +426,9 @@ def build_redactor(presentation: Any, *, persist_registry: bool = False):
             text,
         )
         out = presentation.EMAIL_RE.sub(
-            lambda m: (
+            # "SECRET_x@db.example.com" is a connection string whose password
+            # is already protected, not an email address: keep the host.
+            lambda m: m.group(0) if re.match(r"SECRET_[0-9A-F]{6,10}@", m.group(1)) else (
                 "OWNER_EMAIL"
                 if m.group(1).casefold() in owner_emails
                 else presentation._token("EMAIL", m.group(1).casefold())
@@ -426,12 +436,26 @@ def build_redactor(presentation: Any, *, persist_registry: bool = False):
             out,
         )
 
+        # Digit groups inside a UUID ("0fc8eedf-0292-4205-9376-...") are not a phone number.
+        uuid_spans = [m.span() for m in UUID_RE.finditer(out)]
+
         def phone_replacement(match: re.Match[str]) -> str:
             value = match.group(0)
+            if any(a <= match.start() < b for a, b in uuid_spans):
+                return value
             digits = re.sub(r"\D", "", value)
             if not 7 <= len(digits) <= 15:
                 return value
             if re.fullmatch(r"20\d{2}[ -]\d{1,2}[ -]\d{1,2}", value.strip()):
+                return value
+            # Signed amounts are not phone numbers: "+1 234 567" cannot be a
+            # North American number (always 11 digits with the 1), and a
+            # thousands-grouped "+12 345 678 SEK" is followed by its currency.
+            if re.match(r"\+1(?!\d)", value) and len(digits) != 11:
+                return value
+            if re.fullmatch(r"\+\d{1,3}(?:[ \u00a0\u202f]\d{3})+", value) and _CURRENCY_AFTER_RE.match(
+                out, match.end()
+            ):
                 return value
             return (
                 "OWNER_PHONE"
@@ -439,6 +463,8 @@ def build_redactor(presentation: Any, *, persist_registry: bool = False):
                 else presentation._token("PHONE", digits)
             )
 
+        # A grouped French social security number is not a phone number.
+        out = redact_fr_nir(out)
         out = presentation.PHONE_CANDIDATE_RE.sub(phone_replacement, out)
 
         # Owner aliases are explicit/local identity and can safely match globally.
@@ -537,8 +563,11 @@ def build_redactor(presentation: Any, *, persist_registry: bool = False):
             if isinstance(item, str):
                 if field_name in PROTECTED_FIELDS:
                     return item
-                return redact_text(
-                    item,
+                # Emails and phone numbers written with fullwidth, dash or
+                # spacing variants are found too; text with nothing to hide
+                # keeps its original spelling.
+                return detect_on_plain(item, lambda text: redact_text(
+                    text,
                     aliases=aliases,
                     owner_aliases=owner_aliases,
                     owner_emails=owner_emails,
@@ -547,7 +576,7 @@ def build_redactor(presentation: Any, *, persist_registry: bool = False):
                     email_context=inherited_email_context,
                     name_sensitive_context=inherited_name_sensitive_context,
                     field_name=field_name,
-                )
+                ))
             return item
 
         return transform(value)

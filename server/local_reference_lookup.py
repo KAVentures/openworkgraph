@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
+import sqlite3
 import tempfile
 import threading
 import time
@@ -211,6 +213,21 @@ def resolve_file_reference(reference: str) -> dict[str, Any] | None:
 
 
 
+LOCAL_REFERENCE_RE = re.compile(r"owg:(?:r:[0-9a-f]{32}|f:[0-9a-f]{24})")
+
+
+def unreferenced_tokens(conn: sqlite3.Connection, candidates: set[str]) -> set[str]:
+    """Check all deleted tokens in one streaming pass over retained evidence."""
+    remaining = candidates.copy()
+    if remaining:
+        for (metadata,) in conn.execute("SELECT metadata_json FROM events"):
+            # Preserve SQLite LIKE's ASCII case-insensitive matching.
+            remaining.difference_update(LOCAL_REFERENCE_RE.findall(str(metadata or "").lower()))
+            if not remaining:
+                break
+    return remaining
+
+
 def forget_references(references: set[str] | list[str] | tuple[str, ...]) -> int:
     """Remove selected local-only resolver entries.
 
@@ -252,6 +269,8 @@ def expand_resource_references(value: Any) -> Any:
 
 
 __all__ = [
+    "LOCAL_REFERENCE_RE",
+    "unreferenced_tokens",
     "remember_resource_reference",
     "remember_file_reference",
     "resolve_resource_reference",

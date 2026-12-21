@@ -4,9 +4,9 @@ import json
 import os
 import tempfile
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
+from shared import capture_files
 from shared.evidence_deletion import (
     event_overlaps_range, event_intersects_deleted_range,
     local_evidence_write_lock, normalize_range,
@@ -51,7 +51,10 @@ def delete_database_range(since: str, until: str) -> dict[str, Any]:
         selected = [row for row in rows if event_overlaps_range(_event_from_row(row), normalized_since, normalized_until)]
         local_ids = [int(row["id"]) for row in selected]
         event_ids = [str(row["event_id"]) for row in selected]
-        screenshots = [str(row["screenshot_path"]) for row in selected if row["screenshot_path"]]
+        screenshots = [
+            path for row in selected
+            for path in event_capture_paths(row["screenshot_path"], row["metadata_json"])
+        ]
         if event_ids:
             _delete_ids(conn, "context_events", event_ids)
             _delete_ids(conn, "normalized_events", event_ids)
@@ -113,23 +116,18 @@ def rewrite_jsonl_range(since: str, until: str) -> int:
     return removed
 
 
+def event_capture_paths(screenshot_path: Any, metadata: Any) -> list[str]:
+    """Every local screen capture an event refers to, interval captures included."""
+    return capture_files.event_capture_paths(screenshot_path, metadata, DATA_DIR / "screenshots")
+
+
 def remove_local_screenshots(paths: list[str]) -> int:
-    """Delete only screenshot paths that resolve inside the local data directory."""
-    root = DATA_DIR.resolve()
-    removed = 0
-    for raw in paths:
-        try:
-            path = Path(raw).expanduser().resolve()
-            path.relative_to(root)
-        except Exception:
-            continue
-        try:
-            if path.is_file():
-                path.unlink()
-                removed += 1
-        except Exception:
-            continue
-    return removed
+    """Delete only screenshot paths that resolve inside the local data directory.
+
+    Returns the number of screenshot images removed; a full-capture set's
+    manifest and recognized-text file go with it.
+    """
+    return capture_files.remove_capture_files(paths, DATA_DIR)
 
 
 def delete_agent_conversations_range(since: str, until: str) -> dict[str, int]:

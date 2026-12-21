@@ -8,9 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from shared.core.browser_privacy import BROWSER_HARDENING_REVISION, reharden_synced_browser_event
+from shared.core.personal_chat_privacy import PERSONAL_CHAT_APP_NAMES
+from shared.core.private_browsing import browser_or_explicit_exclusion_reason
 
 from .auth import Principal, token_hash
-from .policy import DEFAULT_ORGANIZATION_POLICY, normalize_policy
+from .policy import DEFAULT_ORGANIZATION_POLICY, enforce_structural_upload, normalize_policy
 
 
 # The date prefix keeps SQLite's special dynamic input ("now") out of
@@ -342,13 +344,31 @@ class GatewayDB:
         locally never replaces the gateway copy. Runs once per hardening
         revision, off the startup path, in separately committed keyset batches
         with a checkpoint so a restart resumes instead of starting over. New
-        rows are hardened at ingest meanwhile. Concurrent replicas only repeat
-        idempotent work.
+        rows are hardened at ingest meanwhile. Each batch serializes the
+        checkpoint read and update across concurrent replicas.
         """
+        if type(batch_size) is not int or batch_size <= 0:
+            raise ValueError("browser hardening batch_size must be a positive integer")
         key = f"browser_hardening:{BROWSER_HARDENING_REVISION}"
         changed = 0
+        # The SQL is only a candidate superset; the shared Python policy makes
+        # the actual exclusion decision. Include native personal-chat apps and
+        # private-window title markers, not just URL-shaped browser titles.
+        chat_names = tuple(sorted(PERSONAL_CHAT_APP_NAMES))
+        # Python normalizes more whitespace than SQL TRIM. Use broad
+        # candidates only; the shared classifier still requires exact identity.
+        app_predicate = " OR ".join("LOWER(app) LIKE ?" for _ in ("excluded", *chat_names))
+        app_patterns = tuple("%" + name + "%" for name in ("excluded", *chat_names))
         while True:
             with self.connect() as conn:
+                # The checkpoint and evidence rewrite must share a writer
+                # transaction. PostgreSQL uses a transaction-scoped lock
+                # reserved for this migration family (independent of revision).
+                # SQLite serializes writers before selecting any candidate rows.
+                if self.is_postgres:
+                    self._execute(conn, "SELECT pg_advisory_xact_lock(?, ?)", (0x4F574747, 1))
+                else:
+                    conn.execute("BEGIN IMMEDIATE")
                 if self._execute(conn, "SELECT 1 FROM gateway_migrations WHERE migration_key = ?", (key,)).fetchone():
                     return changed
                 progress = self._execute(
@@ -359,12 +379,14 @@ class GatewayDB:
                 after = (progress[0], progress[1]) if progress else ("", "")
                 rows = self._execute(
                     conn,
-                    "SELECT organization_id, event_id, window_title, metadata_json, app FROM evidence_events"
+                    "SELECT organization_id, event_id, window_title, metadata_json, app, event_type, source FROM evidence_events"
                     " WHERE (organization_id > ? OR (organization_id = ? AND event_id > ?))"
-                    " AND (metadata_json LIKE ? OR window_title LIKE ? OR window_title LIKE ? OR window_title LIKE ?"
-                    " OR window_title LIKE ? OR window_title LIKE ?)"
-                    " ORDER BY organization_id, event_id LIMIT ?",
-                    (after[0], after[0], after[1], '%"page"%', '%/%', '%?%', '%#%', '%@%', '%-%', int(batch_size)),
+                    # Keep the newer broad title scan and include chat/explicit
+                    # exclusions that may have no browser page or usable title.
+                    f" AND (metadata_json LIKE ? OR metadata_json LIKE ? OR window_title <> '' OR {app_predicate})"
+                    " ORDER BY organization_id, event_id LIMIT ?"
+                    + (" FOR UPDATE" if self.is_postgres else ""),
+                    (after[0], after[0], after[1], '%"page"%', '%"container_app"%', *app_patterns, int(batch_size)),
                 ).fetchall()
                 if not rows:
                     self._execute(
@@ -396,26 +418,38 @@ class GatewayDB:
         changed = 0
         changed_organizations = set()
         for row in rows:
-            org, event_id, title, raw, app = (row[0], row[1], row[2], row[3], row[4])
+            org, event_id, title, raw, app, event_type, source = tuple(row)
+            malformed = False
             try:
                 meta = json.loads(raw or "{}")
-            except ValueError:
+            except (TypeError, ValueError, RecursionError):
+                meta = {}
+                malformed = True
+            if not isinstance(meta, dict):
+                meta = {}
+                malformed = True
+            before = {"window_title": title, "metadata": meta, "app": app,
+                      "event_type": event_type, "source": source}
+            # A corrupt metadata envelope cannot hide an independently
+            # identifiable exclusion. Do not repair unrelated corrupt rows.
+            if malformed and browser_or_explicit_exclusion_reason(before) is None:
                 continue
-            before = {"window_title": title, "metadata": meta, "app": app}
             after = reharden_synced_browser_event(before)
             if after is before:
                 continue
             new_meta = json.dumps(after.get("metadata") or {}, ensure_ascii=False)
-            if after.get("window_title") == title and new_meta == json.dumps(meta, ensure_ascii=False):
+            if (after.get("app") == app and after.get("window_title") == title
+                    and not malformed and new_meta == json.dumps(meta, ensure_ascii=False)):
                 continue
             # Do not overwrite another replica's newer projection or a row
             # that disappeared since this migration batch was selected.
             cur = self._execute(
                 conn,
-                "UPDATE evidence_events SET window_title = ?, metadata_json = ?"
+                "UPDATE evidence_events SET app = ?, window_title = ?, metadata_json = ?"
                 " WHERE organization_id = ? AND event_id = ? AND metadata_json = ?"
-                " AND (window_title = ? OR (window_title IS NULL AND CAST(? AS TEXT) IS NULL))",
-                (after.get("window_title"), new_meta, org, event_id, raw, title, title),
+                " AND (window_title = ? OR (window_title IS NULL AND CAST(? AS TEXT) IS NULL))"
+                " AND (app = ? OR (app IS NULL AND CAST(? AS TEXT) IS NULL))",
+                (after.get("app"), after.get("window_title"), new_meta, org, event_id, raw, title, title, app, app),
             )
             if cur.rowcount > 0:
                 changed += cur.rowcount
@@ -541,7 +575,8 @@ class GatewayDB:
             )
             return bool(cur.rowcount)
 
-    def insert_events(self, principal: Principal, events: list[dict[str, Any]]) -> tuple[int, list[str]]:
+    def insert_events(self, principal: Principal, events: list[dict[str, Any]], *,
+                      upload_policy: dict[str, Any] | None = None) -> tuple[int, list[str]]:
         inserted = 0
         acknowledged: list[str] = []
         rows: list[tuple[Any, ...]] = []
@@ -553,6 +588,10 @@ class GatewayDB:
                     continue
                 acknowledged.append(event_id)
                 event = reharden_synced_browser_event(event)
+                # Re-apply minimization after legacy browser hardening, which
+                # can synthesize structural fields such as a root pathname.
+                if upload_policy is not None:
+                    event = enforce_structural_upload(event, upload_policy)
                 rows.append((
                     event_id,
                     str(event.get("observed_at") or now),

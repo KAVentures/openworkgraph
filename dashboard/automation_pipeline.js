@@ -691,6 +691,7 @@
     const panel=document.getElementById('panel-evidence');
     if(!panel||document.getElementById('owgPipelineCard'))return;
     const card=el('div',null,'card');card.id='owgPipelineCard';
+    const analysisEnabled=window.__owgDashboardModuleConfig?.pipelineAnalysisEnabled!==false;
     card.appendChild(el('h2','Automation pipeline'));
     card.appendChild(el('div','Collect automation ideas, assess how easy and valuable they look, and record decisions. Approving an idea only records your decision here: nothing is run, built or sent, and modeled hours come from the numbers you enter, not measured savings.','muted'));
     const title=input('owgPipelineTitle','text','For example: Copy approved prices into renewals');title.maxLength=200;
@@ -1320,7 +1321,10 @@
       }catch(e){if(generation===refreshGeneration)dependencyScheduleHost.replaceChildren(el('p',e.message,'muted'));}
       finally{dependencyScheduleButton.disabled=false;}
     };
-    card.append(row,resumeSection,auditSection,tools,planningFilters,status,counts,portfolioButton,portfolioHost,budgetScenarioButton,budgetScenarioHost,benefitOverlapButton,benefitOverlapHost,benefitReadinessButton,benefitReadinessHost,dependencyScheduleButton,dependencyScheduleHost,capacityButton,capacityHost,viewCount,list,comparison,detail);
+    card.append(row,resumeSection,auditSection,tools,planningFilters,status,counts,portfolioButton,portfolioHost);
+    if(analysisEnabled)card.append(budgetScenarioButton,budgetScenarioHost,benefitOverlapButton,benefitOverlapHost,benefitReadinessButton,benefitReadinessHost,dependencyScheduleButton,dependencyScheduleHost,capacityButton,capacityHost);
+    else card.append(el('p','Optional planning and investment scenarios are disabled on this server. Retained opportunities and measurement controls remain available.','muted'));
+    card.append(viewCount,list,comparison,detail);
     panel.appendChild(card);
     let campaignPanel=null;
     const campaignHost=el('div');card.insertBefore(campaignHost,portfolioButton);
@@ -2048,7 +2052,7 @@
                   el('p','Use comparable periods and consistent quality criteria. Enter every count and cost explicitly. Non-handoff does not prove successful completion. Financial arithmetic does not monetize quality.','muted'),fields,periodHost,run,download,message,output);
               }catch(e){if(active())scenarioHost.replaceChildren(el('p',e.message));}
             };
-            parts.push(launch,scenarioHost);
+            if(analysisEnabled)parts.push(launch,scenarioHost);
             const investmentLaunch=button('Compare phased investment business cases','secondary');
             investmentLaunch.id='owgInvestmentOpen';
             const investmentHost=el('div');investmentHost.id='owgInvestmentResult';
@@ -2228,7 +2232,7 @@
                   selectionHost,inputFields,designHost,add,prepare,field('Exact reviewed investment assumptions',review),run,download,csv,status,resultHost);
               }catch(error){if(active())investmentHost.replaceChildren(el('p',error.message));}
             };
-            parts.push(investmentLaunch,investmentHost);
+            if(analysisEnabled)parts.push(investmentLaunch,investmentHost);
 
           }
           parts.push(el('p',r.interpretation,'muted'));host.replaceChildren(...parts);
@@ -3435,5 +3439,6 @@
   }
 
   window.__owgPipelineModel={assessmentBody,portfolioView,shortlistRecord,shortlistCsv,comparisonRows,handoffReviewPacket,handoffDependencyReview,compareHandoffReviewPackets,compareRecordedProjects,compareProjectHandoffReadiness,portfolioHandoffRow,combinedPortfolioHandoffReview,portfolioReviewTriage,handoffInspectionWorklist,handoffInspectionSnapshotDigest,restoreHandoffInspectionKeys,pilotDispositionWorklist};
-  if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('DOMContentLoaded',build);
+  if(window.owgDashboardModules)window.owgDashboardModules.register('automation-pipeline',build);
+  else if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('DOMContentLoaded',build);
 })();
