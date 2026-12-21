@@ -94,7 +94,7 @@ def test_open_coverage_is_observation_only_and_does_not_change_live_predictions(
 
 
 def test_dashboard_discloses_unscored_open_cases_and_fallback_limits():
-    ui = (ROOT / "dashboard/event_log_workspace.js").read_text(encoding="utf-8")
+    ui = (ROOT / "dashboard/event_log_predictions.js").read_text(encoding="utf-8")
     assert "Still-open cases excluded from monitoring" in ui
     assert "open_case_coverage" in ui
     assert "open_cases_with_exact_state_support" in ui

@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const scope={window:{},document:{}};
-vm.runInNewContext(fs.readFileSync(new URL('../../dashboard/event_log_workspace.js',import.meta.url),'utf8'),scope);
-const {caseMetric,metricText,analysisSpec}=scope.window.__owgEventLogModel;
+vm.runInNewContext(fs.readFileSync(new URL('../../dashboard/event_log_analysis.js',import.meta.url),'utf8'),scope);
+const {caseMetric,metricText,analysisSpec}=scope.window.__owgEventLogAnalysisModel;
 
 test('case metrics are typed from form values with readable errors',()=>{
   const wait=caseMetric({kind:'time_between',name:'to_pay',from:'Receive',to:'Pay',toOccurrence:'last'});

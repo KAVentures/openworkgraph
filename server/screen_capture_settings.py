@@ -46,6 +46,10 @@ def current() -> dict[str, Any]:
         "captures": "every monitor at native resolution: on focus change, each click/scroll and on the interval",
         "stored": "local_only",
         "never_record_lists_apply": True,
+        "never_record_masking": ("nothing is captured while a never-record window is focused; where the system "
+                                 "lists window positions (macOS, Windows, X11) never-record windows elsewhere on "
+                                 "screen are blacked out before saving and text recognition, and each capture "
+                                 "records whether that was possible"),
         "applies_to": "new activity from now on",
     }
 

@@ -526,20 +526,13 @@ function shouldEmitNav(tabId, url, kind) {
 function workTextAllowedByLiveContext(fresh, page, title) {
   if (fresh?.work_text_capture !== true || fresh.never_record_everything === true || !page?.hostname ||
       !Array.isArray(fresh.excluded_browser_host_patterns) || !Array.isArray(fresh.excluded_title_patterns)) return false;
-  const host = String(page.hostname).toLowerCase();
-  const titleLower = String(title || "").toLowerCase();
-  const blocked = Array.isArray(fresh.excluded_browser_host_patterns)
-    ? fresh.excluded_browser_host_patterns : [];
-  const terms = Array.isArray(fresh.excluded_title_patterns)
-    ? fresh.excluded_title_patterns : [];
-  if (blocked.some(item => {
-    const value = String(item || "").toLowerCase().trim();
-    const pattern = value.startsWith("*.") ? value.slice(2) : value;
-    return pattern && (host === pattern || host.endsWith("." + pattern));
-  })) return false;
-  if (terms.some(item => String(item || "").trim() &&
-      titleLower.includes(String(item).toLowerCase()))) return false;
-  return true;
+  const blocked = fresh.excluded_browser_host_patterns.filter(item => String(item || "").trim());
+  const terms = fresh.excluded_title_patterns.filter(item => String(item || "").trim());
+  // browser_capture_exclusions.js holds the one matching rule; without it no
+  // listed entry can be checked, so nothing is sent.
+  const rules = globalThis.OWGBrowserExclusions;
+  if (!rules?.matchesHost || !rules?.matchesText) return !blocked.length && !terms.length;
+  return !rules.matchesHost(page.hostname, blocked) && !rules.matchesText(title, terms);
 }
 
 // A distinct non-queued channel for optional work text; structural telemetry

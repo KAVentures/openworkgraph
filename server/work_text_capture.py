@@ -190,6 +190,32 @@ def delete_range(since: str, until: str) -> int:
             return count
 
 
+def delete_observed_before(cutoff: datetime | None) -> int:
+    """Delete snapshots observed before ``cutoff``; ``None`` deletes every one.
+
+    History retention calls this so opted-in page text never outlives the
+    history it was captured with: the shorter of the two retentions wins.
+    """
+    with _LOCK:
+        if not _DB.exists():
+            return 0
+        db = _conn()
+        try:
+            with db:
+                if cutoff is None:
+                    cursor = db.execute("DELETE FROM work_text")
+                else:
+                    cursor = db.execute("DELETE FROM work_text WHERE observed_at < ?",
+                                        (cutoff.astimezone(timezone.utc).isoformat(),))
+                count = max(0, int(cursor.rowcount or 0))
+            if count:
+                db.execute("VACUUM")
+            return count
+        finally:
+            # Release the file now; an open handle blocks deletion on Windows.
+            db.close()
+
+
 def set_policy(payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("Expected policy object")
