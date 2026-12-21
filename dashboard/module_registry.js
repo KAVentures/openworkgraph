@@ -4,7 +4,14 @@
 (function () {
   'use strict';
   const config = window.__owgDashboardModuleConfig || {};
-  const declared = config.modules || {};
+  // Snapshot startup policy before loading companions. Later writes to the
+  // public bootstrap object must not enable a feature or opt into reporting.
+  const usageEnabled = config.usageEnabled === true;
+  const declared = new Map(Object.entries(config.modules || {}).map(([key, spec]) =>
+    [key, {card: spec?.card, panel: spec?.panel}]));
+  const features = new Map(Object.entries(config.features || {}));
+  const companions = new Map(Object.entries(config.companions || {}));
+  const featurePolicy = Object.prototype.hasOwnProperty.call(config, 'features');
   const inventoryProvided = Object.prototype.hasOwnProperty.call(config, 'modules');
   const registered = new Set();
   const reported = new Set();
@@ -35,6 +42,17 @@
     ['process-decision-editor-v1', ['process-catalog', ['render','summary']]],
     ['opportunity-review-v1', ['process-mining', ['render','reset']]]
   ]);
+  // Dependency declarations are scoped to inventoried source assets. These
+  // are late-bound interface dependencies, not import/startup dependencies.
+  const consumerSpecs = new Map([
+    ['process-designer', ['process-mining', ['decision-ledger-v1','process-catalog-v1','agent-starter-v1']]],
+    ['process-decisions', ['process-mining', ['process-design-model-v1']]],
+    ['process-case-join', ['process-mining', ['process-mining-v1','process-csv-mapping-v1']]],
+    ['process-mining', ['process-mining', ['process-csv-mapping-v1','process-case-join-v1','process-graph-v1','opportunity-review-v1','process-designer-v1','process-catalog-v1']]],
+    ['process-catalog', ['process-catalog', ['process-graph-v1','process-rule-editor-v1','process-decision-editor-v1','process-designer-v1','process-mining-v1','process-catalog-workforce-v1']]],
+    ['process-catalog-workforce', ['process-catalog', ['process-catalog-v1']]],
+    ['event-log-workspace', ['event-log', ['process-graph-v1','process-catalog-v1','event-log-signals-v1','event-log-predictions-v1','event-log-domain-packs-v1','event-log-object-review-v1','event-log-conformance-v1','event-log-analysis-v1','event-log-temporal-v1','event-log-comparison-v1']]]
+  ]);
   const contracts = new Map();
 
   function publishContract(owner, name, api) {
@@ -53,6 +71,12 @@
     const spec = contractSpecs.get(name);
     return spec && featureEnabled(spec[0]) ? contracts.get(name) : undefined;
   }
+
+  function consumeContract(asset, name) {
+    const consumer = consumerSpecs.get(asset);
+    if (!consumer || !featureEnabled(consumer[0]) || !consumer[1].includes(name)) return undefined;
+    return resolveContract(name);
+  }
   let bodyObserver;
 
   function onReady(build) {
@@ -67,7 +91,7 @@
     if (typeof build !== 'function' || registered.has(key)) return;
     // Standalone fixtures have no inventory. The real server does; a stale
     // cached script must not mount a card omitted by that startup policy.
-    if (inventoryProvided && !Object.prototype.hasOwnProperty.call(declared, key)) return;
+    if (!enabled(key)) return;
     registered.add(key);
     onReady(() => build());
   }
@@ -79,6 +103,7 @@
         || !/^[a-z0-9-]+$/.test(owner) || !/^[a-z0-9-]+$/.test(key)
         || typeof build !== 'function' || extensions.has(key)
         || !featureEnabled(owner)) return;
+    if (inventoryProvided && companions.get(key) !== owner) return;
     extensions.add(key);
     onReady(() => {
       if (observeBody === true) {
@@ -101,13 +126,43 @@
     });
   }
 
+  function offerFeedback(card, key) {
+    const group = document.createElement('div');
+    group.setAttribute('role','group');
+    group.setAttribute('aria-label','Optional local feedback');
+    group.append('Was this useful? Only totals are saved on this device. ');
+    let submitted = false;
+    for (const [label, rating] of [['Yes','helpful'], ['No','unhelpful']]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', async event => {
+        if (submitted || !event.isTrusted || document.hidden || config.usageEnabled !== true) return;
+        submitted = true;
+        group.setAttribute('role','status');
+        group.replaceChildren('Saving feedback…');
+        try {
+          const response = await window.fetch('/v1/module-usage/dashboard/' + encodeURIComponent(key), {
+            method:'POST', cache:'no-store', redirect:'error', headers:{'X-OWG-Utility':rating}
+          });
+          if (response.status !== 204) throw new Error();
+          group.textContent = 'Feedback saved locally.';
+        } catch {
+          group.textContent = 'Could not confirm local feedback.';
+        }
+      });
+      group.append(button);
+    }
+    card.append(group);
+  }
+
   function reportInteraction(event) {
-    if (config.usageEnabled !== true || !event.isTrusted || document.hidden) return;
+    if (!usageEnabled || config.usageEnabled !== true || !event.isTrusted || document.hidden) return;
     const target = event.target;
     if (!target || typeof target.closest !== 'function') return;
     const control = target.closest('button, a[href], input, select, textarea, summary, [role="button"]');
     if (!control || control.disabled) return;
-    for (const [key, spec] of Object.entries(declared)) {
+    for (const [key, spec] of declared) {
       if (!registered.has(key) || reported.has(key)) continue;
       const card = document.getElementById(spec.card);
       const panel = document.getElementById(spec.panel);
@@ -118,6 +173,8 @@
       reported.add(key);
       void window.fetch('/v1/module-usage/dashboard/' + encodeURIComponent(key), {
         method:'POST', cache:'no-store'
+      }).then(response => {
+        if (response.status === 204 && config.usageEnabled === true && card.isConnected) offerFeedback(card, key);
       }).catch(() => {});
       break;
     }
@@ -126,13 +183,13 @@
   document.addEventListener('click', reportInteraction, {capture:true, passive:true});
   // Static fixtures without server inventory preserve their previous behavior.
   function enabled(key) {
-    return !inventoryProvided || Object.prototype.hasOwnProperty.call(declared, key);
+    return (!inventoryProvided || declared.has(key)) && featureEnabled(key);
   }
   // Subfeatures may have their own route group but share a parent card.
   // A server inventory is authoritative; unknown keys cannot mount.
   function featureEnabled(key) {
-    if (!Object.prototype.hasOwnProperty.call(config, 'features')) return true;
-    return Object.prototype.hasOwnProperty.call(config.features || {}, key) && config.features[key] === true;
+    if (!featurePolicy) return !inventoryProvided || declared.has(key);
+    return features.get(key) === true;
   }
-  window.owgDashboardModules = Object.freeze({register, registerExtension, enabled, featureEnabled, publishContract, resolveContract});
+  window.owgDashboardModules = Object.freeze({register, registerExtension, enabled, featureEnabled, publishContract, resolveContract, consumeContract});
 })();

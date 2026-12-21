@@ -419,7 +419,48 @@ def forget_log() -> int:
         return int(conn.execute("DELETE FROM agent_brief_log").rowcount or 0)
 
 
+# Briefs logged before this process loaded belong to earlier agent sessions.
+_LOADED_AT = _now()
+
+
+def prune_log(*, now: datetime | None = None) -> int:
+    """Apply the person's agent history retention to the brief delivery log.
+
+    Each row records that an agent session received a brief, with keyed
+    session and project refs, so it follows agent history: kept forever only
+    under "Keep forever", expired after the chosen number of days, and under
+    "This session only" kept only for briefs delivered since this
+    process started. A row whose time cannot be read is removed unless
+    history is kept forever.
+    """
+    from shared.history_policy import retention_for_kind
+
+    retention = retention_for_kind("agent")
+    mode = retention.get("mode")
+    if mode == "forever":
+        return 0
+    if mode == "days":
+        cutoff = (now or _now()) - timedelta(days=int(retention.get("days") or 1))
+    else:
+        cutoff = _LOADED_AT
+    with connect() as conn:
+        _ensure_trial_table(conn)
+        doomed = []
+        for row_id, delivered_at in conn.execute("SELECT id, delivered_at FROM agent_brief_log"):
+            try:
+                at = datetime.fromisoformat(str(delivered_at or "").replace("Z", "+00:00"))
+                expired = at.tzinfo is None or at < cutoff
+            except ValueError:
+                expired = True
+            if expired:
+                doomed.append(row_id)
+        for offset in range(0, len(doomed), 500):
+            chunk = doomed[offset:offset + 500]
+            conn.execute(f"DELETE FROM agent_brief_log WHERE id IN ({','.join('?' for _ in chunk)})", chunk)
+    return len(doomed)
+
+
 __all__ = [
     "build_brief", "deliver", "enabled", "evaluation_enabled", "evaluation_state", "forget_log",
-    "set_enabled", "set_evaluation", "status",
+    "prune_log", "set_enabled", "set_evaluation", "status",
 ]

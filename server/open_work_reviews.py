@@ -19,7 +19,7 @@ import threading
 from typing import Any
 
 from .local_auth import auth_dir
-from shared.history_policy import read_policy
+from shared.history_policy import read_policy, retention_deletion_paused
 
 _REF = re.compile(r"^owg:w:[0-9a-f]{32}$")
 _INTENTS = frozenset({"assess_follow_up", "verify_payment_status", "check_approved_policy"})
@@ -67,11 +67,13 @@ def _read(now: datetime) -> dict[str, dict[str, Any]]:
     max_days = _allowed_days()
     if max_days is None:
         # A session-only history choice must not retain a previous durable
-        # manual-review file after this subsystem is next accessed.
-        try:
-            _path().unlink(missing_ok=True)
-        except OSError:
-            pass
+        # manual-review file after this subsystem is next accessed. While the
+        # policy is damaged that rule is only a fallback: hide, do not delete.
+        if not retention_deletion_paused():
+            try:
+                _path().unlink(missing_ok=True)
+            except OSError:
+                pass
         return {}
     path = _path()
     try:

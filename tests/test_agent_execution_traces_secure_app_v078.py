@@ -25,19 +25,37 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def _wait_http(url: str, process: subprocess.Popen, timeout: float = 15.0) -> None:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+def _wait_http(url: str, process: subprocess.Popen, log_path: Path, timeout: float = 60.0) -> None:
+    # The full Windows matrix can be heavily loaded while the real app
+    # imports modules and initializes its test database. Still require a
+    # bounded, actual successful health response, rather than a 4xx/5xx.
+    deadline = time.monotonic() + timeout
+    last = "no response"
+    while time.monotonic() < deadline:
         if process.poll() is not None:
             break
         try:
-            response = httpx.get(url, timeout=0.5)
-            if response.status_code < 500:
+            response = httpx.get(url, timeout=0.5, trust_env=False)
+            last = f"HTTP {response.status_code}"
+            if response.status_code == 200:
                 return
-        except Exception:
-            time.sleep(0.1)
-    stdout, stderr = process.communicate(timeout=2) if process.poll() is not None else ("", "")
-    raise AssertionError(f"secure server did not become ready; stdout={stdout!r} stderr={stderr!r}")
+        except httpx.RequestError as exc:
+            last = type(exc).__name__
+        time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
+
+    # A logfile cannot block the server on a full pipe, and it remains
+    # readable while a slow process is still alive. Bound the failure tail.
+    try:
+        with log_path.open("rb") as log:
+            log.seek(0, os.SEEK_END)
+            log.seek(max(0, log.tell() - 8192))
+            tail = log.read().decode("utf-8", errors="replace")
+    except OSError:
+        tail = "(startup log unavailable)"
+    raise AssertionError(
+        f"secure server did not become ready after {timeout:g}s; "
+        f"process_returncode={process.poll()!r}; last_health={last}; log_tail={tail!r}"
+    )
 
 
 def _stop(process: subprocess.Popen) -> None:
@@ -65,17 +83,18 @@ def test_production_agent_execution_trace_is_read_only_structural_and_private(tm
         "WORKFLOW_OBSERVER_MODE": "observe",
         "WORKFLOW_OBSERVER_RUN_STARTED_AT": "2026-09-25T00:00:00+00:00",
     })
-    process = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "server.secure_app:app", "--host", "127.0.0.1", "--port", str(port)],
-        cwd=ROOT,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
+    log_path = tmp_path / "secure-server.log"
+    with log_path.open("wb") as log:
+        process = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "server.secure_app:app", "--host", "127.0.0.1", "--port", str(port)],
+            cwd=ROOT,
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
     base = f"http://127.0.0.1:{port}"
-    _wait_http(base + "/health", process)
     try:
+        _wait_http(base + "/health", process, log_path)
         common = {
             "agent_name": "Real Test Agent",
             "provider": "test",
@@ -150,3 +169,20 @@ def test_production_agent_execution_trace_is_read_only_structural_and_private(tm
         assert "IGNORE PREVIOUS" not in invalid.text
     finally:
         _stop(process)
+
+
+def test_wait_http_requires_200_and_reports_live_process_startup_log(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import pytest
+
+    log_path = tmp_path / "secure-server.log"
+    log_path.write_text("starting real secure server", encoding="utf-8")
+    process = SimpleNamespace(poll=lambda: None)
+    monkeypatch.setattr(httpx, "get", lambda *args, **kwargs: SimpleNamespace(status_code=404))
+    with pytest.raises(AssertionError, match="last_health=HTTP 404") as error:
+        _wait_http("http://127.0.0.1/health", process, log_path, timeout=0.01)
+    assert "starting real secure server" in str(error.value)
+    assert "process_returncode=None" in str(error.value)
+
+    monkeypatch.setattr(httpx, "get", lambda *args, **kwargs: SimpleNamespace(status_code=200))
+    _wait_http("http://127.0.0.1/health", process, log_path, timeout=0.1)

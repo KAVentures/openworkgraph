@@ -30,6 +30,14 @@ def event_log_simulation_script() -> FileResponse:
                         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
+@router.get("/simulation-report-compare.js")
+def simulation_report_compare_script() -> FileResponse:
+    """Static browser-only comparison code; no simulation data is uploaded."""
+    return FileResponse(_SCRIPT.with_name("simulation_report_compare.js"),
+                        media_type="application/javascript",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
 def _require_dashboard(request: Request) -> None:
     require_event_log_dashboard(request, dashboard_session_valid)
 

@@ -174,6 +174,20 @@ Regenerate: `python -m server.module_registry --write`.
 - Tests: [tests/test_offline_work_dashboard.py](../tests/test_offline_work_dashboard.py)
 - MCP tools: none owned in this slice
 
+## Reviewed human and agent comparisons
+
+- Key: `human-agent-scorecard`
+- Routers: server.human_agent_scorecard_routes
+- Dashboard assets: [dashboard/human_agent_scorecard.js](../dashboard/human_agent_scorecard.js), [dashboard/human_agent_scorecard.html](../dashboard/human_agent_scorecard.html), [dashboard/scorecard_packet.js](../dashboard/scorecard_packet.js)
+- Dashboard script: /human-agent-scorecard.js
+- Auxiliary static routes: /human-agent-scorecard, /scorecard-packet.js
+- Dashboard mount: panel-export/owgHumanAgentScorecard
+- Local startup disable: supported
+- Requires enabled modules: none declared
+- Documentation: [docs/HUMAN_AGENT_SCORECARD.md](../docs/HUMAN_AGENT_SCORECARD.md)
+- Tests: [tests/test_human_agent_scorecard.py](../tests/test_human_agent_scorecard.py), [tests/test_human_agent_scorecard_routes.py](../tests/test_human_agent_scorecard_routes.py), [tests/browser/human_agent_scorecard.cjs](../tests/browser/human_agent_scorecard.cjs), [tests/browser/scorecard_packet.cjs](../tests/browser/scorecard_packet.cjs)
+- MCP tools: none owned in this slice
+
 ## Time allocation
 
 - Key: `time-allocation`

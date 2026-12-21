@@ -206,6 +206,18 @@ MANIFESTS = (
         local_disable_supported=True,
     ),
     ModuleManifest(
+        "human-agent-scorecard", "Reviewed human and agent comparisons",
+        ("server.human_agent_scorecard_routes",),
+        ("dashboard/human_agent_scorecard.js", "dashboard/human_agent_scorecard.html", "dashboard/scorecard_packet.js"),
+        ("docs/HUMAN_AGENT_SCORECARD.md",),
+        ("tests/test_human_agent_scorecard.py", "tests/test_human_agent_scorecard_routes.py",
+         "tests/browser/human_agent_scorecard.cjs", "tests/browser/scorecard_packet.cjs"),
+        auxiliary_static_routes=("/human-agent-scorecard", "/scorecard-packet.js"),
+        dashboard_card_id="owgHumanAgentScorecard", dashboard_panel_id="panel-export",
+        dashboard_script_url="/human-agent-scorecard.js",
+        local_disable_supported=True,
+    ),
+    ModuleManifest(
         "time-allocation", "Time allocation",
         ("server.time_allocation_routes",),
         ("dashboard/time_allocation.js",),
@@ -445,6 +457,12 @@ def feature_inventory(disabled: frozenset[str] = frozenset()) -> dict[str, bool]
     return {item.key: item.key not in disabled for item in MANIFESTS}
 
 
+def dashboard_companions(disabled: frozenset[str] = frozenset()) -> dict[str, str]:
+    """Map validated companion script URL stems to their enabled owners."""
+    return {url[1:-3]: item.key for item in MANIFESTS if item.key not in disabled
+            for url, _ in item.companion_scripts}
+
+
 def dashboard_inventory(disabled: frozenset[str] = frozenset()) -> dict[str, dict[str, str]]:
     """Static enabled mount points only; no work data or permissions."""
     return {
@@ -625,11 +643,16 @@ class ModuleRegistry:
             # Never collect asset loads, raw paths, or unknown endpoints.
             if isinstance(path, str) and path.startswith("/v1/"):
                 for method in getattr(route, "methods", ()) or ():
-                    routes.add((method, path))
+                    route_key = (method, path)
+                    if route_key in routes:
+                        raise ValueError("duplicate module route template")
+                    routes.add(route_key)
         manifest = self._manifests[module_key]
         if len(manifest.router_modules) == 1:
             # Validate standalone assets as well as root dashboard scripts.
             static_paths = ((manifest.dashboard_script_url,) if manifest.dashboard_script_url else ())
+            if manifest.local_disable_supported:
+                static_paths += tuple(url for url, _ in manifest.companion_scripts)
             for expected_script in (*static_paths, *manifest.auxiliary_static_routes):
                 if not any(getattr(route, "path", "") == expected_script
                            and "GET" in (getattr(route, "methods", ()) or ())
@@ -637,7 +660,7 @@ class ModuleRegistry:
                     raise ValueError("declared dashboard script route is missing")
         for route_key in routes:
             owner = self._route_owners.get(route_key)
-            if owner is not None and owner != module_key:
+            if owner is not None:
                 raise ValueError("route ownership collision")
         self._mounted.add(router_module)
         self._route_owners.update(dict.fromkeys(routes, module_key))
@@ -686,13 +709,15 @@ class ModuleRegistry:
                              *(url for url, _ in manifest.companion_scripts)):
                     if path is not None:
                         expected.add(("GET", path))
-        present = {
+        present = Counter(
             (method, getattr(route, "path", ""))
             for route in _effective_routes(application_routes)
             for method in (getattr(route, "methods", ()) or ())
-        }
-        if not expected <= present:
+        )
+        if any(present[route] == 0 for route in expected):
             raise ValueError("enabled module route missing from application")
+        if any(present[route] > 1 for route in expected):
+            raise ValueError("enabled module route registered more than once")
 
     def owner(self, method: str, route_template: str) -> str | None:
         """Look up a registered template; never pass a raw request URL here."""
@@ -718,7 +743,8 @@ class ModuleRegistry:
         forbidden = {route for route, owner in self._route_owners.items() if owner in disabled}
         for key in disabled:
             manifest = self._manifests[key]
-            for path in (manifest.dashboard_script_url, *manifest.auxiliary_static_routes):
+            for path in (manifest.dashboard_script_url, *manifest.auxiliary_static_routes,
+                         *(url for url, _ in manifest.companion_scripts)):
                 if path is not None:
                     forbidden.add(("GET", path))
         for route in _effective_routes(application_routes):

@@ -133,6 +133,9 @@ def test_registered_router_composition_with_real_fastapi_routes():
                     router.add_api_route(item.dashboard_script_url, lambda: "script", methods=["GET"])
                 for asset in item.auxiliary_static_routes:
                     router.add_api_route(asset, lambda: "asset", methods=["GET"])
+                if item.local_disable_supported:
+                    for asset, _ in item.companion_scripts:
+                        router.add_api_route(asset, lambda: "asset", methods=["GET"])
             app.include_router(registry.claim(item.key, name, router))
             assert registry.owner("GET", path) == item.key
     registry.assert_complete()
@@ -167,7 +170,7 @@ def test_dashboard_usage_allowlist_and_v2_migration(tmp_path):
 def test_dashboard_manifest_mount_points_unique():
     from server.module_registry import dashboard_inventory
     inventory = dashboard_inventory()
-    assert set(inventory) == {"event-log", "focus-report", "communications", "automation-monitoring", "offline-work-log", "time-allocation", "automation-pipeline", "process-pdd", "sap-o2c-management", "review-choice", "process-catalog", "workflow-groupings", "agent-preflight", "open-work-dependencies", "process-mining"}
+    assert set(inventory) == {"event-log", "focus-report", "communications", "automation-monitoring", "offline-work-log", "human-agent-scorecard", "time-allocation", "automation-pipeline", "process-pdd", "sap-o2c-management", "review-choice", "process-catalog", "workflow-groupings", "agent-preflight", "open-work-dependencies", "process-mining"}
     assert len({item["card"] for item in inventory.values()}) == len(inventory)
     for item in MANIFESTS:
         if item.key in inventory:
@@ -270,12 +273,17 @@ def test_combined_disable_policy_has_no_inventoried_routes(tmp_path):
     env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(tmp_path / "data"),
                WORKFLOW_OBSERVER_AUTH_DIR=str(tmp_path / "auth"),
                WORKFLOW_OBSERVER_CONFIG=str(tmp_path / "config.json"),
-               OWG_DISABLED_LOCAL_MODULES="focus-report,time-allocation,offline-work-log,communications,automation-monitoring,process-pdd")
+               OWG_DISABLED_LOCAL_MODULES="focus-report,time-allocation,offline-work-log,communications,automation-monitoring,process-pdd,event-log-simulation")
     code = r'''
 from server.secure_app import app, _module_registry, _disabled_local_modules, _dashboard_html
 from server.module_registry import MANIFESTS
 _module_registry.assert_disabled_routes_absent(app.routes, _disabled_local_modules)
 html = _dashboard_html()
+import json
+policy, _ = json.JSONDecoder().raw_decode(html.split("window.__owgDashboardModuleConfig=", 1)[1])
+assert policy["companions"]["event-log-case-mix"] == "event-log"
+assert "simulation-report-compare" not in policy["companions"]
+assert policy["features"]["event-log-simulation"] is False
 for item in MANIFESTS:
     if item.key in _disabled_local_modules:
         assert '<script src="' + item.dashboard_script_url + '"></script>' not in html
@@ -592,6 +600,24 @@ def test_all_root_external_feature_scripts_have_ownership_and_simulation_compani
         dashboard_scripts_html(wrong, disabled)
 
 
+def test_registered_dashboard_extensions_match_served_companion_ownership():
+    import re
+    from server.module_registry import dashboard_companions
+
+    owners = dashboard_companions()
+    root = Path(__file__).resolve().parents[1]
+    registrations = {}
+    for path in (root / "dashboard").glob("*.js"):
+        text = path.read_text(encoding="utf-8")
+        for owner, key in re.findall(r"\.registerExtension\('([^']+)','([^']+)'", text):
+            assert key not in registrations
+            assert key == path.stem.replace("_", "-")
+            assert owners[key] == owner
+            registrations[key] = owner
+    assert registrations["simulation-report-compare"] == "event-log-simulation"
+    assert registrations["event-log-case-mix"] == "event-log"
+
+
 def test_companion_inventory_validates_source_and_exclusive_slot():
     from dataclasses import replace
     event = next(item for item in MANIFESTS if item.key == "event-log")
@@ -615,8 +641,16 @@ def test_dashboard_contract_providers_match_manifest_asset_ownership():
     assert specs
     assert len({name for name, _ in specs}) == len(specs)
     expected = dict(specs)
+    consumer_source = registry.split("const consumerSpecs = new Map([", 1)[1].split("]);", 1)[0]
+    consumers = {}
+    for asset, owner, names in re.findall(
+            r"\['([a-z0-9-]+)',\s*\['([a-z0-9-]+)',\s*\[([^\]]+)\]\]\]", consumer_source):
+        assert asset not in consumers
+        consumers[asset] = (owner, set(re.findall(r"'([a-z0-9-]+-v\d+)'", names)))
+    assert consumers
     publications = []
     resolutions = []
+    actual_consumers = set()
     for item in MANIFESTS:
         assets = {*item.dashboard_assets, *(asset for _, asset in item.companion_scripts)}
         for asset in sorted(assets):
@@ -629,11 +663,20 @@ def test_dashboard_contract_providers_match_manifest_asset_ownership():
                 assert owner == item.key, (asset, owner, item.key)
                 assert expected.get(name) == owner, (asset, name, owner)
                 publications.append(name)
-            for name in re.findall(r"resolveContract\('([a-z0-9-]+-v\d+)'\)", source):
+            assert not re.search(r"\.resolveContract\(", source), asset
+            for consumer, name in re.findall(
+                    r"consumeContract\('([a-z0-9-]+)','([a-z0-9-]+-v\d+)'\)", source):
+                assert consumer == Path(asset).stem.replace("_", "-")
                 assert name in expected, (asset, name)
+                assert consumer in consumers
+                owner, names = consumers[consumer]
+                assert owner == item.key and name in names, (asset, owner, name)
                 resolutions.append(name)
+                actual_consumers.add((consumer, name))
     assert Counter(publications) == Counter(expected.keys())
     assert set(resolutions) == set(expected)
+    assert actual_consumers == {(asset, name) for asset, (_, names) in consumers.items()
+                                for name in names}
 
 
 def test_migrated_dashboard_consumers_only_use_legacy_globals_in_compatibility_fallbacks():
@@ -656,7 +699,7 @@ def test_migrated_dashboard_consumers_only_use_legacy_globals_in_compatibility_f
     for asset, globals_ in migrated.items():
         source = (root / asset).read_text(encoding="utf-8")
         for name in globals_:
-            fallback = rf"\?window\.owgDashboardModules\.resolveContract\('[a-z0-9-]+-v\d+'\):window\.{name};"
+            fallback = rf"\?window\.owgDashboardModules\.consumeContract\('[a-z0-9-]+','[a-z0-9-]+-v\d+'\):window\.{name};"
             source, count = re.subn(fallback, "", source)
             assert count == 1, (asset, name)
             assert not re.search(rf"\bwindow\.{name}\b", source), (asset, name)
@@ -689,3 +732,78 @@ def test_manifest_mcp_ownership_rejects_conflicts_core_claims_and_ungated_disabl
         ModuleRegistry((process, replace(focus, local_disable_supported=False, mcp_tools=(tool,))))
     with pytest.raises(ValueError, match="integrated disable policy"):
         ModuleRegistry((replace(process, local_disable_supported=True),))
+
+
+def test_optional_companion_asset_must_be_owned_and_absent_when_disabled():
+    from fastapi import APIRouter, FastAPI
+
+    simulation = next(item for item in MANIFESTS if item.key == "event-log-simulation")
+    # Use the actual simulation manifest with a minimal required parent fixture.
+    parent = next(item for item in MANIFESTS if item.key == "event-log")
+    registry = ModuleRegistry((parent, simulation))
+    for name in parent.router_modules:
+        registry.claim(parent.key, name, _router())
+    companion = simulation.companion_scripts[0][0]
+    with pytest.raises(ValueError, match="script route is missing"):
+        registry.claim(simulation.key, simulation.router_modules[0],
+                       _router(simulation.dashboard_script_url))
+    registry.claim(simulation.key, simulation.router_modules[0],
+                   _router(simulation.dashboard_script_url, companion))
+    registry.assert_complete()
+    app = FastAPI()
+    disabled = frozenset({simulation.key})
+    registry.assert_disabled_routes_absent(app.routes, disabled)
+    stray = APIRouter()
+    stray.add_api_route(companion, lambda: "stray", methods=["GET"])
+    app.include_router(stray)
+    with pytest.raises(ValueError, match="disabled module route remains registered"):
+        registry.assert_disabled_routes_absent(app.routes, disabled)
+
+
+def test_duplicate_templates_within_one_module_or_router_are_rejected():
+    event = next(item for item in MANIFESTS if item.key == "event-log")
+    registry = ModuleRegistry((event,))
+    path = "/v1/event-logs/{log_id}/duplicate-fixture"
+    with pytest.raises(ValueError, match="duplicate module route template"):
+        registry.claim(event.key, event.router_modules[0], _router(path, path))
+    registry.claim(event.key, event.router_modules[0], _router(path))
+    with pytest.raises(ValueError, match="route ownership collision"):
+        registry.claim(event.key, event.router_modules[1], _router(path))
+
+
+def test_enabled_route_guard_rejects_later_duplicate_mount():
+    from fastapi import APIRouter, FastAPI
+
+    focus = next(item for item in MANIFESTS if item.key == "focus-report")
+    registry = ModuleRegistry((focus,))
+    router = APIRouter()
+    router.add_api_route(focus.dashboard_script_url, lambda: "script", methods=["GET"])
+    router.add_api_route("/v1/focus", lambda: {}, methods=["GET"])
+    registry.claim(focus.key, focus.router_modules[0], router)
+    app = FastAPI()
+    app.include_router(router)
+    registry.assert_enabled_routes_present(app.routes, frozenset())
+    app.include_router(router)
+    with pytest.raises(ValueError, match="registered more than once"):
+        registry.assert_enabled_routes_present(app.routes, frozenset())
+
+
+def test_explicit_utility_preserves_prior_counts_and_filters_unknown_values(tmp_path, monkeypatch):
+    from server.module_usage import record_dashboard_utility
+
+    db = tmp_path / "feedback.sqlite"
+    monkeypatch.delenv(ENV, raising=False)
+    assert not record_dashboard_utility("focus-report", "helpful")
+    monkeypatch.setenv(ENV, str(db))
+    for module, rating in (("private", "helpful"), ("focus-report", "private"), ("focus-report", [])):
+        assert not record_dashboard_utility(module, rating)
+    assert not db.exists()
+    assert record_success("event-log")
+    assert snapshot(db)["schema"] == "owg.module-usage.v3"
+    assert record_dashboard_utility("focus-report", "unhelpful")
+    assert record_dashboard_interaction("focus-report")
+    report = snapshot(db)
+    assert report["schema"] == "owg.module-usage.v4"
+    assert report["counts"] == {"event-log": 1}
+    assert report["reported_dashboard_utility"] == {"focus-report": {"helpful": 0, "unhelpful": 1}}
+    assert report["reported_dashboard_interactions"] == {"focus-report": 1}

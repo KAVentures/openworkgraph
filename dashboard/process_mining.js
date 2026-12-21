@@ -1,19 +1,19 @@
 /* Local-only process mining: no default upload, retention or external service. */
 (() => {
   'use strict';
-  const csvMapping=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-csv-mapping-v1'):window.owgProcessCSVMapping;
-  const caseJoin=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-case-join-v1'):window.owgProcessCaseJoin;
-  const graphContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-graph-v1'):window.owgProcessGraph;
-  const opportunityContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('opportunity-review-v1'):window.owgOpportunityReview;
+  const csvMapping=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-mining','process-csv-mapping-v1'):window.owgProcessCSVMapping;
+  const caseJoin=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-mining','process-case-join-v1'):window.owgProcessCaseJoin;
+  const graphContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-mining','process-graph-v1'):window.owgProcessGraph;
+  const opportunityContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-mining','opportunity-review-v1'):window.owgOpportunityReview;
 
-  const designerContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-designer-v1'):window.owgProcessDesigner;
-  const catalogContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-catalog-v1'):window.owgProcessCatalog;
+  const designerContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-mining','process-designer-v1'):window.owgProcessDesigner;
+  const catalogContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-mining','process-catalog-v1'):window.owgProcessCatalog;
 
   const eventBrowserGenerations=new WeakMap();
   const SVG_NS='http://www.w3.org/2000/svg';

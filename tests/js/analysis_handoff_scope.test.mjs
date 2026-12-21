@@ -20,6 +20,14 @@ const observedStart = new Date(fixtureDay.getFullYear(), fixtureDay.getMonth(),
   fixtureDay.getDate(), 10, 0, 0).toISOString();
 const observedEnd = new Date(fixtureDay.getFullYear(), fixtureDay.getMonth(),
   fixtureDay.getDate(), 10, 1, 0).toISOString();
+// The API groups by UTC day, clipped to the selected local week. In
+// Stockholm the last UTC day normally ends after the local selection.
+const observedChunk = event_rows => {
+  const midnight = Math.floor(Date.parse(observedStart) / 86400000) * 86400000;
+  const end = new Date(fixtureDay.getFullYear(), fixtureDay.getMonth(), fixtureDay.getDate() + 1);
+  return {since: new Date(midnight).toISOString(),
+    until: new Date(Math.min(midnight + 86400000, end.getTime())).toISOString(), event_rows};
+};
 const dayLabel = delta => {
   const d = new Date(fixtureDay.getFullYear(), fixtureDay.getMonth(), fixtureDay.getDate());
   d.setDate(d.getDate() + delta);
@@ -742,10 +750,10 @@ test('valid offset observations and date-only chunks preserve safe copy', async 
   await settle(); h.reply(h.reads[0], h.preview('range', 'initial')); await settle();
   const open = h.bars[0].controls.button.onclick();
   await settle(); h.reply(h.reads[1], {...h.preview('range', 'valid'),
-    first_observed_at: asOffset(Date.parse(observedStart), 2),
-    last_observed_at: observedEnd,
+    first_observed_at: asOffset(Date.parse(dayLabel(-2) + 'T10:00:00Z'), 2),
+    last_observed_at: dayLabel(-2) + 'T10:01:00Z',
     analysis_plan: {date_chunks: [
-      {since: dayLabel(0), until: dayLabel(1), event_rows: 2}],
+      {since: dayLabel(-2), until: dayLabel(-1), event_rows: 2}],
       more_dates_not_listed: false}});
   await open;
   assert.equal(h.modals, 1);
@@ -798,7 +806,8 @@ test('contiguous date chunks and equivalent UTC-offset boundaries remain copy-on
   await settle(); h.reply(h.reads[0], h.preview('range', 'initial')); await settle();
   const open = h.bars[0].controls.button.onclick();
   await settle();
-  const [start] = selectedBounds(h.reads[1]), day = 86400_000;
+  const [windowStart] = selectedBounds(h.reads[1]), day = 86400_000;
+  const start = Math.ceil(windowStart / day) * day;
   h.reply(h.reads[1], {...h.preview('range', 'ordered-plan'),
     canonical_rows: 7, retained_rows: 7,
     first_observed_at: utc(start + 3600_000),
@@ -919,7 +928,7 @@ test('a legacy partial date plan without explicit coverage metadata remains usab
   const open = h.bars[0].controls.button.onclick();
   await settle(); h.reply(h.reads[1], {...h.preview('range', 'partial-plan'),
     analysis_plan: {date_chunks: [
-      {since: dayLabel(0), until: dayLabel(1), event_rows: 1}
+      observedChunk(1)
     ]}});
   await open;
   assert.equal(h.modals, 1);
@@ -1218,7 +1227,7 @@ test('positive date chunks must intersect the actual observed evidence span', as
 test('calendar-covering, boundary and zero-count optional chunks preserve safe handoff', async t => {
   const first = Date.parse(observedStart), last = Date.parse(observedEnd);
   const allowed = [
-    ['full observed local day', {since: dayLabel(0), until: dayLabel(1), event_rows: 2}],
+    ['observed UTC day clipped to local selection', observedChunk(2)],
     ['offset-equivalent exact first and last bounds',
       {since: asOffset(first, 2), until: asOffset(last + 1000, -3), event_rows: 1}],
     ['chunk begins at the last observed event',
@@ -1565,8 +1574,8 @@ test('handoff date plan refuses more than 31 displayed UTC days without truncati
 });
 
 test('handoff refuses unsupported completeness and contradictory omission claims', async t => {
-  const selectedDay = {since: dayLabel(0), until: dayLabel(1), event_rows: 2};
-  const partialDay = {since: dayLabel(0), until: dayLabel(1), event_rows: 1};
+  const selectedDay = observedChunk(2);
+  const partialDay = observedChunk(1);
   const cases = [
     ['unverified complete-history assertion', d => {d.analysis_plan = {
       date_chunks: [], complete_history_claimed: true};}, false],
@@ -1744,7 +1753,7 @@ test('off and all-saved AI modes remain distinguishable from local file exports'
 });
 
 test('date-plan chunks must fit one UTC calendar day, including offset and clipped cases', async t => {
-  const today = dayLabel(0), yesterday = dayLabel(-1), tomorrow = dayLabel(1);
+  const today = dayLabel(-2), yesterday = dayLabel(-3), tomorrow = dayLabel(-1);
   const ordinaryFirst = today + 'T10:00:00Z', ordinaryLast = today + 'T10:01:00Z';
   const cases = [
     ['two-day span falsely presented as one daily chunk',
@@ -1970,8 +1979,8 @@ test('ticket impossible calendar day cannot alias a selected valid custom date',
   h.bars[0].controls.select.onchange({target: h.bars[0].controls.select});
   await settle();
   const observed = {...h.preview('range', 'custom'),
-    first_observed_at: '2026-03-02T12:00:00Z',
-    last_observed_at: '2026-03-02T12:01:00Z'};
+    first_observed_at: new Date(2026, 2, 2, 12, 0).toISOString(),
+    last_observed_at: new Date(2026, 2, 2, 12, 1).toISOString()};
   h.reply(h.reads.at(-1), observed); await settle();
   h.bars[0].controls.start.value = '2026-03-02';
   h.bars[0].controls.end.value = '2026-03-02';

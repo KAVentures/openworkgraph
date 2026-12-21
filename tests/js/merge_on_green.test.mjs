@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 
 const require = createRequire(import.meta.url);
 const mod = require('../../.github/scripts/merge_on_green.cjs');
@@ -186,4 +188,123 @@ test('explicit incomplete or do-not-merge acceptance blocks override exact-head 
   ]) {
     assert.match(verdict({pr:pr({body})}), /author-explicit-acceptance-blocker/);
   }
+});
+
+test('reviewed heldout workflow hash pins the exact applicability contract', () => {
+  const b = readFileSync(new URL('../../' + mod.HELDOUT_WORKFLOW_PATH, import.meta.url));
+  assert.equal(createHash('sha1').update('blob ' + b.length).update(Buffer.from([0])).update(b).digest('hex'),
+    mod.HELDOUT_SCOPE_BLOB, 'Re-review the exact scope policy before changing the workflow pin');
+});
+
+test('only an exact proven inapplicable heldout skip can be accepted', () => {
+  const run = {id: 900, name:'heldout-runtime-acceptance', path:mod.HELDOUT_WORKFLOW_PATH,
+    head_branch:pr().head.ref, head_sha:sha, event:'pull_request', status:'completed', conclusion:'skipped'};
+  const withRun = (r, overrides={}) => verdict({workflowRuns:[...workflows(),r], ...overrides});
+  assert.match(withRun(run), /incomplete-specialized-workflow/);
+  assert.equal(withRun(run, {verifiedInapplicableScopes:new Set(['heldout-runtime-acceptance'])}), null);
+  for (const r of [{...run,path:'other.yml'}, {...run,name:'other'}, {...run,head_branch:'different'},
+    {...run,conclusion:'failure'}, {...run,conclusion:'cancelled'}, {...run,status:'in_progress'}]) {
+    assert.match(withRun(r,{verifiedInapplicableScopes:new Set(['heldout-runtime-acceptance'])}), /incomplete-specialized-workflow/);
+  }
+  const applicable = pr({head:{...pr().head,ref:'feat/r17-blind-holdout-acceptance-candidate'}});
+  assert.match(withRun({...run,head_branch:applicable.head.ref}, {pr:applicable,verifiedInapplicableScopes:new Set(['heldout-runtime-acceptance'])}), /heldout-runtime-acceptance/);
+  assert.match(verdict({pr:applicable}), /heldout-runtime-acceptance/);
+  const applicableMixedCase = pr({head:{...pr().head,ref:'FEAT/R17-BLIND-HOLDOUT-ACCEPTANCE-candidate'}});
+  assert.match(verdict({pr:applicableMixedCase}), /heldout-runtime-acceptance/);
+  assert.match(withRun({...run,head_branch:applicableMixedCase.head.ref}, {pr:applicableMixedCase,verifiedInapplicableScopes:new Set(['heldout-runtime-acceptance'])}), /heldout-runtime-acceptance/);
+  assert.equal(withRun({...run,head_branch:applicable.head.ref,conclusion:'success'}, {pr:applicable}), null);
+});
+
+test('coordinator checks exact trusted and candidate workflow blobs before accepting heldout skip', async () => {
+  const approved = pr(), merges = [], requests = [];
+  const skip = {id:900,name:'heldout-runtime-acceptance',path:mod.HELDOUT_WORKFLOW_PATH,
+    head_branch:approved.head.ref,head_sha:sha,event:'pull_request',status:'completed',conclusion:'skipped'};
+  const runs=async()=>{}, listJobs=async()=>{}, reviews=async()=>{};
+  let verified=true;
+  const github={rest:{
+    repos:{
+      listPullRequestsAssociatedWithCommit:async()=>({data:[{number:700,state:'open',head:{sha}}]}),
+      getBranch:async()=>({data:{commit:{sha:'main-head'}}}),
+      compareCommits:async()=>({data:{status:'ahead'}}),
+      getContent:async arg=>{requests.push(arg);return {data:{type:'file',sha:verified || arg.ref==='main-head' ? mod.HELDOUT_SCOPE_BLOB : 'wrong'}};},
+    },
+    pulls:{get:async()=>({data:approved}),listReviews:reviews,merge:async arg=>{merges.push(arg);return {data:{sha:'merged'}};}},
+    actions:{listWorkflowRunsForRepo:runs,listJobsForWorkflowRun:listJobs},
+  },paginate:async fn=>fn===runs?[...workflows(),skip]:fn===listJobs?jobs():fn===reviews?[]:Promise.reject(Error('unexpected')),
+    graphql:async()=>({repository:{pullRequest:{reviewThreads:{pageInfo:{hasNextPage:false},nodes:[]}}}})};
+  const context={repo:{owner:'KAVentures',repo:'openworkgraph'},payload:{workflow_run:{
+    event:'pull_request',conclusion:'success',head_sha:sha,head_repository:{full_name:'KAVentures/openworkgraph'},
+  }}};
+  await mod.run({github,context,core:{info:()=>{}}});
+  assert.equal(merges.length,1);
+  assert.deepEqual(requests.map(r=>r.ref).sort(),[sha,'main-head'].sort());
+  assert.ok(requests.every(r=>r.path===mod.HELDOUT_WORKFLOW_PATH));
+  verified=false;
+  await mod.run({github,context,core:{info:()=>{}}});
+  assert.equal(merges.length,1,'modified candidate workflow must not gain a skip exception');
+  github.rest.repos.getContent=async()=>{throw Error('unavailable');};
+  await mod.run({github,context,core:{info:()=>{}}});
+  assert.equal(merges.length,1,'unavailable definition must fail closed');
+});
+
+test('all reviewed workflow blobs match their exact declared scopes', () => {
+  for (const [name, scope] of Object.entries(mod.SCOPED_WORKFLOWS)) {
+    const b = readFileSync(new URL('../../' + scope.path, import.meta.url));
+    assert.equal(createHash('sha1').update('blob ' + b.length).update(Buffer.from([0])).update(b).digest('hex'),
+      scope.blob, 'Re-review exact scope policy before changing ' + name);
+  }
+  const ent = readFileSync(new URL('../../' + mod.SCOPED_WORKFLOWS['enterprise-stack-acceptance'].path, import.meta.url),'utf8');
+  const guard = ent.split('\n').find(line => line.trim().startsWith('if: github.event_name'));
+  assert.ok(guard.includes("startsWith(github.head_ref, 'integration/enterprise-connectors-')"));
+  assert.deepEqual([...guard.matchAll(/github\.head_ref == '([^']+)'/g)].map(m=>m[1]), mod.ENTERPRISE_BRANCHES);
+});
+
+test('enterprise and draft-only procurement scopes never excuse applicable or unverified skipped acceptance', () => {
+  for (const name of ['enterprise-stack-acceptance','procurement-draft-integration']) {
+    const scope=mod.SCOPED_WORKFLOWS[name];
+    const skip={id:999, name, path:scope.path, head_branch:pr().head.ref,
+      head_sha:sha,event:'pull_request',status:'completed',conclusion:'skipped'};
+    const opts={workflowRuns:[...workflows(),skip]};
+    assert.match(verdict(opts), /incomplete-specialized-workflow/);
+    const verified={verifiedInapplicableScopes:new Set([name])};
+    assert.equal(verdict({...opts,...verified}),null);
+    assert.match(verdict({...opts,...verified,workflowRuns:[...workflows(),{...skip,conclusion:'cancelled'}]}), /incomplete-specialized-workflow/);
+    if(name==='enterprise-stack-acceptance'){
+      for(const branch of [...mod.ENTERPRISE_BRANCHES,'integration/enterprise-connectors-candidate','INTEGRATION/ENTERPRISE-CONNECTORS-candidate',mod.ENTERPRISE_BRANCHES[0].toUpperCase()]){
+        const applicable=pr({head:{...pr().head,ref:branch}});
+        assert.match(verdict({...verified,pr:applicable,workflowRuns:[...workflows(),{...skip,head_branch:branch}]}), /incomplete-specialized-workflow/);
+      }
+    } else {
+      assert.match(verdict({...opts,...verified,pr:pr({draft:true})}), /draft/);
+    }
+  }
+});
+
+test('a concurrent new opted-in head cannot reuse the old head jobs or base comparison', async () => {
+  const prior = pr();
+  const nextSha = 'b'.repeat(40);
+  const next = pr({head:{...prior.head,sha:nextSha},body:'<!-- OWG-MERGE-ON-GREEN:'+nextSha+' -->'});
+  let reads=0;
+  const merges=[], notices=[];
+  const listRuns=async()=>{}, listJobs=async()=>{}, listReviews=async()=>{};
+  const github={rest:{
+    repos:{
+      listPullRequestsAssociatedWithCommit:async()=>({data:[{number:700,state:'open',head:{sha}}]}),
+      getBranch:async()=>({data:{commit:{sha:'main-head'}}}),
+      compareCommits:async args=>{assert.equal(args.head,sha);return {data:{status:'ahead'}};},
+    },
+    pulls:{
+      get:async()=>({data:++reads===1?prior:next}),
+      listReviews,merge:async arg=>{merges.push(arg);return {data:{sha:'merged'}};},
+    },
+    actions:{listWorkflowRunsForRepo:listRuns,listJobsForWorkflowRun:listJobs},
+  },paginate:async fn=>fn===listRuns?[...workflows(),...workflows().map(r=>({...r,head_sha:nextSha,id:r.id+1000}))]:
+      fn===listJobs?jobs():fn===listReviews?[]:Promise.reject(Error('unexpected')),
+    graphql:async()=>({repository:{pullRequest:{reviewThreads:{pageInfo:{hasNextPage:false},nodes:[]}}}})};
+  const context={repo:{owner:'KAVentures',repo:'openworkgraph'},payload:{workflow_run:{
+    event:'pull_request',conclusion:'success',head_sha:sha,head_repository:{full_name:'KAVentures/openworkgraph'},
+  }}};
+  await mod.run({github,context,core:{info:x=>notices.push(x)}});
+  assert.equal(merges.length,0);
+  assert.ok(notices.some(x=>x.includes('head changed during validation')));
 });

@@ -37,7 +37,17 @@ Run:
 
     python -m evals.human_agent_scorecard --packet reviewed-pairs.private.json
 
-Output is aggregate JSON on stdout; no input references, text, provider calls,
+Or, in the dashboard, open **Advanced → Export → Human and agent scorecard → Score a reviewed packet on this local server**
+(`/human-agent-scorecard`), choose the packet and select **Score packet**. The
+page needs the local dashboard session. It sends the packet only to this
+computer's OpenWorkGraph service (`POST /v1/evaluations/human-agent-scorecard`),
+which runs the same scorer, keeps nothing and returns the same aggregate report.
+The page shows outcomes, consequential errors, missing runs, paired medians and
+the limitations, and can download the report as JSON. A refused packet shows the
+rule it broke, such as "reviewer must be distinct from declared executor", never
+the packet's values.
+
+The command prints aggregate JSON on stdout; no input references, text, provider calls,
 writes, or automatic data sharing. Inputs are bounded to 2 MiB and 1,000 cases.
 A missing arm remains in the enrolled denominator; an observed completion
 is not a business success. Both-safe-success requires reviewed success and
@@ -52,3 +62,27 @@ summary of already selected structural evidence; it never creates these
 reviewed measurements or establishes pairing. Real-world scorecards need
 consented cases, independent evidence capture and validated review, not merely
 synthetic fixtures or self-reported model success.
+
+## View a report in the dashboard
+
+In a private local directory, save the aggregate output to a new file.
+
+    python -m evals.human_agent_scorecard --packet reviewed-pairs.private.json > scorecard.json
+
+Choose **Advanced → Export → Human and agent scorecard** and open
+`scorecard.json` (maximum 32 KiB). Keep the original private case packet
+separate. The viewer reads the selected file in the browser, displays only
+aggregate fields and sends no file content to the server. **Clear scorecard**
+removes the view. The original files remain on disk. If dashboard usage
+statistics are enabled, a card interaction can increment its module counter.
+
+The first table keeps missing runs in each arm's denominator. The next two
+show all reviewed pairs and the subset where both arms succeeded safely.
+A negative paired difference means the agent used less time or recorded fewer
+errors or handoffs for that measure. It is the median of within-case differences,
+which can differ from subtracting the two medians. Unknown values stay unknown.
+The viewer checks basic numeric consistency and cannot verify evidence or
+authenticate a report. Use the scorer again from trusted inputs for decisions.
+
+Set `OWG_DISABLED_LOCAL_MODULES=human-agent-scorecard` before startup to omit
+the card, page, scripts and scoring endpoint. Append the key to any existing comma-separated list.

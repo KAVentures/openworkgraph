@@ -50,6 +50,15 @@ const path=require('node:path');
    assert.deepEqual(audit.violations.map(v=>v.id+': '+v.nodes.map(n=>n.target).join(',')),[]);
    await page.setViewportSize({width:390,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
    assert.equal(usageRequests.length,1,'repeated interaction in same page must not increment');
+   const feedback=card.getByRole('group',{name:'Optional local feedback'});
+   const yes=feedback.getByRole('button',{name:'Yes',exact:true});
+   await yes.dispatchEvent('click');
+   assert.equal(usageRequests.length,1);
+   await yes.click();
+   await card.getByText('Feedback saved locally.').waitFor();
+   assert.equal(usageRequests.length,2);
+   assert.equal(usageRequests[1].headers()['x-owg-utility'],'helpful');
+   assert.equal(usageRequests[1].postData(),null);
    assert.deepEqual(errors,[]);
    console.log('Focus report browser acceptance passed: blocks with folded detours, switch pairs, longest blocks, refused zone, WCAG audit, mobile width.');
  }finally{if(browser)await browser.close();server.kill();}
