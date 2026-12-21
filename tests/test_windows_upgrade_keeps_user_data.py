@@ -129,6 +129,24 @@ raise SystemExit(0)
 
 def _script(path: Path, body: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        # PowerShell needs native executables for the launcher's literal .exe
+        # paths. Use the same console launcher as pip-installed entry points.
+        import platform
+        import zipfile
+        from pip._vendor import distlib
+
+        arch = "32" if sys.maxsize <= 2**32 else "64"
+        if arch == "64" and platform.machine().lower() == "arm64":
+            arch = "64-arm"
+        stub = Path(distlib.__file__).with_name(f"t{arch}.exe")
+        path = path.with_suffix(".exe")
+        with path.open("wb") as stream:
+            stream.write(stub.read_bytes())
+            stream.write(f'#!"{sys.executable}"\n'.encode())
+            with zipfile.ZipFile(stream, "w") as archive:
+                archive.writestr(zipfile.ZipInfo("__main__.py"), body)
+        return path
     path.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
     path.chmod(0o755)
     return path
@@ -297,10 +315,19 @@ def test_upgrade_refuses_while_openworkgraph_is_running_and_changes_nothing(tmp_
     install, env = _existing_install(tmp_path)
     # An OpenWorkGraph process (for example an AI app's MCP server) running from the install.
     running = install / ".runtime" / "python" / "owg-running"
-    shutil.copy2(shutil.which("sleep"), running)
-    process = subprocess.Popen([str(running), "60"])
+    if sys.platform == "win32":
+        running = running.with_suffix(".exe")
+        shutil.copyfile(Path(os.environ["SystemRoot"]) / "System32" / "ping.exe", running)
+        command = [str(running), "-n", "60", "127.0.0.1"]
+    else:
+        # macOS can refuse to copy protected metadata from /bin/sleep.
+        shutil.copyfile(shutil.which("sleep"), running)
+        running.chmod(0o755)
+        command = [str(running), "60"]
+    process = subprocess.Popen(command, stdout=subprocess.DEVNULL)
     try:
         time.sleep(0.3)
+        assert process.poll() is None, "test process exited before the upgrade"
         before = _snapshot(install)
         result = _launch(_release(tmp_path, "0.2.0"), env)
     finally:
