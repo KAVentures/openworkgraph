@@ -1550,8 +1550,10 @@ def _run_locked(config_path: Path) -> None:
 
 
 def main() -> None:
+    from shared.settings_path import settings_path
+
     parser = argparse.ArgumentParser(description="Local-first workflow observation collector")
-    parser.add_argument("--config", default=str(ROOT / "config.json"))
+    parser.add_argument("--config", default=str(settings_path(ROOT)))
     args = parser.parse_args()
     raise SystemExit(run(Path(args.config)))
 

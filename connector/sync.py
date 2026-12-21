@@ -660,8 +660,11 @@ def run(config_path: Path, *, once: bool = False) -> int:
 
 
 def main() -> None:
+    from shared.settings_path import settings_path
+
     parser = argparse.ArgumentParser(description="Synchronize local OpenWorkGraph evidence to a self-hosted Gateway")
-    parser.add_argument("--config", default="config.json")
+    # WORKFLOW_OBSERVER_CONFIG, else config.json in the current folder.
+    parser.add_argument("--config", default=str(settings_path(Path.cwd())))
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
     run(Path(args.config).resolve(), once=args.once)

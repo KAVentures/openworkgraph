@@ -283,8 +283,9 @@ def _tail_name_candidate(value: str) -> tuple[str, str]:
 
 
 def _config_path() -> Path:
-    override = os.getenv("WORKFLOW_OBSERVER_CONFIG", "").strip()
-    return Path(override) if override else ROOT / "config.json"
+    from shared.settings_path import settings_path
+
+    return settings_path(ROOT)
 
 
 def _load_config() -> dict[str, Any]:

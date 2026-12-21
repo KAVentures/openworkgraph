@@ -8,13 +8,16 @@ from .service import enroll_endpoint
 
 
 def main() -> None:
+    from shared.settings_path import settings_path
+
     parser = argparse.ArgumentParser(description="Enroll this OpenWorkGraph endpoint with a self-hosted Gateway")
     parser.add_argument("--gateway", required=True)
     parser.add_argument("--organization", default="", help="Optional for one-time account-bound enrollment grants")
     parser.add_argument("--actor", default="")
     parser.add_argument("--device", default="")
     parser.add_argument("--enrollment-token", default=os.getenv("OWG_GATEWAY_ENROLLMENT_TOKEN", ""))
-    parser.add_argument("--config", default="config.json")
+    # WORKFLOW_OBSERVER_CONFIG, else config.json in the current folder.
+    parser.add_argument("--config", default=str(settings_path(Path.cwd())))
     parser.add_argument("--insecure", action="store_true", help="Allow non-HTTPS remote Gateway and disable TLS verification; local development only")
     args = parser.parse_args()
 

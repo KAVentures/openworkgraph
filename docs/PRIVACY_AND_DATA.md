@@ -6,6 +6,10 @@ This document describes the current v0.114 behavior. It is a technical descripti
 
 ## Local-first boundary
 
+### One settings file
+
+Privacy choices (never-record lists, full screen capture, the AI context level and its never/always redact lists, Gateway sharing) live in one local `config.json`. It is next to the installation unless the `WORKFLOW_OBSERVER_CONFIG` environment variable names another file. The dashboard, the server and browser routes, the desktop recorder, the launcher and the organization connector commands all find it by this one rule, so a choice saved in the dashboard is the one the recorder enforces. (The connector commands, when run by hand without the variable, use `config.json` in the folder they are run from, as before.)
+
 ### Explicit private-window markers
 
 Browser chrome markers such as Chrome's `(Incognito)` / Swedish and German
