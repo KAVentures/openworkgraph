@@ -73,6 +73,8 @@ GATEWAY_MODULES = (
         ("POST", "/v1/admin/connector-events/{organization_id}/exception-queues/{queue_id}/delete"),
         ("GET", "/admin/connector-exception-triage"),
         ("POST", "/v1/admin/connector-events/{organization_id}/case-temporal-review"),
+        ("GET", "/v1/admin/connector-events/{organization_id}/exception-queues/{queue_id}/followups/worklist"),
+        ("POST", "/v1/admin/connector-events/{organization_id}/exception-queues/{queue_id}/followups/worklist-export"),
         ("GET", "/v1/admin/connector-events/{organization_id}/exception-queues/{queue_id}/followups"),
         ("POST", "/v1/admin/connector-events/{organization_id}/exception-queues/{queue_id}/followups/preview"),
         ("POST", "/v1/admin/connector-events/{organization_id}/exception-queues/{queue_id}/followups"),

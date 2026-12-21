@@ -146,6 +146,12 @@ def inventory(freshness_hours=24,*,now=None):
             flags.append("profile_"+state)
         if details and details.get("routine_intent_requires_reconciliation"):
             flags.append("expired_routine_intent_requires_reconciliation")
+        if details and details.get("historical_intent_expired"):
+            flags.append("historical_intent_requires_reconciliation")
+        elif details and details.get("historical_intent_active"):
+            flags.append("historical_window_in_progress")
+        if details and details.get("latest_historical_outcome") in ("failed", "uncertain"):
+            flags.append("historical_last_outcome_requires_review")
         if credential is False:
             flags.append("credential_binding_unavailable")
         if valid_log and "retained_workspace" not in errors and valid_log not in logs:
@@ -173,9 +179,16 @@ def inventory(freshness_hours=24,*,now=None):
                      "credential_binding_available":credential,"schedules":target_jobs,
                      "review_flags":flags,"counts":details or {},"provider_live_health":"unknown"})
     for p in rest_inventory.get("profiles",[]):
+        active = p.get("historical_active") or {}
+        receipts = p.get("historical_receipts") or []
+        outcome = receipts[0].get("outcome") if receipts else None
         row(p.get("provider","rest"),"enterprise_rest_feed",p["profile_id"],p["log_id"],p["status"],p["last_success_at"],
             p["checkpoint"],p["revision"],p["credential_binding_available"],
             details={**({"schema_pin_observed":bool(p.get("source_schema_sha256"))} if p.get("provider")=="sql" else {}),
+                     "historical_intent_active": bool(active),
+                     "historical_intent_expired": bool(active.get("lease_expired")),
+                     "historical_receipts_observed": len(receipts),
+                     "latest_historical_outcome": outcome if outcome in ("succeeded", "failed", "uncertain") else None,
                      "integrity_hold":bool(p.get("integrity_hold")),
                      "routine_intent_requires_reconciliation":bool(p.get("routine_intent_requires_reconciliation"))})
     for p in jira:

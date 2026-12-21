@@ -55,7 +55,8 @@ const ENTERPRISE_BRANCHES = Object.freeze([
     "feat/enterprise-followup-evidence-reassessment-20261127",
     "feat/enterprise-guided-reassessment-20261127",
     "feat/enterprise-followup-mapping-workbench-20261127",
-    "feat/enterprise-mapping-feasibility-20261127"
+    "feat/enterprise-mapping-feasibility-20261127",
+    "codex/owg-preservation-1638"
   ]);
 const SCOPED_WORKFLOWS = Object.freeze({
   [HELDOUT_WORKFLOW_NAME]: Object.freeze({
@@ -64,7 +65,7 @@ const SCOPED_WORKFLOWS = Object.freeze({
   }),
   'enterprise-stack-acceptance': Object.freeze({
     path: '.github/workflows/enterprise-stack-acceptance.yml',
-    blob: 'b4d4871971a17d8711425b1b80bc6f4ee6de958d',
+    blob: '69098f0902c9700edf5f3df8f53a9e04f282b794',
     applies: pr => pr.head.ref.toLowerCase().startsWith('integration/enterprise-connectors-') ||
       ENTERPRISE_BRANCHES.includes(pr.head.ref.toLowerCase()),
   }),
