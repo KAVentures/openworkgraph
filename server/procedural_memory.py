@@ -212,7 +212,8 @@ def _human_steps(task: dict[str, Any], session_events: list[dict[str, Any]], *,
     """Structural steps of one run.
 
     The recorder writes a row per click, so ``plain_clicks=False`` reads a click
-    that says nothing about its target as presence in the app, not as a step.
+    that says nothing about its target as presence in the app, not as a step,
+    and leaves out apps the person excluded: those rows say only that something private was open.
     Runs are compared that way; stored family keys keep the original steps.
     """
     start = _ts(task.get("started_at"))
@@ -223,6 +224,8 @@ def _human_steps(task: dict[str, Any], session_events: list[dict[str, Any]], *,
     for event in session_events:
         when = _ts(event.get("observed_at"))
         if when is None or when < start - 0.001 or when > end + 0.001:
+            continue
+        if not plain_clicks and event.get("app") == "Excluded":
             continue
         if event.get("event_type") == "focus_span" or str(event.get("event_type") or "").startswith(("browser_", "screen_")):
             try:

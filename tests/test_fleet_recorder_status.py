@@ -298,3 +298,25 @@ def test_oversized_collector_age_cannot_make_current_status_invalid_after_public
     assert result['status']=='recording_signal_stale'
     assert result['fresh_authenticated_device_report']
     assert not result['collector_signal_recent']
+
+
+def test_servers_that_start_together_all_start(store):
+    """Hosted copies start in pairs; each used to alter the same tables and PostgreSQL ended one as a deadlock."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from gateway import private_search_consent, work_text_cloud
+    from gateway.enrollment import init_enrollment_schema
+    if not store.db.is_postgres:
+        pytest.skip('SQLite starters already queue for the file')
+    together = Barrier(4)
+
+    def start(_):
+        together.wait()
+        store.db.init()
+        for prepare in (init_enrollment_schema, work_text_cloud.init_schema, private_search_consent.init_schema):
+            prepare(store.db)
+
+    with ThreadPoolExecutor(4) as pool:
+        for _ in range(10):
+            list(pool.map(start, range(4)))

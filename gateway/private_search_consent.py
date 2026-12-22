@@ -28,6 +28,7 @@ def _personal(organization_id: str, actor_id: str) -> bool:
 
 def init_schema(db: Any) -> None:
     with db.connect() as conn:
+        db.take_turns_changing_schema(conn)
         for statement in SQL_SCHEMA.split(";"):
             if statement.strip():
                 db._execute(conn, statement.strip())

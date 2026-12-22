@@ -99,19 +99,22 @@ run IDs are unchanged. The remaining extra clusters come from the 30-minute limi
 
 Comparing whole runs cannot find a job with no pause around it: on ten synthetic busy days it found 1 of 12.
 `server/repeated_passages.py` looks inside the days for app sequences seen at least three times and at least three
-times as often as chance. `python -m evals.repeated_passages`, 20 seeds:
+times as often as chance, and too often for luck: at most about one sequence of each length is expected to pass by
+luck in a whole history. Apps the person excluded are never a step. `python -m evals.repeated_passages`, 20 seeds:
 
 | Ten busy days | Jobs found exactly | Other sequences reported per history |
 |---|---|---|
-| same every time | 80 of 80 | 0.45 |
-| 3 in 10 done differently | 80 of 80 | 0.75 |
-| done on half the days | 71 of 80 | 0.85 |
-| only six apps in use | 33 of 40 | 0.35 |
-| no job at all | none planted | 0.7 |
-| no job at all, six apps | none planted | 0.65 |
+| same every time | 80 of 80 | 0.0 |
+| 3 in 10 done differently | 80 of 80 | 0.0 |
+| done on half the days | 59 of 80 | 0.1 |
+| only six apps in use | 28 of 40 | 0.35 |
+| no job at all | none planted | 0.05 |
+| no job at all, eight times as much work | none planted | 0.45 |
+| no job at all, six apps | none planted | 0.0 |
 
-So a history without any repeated job still gives a false find about two times in three. They usually have the fewest
-sightings. The rule that a short detour back to the same app is an interruption was added after ten false finds on the
+Without the luck test the long random history gave eight false finds, not 0.45. Its price is that a job seen only a few
+times is missed more often: on half the days, 59 of 80 instead of 71. False finds usually have the fewest sightings.
+Apps here are picked evenly; real habits that are not jobs will still show up. The rule that a short detour back to the same app is an interruption was added after ten false finds on the
 two histories in `evals/local_value`; those now give none, but they are not unseen data. Jobs done within one app, or
 between two, are not found: there the apps alone say too little. The local and the
 hosted `find_repeated_workflows` both return these sequences; the hosted one redacts names in them as in its trace.

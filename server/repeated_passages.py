@@ -25,6 +25,8 @@ from .procedural_memory import _ts
 MIN_STEPS, MAX_STEPS = 3, 6
 MIN_TIMES = 3
 MIN_TIMES_CHANCE = 3.0  # seen at least this many times as often as chance would give
+LUCK = 1.0  # sequences of one length that pure luck may be expected to produce in a history
+PRIVATE = "Excluded"  # an app the person excluded: never a step
 BREAK_SECONDS = 600.0
 GLANCE_SECONDS = 10.0  # shorter visits are passing through, not a step
 DETOUR_SECONDS = 120.0  # away from an app this briefly and back again is an interruption
@@ -114,6 +116,18 @@ def _match(stretch: list[_Visit], at: int, pattern: tuple[str, ...], used: set[i
     return positions
 
 
+def _luck(times: int, expected: float) -> float:
+    """Chance of seeing a sequence at least ``times`` when ``expected`` are due by chance (Poisson)."""
+    term = below = math.exp(-expected)
+    for n in range(1, times):
+        term *= expected / n
+        below += term
+    if below < 1 - 1e-9:
+        return 1 - below
+    term *= expected / times  # the sum has no digits left; the first terms of the tail do
+    return term / (1 - expected / (times + 1)) if expected < times + 1 else 1.0
+
+
 def repeated_passages(events: list[dict[str, Any]], *, limit: int = 8) -> list[dict[str, Any]]:
     stretches = _visits(events)
     total = sum(map(len, stretches))
@@ -127,7 +141,7 @@ def repeated_passages(events: list[dict[str, Any]], *, limit: int = 8) -> list[d
             counts.update(tuple(apps[at:at + size]) for at in range(len(apps) - size + 1))
     # Three different apps: going back and forth between two is how most work looks.
     patterns = [pattern for pattern, times in sorted(counts.items(), key=lambda row: (-row[1] * len(row[0]), row[0]))
-                if times >= 2 and len(set(pattern)) >= 3][:MAX_PATTERNS]
+                if times >= 2 and len(set(pattern)) >= 3 and PRIVATE not in pattern][:MAX_PATTERNS]
     used: list[set[int]] = [set() for _ in stretches]
 
     def occurrences(pattern: tuple[str, ...]) -> list[tuple[int, list[int]]]:
@@ -142,7 +156,9 @@ def repeated_passages(events: list[dict[str, Any]], *, limit: int = 8) -> list[d
         return found
 
     def by_chance(pattern: tuple[str, ...]) -> float:
-        return total * math.prod(share[app] for app in pattern) * len(pattern)
+        # The app after another is never that same app, so each step is a little likelier than its share.
+        steps = math.prod(share[app] / (1 - share[before]) for before, app in zip(pattern, pattern[1:], strict=False))
+        return total * share[pattern[0]] * steps * len(pattern)
 
     result: list[dict[str, Any]] = []
     found = {pattern: occurrences(pattern) for pattern in patterns}
@@ -153,7 +169,9 @@ def repeated_passages(events: list[dict[str, Any]], *, limit: int = 8) -> list[d
         if len(times) < MIN_TIMES:
             break
         expected = by_chance(pattern)
-        if len(times) < MIN_TIMES_CHANCE * expected:
+        # With thousands of possible sequences some recur by luck alone, so ask more of common ones.
+        possible = len(share) * (len(share) - 1) ** (len(pattern) - 1)
+        if len(times) < MIN_TIMES_CHANCE * expected or _luck(len(times), expected) * possible > LUCK:
             continue
         for number, positions in times:
             used[number].update(positions)

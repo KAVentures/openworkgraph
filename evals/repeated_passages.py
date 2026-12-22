@@ -27,16 +27,17 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "done_on_half_the_days": {"day_share": 0.5},
     "six_apps_only": {"apps": FEW_APPS, "jobs": FEW_JOBS},
     "random": {"day_share": 0.0},
+    "random_long_days": {"day_share": 0.0, "blocks": 8},
     "random_six_apps_only": {"apps": FEW_APPS, "jobs": FEW_JOBS, "day_share": 0.0},
 }
 
 
 def day_events(seed: int, *, apps: list[str] = APPS, jobs: dict[str, list[str]] = WORKFLOWS,
-               variant_share: float = 0.0, day_share: float = 1.0) -> list[dict[str, Any]]:
+               variant_share: float = 0.0, day_share: float = 1.0, blocks: int = 1) -> list[dict[str, Any]]:
     rnd, events = random.Random(seed), []
     for day in range(10):
         at = datetime(2026, 11, 2, 8, tzinfo=UTC) + timedelta(days=day)
-        for name in rnd.sample(list(jobs), len(jobs)):
+        for name in rnd.sample(list(jobs), len(jobs)) * blocks:
             path = [rnd.choice(apps) for _ in range(rnd.randint(4, 9))]
             job = list(jobs[name])
             if rnd.random() < variant_share:

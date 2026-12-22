@@ -283,6 +283,23 @@ def _compact_response(value: Any) -> Any:
     return result
 
 
+_ITEM_FIELDS = ("item_id", "observed_event_count", "resource_refs", "record_kinds", "first_observed_at",
+                "last_observed_at", "cross_record_join", "link_basis", "confidence")
+
+
+def _navigation_items(linked: Any, limit: int) -> dict[str, Any]:
+    """What is needed to open a linked work item; review queues, segments and candidates are in detail=rich."""
+    linked = linked if isinstance(linked, dict) else {}
+    items = [row for row in linked.get("items") or [] if isinstance(row, dict)][:limit]
+    return {
+        "items": [{**{key: row[key] for key in _ITEM_FIELDS if key in row},
+                   "event_ids": list(row.get("event_ids") or [])[:5]} for row in items],
+        "total_items": linked.get("total_items", len(items)),
+        "no_item_means_no_linking_evidence_not_no_work": True,
+        "derived": True, "authoritative": False,
+    }
+
+
 def _protected(value: Any, *, detail: str = "compact") -> Any:
     if detail not in ("compact", "rich", "minimal"):
         raise ValueError("detail must be compact, minimal or rich")
@@ -822,7 +839,15 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             ),
             "no_inferred_family_required": True,
         }
-        if detail == "compact":
+        if detail != "rich":
+            result["linked_work_items"] = _navigation_items(result.get("linked_work_items"), page_size)
+            # Per-record step lists repeat what get_workflow_trace shows for the same times.
+            for name, rows in (("record_case_lanes", "lanes"), ("record_linked_activity", "groups")):
+                section = result.get(name)
+                if isinstance(section, dict):
+                    result[name] = {**section, rows: [
+                        {key: val for key, val in row.items() if key != "observed_steps"}
+                        for row in (section.get(rows) or [])[:page_size]]}
             # Default navigation should not deliver full duplicate execution
             # variants and lengthy instructional text. Drill down with
             # get_workflow_evidence or detail=rich instead.

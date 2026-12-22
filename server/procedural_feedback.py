@@ -155,6 +155,8 @@ def _semantic_steps(task: dict[str, Any], session_events: list[dict[str, Any]], 
         when = memory._ts(event.get("observed_at"))
         if when is None or when < start - 0.001 or when > end + 0.001:
             continue
+        if not plain_clicks and event.get("app") == "Excluded":
+            continue  # see memory._human_steps
         event_type = str(event.get("event_type") or "")
         if event_type in {"focus_span", "focus_period"}:
             if is_browser_app(str(event.get("app") or "")):

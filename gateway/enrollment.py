@@ -38,6 +38,7 @@ CREATE INDEX IF NOT EXISTS idx_enrollment_grants_org ON enrollment_grants(organi
 
 def init_enrollment_schema(db: GatewayDB) -> None:
     with db.connect() as conn:
+        db.take_turns_changing_schema(conn)
         schema = POSTGRES_SCHEMA if db.is_postgres else SQLITE_SCHEMA
         if db.is_postgres:
             for statement in [x.strip() for x in schema.split(";") if x.strip()]:

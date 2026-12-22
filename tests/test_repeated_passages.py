@@ -50,11 +50,17 @@ def test_glancing_at_chat_while_writing_is_not_a_job():
     assert repeated_passages(rows) == []
 
 
+def test_luck_and_private_apps_are_not_jobs():
+    assert run(range(1, 11))["random_long_days"]["other_sequences_reported_per_history"] <= 1  # 8 without the luck test
+    private = [row for day, fill in enumerate(FILL) for row in _day(day, [*fill, "Outlook", "Excluded", "Excel", *fill[::-1]])]
+    assert not any("Excluded" in row["steps"] for row in repeated_passages(private))
+
+
 def test_unreadable_rows_are_skipped():
-    rows = [row for day, fill in enumerate(FILL) for row in _day(day, fill + JOB)]
+    rows = [row for day, fill in enumerate(FILL * 2) for row in _day(day, fill + JOB)]
     rows += [{"event_type": "focus_span", "observed_at": None, "app": "Word"},
              {**rows[0], "event_id": "x", "duration_seconds": "?"}]
-    assert repeated_passages(rows)[0]["times_seen"] == 4
+    assert repeated_passages(rows)[0]["times_seen"] == 8
 
 
 def test_measured_floor_on_synthetic_busy_days():
