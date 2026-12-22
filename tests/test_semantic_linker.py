@@ -84,10 +84,10 @@ def test_configuration_requires_acknowledgement_and_safe_endpoint(tmp_path, monk
     assert linker.configure({"enabled": False})["enabled"] is False
     linker.configure(good)
     from server import ai_access
-    monkeypatch.setattr(ai_access, "ai_access_enabled", lambda: False)
+    monkeypatch.setattr(ai_access, "ai_access_snapshot", lambda: (False, 1))
     with pytest.raises(linker.SemanticLinkerError, match="AI access is off"):
         linker.configured_completion()
-    monkeypatch.setattr(ai_access, "ai_access_enabled", lambda: True)
+    monkeypatch.setattr(ai_access, "ai_access_snapshot", lambda: (True, 2))
     with pytest.raises(linker.SemanticLinkerError, match="not set"):
         linker.configured_completion()
 
