@@ -116,6 +116,18 @@ The dashboard's **AI access** switch controls whether MCP tools may read workflo
 
 When access is off, the MCP client receives an intentional error telling the user to enable AI access in the local dashboard.
 
+### Switching one app off
+
+Each app in the **Connect** tab has its own **Context** switch. OpenWorkGraph recognizes an app by the name its saved MCP entry sends (`launcher.py --client <app>`). Older copy-paste setups and some entries added by hand do not send a name. For those:
+
+- Connect says the entry needs an update. **Update**, switching the app off, or switching it on rewrites the entry so that it sends the app's name. A backup is kept, and other settings in the entry stay. **Remove** deletes the entry.
+- An entry you wrote yourself in Codex's `config.toml` is never rewritten. Connect tells you which arguments to put there.
+- While such an app is off, OpenWorkGraph refuses **every** connection that sends no name, because one of them could be that app. This lasts until you turn the app on, or restart the computer once the entry sends a name. Connections that send a name are not affected.
+- To keep another app without a name working, add `"--client", "<app name>"` after `launcher.py` in its entry and restart that app. The configuration shown under **Other MCP** already includes `--client other_mcp`.
+- An entry that sends a *different* app's name is corrected too, but a server that is already running from it stops only when the app restarts.
+
+OpenWorkGraph checks only each app's own settings file. It does not find a private script that starts OpenWorkGraph, or a `.mcp.json` file inside a project folder.
+
 ## Local AI clients use compact stdio
 
 Claude Desktop, Cursor and other new local MCP connections should use the compact local stdio server:
@@ -302,7 +314,7 @@ GET      /v1/workflow-trace
 GET/POST /v1/ai-access
 GET/POST /v1/mcp-activity
 GET/POST /v1/mcp-http
-GET      /v1/mcp-connection-config
+GET      /v1/mcp-connection-config?client=<app>
 ```
 
 All data/control endpoints require the appropriate authenticated local session/capability in normal operation.
