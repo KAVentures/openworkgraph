@@ -11,9 +11,9 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from . import secure_runtime
+from .compact_hardening import _compact_trace_row
 from .continuity import (
-    build_continuity_context, continuity_agent_window, extract_resource_pointers,
-    observed_resource_refs, supplement_reference_tail, _ts,
+    build_continuity_context, continuity_agent_window, observed_resource_refs, supplement_reference_tail, _ts,
 )
 
 
@@ -171,43 +171,10 @@ def _slim_semantic_event(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-# Zero for every row a recorder did not measure; dropping them cuts a page by about a third.
-_ZERO_COUNTERS = frozenset({"foreground_seconds", "engaged_seconds", "keypress_count", "click_count", "scroll_count"})
-
-
-def _slim_trace_row(item: dict[str, Any]) -> dict[str, Any]:
-    result = {
-        key: item.get(key)
-        for key in (
-            "event_id",
-            "observed_at",
-            "app",
-            "event_type",
-            "duration_seconds",
-            "source",
-            "action",
-            "target_label",
-            "target_role",
-            "foreground_seconds",
-            "engaged_seconds",
-            "keypress_count",
-            "click_count",
-            "scroll_count",
-            "page_host",
-            "browser_hostname",
-        )
-        if item.get(key) not in (None, "", [], {}) and not (key in _ZERO_COUNTERS and not item.get(key))
-    }
-    pointers = extract_resource_pointers(item)
-    if pointers:
-        result["resource_pointers"] = pointers
-    return result
-
-
 def _slim_trace(trace: dict[str, Any]) -> dict[str, Any]:
     return {
         "rows": [
-            _slim_trace_row(item)
+            _compact_trace_row(item)
             for item in list(trace.get("rows") or [])
             if isinstance(item, dict)
         ],

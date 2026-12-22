@@ -33,6 +33,10 @@ def _bounded_text(value: Any, limit: int) -> str:
     return text[: max(0, limit - 1)].rstrip() + "…"
 
 
+# Zero whenever a recorder did not measure them. Left out, a full page shrinks by a third.
+_ZERO_COUNTERS = frozenset({"foreground_seconds", "engaged_seconds", "keypress_count", "click_count", "scroll_count"})
+
+
 def _compact_trace_row(item: dict[str, Any]) -> dict[str, Any]:
     """Keep enough protected identity to interpret browser-heavy compact traces.
 
@@ -57,8 +61,10 @@ def _compact_trace_row(item: dict[str, Any]) -> dict[str, Any]:
             "keypress_count",
             "click_count",
             "scroll_count",
+            "page_host",
+            "browser_hostname",
         )
-        if item.get(key) not in (None, "", [], {})
+        if item.get(key) not in (None, "", [], {}) and not (key in _ZERO_COUNTERS and not item.get(key))
     }
 
     surface = _bounded_text(item.get("work_surface"), 120)
@@ -109,7 +115,6 @@ def apply_compact_hardening(compact_module: ModuleType) -> None:
     if getattr(compact_module, "_V0873_HARDENING_APPLIED", False):
         return
     compact_module._is_readable_step_input = _readable_step_input
-    compact_module._slim_trace_row = _compact_trace_row
     compact_module.secure_runtime = _CompactRuntimeProxy(compact_module.secure_runtime)
 
     @compact_module.mcp.tool(annotations=compact_module.ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
