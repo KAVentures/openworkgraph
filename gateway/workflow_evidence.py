@@ -16,6 +16,7 @@ from shared.core.browser_privacy import reharden_synced_browser_event
 from shared.evidence import rich_evidence_row
 from shared.time_utils import normalize_query_bound, normalize_timestamp
 
+from server.repeated_passages import MEANING, repeated_passages
 from server.workflow_evidence import (
     WorkflowEvidenceError,
     LOW_SPECIFICITY_QUALITY_FLOOR,
@@ -293,6 +294,9 @@ def repeated_workflows(
         rank_by_quality=True,
         _raw_events=raw,
     )
+    passages = repeated_passages(raw)
+    if passages:
+        result.update(repeated_passages=passages, repeated_passages_meaning=MEANING)
     result["gateway_source_coverage"] = coverage
     result["source_limit_reached"] = coverage["source_limit_reached"]
     result["gateway_projection"] = True

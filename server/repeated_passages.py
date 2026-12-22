@@ -30,6 +30,9 @@ GLANCE_SECONDS = 10.0  # shorter visits are passing through, not a step
 DETOUR_SECONDS = 120.0  # away from an app this briefly and back again is an interruption
 MAX_PATTERNS = 400  # counted closely, most frequent first
 MAX_EXAMPLES = 5
+MEANING = ("App sequences seen inside longer work far more often than chance. Apps and times only: open a few "
+           "latest_examples with get_workflow_trace before calling one a job. A job done within one app, or going "
+           "back and forth between two, is not listed here.")
 
 
 @dataclass
@@ -179,4 +182,4 @@ def _iso(stamp: float) -> str:
     return datetime.fromtimestamp(stamp, UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-__all__ = ["repeated_passages"]
+__all__ = ["MEANING", "repeated_passages"]

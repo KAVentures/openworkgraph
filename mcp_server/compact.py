@@ -1435,13 +1435,11 @@ def find_repeated_workflows(
             "cluster_is_business_workflow_ground_truth": False,
         })
 
+    passages = [row for row in result.get("repeated_passages") or []
+                if not query or query in str(row.get("steps")).casefold()]
     response: dict[str, Any] = {
-        **({"repeated_passages": passages, "repeated_passages_meaning": (
-            "App sequences seen inside longer work far more often than chance. Apps and times only: open a few "
-            "latest_examples with get_workflow_trace before calling one a job. A job done within one app, or going "
-            "back and forth between two, is not listed here."
-        )} if (passages := [row for row in result.get("repeated_passages") or []
-                            if not query or query in str(row.get("steps")).casefold()]) and start == 0 else {}),
+        **({"repeated_passages": passages, "repeated_passages_meaning": result.get("repeated_passages_meaning")}
+           if start == 0 and passages else {}),
         "candidate_clusters": compact_clusters,
         "returned": len(compact_clusters),
         "candidate_total": len(clusters),

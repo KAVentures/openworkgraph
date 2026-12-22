@@ -793,7 +793,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         detail: str = "compact",
         offset: int = 0,
     ) -> dict[str, Any]:
-        """Use when a user asks about their usual or repeated real work, or how to improve or automate an observed process. Returns ranked candidate patterns (including low-specificity patterns by default), not verified business workflows. Inspect raw chronology, including across applications, before drawing conclusions. Prefer examples not listed in possibly_interleaved_execution_ids; those runs may mix two cases worked at once. possibly_interleaved_of names the candidates a wholly mixed candidate combines; possible_fragment_of and possible_complement_of point at the rest of a run split by a pause. These are structural hints, not proof. When next_offset is set, pass it as offset for more candidates."""
+        """Use when a user asks about their usual or repeated real work, or how to improve or automate an observed process. Returns ranked candidate patterns (including low-specificity patterns by default), not verified business workflows. Inspect raw chronology, including across applications, before drawing conclusions. repeated_passages, when present, are app sequences that recur inside longer work, with times to open in get_workflow_trace; look at them first. Prefer examples not listed in possibly_interleaved_execution_ids; those runs may mix two cases worked at once. possibly_interleaved_of names the candidates a wholly mixed candidate combines; possible_fragment_of and possible_complement_of point at the rest of a run split by a pause. These are structural hints, not proof. When next_offset is set, pass it as offset for more candidates."""
         organization_id, actor_id, _claims = _identity()
         page_size = max(1, min(int(limit), 100))
         start = max(0, min(int(offset or 0), 10_000))
@@ -804,6 +804,9 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             limit=start + page_size + 1,
             include_low_specificity=bool(include_low_specificity),
         )
+        if start:  # listed once, with the first page
+            result.pop("repeated_passages", None)
+            result.pop("repeated_passages_meaning", None)
         ranked = list(result.get("candidate_clusters") or [])
         result["candidate_clusters"] = ranked[start:start + page_size]
         result["returned"] = len(result["candidate_clusters"])

@@ -113,5 +113,5 @@ times as often as chance. `python -m evals.repeated_passages`, 20 seeds:
 So a history without any repeated job still gives a false find about two times in three. They usually have the fewest
 sightings. The rule that a short detour back to the same app is an interruption was added after ten false finds on the
 two histories in `evals/local_value`; those now give none, but they are not unseen data. Jobs done within one app, or
-between two, are not found: there the apps alone say too little. Only the local MCP tool returns these sequences;
-the hosted one does not yet.
+between two, are not found: there the apps alone say too little. The local and the
+hosted `find_repeated_workflows` both return these sequences; the hosted one redacts names in them as in its trace.

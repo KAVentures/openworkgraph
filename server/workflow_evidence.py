@@ -20,7 +20,7 @@ from shared.agent_workflow_map import build_agent_workflow_map
 from .procedural_memory import derive_executions, load_recent_evidence, _surface_key
 from .execution_foreground_coverage import build_foreground_coverage
 from .work_profile import _canonical_surface
-from .repeated_passages import repeated_passages
+from .repeated_passages import MEANING, repeated_passages
 from .workflow_candidates import cluster_runs
 from .record_evidence import record_linked_activity
 from .record_case_lanes import record_case_lanes
@@ -1323,7 +1323,8 @@ def list_workflow_evidence_candidates(
         "format": FORMAT,
         "families": items[:bounded],
         "candidate_clusters": candidate_clusters[:bounded],
-        **({"repeated_passages": repeated_passages(raw)} if navigation_summary_only else {}),
+        **({"repeated_passages": repeated_passages(raw), "repeated_passages_meaning": MEANING}
+           if navigation_summary_only else {}),
         "record_linked_activity": record_linked_activity(raw, max_groups=bounded),
         "record_case_lanes": record_case_lanes(raw, max_lanes=bounded),
         "linked_work_items": linked_work_items(raw, max_items=bounded),

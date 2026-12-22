@@ -1476,3 +1476,32 @@ def test_scoped_hosted_search_combines_date_bounds_cursor_and_seen_events(public
     assert [row["event_id"] for row in second["rows"]] == ["scoped-seen-3"]
     assert not second["has_more"]
     assert second["source_sql_prefilter_used"] is False
+
+
+def test_repeated_jobs_inside_busy_days_open_in_the_trace_and_stay_private(public_client):
+    from datetime import datetime, timedelta, timezone
+    client, mint = public_client
+    base = (datetime.now(timezone.utc) - timedelta(days=6)).replace(hour=8, minute=0, second=0, microsecond=0)
+    around = [['Word', 'Slack'], ['Teams', 'Word'], ['Jira', 'Notion'], ['Slack', 'Zendesk']]
+    _insert_personal_events([{
+        'event_id': f'day{day}-{n}', 'observed_at': (base + timedelta(days=day, seconds=n * 200)).isoformat(),
+        'session_id': f'day{day}', 'app': app, 'window_title': 'Karin Berg salary', 'event_type': 'focus_span',
+        'source': 'desktop', 'duration_seconds': 200,
+    } for day, apps in enumerate(around)
+        for n, app in enumerate(apps + ['Outlook', 'Excel', 'Karin Berg Payroll'] + apps[::-1])])
+
+    def call(tool, arguments, **claims):
+        response = rpc(client, mint(**claims), 'tools/call', {'name': tool, 'arguments': arguments})
+        assert 'Karin' not in response.text
+        return response.json()['result']['structuredContent']
+
+    data = call('find_repeated_workflows', {})
+    [job] = data['repeated_passages']
+    assert job['times_seen'] == job['days_seen'] == 4
+    assert job['steps'][:2] == ['Outlook', 'Microsoft Excel']
+    assert 'get_workflow_trace' in data['repeated_passages_meaning']
+    rows = call('get_workflow_trace', job['latest_examples'][0])['rows']
+    assert [row['event_id'] for row in rows][:3] == ['day3-2', 'day3-3', 'day3-4']
+    assert rows[2]['app'] == job['steps'][2]  # the same redacted name in both
+    assert 'repeated_passages' not in call('find_repeated_workflows', {'offset': 1})
+    assert 'repeated_passages' not in call('find_repeated_workflows', {}, sub='someone-else')

@@ -124,7 +124,12 @@ file reads, unshared chat transcripts, or organization-wide reads are provided."
     def find_repeated_workflows(since: str | None = None, until: str | None = None, limit: int = 20) -> dict[str, Any]:
         """Find derived structural candidates within this person's synced evidence."""
         from server.workflow_evidence import list_workflow_evidence_candidates
-        return protect_observed_payload(list_workflow_evidence_candidates(since=since, until=until, limit=limit, _raw_events=events(person(), since, until)))
+        from server.repeated_passages import MEANING, repeated_passages
+        observed = events(person(), since, until)
+        result = list_workflow_evidence_candidates(since=since, until=until, limit=limit, _raw_events=observed)
+        if passages := repeated_passages(observed):
+            result.update(repeated_passages=passages, repeated_passages_meaning=MEANING)
+        return protect_observed_payload(result)
 
     @mcp.tool()
     def get_workflow_evidence(family_key: str = "", execution_ids: str = "", since: str | None = None, until: str | None = None, max_runs: int = 12) -> dict[str, Any]:
