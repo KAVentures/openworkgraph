@@ -314,6 +314,8 @@ def workflow_evidence(
     max_runs: int = 12,
     max_events_per_run: int = 100,
     consistent_proposal_source: bool = False,
+    omit_derived_indexes: bool = False,
+    exclude_execution_ids: str = "",
 ) -> dict[str, Any]:
     loader = load_proposal_source_window if consistent_proposal_source else load_gateway_evidence_window
     raw, coverage = loader(
@@ -336,6 +338,8 @@ def workflow_evidence(
             include_canonical_evidence=True,
             partition_host_switches=mode == "host",
             partition_idle_gaps=mode == "idle",
+            omit_derived_indexes=omit_derived_indexes,
+            exclude_execution_ids=exclude_execution_ids,
             _raw_events=raw,
         )
 

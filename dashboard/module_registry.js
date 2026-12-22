@@ -26,6 +26,8 @@
     ['event-log-object-review-v1', ['event-log', ['bind']]],
     ['event-log-conformance-v1', ['event-log', ['bind']]],
     ['event-log-analysis-v1', ['event-log', ['bind']]],
+    ['event-log-temporal-v1', ['event-log', ['bind']]],
+    ['event-log-comparison-v1', ['event-log', ['bind']]],
     ['process-designer-v1', ['process-mining', ['open','reset','hasDraft','reviewedDraft']]],
     ['process-design-model-v1', ['process-mining', ['validateRules']]],
     ['decision-ledger-v1', ['process-mining', ['render']]],
@@ -49,7 +51,7 @@
     ['process-mining', ['process-mining', ['process-csv-mapping-v1','process-case-join-v1','process-graph-v1','opportunity-review-v1','process-designer-v1','process-catalog-v1']]],
     ['process-catalog', ['process-catalog', ['process-graph-v1','process-rule-editor-v1','process-decision-editor-v1','process-designer-v1','process-mining-v1','process-catalog-workforce-v1']]],
     ['process-catalog-workforce', ['process-catalog', ['process-catalog-v1']]],
-    ['event-log-workspace', ['event-log', ['process-graph-v1','process-catalog-v1','event-log-signals-v1','event-log-predictions-v1','event-log-domain-packs-v1','event-log-object-review-v1','event-log-conformance-v1','event-log-analysis-v1']]]
+    ['event-log-workspace', ['event-log', ['process-graph-v1','process-catalog-v1','event-log-signals-v1','event-log-predictions-v1','event-log-domain-packs-v1','event-log-object-review-v1','event-log-conformance-v1','event-log-analysis-v1','event-log-temporal-v1','event-log-comparison-v1']]]
   ]);
   const contracts = new Map();
 
