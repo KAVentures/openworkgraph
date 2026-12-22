@@ -103,6 +103,8 @@ python -m mcp_server.secure_stdio
 
 continue to receive the existing 24-tool surface exactly. OpenWorkGraph does not silently add, remove or rename tools underneath already configured legacy clients. `get_workflow_evidence` is exposed on the compact surface used by new connections; users who want the dedicated workflow-to-skill path can create/reconnect through the current compact MCP configuration. The underlying canonical evidence and legacy tools remain available to older configurations.
 
+Legacy sessions also get their own `openworkgraph://index` and server instructions (`mcp_server/legacy_context_index.py`), which name only the tools those sessions have. The evidence rules come from the current index. `tests/test_mcp_navigation_resolves.py` starts the compact and legacy servers and fails if their index, resource links or instructions name something the session does not offer.
+
 The compact stdio entrypoint is:
 
 ```text
