@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from shared.evidence import RAW_RICH_EVIDENCE_CONTRACT, rich_evidence_row
-from shared.time_utils import normalize_optional_timestamp, normalize_timestamp
+from shared.time_utils import normalize_query_bound, normalize_timestamp
 from .db import GatewayDB
 from .lifecycle import effective_since
 
@@ -87,8 +87,8 @@ def workflow_trace(
             raise ValueError("invalid workflow-trace cursor")
         after_at = normalize_timestamp(after_at_raw)
     else:
-        since = normalize_optional_timestamp(since)
-        until = normalize_optional_timestamp(until)
+        since = normalize_query_bound(since)
+        until = normalize_query_bound(until, end=True)
         snapshot_until = until or normalize_timestamp(datetime.now(timezone.utc).isoformat())
         after_at = None
         after_event_id = None
@@ -96,8 +96,8 @@ def workflow_trace(
     # Cursor copies of filters are not trusted as authorization state, but their
     # timestamp values still need the same canonical validation as first-page input.
     if state:
-        since = normalize_optional_timestamp(since)
-        until = normalize_optional_timestamp(until)
+        since = normalize_query_bound(since)
+        until = normalize_query_bound(until, end=True)
 
     # Cursor state is caller-controlled. Any caller with a privacy policy
     # on query terms must validate the effective filter, including inherited

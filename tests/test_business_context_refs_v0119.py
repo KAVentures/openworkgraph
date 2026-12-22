@@ -80,9 +80,9 @@ def test_google_and_salesforce_ids_parse_without_query_strings(tmp_path, monkeyp
 
 
 def test_compact_trace_row_exposes_hostname():
-    from mcp_server.compact import _slim_trace_row
+    from mcp_server.compact_hardening import _compact_trace_row
 
-    row = _slim_trace_row({
+    row = _compact_trace_row({
         "event_id": "e1",
         "observed_at": "2026-10-03T10:00:00+00:00",
         "app": "Google Chrome",

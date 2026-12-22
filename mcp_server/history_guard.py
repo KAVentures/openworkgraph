@@ -12,6 +12,8 @@ from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
 
+from shared.time_utils import complete_query_bound
+
 
 _FULL_HISTORY_PATHS = {
     "/v1/events",
@@ -96,6 +98,10 @@ def install_history_guard(runtime_module: Any) -> None:
 
     def bounded_range(params: dict[str, Any], *, use_current_when_off: bool) -> dict[str, Any]:
         result = dict(params)
+        for key in ("since", "until"):
+            if result.get(key):
+                # Before any comparison: a zone-less bound cannot be compared with a grant.
+                result[key] = complete_query_bound(str(result[key]), end=key == "until")
         lease = access()
         mode = str(lease.get("mode") or "off")
         if mode == "all_saved":

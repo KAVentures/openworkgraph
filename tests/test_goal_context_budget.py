@@ -122,7 +122,7 @@ def test_search_work_says_how_complete_the_search_was(monkeypatch):
         {"rows": [], "has_more": False, "total": 0},
     ])
     monkeypatch.setattr(compact.secure_runtime, "secure_get", lambda _p, _q=None: next(pages))
-    first = compact.search_work(query="invoice", since="2026-01-01")["completeness"]
+    first = compact.search_work(query="invoice", since="2026-01-01", limit=1)["completeness"]
     assert first["state"] == "partial_more_pages" and first["next_cursor"] == "c2" and first["total_matches"] == 3
     assert first["window"]["since"] == "2026-01-01" and first["matching"] == "lexical"
     assert compact.search_work(query="invoice")["completeness"]["state"] == "all_lexical_matches_in_window"

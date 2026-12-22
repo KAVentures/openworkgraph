@@ -37,7 +37,7 @@ from .proposal_input import decode_proposal_json, validate_proposal_envelope
 from .workflow_evidence import (WorkflowEvidenceError, fixed_proposal_window_metadata,
                                  repeated_workflows, workflow_evidence, load_gateway_evidence_window,
                                  proposal_pin_bundle, stable_proposal_window)
-from shared.time_utils import normalize_optional_timestamp
+from shared.time_utils import normalize_query_bound
 from .plugin_context import make_orientation
 from .goal_context import _looks_exceptional, gateway_goal_context
 from .browser_ai_run_recall import browser_ai_agent_runs
@@ -895,8 +895,8 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             try:
                 if any(len(v) > 128 for v in (since, until) if v is not None):
                     raise ValueError("timestamp exceeds limit")
-                since = normalize_optional_timestamp(since)
-                until = normalize_optional_timestamp(until)
+                since = normalize_query_bound(since)
+                until = normalize_query_bound(until, end=True)
                 if since and until and since >= until:
                     raise ValueError("invalid ordering")
                 if proposal_json:
