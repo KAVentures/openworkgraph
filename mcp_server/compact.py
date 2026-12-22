@@ -387,11 +387,14 @@ def _merged_page(params: dict[str, Any], wanted: int) -> dict[str, Any]:
     page = secure_runtime.secure_get("/v1/workflow-trace", params)
     rows = list(page.get("rows") or [])
     for _ in range(_MAX_MERGE_READS):
-        missing = wanted - len(fold_visits([row for row in rows if isinstance(row, dict)]))
+        visits = len(fold_visits([row for row in rows if isinstance(row, dict)]))
+        missing = wanted - visits
         if missing <= 0 or not page.get("has_more") or not page.get("next_cursor"):
             break
+        # As many rows as the missing visits should take, judging by the rows read so far.
+        likely = missing * len(rows) // max(1, visits)
         page = secure_runtime.secure_get("/v1/workflow-trace", {
-            **params, "cursor": page["next_cursor"], "limit": max(missing, min(2 * wanted, 100), _MIN_MERGE_READ)})
+            **params, "cursor": page["next_cursor"], "limit": max(_MIN_MERGE_READ, min(likely, ROWS_PER_READ))})
         rows += list(page.get("rows") or [])
     return {**page, "rows": rows}
 

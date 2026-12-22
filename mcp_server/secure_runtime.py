@@ -5,8 +5,9 @@ import hashlib
 import json
 import os
 import re
+import ssl
 from dataclasses import dataclass
-from functools import wraps
+from functools import lru_cache, wraps
 from typing import Any
 
 import httpx
@@ -83,6 +84,12 @@ def overview_transport_fence(function):
     return wrapped
 
 
+@lru_cache(maxsize=1)
+def _tls_context() -> ssl.SSLContext:
+    """httpx's normal certificate checks, loaded once instead of for every read of a multi-page answer."""
+    return httpx.create_ssl_context()
+
+
 def secure_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     try:
         headers = _headers()
@@ -93,7 +100,7 @@ def secure_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any
                 _overview_rejected(state)
             headers[_OVERVIEW_HEADER] = state.marker or "begin"
             headers[_OVERVIEW_CLIENT_HEADER] = state.client
-        with httpx.Client(timeout=15, headers=headers) as client:
+        with httpx.Client(timeout=15, headers=headers, verify=_tls_context()) as client:
             response = client.get(f"{API_URL}{path}", params=params)
             if guarded:
                 marker = response.headers.get(_OVERVIEW_HEADER)
@@ -127,7 +134,7 @@ def secure_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any
 
 
 def secure_post(path: str, payload: dict[str, Any]) -> dict[str, Any]:
-    with httpx.Client(timeout=15, headers=_headers()) as client:
+    with httpx.Client(timeout=15, headers=_headers(), verify=_tls_context()) as client:
         response = client.post(f"{API_URL}{path}", json=payload)
         response.raise_for_status()
         if _OVERVIEW_STATE.get() is None:
