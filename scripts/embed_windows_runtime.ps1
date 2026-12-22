@@ -28,9 +28,16 @@ if ($LASTEXITCODE -ne 0) { throw "uv python install failed with exit code $LASTE
 # keep it the same across releases: move the runtime to a version-independent
 # folder before installing packages into it. The setup program removes the
 # whole .runtime\python folder on upgrade, so no stale interpreter remains.
-$Installed = @(Get-ChildItem $RuntimeRoot -Directory -Filter "cpython-*")
+# uv can also create a minor-version junction pointing to the same build.
+$Candidates = @(Get-ChildItem $RuntimeRoot -Directory -Filter "cpython-*")
+$Aliases = @($Candidates | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint })
+$Installed = @($Candidates | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })
 if ($Installed.Count -ne 1) {
     throw "Expected exactly one CPython folder under $RuntimeRoot, found $($Installed.Count)"
+}
+# Delete only the link, never recurse into its target.
+foreach ($Alias in $Aliases) {
+    [IO.Directory]::Delete($Alias.FullName)
 }
 $RuntimeDir = Join-Path $RuntimeRoot "current"
 Rename-Item -LiteralPath $Installed[0].FullName -NewName "current"

@@ -69,14 +69,23 @@ def _generate_iss(tmp_path: Path, pythonw_relative: str) -> subprocess.Completed
     (payload / "EMBEDDED_PYTHONW.txt").write_text(pythonw_relative + "\n", encoding="ascii")
     (payload / "windows_tray.py").write_text("", encoding="utf-8")
     (package / "LICENSE").write_text("license", encoding="utf-8")
-    iscc = tmp_path / "fake_iscc.sh"
-    iscc.write_text(
-        "#!/bin/sh\n"
-        "cp \"$1\" \"$(dirname \"$1\")/captured.iss\"\n"
-        "touch \"$(dirname \"$1\")/OpenWorkGraph-Windows-Setup-v9.9.9.exe\"\n",
-        encoding="utf-8",
-    )
-    iscc.chmod(0o755)
+    if os.name == "nt":
+        iscc = tmp_path / "fake_iscc.cmd"
+        iscc.write_text(
+            '@echo off\n'
+            'copy /Y "%~1" "%~dp1captured.iss" >nul || exit /b 1\n'
+            'type nul > "%~dp1OpenWorkGraph-Windows-Setup-v9.9.9.exe"\n',
+            encoding="ascii",
+        )
+    else:
+        iscc = tmp_path / "fake_iscc.sh"
+        iscc.write_text(
+            "#!/bin/sh\n"
+            "cp \"$1\" \"$(dirname \"$1\")/captured.iss\"\n"
+            "touch \"$(dirname \"$1\")/OpenWorkGraph-Windows-Setup-v9.9.9.exe\"\n",
+            encoding="utf-8",
+        )
+        iscc.chmod(0o755)
     env = {**os.environ, "ISCC_PATH": str(iscc)}
     return subprocess.run(
         [pwsh, "-NoProfile", "-NonInteractive", "-File", str(tmp_path / "scripts" / INSTALLER.name)],
@@ -250,6 +259,20 @@ def test_repair_leaves_valid_and_foreign_entries_alone(home, tmp_path):
     assert not list(cursor.parent.glob("mcp.json.owg-backup-*"))
 
 
+def _hook_commands(path):
+    def commands(value):
+        if isinstance(value, dict):
+            if isinstance(value.get("command"), str):
+                yield value["command"]
+            for child in value.values():
+                yield from commands(child)
+        elif isinstance(value, list):
+            for child in value:
+                yield from commands(child)
+
+    return list(commands(json.loads(path.read_text())))
+
+
 def test_repair_repoints_codex_block_and_observation_hooks(home, tmp_path):
     from adapters import claude_code_brief, claude_code_hook, cursor_hook
     from server import agent_brief
@@ -269,19 +292,21 @@ def test_repair_repoints_codex_block_and_observation_hooks(home, tmp_path):
     cursor.parent.mkdir(parents=True)
     cursor.write_text(json.dumps(cursor_hook.hooks_fragment(old)))
 
-    assert old in claude_settings.read_text() and old in cursor.read_text() and old in codex.read_text()
+    assert claude_code_hook.hook_command(old) in _hook_commands(claude_settings)
+    assert cursor_hook.hook_command(old) in _hook_commands(cursor)
+    assert tomllib.loads(codex.read_text())["mcp_servers"]["openworkgraph"]["command"] == old
 
     result = connections.repair_runtime_paths()
 
     codex_server = tomllib.loads(codex.read_text())["mcp_servers"]["openworkgraph"]
     assert codex_server["command"] == sys.executable
     assert codex_server["args"] == [str(connections.LAUNCHER), "--client", "codex"]
-    settings = claude_settings.read_text()
-    assert old not in settings
+    settings = _hook_commands(claude_settings)
+    assert all(old not in command for command in settings)
     assert claude_code_hook.hook_command(sys.executable) in settings
     assert claude_code_brief.hook_command(sys.executable) in settings
-    assert old not in cursor.read_text()
-    assert cursor_hook.hook_command(sys.executable) in cursor.read_text()
+    assert all(old not in command for command in _hook_commands(cursor))
+    assert cursor_hook.hook_command(sys.executable) in _hook_commands(cursor)
     repaired = {(item["client"], item["kind"]) for item in result["repaired"]}
     assert {("codex", "mcp"), ("claude_code", "observe"), ("claude_code", "brief"), ("cursor", "observe")} <= repaired
     # Repair only re-points; it never changes what the person switched on or off.
@@ -383,8 +408,8 @@ def test_codex_and_observe_hooks_report_and_repair_stale_interpreters(home, tmp_
     connections.change("cursor", "on", ("observe",))
 
     assert tomllib.loads(codex.read_text())["mcp_servers"]["openworkgraph"]["command"] == sys.executable
-    assert old not in writer.claude_settings_path().read_text()
-    assert old not in cursor.read_text()
+    assert all(old not in command for command in _hook_commands(writer.claude_settings_path()))
+    assert all(old not in command for command in _hook_commands(cursor))
     for client_id, kind in (("codex", "mcp"), ("claude_code", "observe"), ("cursor", "observe")):
         status = connections.client_status(client_id)[kind]
         assert status["on"] is True and "needs_repair" not in status, (client_id, kind)
