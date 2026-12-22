@@ -179,7 +179,8 @@ def _slim_trace(trace: dict[str, Any]) -> dict[str, Any]:
     return {
         "rows": rows,
         "returned": len(rows),
-        "recorded_rows_read": len(recorded),
+        "recorded_rows_read": sum(int(row.get("rows_merged") or 1) for row in rows),
+        "total_counts": "recorded rows; one window_visit can hold many",
         **{
             key: trace.get(key)
             for key in (
@@ -214,6 +215,7 @@ def _search_completeness(trace: dict[str, Any], *, query: str, scope: str, since
         "state": state,
         "returned": returned,
         "total_matches": trace.get("total"),
+        "total_matches_counts": "recorded rows; one returned window_visit can hold many",
         "has_more": has_more,
         "next_cursor": trace.get("next_cursor") if has_more else None,
         "window": {"scope": scope, "since": since, "until": until},
@@ -389,7 +391,7 @@ def _merged_page(params: dict[str, Any], wanted: int) -> dict[str, Any]:
         if missing <= 0 or not page.get("has_more") or not page.get("next_cursor"):
             break
         page = secure_runtime.secure_get("/v1/workflow-trace", {
-            **params, "cursor": page["next_cursor"], "limit": max(missing, _MIN_MERGE_READ)})
+            **params, "cursor": page["next_cursor"], "limit": max(missing, min(2 * wanted, 100), _MIN_MERGE_READ)})
         rows += list(page.get("rows") or [])
     return {**page, "rows": rows}
 
@@ -609,10 +611,8 @@ def get_current_work_context(
     name = "get_current_work_context"
     core._begin(name)
     history_fence = read_overview_history_fence(secure_runtime.secure_get)
-    trace = secure_runtime.secure_get(
-        "/v1/workflow-trace",
-        _trace_params(cursor=cursor, limit=limit, scope="current", order="newest"),
-    )
+    visits = _bounded(limit, maximum=100)
+    trace = _merged_page(_trace_params(cursor=cursor, limit=visits, scope="current", order="newest"), visits)
     scope_used = "current"
     fallback_hint = None
     previous_trace: dict[str, Any] = {"rows": [], "returned": 0}
@@ -621,10 +621,8 @@ def get_current_work_context(
         today_start = _today_since()
         if not list(trace.get("rows") or []):
             try:
-                today = secure_runtime.secure_get(
-                    "/v1/workflow-trace",
-                    _trace_params(since=today_start, limit=limit, scope="all", order="newest"),
-                )
+                today = _merged_page(
+                    _trace_params(since=today_start, limit=visits, scope="all", order="newest"), visits)
                 if list(today.get("rows") or []):
                     trace = today
                     scope_used = "today"
@@ -644,12 +642,9 @@ def get_current_work_context(
                 datetime.now().astimezone() - timedelta(days=14)
             ).isoformat()
             try:
-                previous_trace = secure_runtime.secure_get(
-                    "/v1/workflow-trace",
-                    _trace_params(since=since, until=today_start, scope="all",
-                                  limit=max(12, min(100, int(limit) * 8)),
-                                  order="newest"),
-                )
+                earlier = max(12, min(100, visits * 2))
+                previous_trace = _merged_page(
+                    _trace_params(since=since, until=today_start, scope="all", limit=earlier, order="newest"), earlier)
                 if list(previous_trace.get("rows") or []):
                     if not list(trace.get("rows") or []):
                         # Without any new work, the latest previous session is
@@ -1099,12 +1094,13 @@ def search_work(
     layer: str = "evidence",
     app_name: str | None = None,
     session_id: str | None = None,
-    limit: int = 100,
+    limit: int = 25,
     cursor: str | None = None,
     scope: str = "all",
     since: str | None = None,
     until: str | None = None,
     seen_event_ids: list[str] | None = None,
+    detail: str = "compact",
 ) -> dict[str, Any]:
     """Search captured text lexically, using concrete terms, synonyms, and dates.
 
@@ -1112,7 +1108,11 @@ def search_work(
     evidence and ask the person for terms, dates, and rules not captured.
     For incremental searches pass event IDs already received as seen_event_ids
     (at most 2000, layer=evidence); those rows are left out and counted.
+    Rows are compact, with consecutive rows about one window merged into a
+    ``window_visit``; detail='rich' returns every full authorized row.
     """
+    if detail not in {"compact", "rich"}:
+        raise ToolError("detail must be compact or rich")
     name = "search_work"
     core._begin(name)
     seen: set[str] | None = None
@@ -1125,17 +1125,13 @@ def search_work(
     if selected == "semantic" and scope not in {"current", "today", "week", "all"}:
         raise ToolError("scope must be current, today, week, or all")
     if selected == "evidence":
-        result = secure_runtime.secure_get(
-            "/v1/workflow-trace",
-            _trace_params(
-                query=query or None,
-                app_name=app_name,
-                session_id=session_id,
-                cursor=cursor,
-                limit=limit,
-                scope=scope,
-            ) | {key: value for key, value in {"since": since, "until": until}.items() if value},
-        )
+        params = _trace_params(query=query or None, app_name=app_name, session_id=session_id, cursor=cursor,
+                               limit=limit, scope=scope, since=since, until=until)
+        if detail == "rich":
+            result = secure_runtime.secure_get("/v1/workflow-trace", params)
+        else:
+            result = _merged_page(params, params["limit"])
+            result["rows"] = fold_visits([row for row in result["rows"] if isinstance(row, dict)])
         dedup = None
         if seen is not None and isinstance(result, dict):
             rows = [r for r in result.get("rows") or [] if isinstance(r, dict)]
@@ -1143,7 +1139,8 @@ def search_work(
             dedup = {"seen_event_ids_given": len(seen), "rows_omitted_as_seen": len(rows) - len(fresh),
                      "follow_next_cursor_for_more": True}
             result = {**result, "rows": fresh, "returned": len(fresh)}
-        output = {"layer": selected, "query": query, "trace": result, "search_semantics": "lexical",
+        trace = result if detail == "rich" else _slim_trace(result)
+        output = {"layer": selected, "query": query, "trace": trace, "search_semantics": "lexical",
                                    "no_match_is_absence_proof": False,
                                    "completeness": _search_completeness(result, query=query, scope=scope,
                                                                         since=since, until=until),

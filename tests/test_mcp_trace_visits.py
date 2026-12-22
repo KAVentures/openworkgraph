@@ -121,3 +121,28 @@ def test_rich_detail_is_every_recorded_row_in_one_request(day):
     page = compact.get_workflow_trace(since="2026-12-17", detail="rich", limit=40)
     assert len(page["rows"]) == 40 and "rows_merged" not in page["rows"][0]
     assert next(call["limit"] for call in day if "cursor" not in call) == 40
+
+
+def test_search_returns_visits_that_stay_small(day):
+    found = compact.search_work(query="File")
+    trace = found["trace"]
+    assert trace["returned"] == len(trace["rows"]) == 20 and trace["recorded_rows_read"] == 600
+    assert found["completeness"]["state"] == "all_lexical_matches_in_window"
+    assert "metadata" not in trace["rows"][0]
+    assert set(found["match_fields"]["by_event_id"]) == {row["event_id"] for row in trace["rows"]}
+    again = compact.search_work(query="File", seen_event_ids=[trace["rows"][0]["event_id"]])
+    assert again["trace"]["returned"] == 19 and again["deduplication"]["rows_omitted_as_seen"] == 1
+
+
+def test_search_can_still_return_every_recorded_row(day):
+    rows = compact.search_work(query="File", detail="rich", limit=100)["trace"]["rows"]
+    assert len(rows) == 100 and "metadata" in rows[0]
+    with pytest.raises(compact.ToolError):
+        compact.search_work(query="File", detail="everything")
+
+
+@pytest.mark.parametrize("newest_first", [True, False])
+def test_a_visit_cut_by_the_page_limit_is_still_one_visit(newest_first):
+    rows = [_row(n, 2 * n) for n in range(30)]
+    [visit] = fold_visits(rows[::-1] if newest_first else rows)
+    assert visit["event_id"] == "e0" and visit["duration_seconds"] == 3600 and visit["until"] == "2026-12-17T10:00:00Z"
