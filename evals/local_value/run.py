@@ -225,10 +225,15 @@ async def run(args: argparse.Namespace) -> None:
     arms = {name: ARMS[name] for name in args.arms.split(",")}
     commit = subprocess.run(["git", "rev-parse", "HEAD"],  # noqa: ASYNC221 - before anything else is running
                             cwd=root, capture_output=True, text=True, check=False).stdout.strip()
-    args.out.mkdir(parents=True, exist_ok=False)
+    runs = args.out / "runs.jsonl"
+    done = set()
+    if args.resume:  # keep finished runs, for example after the model server stopped
+        done = {(row["task_id"], row["arm"]) for row in map(json.loads, runs.read_text(encoding="utf-8").splitlines())}
+    args.out.mkdir(parents=True, exist_ok=args.resume)
     # Order is shuffled so that a slow or warm start does not favour an arm.
     plan = [(task, arm) for task in tasks for arm in arms if not args.only or task.id in args.only.split(",")]
     random.Random(SEED).shuffle(plan)
+    plan = [(task, arm) for task, arm in plan if (task.id, arm) not in done]
     with tempfile.TemporaryDirectory(prefix="owg-local-value-") as folder, owg_server(world, Path(folder), root) as env:
         params = StdioServerParameters(command=sys.executable, cwd=str(root), env=env,
                                        args=[str(root / "mcp_server" / "launcher.py"), "--client", "other_mcp"])
@@ -239,15 +244,19 @@ async def run(args: argparse.Namespace) -> None:
                 "name": tool.name, "description": tool.description or "",
                 "parameters": getattr(tool, "input_schema", None) or getattr(tool, "inputSchema", None)}}
                 for tool in (await mcp.list_tools()).tools}
-            (args.out / "manifest.json").write_text(json.dumps({
+            manifest = json.dumps({
                 "model": args.model, "model_sha256": args.model_sha256, "runtime": args.runtime,
                 "owg_commit": commit,
                 "set": args.set, "questions_sha256": hashlib.sha256(Path(data.__file__).read_bytes()).hexdigest(),
                 "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                 "seed": SEED, "temperature": 0, "max_tool_calls": MAX_TOOL_CALLS, "max_result_chars": MAX_RESULT_CHARS,
                 "events": len(world.events), "tasks": len(tasks), "arms": {k: list(v) for k, v in arms.items()},
-                "system_prompt": system}, indent=2) + "\n", encoding="utf-8")
-            with (args.out / "runs.jsonl").open("w", encoding="utf-8") as out:
+                "system_prompt": system}, indent=2) + "\n"
+            saved = args.out / "manifest.json"
+            if done and saved.read_text(encoding="utf-8") != manifest:
+                raise SystemExit("--resume needs the same model, OWG version, questions and runner")
+            saved.write_text(manifest, encoding="utf-8")
+            with runs.open("a", encoding="utf-8") as out:
                 for index, (task, arm) in enumerate(plan, 1):
                     row = await run_task(client, args.model, system, task, arm, world, mcp, catalog)
                     out.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -266,6 +275,7 @@ def main() -> None:
     parser.add_argument("--set", choices=sorted(SETS), default="first")
     parser.add_argument("--arms", default=",".join(ARMS))
     parser.add_argument("--owg-root", type=Path, default=ROOT, help="checkout whose OWG is tested, to compare versions")
+    parser.add_argument("--resume", action="store_true", help="continue an interrupted run in --out")
     parser.add_argument("--only", default="", help="comma-separated task ids, for a smoke run")
     asyncio.run(run(parser.parse_args()))
 
