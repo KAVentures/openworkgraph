@@ -120,7 +120,9 @@ to skip it offline.
 
 ## Capture support on Linux
 
-Foreground-window capture currently relies on X11 (`xdotool`). Wayland
-foreground capture, idle and lock detection are tracked separately and are
-not provided by this installer. Install `xdotool` from your distribution on
-X11 sessions.
+Foreground-window capture uses `xdotool` on X11 sessions; install it from
+your distribution. On Wayland, window titles need a desktop-specific reader
+that you choose with `OWG_WAYLAND_BACKEND` (Hyprland, Sway, KDE Plasma or
+GNOME with the Window Calls extension), and screenshots are not taken. See
+`docs/LINUX_CAPTURE.md`. The dashboard says "window titles unavailable" when
+this session cannot be read. This installer does not install these readers.
