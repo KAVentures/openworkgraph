@@ -211,6 +211,9 @@ def install_identity(
     def init_schemas() -> None:
         accounts.init_admin_schema(db)
         roster.init_employee_schema(db)
+        # Roster changes write team membership even when human access is not installed.
+        from .human_access import init_human_access_schema
+        init_human_access_schema(db)
         from .scim_provisioning import init_schema as init_scim_schema
         init_scim_schema(db)
         me_access.init_me_schema(db)

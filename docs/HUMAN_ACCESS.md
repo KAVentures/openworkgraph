@@ -83,7 +83,7 @@ Privacy properties:
 - actor IDs are never returned;
 - exact cohort size is not returned;
 - the entire response is suppressed when fewer than `k` distinct actors contributed;
-- every returned pattern must itself have contributions from at least `k` actors;
+- every returned pattern must itself have contributions from at least `k` actors, and at least `k` other actors in the window must not have it;
 - the configured minimum cannot be lowered by a caller;
 - event/actor counts are coarsened and durations are rounded;
 - organization retention policy still applies;

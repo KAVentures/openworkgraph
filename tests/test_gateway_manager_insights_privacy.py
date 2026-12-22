@@ -2,17 +2,27 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-import math
+
+import pytest
 
 from gateway import manager_insights as module
 
 
-def events(people=3, *, private_title="PRIVATE_CUSTOMER_123"):
+WINDOW = (None, "2026-10-18T23:59:59.999999Z")
+INVOICE = ("Gmail", "Microsoft Excel", "Fortnox", "Gmail")
+
+
+@pytest.fixture(autouse=True)
+def fixed_window(monkeypatch):
+    monkeypatch.setattr(module, "_aggregate_window", lambda *_args: WINDOW)
+
+
+def events(people=3, *, private_title="PRIVATE_CUSTOMER_123", apps=INVOICE, first=0):
     base = datetime(2026, 10, 8, tzinfo=timezone.utc)
     data = []
-    for p in range(people):
+    for p in range(first, first + people):
         for day in range(2):
-            for seq, app in enumerate(("Gmail", "Microsoft Excel", "Fortnox", "Gmail")):
+            for seq, app in enumerate(apps):
                 at=base+timedelta(days=day, hours=p, minutes=seq)
                 data.append({
                     "event_id":f"private-{p}-{day}-{seq}",
@@ -44,20 +54,21 @@ def test_three_people_reveal_only_high_level_ordered_work(monkeypatch):
     recorded=[]
     def load(db,**kw):
         recorded.append(kw)
-        return events(3)
+        # Three colleagues work differently, so the pattern is not shared by everyone.
+        return events(3) + events(3, apps=("Zendesk", "Slack", "Jira"), first=3)
     monkeypatch.setattr(module,"load_gateway_evidence",load)
     report=module.manager_insights(None,organization_id="org-a",min_contributors=1)
     assert recorded==[{
         "organization_id":"org-a","actor_id":None,
-        "since":None,"until":None,"limit":25000
+        "since":WINDOW[0],"until":WINDOW[1],"limit":25000
     }]
     assert report["overview"]["minimum_contributors"] == 3
-    assert report["workflows"] and len(report["workflows"])==1
+    assert report["workflows"] and len(report["workflows"])==2
     item=report["workflows"][0]
     assert item["apps"] == ["Gmail","Excel","Fortnox","Gmail"]
     assert item["contributing_people"] == 3
-    assert report["overview"]["contributing_actors"] == 3
-    assert item["observed_sessions"] == 6
+    assert report["overview"]["contributing_actors"] == 5  # six people, rounded
+    assert item["observed_sessions"] == 5  # six sessions, rounded
     assert item["automation_candidate"] is True
     assert item["observed_duration_hours"] > 0
     for sensitive in ("PRIVATE_CUSTOMER_123","LEAK_THIS_IF_BUG","person-private-",

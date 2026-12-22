@@ -50,7 +50,8 @@ def _assign(client, app, actor, teams, *, at="2026-08-01T00:00:00.000000Z"):
         app.state.db._execute(conn, "UPDATE gateway_actor_teams SET updated_at = ? WHERE actor_id = ?", (at, actor))
 
 
-def _seeded(tmp_path):
+def _seeded(tmp_path, *, quiet=0):
+    """``quiet`` adds members without the shared patterns, so a pattern is not shared by everyone."""
     app = _app(tmp_path)
     client = TestClient(app)
     client.__enter__()
@@ -61,6 +62,9 @@ def _seeded(tmp_path):
         _assign(client, app, f"fin-{index}", ["finance"])
         _work(app, f"fin-{index}", INVOICE)
         _work(app, f"fin-{index}", TICKET, day=datetime(2026, 9, 16, tzinfo=timezone.utc))
+    for team, taken in (("eng", 4), ("fin", 3)):
+        for index in range(taken, taken + quiet):
+            _assign(client, app, f"{team}-{index}", [{"eng": "engineering", "fin": "finance"}[team]])
     for index in range(2):
         _assign(client, app, f"ops-{index}", ["ops"])
         _work(app, f"ops-{index}", INVOICE)
@@ -69,7 +73,7 @@ def _seeded(tmp_path):
 
 
 def test_admin_sees_team_patterns_only_above_the_floor(tmp_path):
-    app, client = _seeded(tmp_path)
+    app, client = _seeded(tmp_path, quiet=3)
     report = client.get("/v1/admin/team-insights/acme", headers=ADMIN, params=WINDOW).json()
     teams = {team["team_id"]: team for team in report["teams"]}
     assert set(teams) == {"engineering", "finance"} and report["suppressed_teams"] == ["ops"]
@@ -77,8 +81,8 @@ def test_admin_sees_team_patterns_only_above_the_floor(tmp_path):
     assert sorted(p["apps"][0] for p in teams["finance"]["patterns"]) == ["Gmail", "Zendesk"]
     invoice = teams["engineering"]["patterns"][0]
     assert invoice["contributing_people"] == 3 and invoice["also_in_other_teams"] == 1  # 4 is reported as the floor
-    # Coverage is coarse like the pattern counts: 4 assigned engineers, all with evidence, read as the floor.
-    assert (teams["engineering"]["assigned_members"], teams["engineering"]["members_with_evidence"]) == (3, 3)
+    # Coverage is coarse like the pattern counts: 4 of 7 engineers have evidence.
+    assert (teams["engineering"]["assigned_members"], teams["engineering"]["members_with_evidence"]) == (5, 3)
     assert report["cross_team_patterns"] == [{"apps": ["Gmail", "Excel", "Fortnox", "Gmail"],
                                              "teams": ["engineering", "finance"], "team_count": 2,
                                              "each_team_meets_minimum_independently": True}]
@@ -93,16 +97,16 @@ def test_admin_sees_team_patterns_only_above_the_floor(tmp_path):
 
 
 def test_work_before_a_team_assignment_never_counts(tmp_path):
-    app, client = _seeded(tmp_path)
+    app, client = _seeded(tmp_path, quiet=3)
     # Re-assigning engineers after their September work: that work no longer counts for the team.
     for index in range(4):
         _assign(client, app, f"eng-{index}", ["engineering"], at="2026-09-20T00:00:00.000000Z")
     report = client.get("/v1/admin/team-insights/acme", headers=ADMIN, params=WINDOW).json()
     teams = {team["team_id"]: team for team in report["teams"]}
     assert teams["engineering"]["patterns"] == [] and report["cross_team_patterns"] == []
-    assert teams["engineering"]["members_with_evidence"] == "fewer_than_3"
+    assert teams["engineering"]["members_with_evidence"] == "withheld"
     # Assignments made after the window ends do not count at all.
-    for index in range(3):
+    for index in range(6):
         _assign(client, app, f"fin-{index}", ["finance"], at="2026-10-01T00:00:00.000000Z")
     report = client.get("/v1/admin/team-insights/acme", headers=ADMIN, params=WINDOW).json()
     assert "finance" in report["suppressed_teams"]
@@ -118,7 +122,7 @@ def test_partial_weeks_are_never_exposed(tmp_path):
 
 
 def test_human_routes_need_aggregate_scope_and_stay_inside_team_scopes(tmp_path):
-    app, client = _seeded(tmp_path)
+    app, client = _seeded(tmp_path, quiet=3)
     path = "/v1/human/aggregate/team-patterns"
     assert client.get(path, headers=_headers("manager"), params=WINDOW).status_code == 403   # no aggregate:read
     assert client.get(path, headers=_headers("aggregate"), params=WINDOW).status_code == 403  # no team scope
@@ -127,6 +131,7 @@ def test_human_routes_need_aggregate_scope_and_stay_inside_team_scopes(tmp_path)
     assert lead["cross_team_patterns"] == []  # other teams are outside the caller's scope
     org = client.get(path, headers=_headers("aggregate-org"), params=WINDOW).json()
     assert {team["team_id"] for team in org["teams"]} == {"engineering", "finance"}
+    assert org["cross_team_patterns"]  # so the empty list above is a scope limit, not missing evidence
     with app.state.db.connect() as conn:
         actions = [row[0] for row in app.state.db._execute(conn, "SELECT action FROM audit_log").fetchall()]
     assert actions.count("human_access.team_aggregate.read") == 2
