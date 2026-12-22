@@ -14,6 +14,12 @@ Turn it on in **Privacy → AI help with grouping work**, or with
 - `api_key_env` is the **name** of an environment variable that holds the key.
   The key itself is never stored by OWG.
 
+The linker also needs the master **AI access** switch (Connections) to be on.
+While AI access is off, including on a fresh install and after a launch that
+resets AI access, nothing is sent to the model: discovery reports
+`semantic_link_suggestions.unavailable` instead. The switch is checked on every
+request, so turning it off stops sending at once.
+
 Then request suggestions with discovery: `GET /v1/workflow-evidence/candidates?semantic_links=true`
 (also `label_topics=true` to see the label-topic items they build on). The
 response gains `semantic_link_suggestions`.
@@ -33,3 +39,11 @@ Suggestions are never written into canonical evidence or merged into OWG's own
 links. If the endpoint is unavailable, discovery still works and reports why.
 
 Measurement: see "Optional semantic linker" in `evals/reconstruction/README.md`.
+
+Before every configured grouping completion (including the second consensus pass),
+OWG rechecks the current AI-access revision, the linker's acknowledgement, endpoint
+settings and configured API key. A change invalidates that in-progress grouping
+request; enabling access again does not revive an old request. OWG also rechecks
+after the response and discards results if access or settings changed. A request
+already submitted to a model cannot be recalled. Loopback destinations bypass
+environment HTTP proxies and do not follow redirects.

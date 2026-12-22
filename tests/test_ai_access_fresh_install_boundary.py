@@ -37,7 +37,7 @@ with TestClient(app) as client:
     path = "/v1/connections/local-model"
     with patch("shared.local_model_readiness.discover", return_value=["example"]) as discover:
         assert client.post(path, headers=agent, json={"runtime": "ollama"}).status_code == 403
-        for invalid in ({"port": 5555}, {"model": "example"}, {"model": "example", "confirm_synthetic_probe": 1},
+        for invalid in ({"port": "5555"}, {"port": 0}, {"model": "example"}, {"model": "example", "confirm_synthetic_probe": 1},
                         {"model": "example", "confirm_synthetic_probe": True, "prompt": "custom"}):
             assert client.post(path, headers=person, json={"runtime": "ollama", **invalid}).status_code == 400
         discover.assert_not_called()

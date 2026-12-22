@@ -42,6 +42,10 @@ Include at least one execution option. No markdown, prose outside JSON, or tools
 """
 
 
+class EndpointBusy(ValueError):
+    """The server answered 503: it is still downloading or loading a model."""
+
+
 def _check(condition, message):
     if not condition:
         raise ValueError(message)
@@ -89,6 +93,8 @@ def _local_request(raw, *, port, timeout):
             conn.request('POST', '/v1/chat/completions', body=raw,
                          headers={'Content-Type': 'application/json', 'Accept': 'application/json'})
         response = conn.getresponse()
+        if response.status == 503:
+            raise EndpointBusy('local endpoint is still loading')
         _check(response.status == 200, 'local endpoint refused or redirected request')
         _check((response.getheader('Content-Type') or '').split(';', 1)[0].strip().lower() == 'application/json', 'unexpected response type')
         _check((response.getheader('Content-Encoding') or 'identity').lower() == 'identity', 'unsupported response encoding')
