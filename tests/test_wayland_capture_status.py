@@ -1,8 +1,16 @@
 """A recorder that cannot read Linux window titles or the screen says so."""
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
 from collector import main as cm
 from server.collector_status import sensor_state
 from test_capture_correctness_v098 import drive, spans
 
+ROOT = Path(__file__).resolve().parents[1]
 GNOME_BLIND = {
     "session_type": "wayland", "desktop": "gnome", "method": "none", "available": False,
     "reason": "wayland_backend_not_selected",
@@ -56,3 +64,48 @@ def test_capture_status_exposes_bounded_foreground_state():
     assert len(state["foreground_capture"]["message"]) <= 300 and "extra" not in state["foreground_capture"]
     assert sensor_state({"activity": {}}) == {"missing_permissions": [], "away": False}
     assert sensor_state({"activity": {"foreground_capture": "bad"}}) == {"missing_permissions": [], "away": False}
+
+
+def test_only_a_recent_heartbeat_counts_as_a_live_recorder():
+    from server.collector_status import collector_heartbeat
+
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
+
+    def at(**delta):
+        return {"received_at": (now + timedelta(**delta)).isoformat()}
+
+    dead = {"collector_alive": False, "collector_heartbeat_age_seconds": None}
+    assert collector_heartbeat(at(seconds=-5), now) == {"collector_alive": True, "collector_heartbeat_age_seconds": 5}
+    assert collector_heartbeat(at(seconds=-90), now)["collector_alive"] is True
+    assert collector_heartbeat(at(seconds=-90, milliseconds=-500), now)["collector_alive"] is False
+    assert collector_heartbeat(at(hours=-2), now) == {"collector_alive": False, "collector_heartbeat_age_seconds": 7200}
+    assert collector_heartbeat({"received_at": "2026-12-20T11:59:50Z"}, now)["collector_alive"] is True
+    for status in (None, {}, {"app": "Code"}, {"received_at": "garbage"}, {"received_at": 5},
+                   {"received_at": "2026-12-20T11:59:50"},  # no timezone
+                   at(minutes=10)):  # the clock moved back
+        assert collector_heartbeat(status, now) == dead
+
+
+def test_capture_status_endpoint_uses_the_heartbeat_age(tmp_path):
+    # In its own process: importing server.enterprise_app adds middleware to the
+    # shared app, which fails once another test has started it and otherwise
+    # changes it for the tests that follow.
+    code = r'''
+import json
+from datetime import datetime, timedelta, timezone
+from server import enterprise_app, main
+out = [enterprise_app.get_capture_status()]
+for age in (timedelta(hours=2), timedelta(0)):
+    main.COLLECTOR_STATUS.update({"activity": {}, "received_at": (datetime.now(timezone.utc) - age).isoformat()})
+    out.append(enterprise_app.get_capture_status())
+print(json.dumps([[s["collector_alive"], s["collector_heartbeat_age_seconds"]] for s in out]))
+'''
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "WORKFLOW_OBSERVER_DATA": str(tmp_path / "data"),
+           "WORKFLOW_OBSERVER_AUTH_DIR": str(tmp_path / "auth"), "WORKFLOW_OBSERVER_CONFIG": str(tmp_path / "config.json")}
+    result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, text=True, capture_output=True,
+                            timeout=240, check=False)
+    assert result.returncode == 0, result.stderr
+    missing, stale, fresh = json.loads(result.stdout.splitlines()[-1])
+    assert missing == [False, None]
+    assert stale[0] is False and 7200 <= stale[1] < 7260
+    assert fresh[0] is True and fresh[1] < 60

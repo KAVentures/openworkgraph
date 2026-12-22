@@ -1,5 +1,79 @@
+// What Basic mode says about recording, from /v1/capture/status and
+// /v1/screen-capture. No DOM, so tests/js can load it on its own.
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api; else root.OWGBasicCaptureStatus = api;
+})(typeof globalThis === 'object' ? globalThis : this, function () {
+  'use strict';
+
+  function fmtDuration(seconds) {
+    const s = Math.max(0, Math.round(Number(seconds) || 0));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    return h ? `${h}h ${m}m` : m ? `${m} min` : `${s}s`;
+  }
+
+  // What a running recorder cannot record right now, or null when nothing is missing.
+  function captureLimits(capture, screen) {
+    const settings = capture?.settings_file, seen = capture?.foreground_capture;
+    const damaged = settings?.damaged === true;
+    // No readable never-record lists: no titles or screenshots either, and the message says so.
+    if (damaged && settings.never_record_lists !== 'last_saved_lists') {
+      return {title: 'Recording active time only', detail: settings.message || 'The settings file is damaged. Only active time is recorded until it is repaired.'};
+    }
+    const details = [], missing = [];
+    if (damaged) details.push(settings.message || 'The settings file is damaged.');
+    if (seen?.available === false) {
+      missing.push('window titles');
+      details.push(seen.message || 'This desktop does not let OpenWorkGraph read the active window.');
+    }
+    // Only a limit if the person turned full screen capture on; a damaged settings file turns it off.
+    if (!damaged && screen?.mode === 'full' && seen?.screenshots === 'unavailable') {
+      missing.push('screenshots');
+      details.push(seen.session_type === 'none'
+        ? 'Full screen capture is on, but there is no graphical desktop the recorder can see, so no screenshots are saved.'
+        : 'Full screen capture is on, but screenshots are not possible in a Wayland session. Sign in to an X11 (Xorg) session to use it, or turn it off under Privacy.');
+    }
+    if (!details.length) return null;
+    const without = missing.length ? `without ${missing.join(' or ')}` : '';
+    return {title: damaged ? `Recording with your last saved settings${without && `, ${without}`}` : `Recording ${without}`, detail: details.join(' ')};
+  }
+
+  // Banner title, detail and dot on Today, and the Privacy → Recording sentence.
+  function captureHero({capture, screen, engaged = 0, tools = 0, aiOn = false, shared = false} = {}) {
+    const state = String(capture?.state || '');
+    const view = (title, sub, dot, privacy) => ({title, sub, dot, privacy});
+    if (capture?.demo) return view('Showing demo data', 'Nothing from this computer is being recorded.', 'off', 'Demo data: nothing is being recorded.');
+    if (state === 'paused') return view('Recording is paused', 'Nothing is recorded until you resume.', 'paused', 'Paused. Nothing is recorded until you resume.');
+    if (state === 'stopped') return view('Recording is stopped', 'Your data is kept on this computer.', 'off', 'Stopped. Your data is kept on this computer.');
+    if (!state) return view('Checking the recorder…', 'OpenWorkGraph has not confirmed yet whether recording is running.', 'off', 'Checking the recorder…');
+    // Before away and permissions: those come from the same, now old, report.
+    if (capture.collector_alive === false) {
+      const age = capture.collector_heartbeat_age_seconds;
+      const why = Number.isFinite(age) ? `The recorder last reported ${fmtDuration(age)} ago and nothing new is being recorded.` : 'The recorder has not reported in this run yet.';
+      return view('Waiting for the recorder', `${why} Saved work remains available.`, 'paused', `Waiting for the recorder. ${why}`);
+    }
+    if (capture.missing_permissions?.length) {
+      const why = 'OpenWorkGraph is waiting for the required OS permissions.';
+      return view('Recorder needs permission', `${why} Saved work remains available.`, 'paused', `On, but ${why}`);
+    }
+    if (capture.away) return view('Recorder is away', 'The computer is idle or locked. Saved work remains available.', 'paused', 'On. The computer is idle or locked right now.');
+    const limits = captureLimits(capture, screen);
+    if (limits) return view(limits.title, limits.detail, 'paused', `On, with limits. ${limits.detail}`);
+    const parts = [];
+    if (tools) parts.push(`${tools} ${tools === 1 ? 'tool' : 'tools'}`);
+    parts.push(aiOn ? 'AI apps can read it' : 'AI apps can\'t read it');
+    parts.push(shared ? 'shared with your organization' : 'nothing shared');
+    return view(engaged >= 60 ? `${fmtDuration(engaged)} of work recorded so far` : 'Recording your work', parts.join(' · '), 'rec',
+      'On. Pause any time; nothing from a paused stretch is ever recorded.');
+  }
+
+  return {captureHero, captureLimits, fmtDuration};
+});
+
 (() => {
   'use strict';
+  if (typeof document === 'undefined') return;  // loaded by a test for the functions above
+  const {captureHero} = globalThis.OWGBasicCaptureStatus;
   // Basic / Advanced dashboard (v0.118).
   //
   // Basic shows four tabs (Today, Activity, AI apps, Privacy) and hides the
@@ -401,10 +475,11 @@
     const state = String(p.capture?.state || '');
     const text = $('#pvRecordingText'), control = $('#pvRecordingControl');
     if (text && control) {
-      if (p.capture?.demo) { text.textContent = 'Demo data: nothing is being recorded.'; control.innerHTML = ''; }
-      else if (state === 'paused') { text.textContent = 'Paused. Nothing is recorded until you resume.'; control.innerHTML = '<button type="button" class="green" data-capture="resume">Resume</button>'; }
-      else if (state === 'stopped') { text.textContent = 'Stopped. Your data is kept on this computer.'; control.innerHTML = '<button type="button" class="green" data-capture="start">Start recording</button>'; }
-      else if (state) { text.textContent = 'On. Pause any time; nothing from a paused stretch is ever recorded.'; control.innerHTML = '<button type="button" class="secondary" data-capture="pause">Pause</button>'; }
+      text.textContent = captureHero({capture: p.capture, screen: p.screen}).privacy;
+      if (p.capture?.demo) control.innerHTML = '';
+      else if (state === 'paused') control.innerHTML = '<button type="button" class="green" data-capture="resume">Resume</button>';
+      else if (state === 'stopped') control.innerHTML = '<button type="button" class="green" data-capture="start">Start recording</button>';
+      else if (state) control.innerHTML = '<button type="button" class="secondary" data-capture="pause">Pause</button>';
       control.querySelectorAll('[data-capture]').forEach(button => button.onclick = () => captureAction(button.dataset.capture));
     }
     // Retention
@@ -1627,17 +1702,9 @@
     hero.querySelector('#checklistHide').onclick = () => { store.set(CHECKLIST_KEY, '1'); renderHero(); };
   }
 
-  function fmtDuration(seconds) {
-    const s = Math.max(0, Math.round(Number(seconds) || 0));
-    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
-    return h ? `${h}h ${m}m` : m ? `${m} min` : `${s}s`;
-  }
-
   function renderHero() {
     ensureHero();
     const summary = window.__owgLastSummary || {};
-    const capture = privacy.capture || {};
-    const state = String(capture.state || '');
     const tools = new Set((summary.surfaces || summary.apps || []).map(x => String(x.surface || x.app || ''))).size;
     const engaged = Number(summary.total_engaged_seconds || 0);
     const events = Number(summary.events || (summary.recent_evidence || []).length || 0);
@@ -1649,32 +1716,9 @@
       title.textContent = 'This page needs to be reopened';
       sub.textContent = 'Open the dashboard from the OpenWorkGraph launcher to continue.';
       dot.className = 'hero-dot off';
-    } else if (capture.demo) {
-      title.textContent = 'Showing demo data'; sub.textContent = 'Nothing from this computer is being recorded.'; dot.className = 'hero-dot off';
-    } else if (state === 'paused') {
-      title.textContent = 'Recording is paused'; sub.textContent = 'Nothing is recorded until you resume.'; dot.className = 'hero-dot paused';
-    } else if (state === 'stopped') {
-      title.textContent = 'Recording is stopped'; sub.textContent = 'Your data is kept on this computer.'; dot.className = 'hero-dot off';
-    } else if (capture.missing_permissions?.length) {
-      title.textContent = 'Recorder needs permission';
-      sub.textContent = 'OpenWorkGraph is waiting for the required OS permissions. Saved work remains available.';
-      dot.className = 'hero-dot paused';
-    } else if (capture.away) {
-      title.textContent = 'Recorder is away';
-      sub.textContent = 'The computer is idle or locked. Saved work remains available.';
-      dot.className = 'hero-dot paused';
-    } else if (capture.collector_alive === false) {
-      title.textContent = 'Waiting for the recorder';
-      sub.textContent = 'No collector heartbeat has arrived for this run. Saved work remains available.';
-      dot.className = 'hero-dot paused';
     } else {
-      title.textContent = engaged >= 60 ? `${fmtDuration(engaged)} of work recorded so far` : 'Recording your work';
-      const parts = [];
-      if (tools) parts.push(`${tools} ${tools === 1 ? 'tool' : 'tools'}`);
-      parts.push(aiOn ? 'AI apps can read it' : 'AI apps can\'t read it');
-      parts.push(shared ? 'shared with your organization' : 'nothing shared');
-      sub.textContent = parts.join(' · ');
-      dot.className = 'hero-dot rec';
+      const view = captureHero({capture: privacy.capture, screen: privacy.screen, engaged, tools, aiOn, shared});
+      title.textContent = view.title; sub.textContent = view.sub; dot.className = `hero-dot ${view.dot}`;
     }
     actions.innerHTML = (events > 0 && typeof window.firstValueReconstruction === 'function' ? '<button type="button" class="green" id="heroSee">See what happened</button>' : '')
       + '<button type="button" class="secondary" id="heroPrivacy">Privacy</button>';
