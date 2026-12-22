@@ -14,6 +14,7 @@ const companions={
   'event-log-analysis-v1':{path:'dashboard/event_log_analysis.js',global:'owgEventLogAnalysis',sections:['analysisSection']},
   'event-log-comparison-v1':{path:'dashboard/event_log_comparison.js',global:'owgEventLogComparison',sections:['impactSection','breakdownSection','clusterSection','rootCauseSection']},
   'event-log-organization-v1':{path:'dashboard/event_log_organization.js',global:'owgEventLogOrganization',sections:['organizationSection','complianceSection']},
+  'event-log-case-filter-v1':{path:'dashboard/event_log_case_filter.js',global:'owgEventLogCaseFilter',sections:['caseFilterSection']},
   'event-log-temporal-v1':{path:'dashboard/event_log_temporal.js',global:'owgEventLogTemporal',sections:['timePatternSection','waitingSection','dueDatesSection','driftSection']},
   'event-log-conformance-v1':{path:'dashboard/event_log_conformance.js',global:'owgEventLogConformance',sections:['modelChangeSection','modelQualitySection','footprintsSection','petriReplaySection','temporalProfileSection']},
 };
@@ -81,4 +82,11 @@ test('pure rule builders remain available for direct checks',()=>{
   assert.equal(Object.isFrozen(organization),true);
   assert.deepEqual({...organization.complianceRule({template:'response_within',a:'Order',b:'Pay',hours:'2'})},{template:'response_within',a:'Order',b:'Pay',seconds:7200});
   assert.throws(()=>organization.complianceRule({template:'precedence',a:'Order',b:'Order'}),/different activity B/);
+  const caseFilter=load(undefined,[companions['event-log-case-filter-v1'].path]).__owgEventLogCaseFilterModel;
+  assert.deepEqual(Object.keys(caseFilter),['durationText','moreFilterText','rangeText']);
+  assert.equal(Object.isFrozen(caseFilter),true);
+  assert.equal(caseFilter.durationText({min:3600,max:5400}),'case duration \u2265 1 h and < 1.5 h');
+  assert.equal(caseFilter.rangeText({name:'amount',min:10}),'10 \u2264 amount');
+  assert.equal(caseFilter.moreFilterText({started_from:'2026-01-02T00:00:00Z',started_before:'2026-01-03T04:05:06Z',events:{min:2,max:2},rework:false}),
+    'started from 2026-01-02; started before 2026-01-03 04:05:06 UTC; events per case = 2; repeats no activity');
 });

@@ -22,6 +22,7 @@
     ['event-log-temporal-v1', ['event-log', ['bind']]],
     ['event-log-comparison-v1', ['event-log', ['bind']]],
     ['event-log-organization-v1', ['event-log', ['bind']]],
+    ['event-log-case-filter-v1', ['event-log', ['bind']]],
     ['process-designer-v1', ['process-mining', ['open','reset','hasDraft','reviewedDraft']]],
     ['process-design-model-v1', ['process-mining', ['validateRules']]],
     ['decision-ledger-v1', ['process-mining', ['render']]],

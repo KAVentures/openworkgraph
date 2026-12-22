@@ -2736,6 +2736,11 @@ def event_log_organization_script():
     return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_organization.js",media_type="application/javascript")
 
 
+@router.get("/event-log-case-filter.js")
+def event_log_case_filter_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_case_filter.js",media_type="application/javascript")
+
+
 @router.get("/prediction-calibration.js")
 def prediction_calibration_script():
     return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"prediction_calibration.js",media_type="application/javascript")

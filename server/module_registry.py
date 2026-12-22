@@ -84,6 +84,7 @@ MANIFESTS = (
             ("/event-log-temporal.js", "dashboard/event_log_temporal.js"),
             ("/event-log-comparison.js", "dashboard/event_log_comparison.js"),
             ("/event-log-organization.js", "dashboard/event_log_organization.js"),
+            ("/event-log-case-filter.js", "dashboard/event_log_case_filter.js"),
         ),
     ),
     ModuleManifest(
