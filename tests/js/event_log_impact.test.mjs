@@ -4,8 +4,14 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const scope={window:{},document:{}};
-vm.runInNewContext(fs.readFileSync(new URL('../../dashboard/event_log_workspace.js',import.meta.url),'utf8'),scope);
-const {impactSpec,impactRows}=scope.window.__owgEventLogModel;
+const read=path=>fs.readFileSync(new URL('../../'+path,import.meta.url),'utf8');
+vm.runInNewContext(read('dashboard/event_log_workspace.js'),scope);
+vm.runInNewContext(read('dashboard/event_log_comparison.js'),scope);
+// Bind the comparison companion with the workspace's own formatting helpers.
+const {duration,pct}=scope.window.__owgEventLogModel;
+const kit=JSON.parse(read('dashboard/event_log_comparison.js').match(/const KIT=(\[[^\]]*\]);/)[1]);
+scope.window.owgEventLogComparison.bind({...Object.fromEntries(kit.map(name=>[name,()=>{}])),duration,pct});
+const {impactSpec,impactRows}=scope.window.__owgEventLogComparisonModel;
 const plain=x=>JSON.parse(JSON.stringify(x));
 
 test('the impact form becomes a request with only the fields that apply',()=>{

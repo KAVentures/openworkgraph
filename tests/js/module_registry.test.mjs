@@ -161,7 +161,7 @@ test('contract consumers are explicit, late-bound and feature-gated',()=>{
 
 test('event-log and workforce companion calls use declared consumer and provider features',()=>{
   const api=registry({features:{'event-log':true,'process-catalog':true,'process-mining':true}});
-  for(const name of ['signals','predictions','domain-packs','object-review','conformance','analysis']){
+  for(const name of ['signals','predictions','domain-packs','object-review','conformance','analysis','temporal','comparison']){
     const contract='event-log-'+name+'-v1';
     assert.equal(api.publishContract('event-log',contract,{bind:()=>name}),true);
     assert.equal(api.consumeContract('event-log-workspace',contract).bind(),name);
