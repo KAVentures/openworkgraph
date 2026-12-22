@@ -41,8 +41,8 @@ def repeated_workflow_findings(raw_rows: list[dict[str, Any]], lookback_days: in
         candidates = cluster_runs(
             runs,
             min_runs=_MIN_WORKFLOW_RUNS,
-            structural_key="structural_steps",
-            readable_key="semantic_steps",
+            structural_key="_comparison_steps",
+            readable_key="_comparison_semantic_steps",
             limit=100,
         )
     except Exception:

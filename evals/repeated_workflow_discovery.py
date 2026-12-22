@@ -53,13 +53,16 @@ SCENARIOS = {
     "missed_observation": {"runs": 8, "noise_sessions": 0, "variant_share": 0.0, "miss_share": 0.15},
     # Four people each work some of the runs; clusters should count them.
     "several_people": {"runs": 8, "noise_sessions": 0, "variant_share": 0.0, "people": 4},
+    # The same work as the desktop recorder writes it: a row at least every two minutes, one per click and scroll.
+    "recorder_rows": {"runs": 8, "noise_sessions": 0, "variant_share": 0.0, "recorder_rows": True},
+    "recorder_rows_noise_and_variants": {"runs": 8, "noise_sessions": 32, "variant_share": 0.3, "recorder_rows": True},
 }
 
 
 def _events(seed: int, runs: int, noise_sessions: int, variant_share: float,
             break_share: float = 0.0, interleave_share: float = 0.0,
             miss_share: float = 0.0, interleave_cases: int = 2,
-            people: int = 1) -> tuple[list[dict[str, Any]], dict[str, str]]:
+            people: int = 1, recorder_rows: bool = False) -> tuple[list[dict[str, Any]], dict[str, str]]:
     rnd = random.Random(seed)
     plan: list[tuple[str, list[str]]] = []
     for name, steps in WORKFLOWS.items():
@@ -110,7 +113,26 @@ def _events(seed: int, runs: int, noise_sessions: int, variant_share: float,
             n += 1
             at += timedelta(seconds=seconds)
         at += timedelta(minutes=rnd.randint(30, 90))
-    return events, truth
+    return (_as_recorded(events, seed) if recorder_rows else events), truth
+
+
+def _as_recorded(events: list[dict[str, Any]], seed: int) -> list[dict[str, Any]]:
+    """Each stay in an app, five times longer, as rows of at most 120 s plus content-free clicks and scrolls."""
+    rnd, rows, shift = random.Random(seed), [], timedelta(0)
+    for event in events:
+        at = datetime.fromisoformat(event["observed_at"]) + shift
+        left = event["duration_seconds"] * 5
+        shift += timedelta(seconds=left - event["duration_seconds"])
+        while left > 0:
+            part = min(120, left)
+            rows.append({**event, "observed_at": at.isoformat(), "duration_seconds": part})
+            for kind in ["click"] * rnd.randint(0, 3) + ["scroll"] * rnd.randint(0, 2):
+                rows.append({**event, "event_type": f"screen_{kind}", "duration_seconds": 0,
+                             "observed_at": (at + timedelta(seconds=rnd.uniform(0, part))).isoformat(),
+                             "metadata": {"source": "desktop", "action": kind}})
+            at, left = at + timedelta(seconds=part), left - part
+    rows.sort(key=lambda row: row["observed_at"])
+    return [{**row, "event_id": f"r{number}"} for number, row in enumerate(rows)]
 
 
 def score(clusters: list[dict[str, Any]], session_of: dict[str, list[str]], truth: dict[str, str],

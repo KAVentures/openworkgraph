@@ -1353,7 +1353,9 @@ def find_repeated_workflows(
     """Find repeated structural work in the permitted evidence window.
 
     Uses the current recording when saved-history access is off, or the granted
-    dates when selected. Supply dates for older examples. candidate_clusters are
+    dates when selected. Supply dates for older examples. repeated_passages, when
+    present, are app sequences that recur inside longer work, with times to open in
+    get_workflow_trace; look at them first. candidate_clusters compare whole runs and are
     deterministic, optional-step-tolerant navigation candidates with readable core
     steps and explicit variants. They are not semantic ground truth. Select
     execution_ids and inspect canonical evidence before inferring intent or workflow
@@ -1410,7 +1412,8 @@ def find_repeated_workflows(
             "candidate_cluster_id": row.get("candidate_cluster_id"),
             "run_count": row.get("execution_count", 0),
             "core_steps": list(row.get("core_steps") or [])[:10],
-            "variations": list(row.get("observed_variations") or [])[:6],
+            "variations": [{key: value for key, value in step.items() if key != "interpretation"}
+                           for step in list(row.get("observed_variations") or [])[:6]],
             "exact_variant_count": row.get("exact_variant_count", 0),
             "navigation_rank_score": row.get("navigation_rank_score"),
             "navigation_rank_evidence": row.get("navigation_rank_evidence"),
@@ -1433,6 +1436,12 @@ def find_repeated_workflows(
         })
 
     response: dict[str, Any] = {
+        **({"repeated_passages": passages, "repeated_passages_meaning": (
+            "App sequences seen inside longer work far more often than chance. Apps and times only: open a few "
+            "latest_examples with get_workflow_trace before calling one a job. A job done within one app, or going "
+            "back and forth between two, is not listed here."
+        )} if (passages := [row for row in result.get("repeated_passages") or []
+                            if not query or query in str(row.get("steps")).casefold()]) and start == 0 else {}),
         "candidate_clusters": compact_clusters,
         "returned": len(compact_clusters),
         "candidate_total": len(clusters),
@@ -1448,6 +1457,7 @@ def find_repeated_workflows(
         "source_limit_reached": result.get("source_limit_reached"),
         "window_contributors": result.get("window_contributors"),
         "unfiltered_candidates_accessible": True,
+        "variation_meaning": "seen in some runs, not in others: a true variant, missing capture, or noise",
         "search_semantics": (
             "lexical match over derived candidate clusters, coarse family tags, "
             "readable core steps and variations"

@@ -142,7 +142,8 @@ def _safe_event_action(event: dict[str, Any]) -> str:
     return label
 
 
-def _semantic_steps(task: dict[str, Any], session_events: list[dict[str, Any]]) -> list[str]:
+def _semantic_steps(task: dict[str, Any], session_events: list[dict[str, Any]], *,
+                    plain_clicks: bool = True) -> list[str]:
     start = memory._ts(task.get("started_at"))
     end = memory._ts(task.get("ended_at"))
     if start is None or end is None:
@@ -173,6 +174,8 @@ def _semantic_steps(task: dict[str, Any], session_events: list[dict[str, Any]]) 
         action = _safe_event_action(event)
         if not action:
             continue
+        if not plain_clicks and action in {"Click", "Right click"}:
+            action = "Work"  # see memory._human_steps
         step = f"{surface} · {action}"
         if not out or out[-1] != step:
             out.append(step)
@@ -243,6 +246,8 @@ def _human_runs(
             "positive_example": observed_completion,
             "structural_steps": structural_steps[:_MAX_STEPS],
             "semantic_steps": semantic_steps[:_MAX_STEPS],
+            "_comparison_steps": memory._human_steps(task, window_events, plain_clicks=False),
+            "_comparison_semantic_steps": _semantic_steps(task, window_events, plain_clicks=False),
             "evidence_refs": _window_event_refs(task, window_events),
             "evidence_window": {"started_at": started_at, "ended_at": ended_at},
             "trace_lookup": {

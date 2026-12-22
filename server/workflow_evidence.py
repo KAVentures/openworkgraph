@@ -20,6 +20,7 @@ from shared.agent_workflow_map import build_agent_workflow_map
 from .procedural_memory import derive_executions, load_recent_evidence, _surface_key
 from .execution_foreground_coverage import build_foreground_coverage
 from .work_profile import _canonical_surface
+from .repeated_passages import repeated_passages
 from .workflow_candidates import cluster_runs
 from .record_evidence import record_linked_activity
 from .record_case_lanes import record_case_lanes
@@ -454,7 +455,7 @@ def _candidate_runs(
             execution_id = str(run.get("execution_id") or "")
             if execution_id:
                 readable_by_id[execution_id] = [
-                    str(step) for step in (run.get("semantic_steps") or []) if str(step)
+                    str(step) for step in (run.get("_comparison_semantic_steps") or []) if str(step)
                 ]
     except Exception:
         # Discovery must remain available even when the optional readable
@@ -560,7 +561,7 @@ def _candidate_runs(
     for execution in executions:
         item = dict(execution)
         item["structural_steps"] = [
-            str(step) for step in (execution.get("steps") or []) if str(step)
+            str(step) for step in (execution.get("_comparison_steps") or execution.get("steps") or []) if str(step)
         ]
         item["surface_labels"] = {
             step: known_labels.get(step, "Other surface (redacted)")
@@ -1322,6 +1323,7 @@ def list_workflow_evidence_candidates(
         "format": FORMAT,
         "families": items[:bounded],
         "candidate_clusters": candidate_clusters[:bounded],
+        **({"repeated_passages": repeated_passages(raw)} if navigation_summary_only else {}),
         "record_linked_activity": record_linked_activity(raw, max_groups=bounded),
         "record_case_lanes": record_case_lanes(raw, max_lanes=bounded),
         "linked_work_items": linked_work_items(raw, max_items=bounded),

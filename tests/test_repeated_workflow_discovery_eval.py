@@ -1,11 +1,14 @@
 """Regression floor for repeated-workflow discovery on planted synthetic workflows."""
 from evals.repeated_workflow_discovery import run
 
+# Clicks, two-minute rows, noise and variants at once: hints can be wrong here, see the bounded test below.
+NOISY = "recorder_rows_noise_and_variants"
+
 
 def test_planted_workflows_are_recovered_and_ranked_first():
     report = run(7)
     for name, scenario in report["scenarios"].items():
-        if name.startswith("interleaved"):
+        if name.startswith("interleaved") or name == NOISY:
             continue  # measured, not a floor: see test below and the eval doc
         for mode in ("default", "navigation_ranked"):
             result = scenario[mode]
@@ -16,6 +19,18 @@ def test_planted_workflows_are_recovered_and_ranked_first():
     clean = report["scenarios"]["clean"]["default"]
     assert clean["precision"] == 1.0 and clean["clusters_per_recovered_workflow"] == 1.0
     assert report["synthetic_only"] is True
+
+
+def test_work_as_the_recorder_writes_it_is_recovered_with_few_wrong_hints():
+    for seed in (1, 2, 3, 7, 11, 23):
+        scenario = run(seed)["scenarios"][NOISY]
+        for mode in ("default", "navigation_ranked"):
+            result = scenario[mode]
+            assert result["recall"] == 1.0, (seed, mode, result)
+            assert result["precision_at_planted_count"] >= 0.5, (seed, mode, result)
+            assert result["clean_executions_flagged"] <= 2, (seed, mode, result)
+            assert result["fragment_flags_naming_another_workflow"] <= 1, (seed, mode, result)
+            assert result["complement_flags_naming_another_workflow"] == 0, (seed, mode, result)
 
 
 def test_interleaved_cases_are_measured_not_hidden():
@@ -58,6 +73,8 @@ def test_break_fragments_are_sometimes_flagged_never_misattributed():
     for seed in (1, 2, 3, 7):
         report = run(seed)
         for name, scenario in report["scenarios"].items():
+            if name == NOISY:
+                continue
             result = scenario["default"]
             assert result["fragment_flags_naming_another_workflow"] == 0, (seed, name)
             assert result["complement_flags_naming_another_workflow"] == 0, (seed, name)

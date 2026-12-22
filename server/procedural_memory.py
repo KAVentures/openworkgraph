@@ -47,6 +47,7 @@ _SAFE_HUMAN_ACTIONS = {
     "screen_click": "click",
     "screen_right_click": "right_click",
 }
+_PLAIN_CLICKS = frozenset({"click", "right_click"})
 _KNOWN_SURFACES = {
     "gmail": "gmail",
     "outlook": "outlook",
@@ -206,7 +207,14 @@ def _coarse_human_action(event: dict[str, Any]) -> str:
     return _SAFE_HUMAN_ACTIONS.get(action, "")
 
 
-def _human_steps(task: dict[str, Any], session_events: list[dict[str, Any]]) -> list[str]:
+def _human_steps(task: dict[str, Any], session_events: list[dict[str, Any]], *,
+                 plain_clicks: bool = True) -> list[str]:
+    """Structural steps of one run.
+
+    The recorder writes a row per click, so ``plain_clicks=False`` reads a click
+    that says nothing about its target as presence in the app, not as a step.
+    Runs are compared that way; stored family keys keep the original steps.
+    """
     start = _ts(task.get("started_at"))
     end = _ts(task.get("ended_at"))
     if start is None or end is None:
@@ -225,7 +233,7 @@ def _human_steps(task: dict[str, Any], session_events: list[dict[str, Any]]) -> 
             if surface_step and (not out or out[-1] != surface_step):
                 out.append(surface_step)
         action = _coarse_human_action(event)
-        if action:
+        if action and (plain_clicks or action not in _PLAIN_CLICKS):
             token = f"action:{action}"
             if not out or out[-1] != token:
                 out.append(token)
@@ -583,6 +591,7 @@ def derive_executions(
             "derived": True,
             "authoritative": False,
             "needs_review": True,
+            "_comparison_steps": _human_steps(task, window_events, plain_clicks=False),
             "_approval_points": [],
             "_run_material": f"human|{task.get('task_id') or session_id}",
             "_session_ids": [session_id] if session_id else [],
