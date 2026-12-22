@@ -117,10 +117,12 @@ class FakeOllama:
                             # Connection lost mid-download: no terminating chunk.
                             self.connection.shutdown(socket.SHUT_RDWR)
                             return
-                    for status in ("verifying sha256 digest", "writing manifest", "success"):
+                    for status in ("verifying sha256 digest", "writing manifest"):
                         self._chunk({"status": status})
-                    self.wfile.write(b"0\r\n\r\n")
+                    # Ollama lists the model before it reports success.
                     fake.models.append(name if ":" in name else name + ":latest")
+                    self._chunk({"status": "success"})
+                    self.wfile.write(b"0\r\n\r\n")
                 except OSError:
                     fake.client_gone.set()
 
