@@ -21,9 +21,11 @@ from server.secure_app import app
 DASHBOARD_SCRIPT = ROOT / "dashboard" / "agent_control_plane.js"
 OBSERVABILITY_SCRIPT = ROOT / "dashboard" / "agent_observability_v090.js"
 CONNECTIONS_SCRIPT = ROOT / "dashboard" / "connections.js"
+LOCAL_AI_SETUP_SCRIPT = ROOT / "dashboard" / "local_ai_setup.js"
 _SCRIPT_MARKER = '<script src="/agent-control-plane.js"></script>'
 _OBSERVABILITY_MARKER = '<script src="/agent-observability-v090.js"></script>'
 _CONNECTIONS_MARKER = '<script src="/connections.js"></script>'
+_LOCAL_AI_SETUP_MARKER = '<script src="/local-ai-setup.js"></script>'
 
 
 def _base_url(request: Request) -> str:
@@ -212,6 +214,91 @@ async def check_local_model(request: Request) -> JSONResponse:
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
+async def _bounded_json(request: Request, limit: int = 1024) -> Any:
+    from shared.ai_implementation_local_model import _decode
+
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > limit:
+            raise ValueError
+        body.extend(chunk)
+    return _decode(bytes(body)) if body else {}
+
+
+def _valid_port(value: Any) -> bool:
+    return type(value) is int and 1 <= value <= 65535
+
+
+def _local_ai_reply(payload: dict[str, Any], status_code: int = 200) -> JSONResponse:
+    from server.ai_access import ai_access_enabled
+    from server import local_ai_setup
+
+    # Setup never changes AI access; report it so the dashboard can say so.
+    payload.update(ai_access_enabled=ai_access_enabled(), ai_access_changed=False,
+                   saved=local_ai_setup.saved_config(), recommended_model=local_ai_setup.RECOMMENDED_MODEL,
+                   recommended_model_size=local_ai_setup.RECOMMENDED_MODEL_SIZE)
+    return JSONResponse(payload, status_code=status_code, headers={"Cache-Control": "no-store"})
+
+
+async def get_local_ai_setup(request: Request) -> JSONResponse:
+    """Detect the local runtime and report the current setup job (dashboard only)."""
+    from starlette.concurrency import run_in_threadpool
+    from server import local_ai_setup
+    from server.secure_app import _dashboard_authenticated
+
+    if not _dashboard_authenticated(request):
+        return JSONResponse({"detail": "Dashboard session required"}, status_code=403)
+    runtime = request.query_params.get("runtime") or "ollama"
+    raw_port = request.query_params.get("port")
+    if runtime not in local_ai_setup.PORTS or set(request.query_params) - {"runtime", "port", "detect"}:
+        return JSONResponse({"detail": "Invalid local AI request"}, status_code=400)
+    port = None
+    if raw_port is not None:
+        if not raw_port.isdigit() or not _valid_port(int(raw_port)):
+            return JSONResponse({"detail": "Invalid local AI request"}, status_code=400)
+        port = int(raw_port)
+    payload: dict[str, Any] = {"job": local_ai_setup.current()}
+    if request.query_params.get("detect") != "0":
+        payload["detected"] = await run_in_threadpool(local_ai_setup.detect, runtime, port)
+    return _local_ai_reply(payload)
+
+
+async def start_local_ai_setup(request: Request) -> JSONResponse:
+    """Start setup after the person confirmed it in the dashboard."""
+    from server import local_ai_setup
+    from server.secure_app import _dashboard_authenticated
+
+    if not _dashboard_authenticated(request):
+        return JSONResponse({"detail": "Dashboard session required"}, status_code=403)
+    try:
+        payload = await _bounded_json(request)
+        allowed = {"runtime", "port", "model", "confirm", "install_command"}
+        if (not isinstance(payload, dict) or set(payload) - allowed
+                or not {"runtime", "model", "confirm"} <= set(payload) or payload["confirm"] is not True):
+            raise ValueError
+        if "port" in payload and not _valid_port(payload["port"]):
+            raise ValueError
+        command = payload.get("install_command")
+        if command is not None and not isinstance(command, str):
+            raise ValueError
+        job = local_ai_setup.start(runtime=payload["runtime"], port=payload.get("port"),
+                                   model=payload["model"], install_command=command)
+    except local_ai_setup.SetupBusy:
+        return _local_ai_reply({"detail": "Setup is already running", "job": local_ai_setup.current()}, 409)
+    except (ValueError, TypeError, RecursionError):
+        return JSONResponse({"detail": "Invalid local AI request"}, status_code=400)
+    return _local_ai_reply({"job": job}, 202)
+
+
+async def cancel_local_ai_setup(request: Request) -> JSONResponse:
+    from server import local_ai_setup
+    from server.secure_app import _dashboard_authenticated
+
+    if not _dashboard_authenticated(request):
+        return JSONResponse({"detail": "Dashboard session required"}, status_code=403)
+    return _local_ai_reply({"job": local_ai_setup.cancel()})
+
+
 async def change_connection(request: Request) -> JSONResponse:
     from server import connections
     try:
@@ -232,6 +319,10 @@ async def change_connection(request: Request) -> JSONResponse:
     except OSError:
         return JSONResponse({"detail": "Could not write the client configuration file.", "manual_setup_required": True}, status_code=500)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+def local_ai_setup_script() -> Response:
+    return Response(LOCAL_AI_SETUP_SCRIPT.read_text(encoding="utf-8"), media_type="application/javascript")
 
 
 def agent_control_plane_script() -> Response:
@@ -267,6 +358,8 @@ async def _inject_agent_control_plane(request: Request, call_next):
         text = text.replace("</body>", _OBSERVABILITY_MARKER + "\n</body>")
     if _CONNECTIONS_MARKER not in text:
         text = text.replace("</body>", _CONNECTIONS_MARKER + "\n</body>")
+    if _LOCAL_AI_SETUP_MARKER not in text:
+        text = text.replace("</body>", _LOCAL_AI_SETUP_MARKER + "\n</body>")
     headers = dict(response.headers)
     headers.pop("content-length", None)
     return HTMLResponse(text, status_code=response.status_code, headers=headers)
@@ -279,6 +372,10 @@ def _install() -> None:
     app.add_api_route("/agent-control-plane.js", agent_control_plane_script, methods=["GET"])
     app.add_api_route("/agent-observability-v090.js", agent_observability_script, methods=["GET"])
     app.add_api_route("/v1/connections/local-model", check_local_model, methods=["POST"])
+    app.add_api_route("/v1/local-ai/setup", get_local_ai_setup, methods=["GET"])
+    app.add_api_route("/v1/local-ai/setup", start_local_ai_setup, methods=["POST"])
+    app.add_api_route("/v1/local-ai/setup/cancel", cancel_local_ai_setup, methods=["POST"])
+    app.add_api_route("/local-ai-setup.js", local_ai_setup_script, methods=["GET"])
     app.add_api_route("/v1/connections", get_connections, methods=["GET"])
     app.add_api_route("/v1/connections", change_connection, methods=["POST"])
     app.add_api_route("/connections.js", connections_script, methods=["GET"])

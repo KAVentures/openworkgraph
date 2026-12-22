@@ -13,6 +13,7 @@ import shutil
 import sys
 
 from . import ai_implementation_local_model as adapter
+from . import local_ai_config
 
 SYSTEM = "Return only the JSON object {\"owg_probe\":\"ready\"}. Do not call tools."
 USER = "Synthetic OpenWorkGraph compatibility check. No real work data."
@@ -135,18 +136,31 @@ def setup(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="owg_connect.py local-model",
         description="List compatible loopback model IDs or explicitly test one with synthetic data.")
-    parser.add_argument("--runtime", required=True, choices=list(PORTS))
+    parser.add_argument("--runtime", choices=list(PORTS),
+                        help="Default: the runtime saved by Connections → Set up local AI")
     parser.add_argument("--port", type=int, help="Override the local server port")
     parser.add_argument("--timeout", type=int, default=30)
-    parser.add_argument("--model", help="Exact ID from the local catalog")
+    parser.add_argument("--model", help="Exact ID from the local catalog (default with "
+                        "--confirm-synthetic-probe: the saved model)")
     parser.add_argument("--confirm-synthetic-probe", action="store_true")
     args = parser.parse_args(argv)
-    if (args.model is not None) != args.confirm_synthetic_probe:
+    # Explicit flags win. Without --runtime, the saved local AI setting supplies
+    # the runtime and port, and with --confirm-synthetic-probe also the model.
+    saved = local_ai_config.load() if args.runtime is None else None
+    if args.runtime is None and saved is None:
+        parser.error("--runtime is required (no local AI setting is saved yet)")
+    runtime = args.runtime or saved["runtime"]
+    port = args.port if args.port is not None else (saved["port"] if saved else None)
+    model = args.model if args.model is not None else (
+        saved["model"] if saved and args.confirm_synthetic_probe else None)
+    if (model is not None) != args.confirm_synthetic_probe:
         parser.error("--model and --confirm-synthetic-probe must be supplied together")
-    if args.model is not None and not adapter.MODEL.fullmatch(args.model):
+    if model is not None and not adapter.MODEL.fullmatch(model):
         parser.error("invalid model identifier")
-    result = check(runtime=args.runtime, model=args.model, port=args.port, timeout=args.timeout,
+    result = check(runtime=runtime, model=model, port=port, timeout=args.timeout,
                    confirm_synthetic_probe=args.confirm_synthetic_probe)
+    if saved is not None:
+        result["config_source"] = "saved"
     print(json.dumps(result, sort_keys=True, allow_nan=False))
     return 0 if result["status"] in {"catalog_available", "synthetic_completion_passed"} else 2
 

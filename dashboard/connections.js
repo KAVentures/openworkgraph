@@ -121,7 +121,7 @@
           catalog_available:'Select a model to test.',
           no_models:'No models found. Load a model on the server and list again.',
           catalog_unreachable:result.runtime_found===false
-            ?`OpenWorkGraph could not find ${names[request.runtime]} on this computer. Install it if needed, start it, then list models again.`
+            ?`OpenWorkGraph could not find ${names[request.runtime]} on this computer. Install it if needed (for Ollama, use Set up local AI), start it, then list models again.`
             :`${names[request.runtime]} is not answering on port ${result.port}. Start it, or enter the port it uses, and try again.`,
           catalog_loading:'The server is still loading or downloading its model. Wait a moment and list models again.',
           catalog_timeout:'The server did not answer in time. Check that it is running and try again.',
