@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from mcp_server.context_index import CONTEXT_INDEX_MD
-
+from mcp_server.legacy_context_index import LEGACY_CONTEXT_INDEX_MD
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -43,7 +43,9 @@ def test_context_index_is_registered_without_expanding_tool_menu():
         if "compact_" in path:
             assert "from .compact_composition import mcp" in source
             source = (ROOT / "mcp_server/compact_composition.py").read_text(encoding="utf-8")
-        assert "register_context_index(mcp" in source
+            assert "register_context_index(mcp" in source
+        else:
+            assert "register_legacy_context_index(mcp)" in source
 
     compact_test = (ROOT / "tests" / "test_compact_mcp_v087.py").read_text(encoding="utf-8")
     assert '"get_work_index"' not in compact_test
@@ -68,3 +70,15 @@ def test_mcp_docs_match_current_ai_access_default():
     assert "start with AI access OFF until the person turns it on" in text
     assert "AI access starts OFF on every OpenWorkGraph launch" not in text
     assert "openworkgraph://index" in text
+
+
+def test_legacy_index_shares_the_evidence_rules():
+    def rules(text: str) -> list[str]:
+        section = text.split("## Evidence rules", 1)[1].split("## Default flow", 1)[0]
+        # Rule 6 points at capture_status, which the older tools do not return.
+        return [line for line in section.splitlines() if not line.startswith("6. ")]
+
+    assert len(LEGACY_CONTEXT_INDEX_MD.splitlines()) < 100
+    assert rules(LEGACY_CONTEXT_INDEX_MD) == rules(CONTEXT_INDEX_MD)
+    assert "6. **Missing means not observed.**" in LEGACY_CONTEXT_INDEX_MD
+    assert "capture_status" not in LEGACY_CONTEXT_INDEX_MD
