@@ -262,6 +262,14 @@ def test_raw_evidence_is_returned_even_when_inference_finds_no_resource(public_c
     })
     assert repeated.status_code == 200, repeated.text
     assert repeated.json()['result']['structuredContent']['raw_evidence_fallback']['no_inferred_family_required'] is True
+    assert repeated.json()['result']['structuredContent']['offset'] == 0
+    past_end = rpc(client, mint(), 'tools/call', {
+        'name': 'find_repeated_workflows', 'arguments': {'offset': 50},
+    })
+    assert past_end.status_code == 200, past_end.text
+    paged = past_end.json()['result']['structuredContent']
+    # Empty and null fields are omitted from the hosted response.
+    assert (paged.get('candidate_clusters', []), paged['returned'], paged['offset'], paged.get('next_offset')) == ([], 0, 50, None)
 
     trace = rpc(client, mint(), 'tools/call', {
         'name': 'get_workflow_trace', 'arguments': {'limit': 10},
@@ -1196,6 +1204,30 @@ def test_hosted_workflow_evidence_proposal_request_and_review_round_trip(public_
                                             'evidence_sha256': pin})
     assert forged.get('isError') is True
     assert call('get_workflow_evidence', {'include_proposal_request': True}).get('isError') is True
+
+
+def test_hosted_agent_runs_economics_only_with_prices(public_client):
+    client, mint = public_client
+    plain = rpc(client, mint(), 'tools/call', {'name':'get_agent_runs','arguments':{}}).json()['result']['structuredContent']
+    assert 'economics' not in plain
+    priced = rpc(client, mint(), 'tools/call', {'name':'get_agent_runs','arguments':{
+        'token_prices': {'m1': {'input_per_million': 3, 'output_per_million': 15}}}}).json()['result']['structuredContent']
+    eco = priced['economics']
+    assert eco['runs'] == 0 and eco['allocation']['totals_are'] == 'unavailable'
+    assert eco['estimate_not_bill'] is True and eco['runs_limited_to_this_page'] is True
+    bad = rpc(client, mint(), 'tools/call', {'name':'get_agent_runs','arguments':{'token_prices': {'m1': {}}}}).json()
+    assert bad['result'].get('isError') or 'error' in bad
+
+
+def test_public_plugin_exposes_automation_guidance_without_new_tool(public_client):
+    client, mint = public_client[0], public_client[-1]
+    resources = rpc(client, mint(), 'resources/list').json()['result']['resources']
+    assert 'openworkgraph://automation-capabilities' in {r['uri'] for r in resources}
+    prompts = rpc(client, mint(), 'prompts/list').json()['result']['prompts']
+    assert 'find_automation_opportunities' in {p['name'] for p in prompts}
+    tools = {t['name'] for t in rpc(client, mint(), 'tools/list').json()['result']['tools']}
+    assert 'get_automation_capabilities' not in tools
+    assert rpc(client, None, 'resources/list').status_code == 401
 
 
 def test_hosted_search_skips_seen_event_ids(public_client):

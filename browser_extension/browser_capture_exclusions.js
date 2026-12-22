@@ -8,6 +8,9 @@
   const LOCAL_KEY = "openworkgraph_browser_site_exclusions_v1";
   const DEFAULT_TITLES = ["password", "private", "incognito", "bank"];
   let current = {hosts: [], titles: DEFAULT_TITLES};
+  // Set by the server while its settings file is damaged and no saved copy of
+  // the lists exists: every page is excluded, whatever the lists say.
+  let everything = false;
   let localHosts = [];
   let policyLoaded = false;
   let localPolicyLoaded = false;
@@ -16,15 +19,46 @@
 
   function normalize(value) {
     const v = value && typeof value === "object" ? value : {};
+    // Entries keep their case: lowercasing would turn a pattern such as \S into \s.
     const bounded = list => Array.isArray(list) ? list.slice(0, 100)
-      .map(x => String(x || "").toLowerCase().trim().slice(0, 120)).filter(Boolean) : [];
+      .map(x => String(x || "").trim().slice(0, 120)).filter(Boolean) : [];
     return {hosts: bounded(v.hosts), titles: bounded(v.titles)};
+  }
+
+  // The same rule as matches_any in shared/core/browser_privacy.py: a regular
+  // expression searched case-insensitively, or plain text when it is not one.
+  function matchesText(value, patterns) {
+    const text = String(value || "");
+    return (Array.isArray(patterns) ? patterns : []).some(raw => {
+      const pattern = String(raw || "");
+      if (!pattern) return false;
+      try {
+        return new RegExp(pattern, "i").test(text);
+      } catch (_) {
+        return text.toLowerCase().includes(pattern.toLowerCase());
+      }
+    });
+  }
+
+  // The same rule as host_is_excluded in shared/core/browser_privacy.py: an
+  // entry is a domain ("example.com", ".example.com" or "*.example.com")
+  // covering its subdomains, or a pattern as matchesText reads it.
+  function matchesHost(hostname, patterns) {
+    const host = String(hostname || "").trim().toLowerCase().replace(/\.+$/, "");
+    if (!host) return false;
+    return (Array.isArray(patterns) ? patterns : []).some(raw => {
+      const pattern = String(raw || "");
+      const domain = pattern.trim().toLowerCase().replace(/^\*\./, "").replace(/^\.+/, "");
+      return Boolean(domain && (host === domain || host.endsWith("." + domain))) ||
+        matchesText(host, [pattern]);
+    });
   }
 
   function setPolicy(value) {
     serverRevision++;
     // A deleted server snapshot is not a request to drop default exclusions.
     current = value === undefined ? {hosts: [], titles: DEFAULT_TITLES} : normalize(value);
+    everything = value?.everything === true;
     policyLoaded = true;
   }
   function setLocalPolicy(value) {
@@ -33,15 +67,12 @@
     localPolicyLoaded = true;
   }
   function isExcluded(hostname, title) {
+    if (everything) return true;
     // Fail closed until BOTH independent policy sources are loaded. The local
     // OWG server periodically refreshes KEY; it must never clear popup hosts.
     if (!policyLoaded || !localPolicyLoaded) return true;
-    const host = String(hostname || "").toLowerCase().trim().replace(/\.$/, "");
-    const pageTitle = String(title || "").toLowerCase();
-    return [...current.hosts, ...localHosts].some(raw => {
-      const pattern = raw.startsWith("*.") ? raw.slice(2) : raw;
-      return pattern && (host === pattern || host.endsWith("." + pattern));
-    }) || current.titles.some(pattern => pattern && pageTitle.includes(pattern));
+    return matchesHost(hostname, [...current.hosts, ...localHosts]) ||
+      matchesText(title, current.titles);
   }
 
   // The first event must not bypass a saved exclusion while storage is loading.
@@ -72,5 +103,5 @@
       if (localRevision === initialLocalRevision) localPolicyLoaded = false;
     });
   const ready = Promise.all([serverReady, localReady]);
-  globalThis.OWGBrowserExclusions = Object.freeze({ready, setPolicy, isExcluded});
+  globalThis.OWGBrowserExclusions = Object.freeze({ready, setPolicy, isExcluded, matchesHost, matchesText});
 })();

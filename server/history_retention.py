@@ -28,6 +28,12 @@ from .local_reference_lookup import LOCAL_REFERENCE_RE, forget_references, unref
 _ACTIVITY_BREAK_SECONDS = 30 * 60
 
 
+def event_capture_paths(screenshot_path: Any, metadata: Any) -> list[str]:
+    from .evidence_delete import event_capture_paths as paths
+
+    return paths(screenshot_path, metadata)
+
+
 def _parse(value: Any) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
@@ -153,7 +159,10 @@ def delete_sessions(kind: str, session_ids: list[str], *, reason: str) -> dict[s
         chosen_events = [_event(row) for row in chosen]
         event_ids = [str(row["event_id"]) for row in chosen]
         local_ids = [int(row["id"]) for row in chosen]
-        screenshots = [str(row["screenshot_path"]) for row in chosen if row["screenshot_path"]]
+        screenshots = [
+            path for row in chosen
+            for path in event_capture_paths(row["screenshot_path"], row["metadata_json"])
+        ]
         candidate_references: set[str] = set()
         for row in chosen:
             candidate_references.update(
@@ -179,7 +188,10 @@ def delete_sessions(kind: str, session_ids: list[str], *, reason: str) -> dict[s
 
     jsonl_removed = _rewrite_jsonl_sessions(selected, ids)
     outbox = EventOutbox(DATA_DIR / "collector_outbox.db")
-    outbox_removed = outbox.prune_sessions(selected, sorted(ids))
+    queued: list[dict[str, Any]] = []
+    outbox_removed = outbox.prune_sessions(selected, sorted(ids), removed_events=queued)
+    screenshots.extend(path for event in queued
+                       for path in event_capture_paths(event.get("screenshot_path"), event.get("metadata")))
     state = SyncState(DATA_DIR / "gateway_sync_state.db")
     skipped_gateway = state.add_skip_ids(local_ids, f"history_{reason}") if local_ids else 0
     screenshots_removed = remove_local_screenshots(screenshots)
@@ -288,6 +300,9 @@ def _cleanup_expired_rows(cutoffs: dict[str, datetime]) -> dict[str, Any]:
                     if row["screenshot_path"]:
                         screenshots.append(str(row["screenshot_path"]))
                 local_ids = [int(r["id"]) for r in selected]
+                # Interval captures are listed only in the span's metadata.
+                screenshots.extend(path for row in selected
+                                   for path in event_capture_paths(row["screenshot_path"], row["metadata_json"]))
         if selected:
             # Do not upload any deleted local row if the user enrolled a
             # Gateway and synchronization has not caught up yet.
@@ -307,6 +322,30 @@ def _cleanup_expired_rows(cutoffs: dict[str, datetime]) -> dict[str, Any]:
         _rewrite_jsonl_expired(cutoffs)
         analytics.clear_summary_cache()
     return {"events_deleted": deleted, "active_sessions_preserved": True}
+
+
+def _remove_expired_capture_files(now: datetime, cutoff: datetime | None, ephemeral: bool) -> int:
+    """Screen captures on disk never outlive the person's history retention.
+
+    Rows and the captures they list are deleted above. This also removes
+    capture files that no row lists, for example ones an earlier version
+    left behind. Captures are human activity, so the human retention applies.
+    An hour's margin keeps captures of events that are still within
+    retention; under ephemeral history, captures from the last ten minutes
+    are kept because a running collector may not have delivered their
+    events yet.
+    """
+    if cutoff is not None:
+        before = cutoff - timedelta(hours=1)
+    elif ephemeral:
+        before = now - timedelta(minutes=10)
+    else:
+        return 0
+    from shared.capture_files import remove_captures_before
+    try:
+        return remove_captures_before(DATA_DIR / "screenshots", before)
+    except Exception:
+        return 0
 
 
 def cleanup_expired_history(*, startup: bool = False) -> dict[str, Any]:
@@ -334,6 +373,9 @@ def cleanup_expired_history(*, startup: bool = False) -> dict[str, Any]:
         changed = _cleanup_expired_rows(cutoffs)
         if changed["events_deleted"]:
             results.append({"kind": "mixed", **changed})
+    captures_removed = _remove_expired_capture_files(now, cutoffs.get("human"), "human" in ephemeral)
+    if captures_removed:
+        results.append({"kind": "human", "reason": "retention_expired", "captures_removed": captures_removed})
     try:
         memory_pruned = run_memory.prune(now=now)
     except Exception:
@@ -353,8 +395,17 @@ def cleanup_expired_history(*, startup: bool = False) -> dict[str, Any]:
         communications_retention_checked = False
     from .offline_work_store import prune as prune_offline_work
     offline_days_pruned = prune_offline_work()
+    # Opted-in browser page text has its own, shorter-by-default retention,
+    # but never outlives the person's history retention.
+    from .work_text_capture import delete_observed_before as prune_work_text
+    work_text_pruned = 0
+    if "human" in ephemeral:
+        work_text_pruned = prune_work_text(None)
+    elif "human" in cutoffs:
+        work_text_pruned = prune_work_text(cutoffs["human"])
     return {"startup": startup, "cleanups": results, "run_memory_pruned": memory_pruned,
             "process_logs_pruned": process_logs_pruned, "offline_days_pruned": offline_days_pruned,
+            "work_text_pruned": work_text_pruned,
             "communications_retention_checked": communications_retention_checked}
 
 
@@ -362,7 +413,12 @@ def cleanup_ephemeral_session(kind: str, session_id: str) -> dict[str, Any]:
     retention = retention_for_kind(kind)
     if retention.get("mode") != "ephemeral" or not str(session_id or ""):
         return {"kind": kind, "sessions_deleted": 0, "events_deleted": 0}
-    return delete_sessions(kind, [session_id], reason="ephemeral_session_closed")
+    result = delete_sessions(kind, [session_id], reason="ephemeral_session_closed")
+    if kind == "human":
+        # Ephemeral history keeps nothing past the session, page text included.
+        from .work_text_capture import delete_observed_before
+        result["work_text_pruned"] = delete_observed_before(None)
+    return result
 
 
 def _activity_blocks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

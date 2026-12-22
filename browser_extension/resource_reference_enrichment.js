@@ -18,6 +18,7 @@
     if (!data) return null;
     cachedPolicy = {
       settings: data?.signal_settings || {},
+      everything_excluded: data?.never_record_everything === true,
       excluded_browser_host_patterns: Array.isArray(data?.excluded_browser_host_patterns) ? data.excluded_browser_host_patterns : [],
       excluded_title_patterns: Array.isArray(data?.excluded_title_patterns) ? data.excluded_title_patterns : [],
     };
@@ -59,18 +60,13 @@
     return false;
   }
 
-  function matchesPattern(value, patterns) {
-    const text = String(value || "");
-    for (const raw of patterns || []) {
-      const pattern = String(raw || "");
-      if (!pattern) continue;
-      try {
-        if (new RegExp(pattern, "i").test(text)) return true;
-      } catch (_) {
-        if (text.toLowerCase().includes(pattern.toLowerCase())) return true;
-      }
-    }
-    return false;
+  // browser_capture_exclusions.js holds the one matching rule, shared with
+  // the server. Without it a non-empty list counts as a match.
+  function excludedBy(rule, value, patterns) {
+    const listed = (patterns || []).filter(item => String(item || ""));
+    if (!listed.length) return false;
+    const match = globalThis.OWGBrowserExclusions?.[rule];
+    return typeof match === "function" ? match(value, listed) : true;
   }
 
   // Must match _EQUIVALENT_HOSTS in shared/core/resource_references.py.
@@ -161,7 +157,7 @@
     if (!candidate) return;
 
     const policy = await loadPolicy();
-    if (!captureAllowed(epoch) || !policy?.settings.business_object_references) return;
+    if (!captureAllowed(epoch) || !policy?.settings.business_object_references || policy.everything_excluded) return;
 
     let currentTab = tab || null;
     try {
@@ -178,12 +174,12 @@
     if (!candidateHost || candidateHost !== String(page.hostname || "").toLowerCase()) return;
 
     const title = owgCutAtWord(currentTab?.title || "", 240);
-    if (matchesPattern(page.hostname, policy.excluded_browser_host_patterns)) return;
+    if (excludedBy("matchesHost", page.hostname, policy.excluded_browser_host_patterns)) return;
     // If title exclusions exist, do not emit until a title is actually known.
     // That prevents a rich locator from entering the retry queue before the
     // local exclusion policy can be evaluated.
     if (policy.excluded_title_patterns.length && !title) return;
-    if (matchesPattern(title, policy.excluded_title_patterns)) return;
+    if (excludedBy("matchesText", title, policy.excluded_title_patterns)) return;
 
     // Always send the validated provider locator over authenticated loopback so
     // the local server can maintain its local-only resolver dictionary. Whether

@@ -190,6 +190,32 @@ def delete_range(since: str, until: str) -> int:
             return count
 
 
+def delete_observed_before(cutoff: datetime | None) -> int:
+    """Delete snapshots observed before ``cutoff``; ``None`` deletes every one.
+
+    History retention calls this so opted-in page text never outlives the
+    history it was captured with: the shorter of the two retentions wins.
+    """
+    with _LOCK:
+        if not _DB.exists():
+            return 0
+        db = _conn()
+        try:
+            with db:
+                if cutoff is None:
+                    cursor = db.execute("DELETE FROM work_text")
+                else:
+                    cursor = db.execute("DELETE FROM work_text WHERE observed_at < ?",
+                                        (cutoff.astimezone(timezone.utc).isoformat(),))
+                count = max(0, int(cursor.rowcount or 0))
+            if count:
+                db.execute("VACUUM")
+            return count
+        finally:
+            # Release the file now; an open handle blocks deletion on Windows.
+            db.close()
+
+
 def set_policy(payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("Expected policy object")
@@ -248,16 +274,18 @@ def _host_allowed(hostname: str, title: str, pathname: str) -> bool:
     if path_parts & sensitive_parts or _SENSITIVE_PATH.search(str(pathname)) or _SENSITIVE_TITLE.search(str(title)):
         return False
     exclusions = current()
-    # The same website and title-word rules as browser and desktop evidence:
-    # page text must never be kept for a page whose activity is excluded.
-    from collector.privacy import should_exclude
-    from shared.core.browser_privacy import host_is_excluded
-    if host_is_excluded(host, {"excluded_browser_host_patterns": exclusions["hosts"]}):
+    # The same rule as browser events: the never-record websites and title
+    # words, plus the built-in personal chat sites (web.whatsapp.com,
+    # messenger.com, ...) and private windows. Page text must never be kept
+    # for a page whose activity is excluded.
+    from shared.core.browser_privacy import browser_event_is_excluded
+    if browser_event_is_excluded(app="", title=str(title), hostname=host, config={
+        "excluded_browser_host_patterns": exclusions["hosts"],
+        "excluded_title_patterns": exclusions["title_words"],
+    }):
         return False
     if any(str(word).casefold() in str(title).casefold()
            for word in exclusions["title_words"] if word):
-        return False
-    if should_exclude("", str(title), [], exclusions["title_words"]):
         return False
     return True
 

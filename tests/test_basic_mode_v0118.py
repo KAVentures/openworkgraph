@@ -23,10 +23,9 @@ def _run(code: str, tmp_path: Path) -> str:
     env.update({"WORKFLOW_OBSERVER_DATA": str(tmp_path / "data"), "WORKFLOW_OBSERVER_AUTH_DIR": str(tmp_path / "auth"),
                 "WORKFLOW_OBSERVER_CONFIG": str(tmp_path / "config.json"), "PYTHONPATH": str(ROOT),
                 "OWG_CONNECTIONS_HOME": str(tmp_path / "home"), "OWG_CLAUDE_SETTINGS_PATH": str(tmp_path / "home" / "settings.json")})
-    # The server reads ROOT/config.json (as the launcher and recorder do); point
-    # it at this test's file so the real checkout config is never touched.
-    prelude = f"import server.main as _m; from pathlib import Path as _P; _m.CONFIG_PATH = _P({str(tmp_path / 'config.json')!r})\n"
-    result = subprocess.run([sys.executable, "-c", prelude + code], cwd=ROOT, env=env, text=True, capture_output=True, timeout=240)
+    # WORKFLOW_OBSERVER_CONFIG points every settings reader (server, recorder,
+    # launcher) at this test's file, so the real checkout config is never touched.
+    result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, text=True, capture_output=True, timeout=240)
     assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
     return result.stdout.strip()
 

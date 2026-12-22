@@ -19,6 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from shared.core.browser_privacy import harden_browser_event, sanitize_browser_page, browser_event_is_excluded
 from shared.core.browser_utils import is_browser_app
+from shared.settings_path import settings_path
 from .analytics import (
     search_events, search_operational_events, summary, timeline,
     operational_timeline, semantic_activity,
@@ -38,7 +39,8 @@ from .v46_migration import harden_existing_sensitive_identifiers_v46
 
 ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD = ROOT / "dashboard" / "index.html"
-CONFIG_PATH = ROOT / "config.json"
+# One rule for every reader: WORKFLOW_OBSERVER_CONFIG, else ROOT/config.json.
+CONFIG_PATH = settings_path(ROOT)
 VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip() if (ROOT / "VERSION").exists() else "unknown"
 try:
     _manifest = json.loads((ROOT / "browser_extension" / "manifest.json").read_text(encoding="utf-8"))
@@ -53,12 +55,11 @@ def _runtime_config() -> dict[str, Any]:
         "excluded_title_patterns": ["password", "private", "incognito", "bank"],
         "excluded_browser_host_patterns": [],
     }
-    try:
-        value = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        if isinstance(value, dict):
-            cfg.update(value)
-    except Exception:
-        pass
+    # A damaged config.json must not switch the never-record lists back to
+    # the defaults: the last readable lists apply, or with none, every window.
+    from shared.config_file import read_config_fail_closed
+
+    cfg.update(read_config_fail_closed(CONFIG_PATH).values)
     return cfg
 
 

@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from shared.capture_control import initialize_run, read_state
+from shared.settings_path import settings_path
 
 from .instance_lock import EXIT_ALREADY_RUNNING
 
@@ -108,7 +109,7 @@ def run_supervisor(config_path: Path) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Secure OpenWorkGraph capture supervisor")
     root = Path(__file__).resolve().parents[1]
-    parser.add_argument("--config", default=str(root / "config.json"))
+    parser.add_argument("--config", default=str(settings_path(root)))
     args = parser.parse_args()
     raise SystemExit(run_supervisor(Path(args.config).resolve()))
 

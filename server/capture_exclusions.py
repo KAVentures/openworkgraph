@@ -13,13 +13,11 @@ config on every request.
 """
 
 import json
-import os
-import tempfile
-import threading
 from pathlib import Path
 from typing import Any
 
 from collector.privacy import should_exclude
+from shared.config_file import EXCLUDE_EVERYTHING, read_config_fail_closed, update_config
 from shared.core.browser_privacy import host_is_excluded, reharden_synced_browser_event
 from shared.core.private_browsing import browser_or_explicit_exclusion_reason
 
@@ -31,7 +29,6 @@ DEFAULTS: dict[str, list[str]] = {
 _PUBLIC = {"apps": "excluded_apps", "title_words": "excluded_title_patterns", "hosts": "excluded_browser_host_patterns"}
 MAX_ENTRIES = 100
 MAX_LENGTH = 120
-_LOCK = threading.Lock()
 # Structural desktop metadata an excluded event keeps: counts, enums and
 # linkage the recorder itself produces. Everything else is dropped, so new or
 # unlisted fields (drop targets, file and message references, page context,
@@ -92,8 +89,13 @@ def _clean(values: Any, *, host: bool = False) -> list[str]:
 
 
 def current() -> dict[str, Any]:
-    cfg = _read(_config_path())
-    result = {public: list(cfg.get(key, DEFAULTS[key]) or []) for public, key in _PUBLIC.items()}
+    # A damaged file shows the lists actually in force (the last readable
+    # ones), not the defaults, plus a plain "settings file damaged" state.
+    read = read_config_fail_closed(_config_path())
+    cfg = read.values
+    result = {public: [value for value in cfg.get(key, DEFAULTS[key]) or [] if value != EXCLUDE_EVERYTHING]
+              for public, key in _PUBLIC.items()}
+    result["settings_file"] = read.status()
     result["defaults"] = {public: list(DEFAULTS[key]) for public, key in _PUBLIC.items()}
     result["applies_to"] = "new activity from now on"
     return result
@@ -102,45 +104,35 @@ def current() -> dict[str, Any]:
 def update(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("expected an object")
-    path = _config_path()
-    with _LOCK:
-        cfg = _read(path)
-        for public, key in _PUBLIC.items():
-            if public in payload:
-                cfg[key] = _clean(payload[public], host=public == "hosts")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".config-", suffix=".json")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(cfg, handle, indent=2, ensure_ascii=False)
-            os.replace(tmp, path)
-        except Exception:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+    changes = {key: _clean(payload[public], host=public == "hosts")
+               for public, key in _PUBLIC.items() if public in payload}
+    # Shared lock with every other config.json writer; refuses a damaged file.
+    update_config(_config_path(), lambda cfg: cfg.update(changes))
     return current()
 
 
 def _discard_capture(event: dict[str, Any], source: str) -> None:
-    # A stale collector may have recorded the entire monitor set before exclusion.
+    # A stale collector may have recorded the entire monitor set before
+    # exclusion, plus further interval captures listed only in the metadata.
     if source not in {"desktop", "collector"}:
         return
-    raw = event.get("screenshot_path")
-    if not isinstance(raw, str) or Path(raw).suffix.lower() not in {".jpg", ".jpeg", ".png"}:
-        return
-    from .evidence_delete import DATA_DIR, remove_local_screenshots
+    from .evidence_delete import DATA_DIR, event_capture_paths, remove_local_screenshots
 
-    try:
-        path = Path(raw).expanduser()
-        if path.is_symlink():
-            return
-        parent = path.parent.resolve()
-        root = DATA_DIR.resolve()
-        # Current captures may have only OCR or manifest files left. For legacy
-        # root-level captures require a real image before deriving sibling names.
-        if parent == root / "screenshots" or (parent == root and path.is_file()):
-            remove_local_screenshots([str(path)])
-    except (OSError, ValueError, RuntimeError):
-        return
+    root = DATA_DIR.resolve()
+    for raw in event_capture_paths(event.get("screenshot_path"), event.get("metadata")):
+        if Path(raw).suffix.lower() not in {".jpg", ".jpeg", ".png"}:
+            continue
+        try:
+            path = Path(raw).expanduser()
+            if path.is_symlink():
+                continue
+            parent = path.parent.resolve()
+            # Current captures may have only OCR or manifest files left. For legacy
+            # root-level captures require a real image before deriving sibling names.
+            if parent == root / "screenshots" or (parent == root and path.is_file()):
+                remove_local_screenshots([str(path)])
+        except (OSError, ValueError, RuntimeError):
+            continue
 
 
 def _desktop_page_host(meta: dict[str, Any]) -> str:
