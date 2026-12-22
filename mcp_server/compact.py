@@ -16,6 +16,7 @@ from .continuity import (
     build_continuity_context, continuity_agent_window, observed_resource_refs, supplement_reference_tail, _ts,
 )
 from .trace_folding import VISIT, fold_visits
+from .goal_period import period_hint
 from .trace_overview import MAX_READS, ROWS_PER_READ, window_overview
 
 
@@ -1026,7 +1027,8 @@ def get_goal_context(
     permissions. It cannot query a broader historical window than permitted.
     No new capture, uploaded text, or arbitrary tool execution is involved.
     If the current recording has no match and no since is given, shared saved
-    history is searched instead; ``scope_hint`` says so.
+    history is searched instead; ``scope_hint`` says so. When the goal names a
+    day or week, ``named_period`` gives the get_workflow_trace call for it.
     """
     if not isinstance(goal, str) or not 4 <= len(goal.strip()) <= 500:
         raise ToolError("goal must contain 4 to 500 characters")
@@ -1088,6 +1090,8 @@ def get_goal_context(
     result["history_access_not_bypassed"] = True
     result["event_limit"] = _bounded(event_limit, maximum=500)
     result["privacy"] = "local_secure_trace_AI_projection"
+    if not since and not until and (hint := period_hint(goal)):
+        result = {"named_period": hint, **result}
     return core._finish(name, result)
 
 

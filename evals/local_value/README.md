@@ -66,6 +66,32 @@ What to know about the second set before trusting it:
 - Times are approximate. The model runs on a shared CPU, and other work ran on
   the same machine during the baseline.
 
+## Results: is the right file in the reply?
+
+`retrieval.py` asks OWG directly, without a model, and checks whether the right
+file is in the first 14,000 characters of one reply. "Before" is main at
+`058ac1a9d`, "after" is `b82ca6a95`. Measured 2026-12-22; details are in
+`results/`.
+
+| Call, on questions about past work | Second set, before | after | First set, before | after |
+| --- | --- | --- | --- | --- |
+| Trace for the named day or week, plain dates | 0 of 11 | 11 of 11 | 0 of 10 | 10 of 10 |
+| The same with exact times | 4 of 11 | 11 of 11 | 3 of 10 | 10 of 10 |
+| Goal search with the question itself | 2 of 12 | 4 of 12 | 1 of 12 | 5 of 12 |
+
+This is a low bar. Other files are in the reply too, so a model can still pick
+the wrong one, and it must ask for the right day first. **Goal search is still
+weak on questions about a time**, because it matches words. After these numbers
+were seen, it was given `named_period`, which tells the AI app which dates to
+ask for. The first set was also used while improving OWG.
+
+    python -m evals.local_value.retrieval --set holdout
+    python -m evals.local_value.retrieval --set holdout --owg-root OTHER_CHECKOUT
+
+## Results: does a model answer better?
+
+Not finished yet.
+
 ## Run it
 
 Start any OpenAI-compatible model server on `127.0.0.1`, then:
