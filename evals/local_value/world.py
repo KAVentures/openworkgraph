@@ -16,6 +16,8 @@ TODAY = datetime(2026, 12, 18, tzinfo=UTC)  # a Friday
 NOW = TODAY.replace(hour=16, minute=30)
 SEED = 20261222
 INSUFFICIENT = "INSUFFICIENT"
+CHECKPOINT_SECONDS = 120  # the recorder's default
+AWAY_AFTER_SECONDS = 300
 
 
 @dataclass
@@ -157,41 +159,63 @@ def assemble(files: dict[str, tuple[str, str, str]], script: list[tuple[int, str
                          for name, (day, who, text) in files.items()})
     counter = 0
 
-    def add(when: datetime, app: str, title: str, seconds: float, **extra: Any) -> None:
+    def add(when: datetime, app: str, title: str, seconds: float, event_type: str = "focus_span",
+            **extra: Any) -> None:
         nonlocal counter
         counter += 1
         world.events.append({
-            "event_id": f"bench-{counter:04d}", "observed_at": when.isoformat().replace("+00:00", "Z"),
+            "event_id": f"bench-{counter:05d}", "observed_at": when.isoformat().replace("+00:00", "Z"),
             "device_id": "bench-device", "sensor_id": "bench-sensor", "source": "desktop",
-            "session_id": f"day-{when:%Y-%m-%d}", "app": app, "window_title": title,
-            "event_type": "app_focus", "duration_seconds": round(seconds, 1), "metadata": {}, **extra})
+            "session_id": f"day-{when:%Y-%m-%d}", "app": app, "window_title": title, "event_type": event_type,
+            "duration_seconds": round(seconds, 1), "metadata": {"source": "desktop"}, **extra})
 
+    def focus(when: datetime, app: str, title: str, seconds: float) -> None:
+        """What the desktop recorder writes for one stretch in a window: a row every two minutes, clicks, scrolls."""
+        left = seconds
+        while left > 0:
+            part = min(CHECKPOINT_SECONDS, left)
+            clicks, scrolls = rng.randint(0, 3), rng.randint(0, 2)
+            add(when, app, title, part, metadata={
+                "source": "desktop", "excluded": False, "focus_boundary": "periodic_checkpoint" if left > part else "focus_change",
+                "activity": {"keypress_count": rng.randint(0, 160), "click_count": clicks, "scroll_count": scrolls,
+                             "engaged_seconds": round(part * rng.uniform(0.5, 1), 1)},
+                "privacy": {"key_identities": False, "typed_values": False}})
+            for kind in ["click"] * clicks + ["scroll"] * scrolls:
+                add(when + timedelta(seconds=rng.uniform(0, part)), app, title, 0, f"screen_{kind}",
+                    metadata={"source": "desktop", "action": kind})
+            when += timedelta(seconds=part)
+            left -= part
+
+    previous_end = None
     for day, start, minutes, target in script:
         hour, minute = map(int, start.split(":"))
         when = TODAY.replace(day=day, hour=hour, minute=minute)
+        if previous_end and previous_end.day == day and (when - previous_end).total_seconds() > 2 * AWAY_AFTER_SECONDS:
+            away = previous_end + timedelta(seconds=AWAY_AFTER_SECONDS)
+            add(away, "Away", "", (when - away).total_seconds(), "away_span")
         end = when + timedelta(minutes=minutes)
         app, title = _title(target)
         # Real work is interrupted: stretches in the file with short detours.
         while when < end:
             stretch = min(rng.uniform(240, 900), (end - when).total_seconds())
-            add(when, app, title, stretch)
+            focus(when, app, title, stretch)
             when += timedelta(seconds=stretch)
             if when < end and rng.random() < 0.6:
                 detour = rng.uniform(15, 90)
-                noise_app, noise_title = rng.choice(noise)
-                add(when, noise_app, noise_title, detour)
+                focus(when, *rng.choice(noise), detour)
                 when += timedelta(seconds=detour)
         # A little inbox and chat before the next block.
         for _ in range(rng.randint(1, 3)):
-            when += timedelta(seconds=rng.uniform(20, 60))
-            noise_app, noise_title = rng.choice(noise)
-            add(when, noise_app, noise_title, rng.uniform(20, 60))
+            pause = rng.uniform(20, 60)
+            focus(when, *rng.choice(noise), pause)
+            when += timedelta(seconds=pause)
+        previous_end = when
     for day, start, run, name in agent:
         hour, minute = map(int, start.split(":"))
         when = TODAY.replace(day=day, hour=hour, minute=minute)
         for step in range(3):
-            add(when + timedelta(seconds=40 * step), "AI agent", f"AI agent edited {name}", 0, source="agent",
-                event_type="agent_tool_call",
+            add(when + timedelta(seconds=40 * step), "AI agent", f"AI agent edited {name}", 0, "agent_tool_call",
+                source="agent",
                 metadata={"action": "edit", "operation": "tool_call", "status": "completed",
                           "tool": {"category": "write", "name": "edit_file"},
                           "observation_level": "structural", "trace": {"run_id": run}})
