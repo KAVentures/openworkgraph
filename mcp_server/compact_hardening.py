@@ -52,6 +52,8 @@ def _compact_trace_row(item: dict[str, Any]) -> dict[str, Any]:
             "app",
             "event_type",
             "duration_seconds",
+            "until",
+            "rows_merged",
             "source",
             "action",
             "target_label",

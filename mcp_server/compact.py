@@ -15,6 +15,8 @@ from .compact_hardening import _compact_trace_row
 from .continuity import (
     build_continuity_context, continuity_agent_window, observed_resource_refs, supplement_reference_tail, _ts,
 )
+from .trace_folding import VISIT, fold_visits
+from .trace_overview import MAX_READS, ROWS_PER_READ, window_overview
 
 
 mcp = MCPServer("OpenWorkGraph")
@@ -172,16 +174,16 @@ def _slim_semantic_event(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def _slim_trace(trace: dict[str, Any]) -> dict[str, Any]:
+    recorded = [item for item in list(trace.get("rows") or []) if isinstance(item, dict)]
+    rows = [_compact_trace_row(item) for item in fold_visits(recorded)]
     return {
-        "rows": [
-            _compact_trace_row(item)
-            for item in list(trace.get("rows") or [])
-            if isinstance(item, dict)
-        ],
+        "rows": rows,
+        "returned": len(rows),
+        "recorded_rows_read": len(recorded),
         **{
             key: trace.get(key)
             for key in (
-                "returned", "total", "has_more", "next_cursor", "snapshot_until",
+                "total", "has_more", "next_cursor", "snapshot_until",
                 "scope", "since", "until", "query_applied", "app_filter",
                 "data_layer", "derived_task_inference_authoritative",
             )
@@ -360,12 +362,48 @@ def _history_access_problem(exc: Exception) -> bool:
     return False
 
 
+_MAX_MERGE_READS = 24
+_MIN_MERGE_READ = 20
+
 # Words that say when, not what: searching titles for them wastes a keyword lookup.
 _TIME_WORDS = frozenset({
     "yesterday", "today", "tonight", "morning", "afternoon", "evening", "night", "week", "weeks", "month", "months",
     "last", "before", "after", "earlier", "recently", "monday", "tuesday", "wednesday", "thursday", "friday",
     "saturday", "sunday",
 })
+
+
+def _visits_for_goal(evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Examples then show the windows around a match instead of more rows of the same one."""
+    ordered = sorted(evidence, key=lambda row: (str(row.get("observed_at") or ""), str(row.get("event_id") or "")))
+    return [{**row, "event_type": VISIT} if row.get("event_type") == "focus_span" else row
+            for row in fold_visits(ordered)]
+
+
+def _merged_page(params: dict[str, Any], wanted: int) -> dict[str, Any]:
+    """Read recorded rows until they make ``wanted`` merged rows, keeping the server's own cursor."""
+    page = secure_runtime.secure_get("/v1/workflow-trace", params)
+    rows = list(page.get("rows") or [])
+    for _ in range(_MAX_MERGE_READS):
+        missing = wanted - len(fold_visits([row for row in rows if isinstance(row, dict)]))
+        if missing <= 0 or not page.get("has_more") or not page.get("next_cursor"):
+            break
+        page = secure_runtime.secure_get("/v1/workflow-trace", {
+            **params, "cursor": page["next_cursor"], "limit": max(missing, _MIN_MERGE_READ)})
+        rows += list(page.get("rows") or [])
+    return {**page, "rows": rows}
+
+
+def _window_overview(first_page: dict[str, Any], **filters: Any) -> dict[str, Any] | None:
+    page, rows = first_page, list(first_page.get("rows") or [])
+    for _ in range(MAX_READS):
+        if not page.get("has_more") or not page.get("next_cursor"):
+            break
+        page = secure_runtime.secure_get("/v1/workflow-trace", _trace_params(
+            **{**filters, "limit": ROWS_PER_READ, "cursor": page["next_cursor"]}))
+        rows += list(page.get("rows") or [])
+    rows = [row for row in rows if isinstance(row, dict)]
+    return window_overview(rows, complete=not page.get("has_more"))
 
 
 def _saved_history_is_off() -> bool:
@@ -998,7 +1036,7 @@ def get_goal_context(
         raise ToolError("scope must be current or all")
     name = "get_goal_context"
     core._begin(name)
-    from gateway.goal_context import build_goal_context, _goal_terms
+    from gateway.goal_context import _capture_gaps, _goal_terms, build_goal_context
     bounded = _bounded(event_limit, maximum=500)
     # A local goal must not silently inspect the OLDEST 400 events of a
     # multi-day history. Also search short goal keywords across the granted
@@ -1015,7 +1053,7 @@ def get_goal_context(
         incomplete = False
         for term in (None, *specific):
             page = secure_runtime.secure_get("/v1/workflow-trace", _trace_params(
-                query=term, limit=bounded if term is None else min(120, bounded), **window))
+                query=term, limit=bounded, **window))
             incomplete = incomplete or bool(page.get("has_more"))
             for row in list(page.get("rows") or []):
                 if not isinstance(row, dict):
@@ -1025,12 +1063,15 @@ def get_goal_context(
                     evidence.append(row)
                     seen.add(event_id)
         try:
-            return build_goal_context(
-                goal, evidence, max_examples=_bounded(max_examples, maximum=8),
+            found = build_goal_context(
+                goal, _visits_for_goal(evidence), max_examples=_bounded(max_examples, maximum=8),
                 source_limit_reached=incomplete, seen_event_ids=seen_event_ids,
-            ), len(evidence)
+            )
         except ValueError as exc:
             raise ToolError(str(exc)) from None
+        # Silence is measured between recorded rows; a long visit is not a gap.
+        found["coverage"]["capture_gaps"] = _capture_gaps(evidence, sampled=incomplete)
+        return found, len(evidence)
 
     result, considered = search(scope)
     scope_used = scope
@@ -1141,7 +1182,7 @@ def get_workflow_trace(
     since: str | None = None,
     until: str | None = None,
     cursor: str | None = None,
-    limit: int = 40,
+    limit: int = 25,
     scope: str = "current",
     query: str | None = None,
     app_name: str | None = None,
@@ -1152,9 +1193,11 @@ def get_workflow_trace(
 
     Use this first to reconstruct what happened. This is the primary Context MCP
     evidence surface. Compact rows are the default to keep a normal page within a
-    small model-context budget; set detail='rich' for the full authorized row.
+    small model-context budget: consecutive rows about one window are merged into
+    a ``window_visit``. Set detail='rich' for every full authorized row.
     Follow next_cursor until has_more is false when a whole period is requested.
-    For one day, send that date as both since and until. If the current recording
+    For one day, send that date as both since and until. ``period_overview``
+    adds up time per window title for the whole period, beyond this page. If the current recording
     has no match and no since is given, shared saved history is searched instead,
     newest first; ``scope_hint`` says so.
     """
@@ -1164,19 +1207,29 @@ def get_workflow_trace(
     name = "get_workflow_trace"
     core._begin(name)
     filters = {"until": until, "limit": limit, "query": query, "app_name": app_name, "session_id": session_id}
-    result = secure_runtime.secure_get(
-        "/v1/workflow-trace", _trace_params(since=since, cursor=cursor, scope=scope, **filters))
+
+    def read(**where: Any) -> dict[str, Any]:
+        params = _trace_params(**where, **filters)
+        if selected == "rich":
+            return secure_runtime.secure_get("/v1/workflow-trace", params)
+        return _merged_page(params, params["limit"])
+
+    result = read(since=since, cursor=cursor, scope=scope)
     hint = None
     if scope == "current" and not since and not cursor and not result.get("rows"):
         # The saved-history guard still limits this to what the person shares.
-        wider = secure_runtime.secure_get(
-            "/v1/workflow-trace", _trace_params(scope="all", order="newest", **filters))
+        wider = read(scope="all", order="newest")
         found = bool(wider.get("rows"))
         result = wider if found else result
         hint = _scope_hint(found=found)
     output = result if selected == "rich" else _slim_trace(result)
+    # First in the reply, so a client that cuts long results still passes them on.
     if hint:
-        output["scope_hint"] = hint
+        output = {"scope_hint": hint, **output}
+    elif query is None and not cursor:
+        overview = _window_overview(result, since=since, scope=scope, **filters)
+        if overview:
+            output = {"period_overview": overview, **output}
     if selected == "compact":
         output["page_budget"] = _page_budget(result, output)
         if query is None:

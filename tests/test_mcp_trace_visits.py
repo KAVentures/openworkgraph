@@ -1,0 +1,123 @@
+"""Compact traces merge recorder checkpoints into visits without hiding anything that has its own meaning."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+import pytest
+
+from mcp_server import compact
+from mcp_server.trace_folding import fold_visits
+from mcp_server.trace_overview import window_overview
+
+START = datetime.fromisoformat("2026-12-17T09:00:00+00:00")
+
+
+def _row(n, minute, title="Report.docx - Word", kind="focus_span", seconds=120.0, **extra):
+    return {"event_id": f"e{n}", "observed_at": (START + timedelta(minutes=minute)).isoformat(), "app": "Word",
+            "window_title": title, "event_type": kind, "duration_seconds": seconds if kind == "focus_span" else 0,
+            "source": "desktop", "session_id": "s", "keypress_count": 10, "click_count": 1, "metadata": {}, **extra}
+
+
+def test_checkpoints_clicks_and_scrolls_become_one_visit():
+    rows = [_row(1, 0), _row(2, 1, kind="screen_click"), _row(3, 2), _row(4, 3, kind="screen_scroll"), _row(5, 4)]
+    [visit] = fold_visits(rows)
+    assert visit["event_id"] == "e1" and visit["observed_at"] == rows[0]["observed_at"]
+    assert visit["until"] == "2026-12-17T09:06:00Z"
+    assert visit["duration_seconds"] == 360 and visit["rows_merged"] == 5
+    assert visit["click_count"] == 3 and visit["keypress_count"] == 30  # from the spans, not counted twice
+
+
+def test_newest_first_order_gives_the_same_visits():
+    rows = [_row(1, 0), _row(2, 2), _row(3, 4, "Mail"), _row(4, 6), _row(5, 8)]
+    assert fold_visits(rows[::-1]) == fold_visits(rows)[::-1]
+
+
+@pytest.mark.parametrize("changed", [
+    {"title": "Other.docx - Word"}, {"app": "Excel"}, {"session_id": "s2"}, {"source": "browser"},
+    {"metadata": {"resource_reference": {"resource_ref": "owg:r:" + "a" * 24, "provider": "x"}}},
+])
+def test_a_different_window_or_resource_starts_a_new_visit(changed):
+    assert len(fold_visits([_row(1, 0), _row(2, 2, **changed)])) == 2
+
+
+def test_a_long_silence_starts_a_new_visit():
+    assert len(fold_visits([_row(1, 0), _row(2, 11)])) == 1
+    assert len(fold_visits([_row(1, 0), _row(2, 13)])) == 2
+
+
+@pytest.mark.parametrize("special", [
+    {"kind": "screen_click", "target_label": "Send"}, {"kind": "clipboard_copy"}, {"kind": "away_span"},
+    {"kind": "agent_tool_call", "source": "agent"}, {"source": "agent"}, {"semantic_action": "approve"},
+    {"observed_at": "not a time"},
+])
+def test_rows_with_their_own_meaning_are_never_merged(special):
+    rows = [_row(1, 0), _row(2, 1, **special), _row(3, 2)]
+    assert rows[1] in fold_visits(rows)
+
+
+def test_overview_adds_up_the_period_and_marks_agent_work():
+    rows = [_row(n, 2 * n, title) for n, title in enumerate(["A", "A", "B", "A", "A", "B", "C"])]
+    rows.append(_row(9, 20, "AI agent edited D", "agent_tool_call", source="agent"))
+    overview = window_overview(rows, complete=False)
+    assert [(t["window_title"], t["seconds"], t["visits"]) for t in overview["titles"]] == [
+        ("A", 480, 2), ("B", 240, 2), ("C", 120, 1), ("AI agent edited D", 0, 1)]
+    assert overview["titles"][-1]["by_ai_agent"] is True
+    assert overview["covers_whole_period"] is False
+    assert window_overview(rows[:3], complete=True) is None
+
+
+@pytest.fixture
+def day(monkeypatch):
+    """600 recorded rows, 20 visits of 30, behind a server that pages like the real one."""
+    rows = [_row(n, n, f"File {n // 30}.docx - Word", seconds=60.0) for n in range(600)]
+    calls = []
+
+    def server(path, params=None):
+        if path != "/v1/workflow-trace":
+            return {}
+        calls.append(params)
+        start = int(params.get("cursor") or 0)
+        page = rows[start:start + params["limit"]]
+        more = start + len(page) < len(rows)
+        return {"rows": page, "total": len(rows), "has_more": more, "next_cursor": str(start + len(page)) if more else None}
+
+    monkeypatch.setattr(compact.secure_runtime, "secure_get", server)
+    monkeypatch.setattr(compact.core, "_begin", lambda name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda name, result: result)
+    return calls
+
+
+def test_a_page_of_visits_covers_hours_and_paging_loses_nothing(day):
+    seen, cursor, pages = [], None, 0
+    while True:
+        page = compact.get_workflow_trace(since="2026-12-17", limit=8, cursor=cursor)
+        seen += page["rows"]
+        pages += 1
+        assert page["returned"] == len(page["rows"])
+        assert page["recorded_rows_read"] == sum(row.get("rows_merged", 1) for row in page["rows"])
+        cursor = page["next_cursor"]
+        if not page["has_more"]:
+            break
+    assert pages <= 5
+    assert sum(row.get("rows_merged", 1) for row in seen) == 600
+    assert sum(row["duration_seconds"] for row in seen) == 600 * 60
+    assert len({row["window_title"] for row in seen}) == 20
+
+
+def test_overview_comes_first_and_covers_more_than_the_page(day, monkeypatch):
+    page = compact.get_workflow_trace(since="2026-12-17", limit=5)
+    assert next(iter(page)) == "period_overview" and page["has_more"] is True
+    overview = page["period_overview"]
+    assert overview["covers_whole_period"] is True
+    assert overview["titles"][-1]["window_title"] == "File 11.docx - Word" and overview["titles_not_shown"] == 8
+    monkeypatch.setattr(compact, "MAX_READS", 1)
+    monkeypatch.setattr(compact, "ROWS_PER_READ", 100)
+    partial = compact.get_workflow_trace(since="2026-12-17", limit=5)["period_overview"]
+    assert partial["covers_whole_period"] is False
+    assert "period_overview" not in compact.get_workflow_trace(since="2026-12-17", query="File")
+
+
+def test_rich_detail_is_every_recorded_row_in_one_request(day):
+    page = compact.get_workflow_trace(since="2026-12-17", detail="rich", limit=40)
+    assert len(page["rows"]) == 40 and "rows_merged" not in page["rows"][0]
+    assert next(call["limit"] for call in day if "cursor" not in call) == 40
