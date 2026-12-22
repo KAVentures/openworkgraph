@@ -171,6 +171,10 @@ def _slim_semantic_event(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# Zero for every row a recorder did not measure; dropping them cuts a page by about a third.
+_ZERO_COUNTERS = frozenset({"foreground_seconds", "engaged_seconds", "keypress_count", "click_count", "scroll_count"})
+
+
 def _slim_trace_row(item: dict[str, Any]) -> dict[str, Any]:
     result = {
         key: item.get(key)
@@ -192,7 +196,7 @@ def _slim_trace_row(item: dict[str, Any]) -> dict[str, Any]:
             "page_host",
             "browser_hostname",
         )
-        if item.get(key) not in (None, "", [], {})
+        if item.get(key) not in (None, "", [], {}) and not (key in _ZERO_COUNTERS and not item.get(key))
     }
     pointers = extract_resource_pointers(item)
     if pointers:
@@ -220,6 +224,7 @@ def _slim_trace(trace: dict[str, Any]) -> dict[str, Any]:
         # more general v0.112 compact/rich contract.
         "rows_are_compact_overview": True,
         "rows_are_compact": True,
+        "activity_counters_omitted_when_zero": True,
         "rich_detail_available": True,
         "canonical_detail_tool": "get_workflow_trace",
     }
@@ -386,6 +391,35 @@ def _history_access_problem(exc: Exception) -> bool:
         except (TypeError, ValueError):
             return False
     return False
+
+
+# Words that say when, not what: searching titles for them wastes a keyword lookup.
+_TIME_WORDS = frozenset({
+    "yesterday", "today", "tonight", "morning", "afternoon", "evening", "night", "week", "weeks", "month", "months",
+    "last", "before", "after", "earlier", "recently", "monday", "tuesday", "wednesday", "thursday", "friday",
+    "saturday", "sunday",
+})
+
+
+def _saved_history_is_off() -> bool:
+    try:
+        access = secure_runtime.secure_get("/v1/history/ai-access").get("access")
+        return isinstance(access, dict) and access.get("mode") == "off"
+    except Exception:
+        return False  # unknown: do not claim a setting that was not read
+
+
+def _scope_hint(*, found: bool) -> str:
+    """Why the answer is not only about the current recording, or what an empty one leaves open."""
+    if found:
+        return ("Nothing matched in the current recording, so saved history the person shares with AI apps was "
+                "searched too. These results are from earlier work; check observed_at.")
+    if _saved_history_is_off():
+        return ("Only the current recording was searched: the person has not shared saved history with AI apps. "
+                "Earlier work may exist. Say that you cannot see it, not that it did not happen; other tools may "
+                "still have the answer.")
+    return ("Nothing matched in the current recording or in the saved history shared with AI apps. That does not "
+            "show the work did not happen; other tools may still have the answer.")
 
 
 def _history_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -988,6 +1022,8 @@ def get_goal_context(
     the local trace transport enforces its own recording and saved-history
     permissions. It cannot query a broader historical window than permitted.
     No new capture, uploaded text, or arbitrary tool execution is involved.
+    If the current recording has no match and no since is given, shared saved
+    history is searched instead; ``scope_hint`` says so.
     """
     if not isinstance(goal, str) or not 4 <= len(goal.strip()) <= 500:
         raise ToolError("goal must contain 4 to 500 characters")
@@ -1002,43 +1038,47 @@ def get_goal_context(
     # history so a busy morning does not bury an older relevant agreement.
     # Use the existing server-side history gate for EVERY query.
     terms, _hints = _goal_terms(goal)
-    specific = sorted((word for word in terms if len(word) >= 4),
+    specific = sorted((word for word in terms if len(word) >= 4 and word not in _TIME_WORDS),
                       key=lambda word: (-len(word), word))[:2]
-    sample = secure_runtime.secure_get(
-        "/v1/workflow-trace",
-        _trace_params(scope=scope, since=since, until=until,
-                      limit=bounded, order="newest"),
-    )
-    evidence = [row for row in list(sample.get("rows") or [])
-                if isinstance(row, dict)]
-    seen = {str(row.get("event_id") or "") for row in evidence}
-    incomplete = bool(sample.get("has_more"))
-    for term in specific:
-        targeted = secure_runtime.secure_get(
-            "/v1/workflow-trace",
-            _trace_params(scope=scope, since=since, until=until, query=term,
-                          limit=min(120, bounded), order="newest"),
-        )
-        incomplete = incomplete or bool(targeted.get("has_more"))
-        for row in list(targeted.get("rows") or []):
-            if not isinstance(row, dict):
-                continue
-            event_id = str(row.get("event_id") or "")
-            if event_id and event_id not in seen:
-                evidence.append(row)
-                seen.add(event_id)
-    try:
-        result = build_goal_context(
-            goal, evidence, max_examples=_bounded(max_examples, maximum=8),
-            source_limit_reached=incomplete, seen_event_ids=seen_event_ids,
-        )
-    except ValueError as exc:
-        raise ToolError(str(exc)) from None
+
+    def search(selected_scope: str) -> tuple[dict[str, Any], int]:
+        window = {"scope": selected_scope, "since": since, "until": until, "order": "newest"}
+        evidence: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        incomplete = False
+        for term in (None, *specific):
+            page = secure_runtime.secure_get("/v1/workflow-trace", _trace_params(
+                query=term, limit=bounded if term is None else min(120, bounded), **window))
+            incomplete = incomplete or bool(page.get("has_more"))
+            for row in list(page.get("rows") or []):
+                if not isinstance(row, dict):
+                    continue
+                event_id = str(row.get("event_id") or "")
+                if term is None or (event_id and event_id not in seen):
+                    evidence.append(row)
+                    seen.add(event_id)
+        try:
+            return build_goal_context(
+                goal, evidence, max_examples=_bounded(max_examples, maximum=8),
+                source_limit_reached=incomplete, seen_event_ids=seen_event_ids,
+            ), len(evidence)
+        except ValueError as exc:
+            raise ToolError(str(exc)) from None
+
+    result, considered = search(scope)
+    scope_used = scope
+    if scope == "current" and not since and result.get("status") == "no_relevant_match":
+        # The saved-history guard still limits this to what the person shares.
+        wider, wider_considered = search("all")
+        found = wider.get("status") != "no_relevant_match"
+        if found:
+            result, considered, scope_used = wider, wider_considered, "all"
+        result["scope_hint"] = _scope_hint(found=found)
     result["retrieval_strategy"] = "newest_first_plus_authorized_keyword_windows"
     result["keyword_windows_tried"] = len(specific)
-    result["coverage"]["rows_considered"] = len(evidence)
+    result["coverage"]["rows_considered"] = considered
     result["source"] = "authorized_local_canonical_workflow_trace"
-    result["scope_used"] = scope
+    result["scope_used"] = scope_used
     result["history_access_not_bypassed"] = True
     result["event_limit"] = _bounded(event_limit, maximum=500)
     result["privacy"] = "local_secure_trace_AI_projection"
@@ -1147,26 +1187,29 @@ def get_workflow_trace(
     evidence surface. Compact rows are the default to keep a normal page within a
     small model-context budget; set detail='rich' for the full authorized row.
     Follow next_cursor until has_more is false when a whole period is requested.
+    For one day, send that date as both since and until. If the current recording
+    has no match and no since is given, shared saved history is searched instead,
+    newest first; ``scope_hint`` says so.
     """
     selected = str(detail or "compact").strip().lower()
     if selected not in {"compact", "rich"}:
         raise ToolError("detail must be compact or rich")
     name = "get_workflow_trace"
     core._begin(name)
+    filters = {"until": until, "limit": limit, "query": query, "app_name": app_name, "session_id": session_id}
     result = secure_runtime.secure_get(
-        "/v1/workflow-trace",
-        _trace_params(
-            since=since,
-            until=until,
-            cursor=cursor,
-            limit=limit,
-            scope=scope,
-            query=query,
-            app_name=app_name,
-            session_id=session_id,
-        ),
-    )
+        "/v1/workflow-trace", _trace_params(since=since, cursor=cursor, scope=scope, **filters))
+    hint = None
+    if scope == "current" and not since and not cursor and not result.get("rows"):
+        # The saved-history guard still limits this to what the person shares.
+        wider = secure_runtime.secure_get(
+            "/v1/workflow-trace", _trace_params(scope="all", order="newest", **filters))
+        found = bool(wider.get("rows"))
+        result = wider if found else result
+        hint = _scope_hint(found=found)
     output = result if selected == "rich" else _slim_trace(result)
+    if hint:
+        output["scope_hint"] = hint
     if selected == "compact":
         output["page_budget"] = _page_budget(result, output)
         if query is None:

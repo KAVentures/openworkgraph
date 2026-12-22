@@ -212,11 +212,11 @@ def test_compact_overview_stays_small_and_canonical_trace_defaults_to_40(monkeyp
 
     calls.clear()
     compact.get_workflow_trace()
-    assert calls[-1][1]["limit"] == 40
+    assert calls[0][1]["limit"] == 40
 
     calls.clear()
     compact.get_workflow_trace(limit=37)
-    assert calls[-1][1]["limit"] == 37
+    assert calls[0][1]["limit"] == 37
 
 
 def test_compact_context_contract_is_evidence_first():
