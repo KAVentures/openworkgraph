@@ -26,11 +26,57 @@ across two samples. Process lookup, malformed responses, focus changes or
 unknown lock state fail closed. No desktop tree, keystrokes or screenshots
 are requested by this backend. The existing app and title exclusions apply.
 
+## Wayland on Sway, KDE Plasma and GNOME
+
+Wayland does not let ordinary apps read the active window, so each desktop
+needs its own reader. Each one is off until you choose it with
+`OWG_WAYLAND_BACKEND` in the collector's launch environment. Like
+Hyprland, this setting does not enable Observe or AI access, and the same
+lock, two-sample and process checks apply.
+
+| Desktop | Setting | Needs | What is read |
+| --- | --- | --- | --- |
+| Sway | `OWG_WAYLAND_BACKEND=sway` | `swaymsg` and `SWAYSOCK` | `swaymsg -t get_tree`. Sway has no request for only the focused window, so the tree is parsed in memory and everything except the focused view is discarded at once. |
+| KDE Plasma (KWin) | `OWG_WAYLAND_BACKEND=kde` | [kdotool](https://github.com/jinliu/kdotool) | The active window's id, PID and title. kdotool runs a short KWin script for each call. |
+| GNOME (Mutter) | `OWG_WAYLAND_BACKEND=gnome` | The Window Calls GNOME Shell extension and `busctl` | The window list (classes and PIDs, no titles), then the title of the single focused window only. Stock GNOME Shell offers no supported call for this. Without the extension, use a GNOME on Xorg session for window titles. |
+
+A setting that does not match the running desktop, a missing command or
+extension, a malformed reply, no focused window or more than one, and any
+focus change during the read leave the window unknown.
+
+XWayland apps are reported through the selected compositor reader, which
+covers them with native Wayland apps. The X11 tools are never used as a
+fallback on Wayland, because XWayland sees only some of the windows.
+
+### What the capture status says
+
+On Linux the collector reports a `foreground_capture` block in its heartbeat
+and capture-health evidence, and prints it at startup. The block has the
+session type, the desktop, the reader, whether window titles can be read
+and a plain explanation with the setting to use. The dashboard's recording
+label then adds "window titles unavailable" and shows the explanation on
+hover. A Wayland, X11 or headless session where titles cannot be read is
+never shown as recording them. Interaction counts and other signals keep
+working and are still recorded.
+
+### Screenshots on Wayland
+
+Screenshots and full screen capture are skipped on every Wayland session.
+An XWayland screen grab is blank or shows only some windows, and the
+collector cannot locate never-record windows on Wayland to black them out.
+The xdg-desktop-portal Screenshot and ScreenCast interfaces could provide
+the image after the user grants it, but they still give no window
+positions for that masking, so they are not used. The capture status
+reports `screenshots: unavailable` instead of saving a misleading or
+unmasked image.
+
 Linux lock detection uses `loginctl show-session self`. An inactive or locked
 session counts as locked. Missing services return unknown. A compositor or
 locker that fails to update logind can leave stale status, so validate the
 lock behavior on each deployment. XWayland is never used as a fallback.
 Other Wayland compositors and native Wayland idle detection remain unsupported.
+Screen lockers that do not update logind (some swaylock setups, for
+example) can leave the focused window readable while the screen is locked.
 Long Linux titles drop partial trailing words at the 240-character boundary
 so truncated identifiers do not evade whole-token privacy filters.
 
@@ -45,6 +91,7 @@ private virtual display, temporary home and session bus, verifies a synthetic
 window's PID, app, title and idle signal, then checks that XWayland is excluded.
 It never starts the OWG capture service or reads the ambient desktop.
 
-The synthetic display passed on Debian 13. Hyprland has command-fixture
-coverage only. A real Hyprland session, physical lock transitions and a
+The synthetic display passed on Debian 13. Hyprland, Sway, KDE Plasma and
+GNOME have command-fixture coverage only
+(`tests/test_linux_wayland_capture.py`). A real Hyprland session, physical lock transitions and a
 native Linux package still require release verification.

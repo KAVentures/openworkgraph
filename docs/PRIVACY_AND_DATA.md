@@ -318,8 +318,10 @@ each image.
   focused window. Where the system lists window positions (macOS via the Quartz
   window list, Windows via EnumWindows, X11 via `wmctrl` or `xdotool`), those
   windows are blacked out of every monitor image before it is saved and before
-  text recognition reads it. Wayland does not list other applications' windows,
-  so there only the focused window is checked. Each capture's
+  text recognition reads it. Wayland does not list other applications' windows
+  and cannot be captured through XWayland, so on a Wayland session no screen
+  capture is taken at all and the capture status says screenshots are
+  unavailable (see `docs/LINUX_CAPTURE.md`). Each capture's
   `never_record_masking` records the status (`listed`, `unavailable` or
   `failed`) and how many regions were masked. Sites are matched by the focused
   tab's address, so a never-record site in a background window is not masked.
