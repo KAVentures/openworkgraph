@@ -6,6 +6,10 @@ This document describes the current v0.114 behavior. It is a technical descripti
 
 ## Local-first boundary
 
+### One settings file
+
+Privacy choices (never-record lists, full screen capture, the AI context level and its never/always redact lists, Gateway sharing) live in one local `config.json`. It is next to the installation unless the `WORKFLOW_OBSERVER_CONFIG` environment variable names another file. The dashboard, the server and browser routes, the desktop recorder, the launcher and the organization connector commands all find it by this one rule, so a choice saved in the dashboard is the one the recorder enforces. (The connector commands, when run by hand without the variable, use `config.json` in the folder they are run from, as before.)
+
 ### Explicit private-window markers
 
 Browser chrome markers such as Chrome's `(Incognito)` / Swedish and German
@@ -142,7 +146,8 @@ The Privacy tab has separate, individually controlled permissions:
   that authority. See `docs/CLOUD_WORK_TEXT_SYNC.md`.
 
 Text filtering runs locally before the separate work-text SQLite store is
-written. Authentication/banking/payment/health-oriented pages and the existing
+written. Authentication/banking/payment/health-oriented pages, personal chat
+sites (such as `web.whatsapp.com` and `messenger.com`) and the existing
 Never record website/title filters are blocked; these controls are necessarily
 heuristic and **cannot guarantee** removal of every secret, private message,
 medical detail or regulated data. Browser private mode is disabled by the
@@ -1074,7 +1079,13 @@ Configured excluded applications/title patterns and excluded browser contexts ar
 
 Since v0.118 the lists are visible and editable in the dashboard (**Privacy → Never record**: apps, websites, and words in a window title). They are stored in the local `config.json` (`excluded_apps`, `excluded_browser_host_patterns`, `excluded_title_patterns`). The desktop recorder re-reads all three lists while it runs, and the server applies them again when desktop activity arrives. The websites list also covers browser windows that the desktop recorder observes directly (on Windows it reads the active page address), not only the browser extension: a window on a listed website is recorded as excluded, without its title or page. A website entry such as `example.com`, `.example.com` or `*.example.com` covers that site and its subdomains. Entries written as a regular expression or a word keep matching as before. The same rule decides for browser activity, desktop browser windows and work text, so a page cannot be excluded from one and kept by another. The browser extension checks the same rule, including words in page titles, before it builds or queues anything, so listed activity does not wait in its offline queue for the server to drop it. Activity captured or queued just before a change, or sent by an older recorder, is therefore blanked too. An excluded event keeps only its time, duration, interaction counts and other structural fields. Its title, UI labels (including a drag's drop target), file and message references, page details and screen-capture summary are not stored. Changes apply to new activity; already recorded activity is not rewritten (use **Delete recorded activity**). The default list (1Password, Bitwarden, KeePass, Keychain Access; titles containing password, private, incognito or bank) can be restored at any time.
 
+Personal chat is excluded without being on any list: the WhatsApp, Signal, Telegram, Messages and iMessage apps, their web versions (`web.whatsapp.com`, `web.telegram.org`, `messages.google.com`, `messenger.com`, `web.signal.org`) and a window titled after one of these apps, also with an unread counter in front (`(3) WhatsApp`). This holds for browser activity, desktop windows and opt-in work text alike: the visible text of a personal chat page is never saved as work text.
+
+When the websites list is not empty, the desktop recorder checks a browser window's page address on its regular poll, about every two seconds. Until that check has passed for the current window (a newly focused window, or a new title after navigating), a click, copy or other interaction in it is kept with the browser's name only: no window title, no UI labels and no screenshot. The recorder does not look the address up during the click itself, because that would slow the mouse and keyboard. An unavailable address does not pass the check, and a later unavailable address clears a previous allowance. On platforms or browsers that cannot provide a native page address, interaction details remain withheld; the browser extension can supply the permitted page evidence separately. The check is keyed by app and title, so a same-title navigation between polls cannot be independently rechecked by the input hook. Other applications, and browser windows with a still-valid observed address for that title, are recorded as before.
+
 This lets broad effort timing remain useful without preserving content from deliberately excluded surfaces. v0.114 checks these exclusions before a Rich enterprise resource locator enters the browser retry queue and again at server ingest.
+
+Every setting saved to `config.json` (never-record lists, screen capture, AI context, Gateway) goes through one shared lock and an atomic replace, so saves made at the same time keep each other's changes. If the file is damaged and cannot be read, the save is refused with an error and the file is left untouched; it is never replaced by only the section being saved.
 
 ## Browser URL handling
 

@@ -540,16 +540,19 @@ def test_live_privacy_config_does_not_apply_a_version_replaced_during_read(tmp_p
     replacement = tmp_path / "replacement.json"
     path.write_text(json.dumps({"excluded_apps": ["First"]}))
     replacement.write_text(json.dumps({"excluded_apps": ["Other"]}))
-    original_read = Path.read_text
     changed = False
-    def read_then_replace(self, *args, **kwargs):
-        nonlocal changed
-        value = original_read(self, *args, **kwargs)
-        if self == path and not changed:
-            os.replace(replacement, path)
-            changed = True
-        return value
-    monkeypatch.setattr(Path, "read_text", read_then_replace)
+
+    def read_then_replace(original):
+        def read(self, *args, **kwargs):
+            nonlocal changed
+            value = original(self, *args, **kwargs)
+            if self == path and not changed:
+                os.replace(replacement, path)
+                changed = True
+            return value
+        return read
+    monkeypatch.setattr(Path, "read_text", read_then_replace(Path.read_text))
+    monkeypatch.setattr(Path, "read_bytes", read_then_replace(Path.read_bytes))
     cfg, cache = {"excluded_apps": ["Previous"]}, {}
     assert not cm.refresh_live_exclusions(path, cfg, cache)
     assert cfg["excluded_apps"] == ["Previous"] and "stamp" not in cache

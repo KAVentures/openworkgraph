@@ -63,6 +63,35 @@ which intervals were deleted. A missing conversation registry without another
 record of prior opt-in deletions cannot be distinguished from a fresh one;
 backups and coordinated upgrades are therefore important.
 
+## Damaged settings file
+
+The never-record lists (apps, websites, words in a window title) and the AI
+context redaction phrases live in `config.json`. A file that exists but cannot
+be read is **not** treated as empty, because that would switch these lists
+back to the defaults and record windows you asked never to record:
+
+- Every successful read or save also writes the privacy part of the file to
+  `config.json.last-good` (atomically, only when it changed). While
+  `config.json` is damaged, the recorder and the local server use those lists.
+- With no such copy, every window is treated as on the never-record list: only
+  active time is kept, with no app names, window titles, web addresses,
+  interface labels or screenshots. The browser extension is told so directly
+  (`never_record_everything` in `/v1/browser-context`) and stops collecting
+  page titles, web addresses, business references and page text, and drops
+  any it had queued, until the file is repaired.
+- Full screen capture is off, AI context stays redacted (keeping the "always
+  redact" phrases from the copy), Gateway sharing stays off, and other
+  settings use their defaults.
+- The recorder starts with a plain message instead of a JSON error. A running
+  recorder keeps the lists it last read and picks up a repaired file at once.
+- `/v1/capture/status` and `/v1/capture-exclusions` report
+  `settings_file.state: "damaged"` with a plain explanation, shown in
+  **Privacy → Never record**; the recorder heartbeat carries the same state.
+
+Saving a setting over a damaged file is refused, so repair the file by hand or
+remove it (settings then start from the defaults, and the last-good copy is
+replaced at the next save).
+
 ## Auxiliary recording files and uncertain verification
 
 The recorder serializes append/rotation of `events.jsonl` and

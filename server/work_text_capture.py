@@ -274,16 +274,18 @@ def _host_allowed(hostname: str, title: str, pathname: str) -> bool:
     if path_parts & sensitive_parts or _SENSITIVE_PATH.search(str(pathname)) or _SENSITIVE_TITLE.search(str(title)):
         return False
     exclusions = current()
-    # The same website and title-word rules as browser and desktop evidence:
-    # page text must never be kept for a page whose activity is excluded.
-    from collector.privacy import should_exclude
-    from shared.core.browser_privacy import host_is_excluded
-    if host_is_excluded(host, {"excluded_browser_host_patterns": exclusions["hosts"]}):
+    # The same rule as browser events: the never-record websites and title
+    # words, plus the built-in personal chat sites (web.whatsapp.com,
+    # messenger.com, ...) and private windows. Page text must never be kept
+    # for a page whose activity is excluded.
+    from shared.core.browser_privacy import browser_event_is_excluded
+    if browser_event_is_excluded(app="", title=str(title), hostname=host, config={
+        "excluded_browser_host_patterns": exclusions["hosts"],
+        "excluded_title_patterns": exclusions["title_words"],
+    }):
         return False
     if any(str(word).casefold() in str(title).casefold()
            for word in exclusions["title_words"] if word):
-        return False
-    if should_exclude("", str(title), [], exclusions["title_words"]):
         return False
     return True
 
