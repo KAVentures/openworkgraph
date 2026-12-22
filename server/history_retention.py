@@ -12,6 +12,7 @@ from typing import Any
 
 from collector.outbox import EventOutbox
 from connector.state import SyncState
+from shared.evidence_deletion import local_evidence_write_lock
 from shared.history_policy import (
     add_session_tombstones,
     initialize_policy,
@@ -220,40 +221,72 @@ def initialize_history_retention() -> dict[str, Any]:
     return policy
 
 
+def _jsonl_line_expired(line: bytes, cutoffs: dict[str, datetime]) -> bool:
+    try:
+        event = json.loads(line.decode("utf-8"))
+    except (ValueError, TypeError, RecursionError):
+        return False  # unclassifiable bytes stay exactly as they are
+    if not isinstance(event, dict):
+        return False
+    kind = "agent" if _is_agent(event) else "human"
+    at = _parse(event.get("observed_at"))
+    return at is not None and kind in cutoffs and at < cutoffs[kind]
+
+
 def _rewrite_jsonl_expired(cutoffs: dict[str, datetime]) -> int:
-    """One atomic streaming pass, not one file rewrite per expired event."""
+    """Drop expired lines from the recorder's raw copies, whatever the database holds.
+
+    A line can be the only local copy of an observation that never reached
+    the database (rejected, still queued, or deleted by an earlier run that
+    stopped before this step), so the files are checked on every cleanup.
+    A read-only pass finds out whether anything expired; only then is a
+    file rewritten, under the recorder's append/rotation lock.
+    """
     removed = 0
     for path in (DATA_DIR / "events.jsonl", DATA_DIR / "events.jsonl.1"):
         if not path.is_file():
             continue
-        fd, temporary = tempfile.mkstemp(
-            prefix=path.name + ".retention-", suffix=".tmp", dir=path.parent
-        )
-        try:
-            with path.open("r", encoding="utf-8", errors="replace") as source, os.fdopen(
-                fd, "w", encoding="utf-8"
-            ) as target:
-                for line in source:
-                    try:
-                        event = json.loads(line)
-                    except (ValueError, TypeError):
-                        target.write(line)
-                        continue
-                    if isinstance(event, dict):
-                        kind = "agent" if _is_agent(event) else "human"
-                        at = _parse(event.get("observed_at"))
-                        if at is not None and kind in cutoffs and at < cutoffs[kind]:
+        with path.open("rb") as source:
+            if not any(_jsonl_line_expired(line, cutoffs) for line in source):
+                continue
+        with local_evidence_write_lock(DATA_DIR):
+            if not path.is_file():
+                continue
+            fd, temporary = tempfile.mkstemp(
+                prefix=path.name + ".retention-", suffix=".tmp", dir=path.parent
+            )
+            try:
+                with path.open("rb") as source, os.fdopen(fd, "wb") as target:
+                    for line in source:
+                        if _jsonl_line_expired(line, cutoffs):
                             removed += 1
                             continue
-                    target.write(line)
-                target.flush()
-                os.fsync(target.fileno())
-            os.replace(temporary, path)
-            os.chmod(path, 0o600)
-        finally:
-            if os.path.exists(temporary):
-                os.unlink(temporary)
+                        target.write(line)
+                    target.flush()
+                    os.fsync(target.fileno())
+                os.replace(temporary, path)
+                try:
+                    os.chmod(path, 0o600)
+                except OSError:
+                    pass
+            finally:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
     return removed
+
+
+def _prune_expired_auxiliary(cutoffs: dict[str, datetime]) -> dict[str, Any] | None:
+    """Expire the recorder's raw JSONL copies and queue independently of the database.
+
+    Both can hold observations the database never received, so pruning
+    them only alongside deleted database rows would keep those forever.
+    """
+    jsonl_removed = _rewrite_jsonl_expired(cutoffs)
+    outbox_removed = EventOutbox(DATA_DIR / "collector_outbox.db").prune_expired(cutoffs)
+    if not (jsonl_removed or outbox_removed):
+        return None
+    return {"kind": "mixed", "reason": "retention_expired", "jsonl_events_removed": jsonl_removed,
+            "collector_outbox_events_removed": outbox_removed}
 
 
 def _cleanup_expired_rows(cutoffs: dict[str, datetime]) -> dict[str, Any]:
@@ -319,7 +352,6 @@ def _cleanup_expired_rows(cutoffs: dict[str, datetime]) -> dict[str, Any]:
     if screenshots:
         remove_local_screenshots(screenshots)
     if deleted:
-        _rewrite_jsonl_expired(cutoffs)
         analytics.clear_summary_cache()
     return {"events_deleted": deleted, "active_sessions_preserved": True}
 
@@ -370,6 +402,9 @@ def cleanup_expired_history(*, startup: bool = False) -> dict[str, Any]:
                 results.append(delete_sessions(kind, ids, reason="retention_expired"))
 
     if cutoffs:
+        auxiliary = _prune_expired_auxiliary(cutoffs)
+        if auxiliary:
+            results.append(auxiliary)
         changed = _cleanup_expired_rows(cutoffs)
         if changed["events_deleted"]:
             results.append({"kind": "mixed", **changed})
