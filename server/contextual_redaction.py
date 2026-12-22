@@ -189,8 +189,12 @@ HONORIFICS = (
     r"(?:Dr|Doktor|Mr|Mrs|Ms|Mx|Miss|Prof|Professor|Fru|Fröken|Herr|Herrn|Frau|Sir|Madam|Dame|"
     r"Mme|Mlle|Madame|Mademoiselle|Monsieur|Sr|Sra|Srta|Señor|Señora|Señorita|Doña|"
     r"Sig|Signor|Signora|Dott|Dottssa|Mevr|Mevrouw|Dhr|Meneer|Sra|Snr|Srª|M(?=\.\s)|MM(?=\.\s)|Hr(?=\.\s)|"
-    # Polish and Czech forms of address: "Szanowny Panie Quirin Habermehl", "Vážený pane Habermehl".
-    r"Panie|Pani|Pane|pane|Paní|paní)\.?)"
+    # Clergy: "Notes from Rev. Mbeki's sermon", "Call with Pastor Habermehl". Not "Fr.", which is
+    # also German Friday ("Mo. Di. Fr. Training").
+    r"Rev|Reverend|Pastor|Pastorin|Imam|Rabbi|"
+    # Polish and Czech forms of address, with Polish case forms: "Szanowny Panie Quirin Habermehl",
+    # "Vážený pane Habermehl", "Spotkanie z panią Nowak", "Rozmowa z panem Kowalskim".
+    r"Panie|Pani|Panią|Panem|Panu|Pane|pane|pani|panią|pana|panem|panu|Paní|paní)\.?)"
 )
 
 # Strong cues: the next name-shaped words refer to a person.
@@ -645,6 +649,9 @@ _HONORIFIC_BRANDS = frozenset({
     "mr porter", "mr magoo", "mrs doubtfire", "mrs maisel", "frau holle", "herr rossi", "mr beast", "mrbeast",
 })
 _HONORIFIC_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{{=«»„“”‘’]))(?:{HONORIFICS}|{_LOWER_HONORIFICS})\s*$")
+# "123 Oak Dr. Suite 200": "Dr" is a street abbreviation when an address unit follows.
+_ADDRESS_UNIT_WORDS = frozenset("suite ste apt apartment unit floor fl bldg building".split())
+_STREET_DR_RE = re.compile(r"(?i)(?<![\w])dr\.?\s*$")
 
 # Names in other scripts after a person cue: "Chat with Иван Петров",
 # "Чат: Ольга Иванова", "Meeting with 王伟", "Chat with محمد أحمد". Cyrillic and
@@ -759,6 +766,13 @@ _TURKISH_ILE_RE = re.compile(
 _TURKISH_HONORIFIC_RE = re.compile(
     r"(?<![\w])(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?: [A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+)?)"
     r"(?= (?:Bey|Hanım|Hanim|Beyefendi|Hanımefendi)(?![\w]))(?P<name2>(?!))?(?P<name3>(?!))?"
+)
+# "Carpool rota - Miller family", "Census form - the Okafor household": a family named by its surname.
+# "Babysitting for the Okonkwo kids": children named by their family's surname (needs "the").
+_FAMILY_SURNAME_RE = re.compile(
+    # Lowercase "family"/"household" only: title-case names ("The Addams Family",
+    # "Smart Household Devices", "Modern Family") are shows and products.
+    r"(?<![\w])(?P<the>the\s+)?(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)(?=\s+(?P<noun>family|household|kids|children|twins|boys|girls)(?![\w]))"
 )
 # A care or legal professional named by full name: "Therapeutin Ylvi Brennecke",
 # "Rechtsanwalt Quirin Habermehl", "Steuerberaterin Ylvi Brennecke - Termin".
@@ -1641,15 +1655,25 @@ _JA_FULL_NAME_RE = re.compile(
 )
 
 
-# Vietnamese names are written surname first with a Văn/Thị middle name
-# ("Nguyen Van An", "Trần Thị Mai"); the middle name marks the whole span.
+# Vietnamese names are written surname first with a middle name ("Nguyen Van An",
+# "Trần Thị Mai", "Pham Duc Anh", "Lê Ngọc Hân"); a listed surname and a common
+# middle name mark the whole span.
 _VI_SURNAMES = (
     "Nguyễn|Nguyen|Trần|Tran|Lê|Phạm|Pham|Hoàng|Hoang|Huỳnh|Huynh|Phan|Vũ|Vu|Võ|Vo|"
     "Đặng|Dang|Bùi|Bui|Đỗ|Hồ|Ngô|Ngo|Dương|Duong|Lý|Le|Trương|Truong|Đinh|Dinh|Lâm"
 )
 _VI_NAME_RE = re.compile(
-    r"(?<![\w])(?:" + _VI_SURNAMES + r")\s+(?:Văn|Van|Thị|Thi)\s+[A-ZÀ-ỸĐ][a-zà-ỹđ]+(?:\s+[A-ZÀ-ỸĐ][a-zà-ỹđ]+)?(?![\w])"
+    r"(?<![\w])(?:" + _VI_SURNAMES + r")\s+(?:Văn|Van|Thị|Thi|Đức|Duc|Ngọc|Ngoc|Minh|Quang|Hữu|Huu|Thanh|Xuân|Xuan|"
+    r"Hồng|Công|Cong|Đình|Quốc|Quoc|Mạnh|Manh|Tuấn|Tuan|Thùy|Thuy|Phương|Phuong|Hoài|Hoai|Bảo|Bao)\s+[A-ZÀ-ỸĐ][a-zà-ỹđ]+(?:\s+[A-ZÀ-ỸĐ][a-zà-ỹđ]+)?(?![\w])"
 )
+# Places and businesses named like a person: "Tran Quoc Pagoda", "Vu Quang National Park",
+# "Le Minh Restaurant". Only the classic Văn/Thị middle names ignore these.
+_VI_PLACE_NOUNS = frozenset("""
+pagoda temple shrine church restaurant kitchen cafe café pho bakery bar hotel resort spa national park
+street road avenue boulevard bridge lake river mountain beach island market mall plaza tower building
+district ward province city town village school university college hospital clinic company group corp
+bank insurance airport station port
+""".split())
 # "J. Smith", "A. Svensson": a single initial before a known surname. A
 # following lowercase word ("Vitamin D. Brown rice") reads as a phrase instead.
 _INITIAL_SURNAME_RE = re.compile(
@@ -1742,12 +1766,12 @@ _GROUP_WORD_RE = re.compile(
     r"(?<!\w)(?:[Кк]омпани|[Фф]ирм|[Сс]лужб|[Пп]оддержк|[Бб]анк(?!\w)|[Аа]дминистрац|[Рр]уководств|[Дд]ирекци)"
 )
 # Names with surname particles: "Jan van der Berg", "María de la Cruz",
-# "Fatima Zahra El Amrani", "Omar bin Khalid". Accepted when the first word is
+# "Fatima Zahra El Amrani", "Omar bin Khalid", "Siti Aminah binti Yusof". Accepted when the first word is
 # a known given name; the whole name becomes one token.
 _NAME_CAP = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿ'’-]+"
 _PARTICLE_NAME_RE = re.compile(
     r"(?<![\w])(?P<first>" + _NAME_CAP + r")(?:\s+" + _NAME_CAP + r"){0,2}"
-    r"(?:\s+(?:van|von|de|del|della|der|den|da|das|dos|du|di|la|le|el|al|El|Al|bin|ben|ibn|abu|Abu|ter|ten|af|av|zu|y)){1,3}"
+    r"(?:\s+(?:van|von|de|del|della|der|den|da|das|dos|du|di|la|le|el|al|El|Al|bin|binti|ben|ibn|abu|Abu|ter|ten|af|av|zu|y)){1,3}"
     r"\s+" + _NAME_CAP + r"(?![\w])"
 )
 # @mentions in captured chat text ("@sara.lind", "@erik_n"). Only handles with a
@@ -1766,6 +1790,13 @@ _PEOPLE_PAGE_SLUG_RE = re.compile(
     r"(?P<slug>[a-zà-öø-ÿ]{2,}(?:-[a-zà-öø-ÿ]{2,}){1,2})(?=[/?#\s]|$)"
 )
 _DOTTED_NAME_RE = re.compile(r"(?<![A-Za-z0-9.@])([A-Za-z]{2,})\.([A-Za-z]{2,})(?![A-Za-z0-9@])")
+# "anna_svensson", "John_Smith": a handle or slug joining a given name and surname with "_".
+_UNDERSCORE_NAME_RE = re.compile(r"(?<![\w.@/-])([A-Za-z]{2,})_([A-Za-z]{2,})(?![\w@-])")
+# "JohnSmith", "@AnnaSvensson": a given name and surname written together.
+# "notes from anna svensson", "anna-svensson": a listed given name and surname,
+# both in lower case, apart or joined by a hyphen.
+_LOWER_PAIR_RE = re.compile(r"(?<![\w@./'-])(?P<f>[a-zà-öø-ÿ]{3,})(?=[ -](?P<l>[a-zà-öø-ÿ]{3,})(?![\w@'-]))")
+_CAMEL_NAME_RE = re.compile(r"(?<![\w./-])(?<!\w@)([A-Z][a-z]{1,})([A-Z][a-z]{2,})(?![\w@-]|\.\w)")
 # A handle in a person's place: "assigned to @qhabermehl", "@ylvi.b mentioned
 # you", "review requested from @ybrennecke". Package scopes and CSS at-rules
 # (`@types/node`, `@media`) never sit there.
@@ -1856,7 +1887,8 @@ def _fold(key: str) -> str:
     # accents: folding them turns words into names ("lön" salary -> "lon",
     # "bö" -> "bo"), so they are kept and other accents are folded.
     # Letters with a stroke or without a dot do not decompose: "łukasz" ->
-    # "lukasz", "yılmaz" -> "yilmaz".
+    # "lukasz", "yılmaz" -> "yilmaz". Icelandic eth and thorn are spelled d
+    # and th in other alphabets: "guðrún" -> "gudrun", "þórdís" -> "thordis".
     key = key.translate(_UNDECOMPOSABLE)
     return "".join(
         c if c in _NORDIC_LETTERS else "".join(
@@ -1867,7 +1899,7 @@ def _fold(key: str) -> str:
 
 
 _NORDIC_LETTERS = frozenset("åäöæøÅÄÖÆØ")
-_UNDECOMPOSABLE = str.maketrans({"ł": "l", "Ł": "L", "ı": "i", "đ": "d", "Đ": "D", "ħ": "h"})
+_UNDECOMPOSABLE = str.maketrans({"ł": "l", "Ł": "L", "ı": "i", "đ": "d", "Đ": "D", "ħ": "h", "ð": "d", "Ð": "D", "þ": "th", "Þ": "Th"})
 
 
 def _possessive_base(word: str) -> str:
@@ -1917,8 +1949,11 @@ class Detector:
             return False
         if key in FIRST_NAMES or self._is_learned(key) or _fold(key) in FIRST_NAMES:
             return True
-        # Hyphenated given names: "Per-Olof", "Anna-Karin".
+        # Hyphenated given names: "Per-Olof", "Anna-Karin", and romanized Korean
+        # names the lists spell joined: "Seo-jun" for "seojun", "Min-jun" for "minjun".
         parts = [p for p in key.split("-") if p]
+        if len(parts) == 2 and "".join(parts) in FIRST_NAMES:
+            return True
         return len(parts) > 1 and all(p in FIRST_NAMES for p in parts)
 
     def _surname(self, word: str) -> bool:
@@ -2056,11 +2091,22 @@ class Detector:
             if strong and _HONORIFIC_WORD_RE.fullmatch(w.text):
                 continue
 
+            # An initial after a title takes the surname with it: "Mr. J. Mbeki", "Rev. J. Habermehl".
+            if (strong and len(w.text) == 1 and w.text.isupper() and i + 1 < len(words) and _HONORIFIC_RE.search(before)
+                    and re.fullmatch(r"\.\s", text[w.end:words[i + 1].start]) and self._plain_name_word(words[i + 1].text)):
+                add(i, self._extend_surnames(words, i + 1, text, loose=True))
+                continue
             # Brands and fictional titles: "Dr. Oetker Pizza", "Mr. Bean - Netflix", "Frau Holle".
             if strong and _HONORIFIC_RE.search(before):
                 hon = re.search(r"([^\s:(\[]+)\s*$", before)
                 if hon and f"{hon.group(1).rstrip('.').casefold()} {key}" in _HONORIFIC_BRANDS:
                     continue
+                if hon and hon.group(1).rstrip(".").casefold() == "rev" and re.fullmatch(r"[A-Z][0-9]?", w.text):
+                    # A drawing or board revision: "Rev B - PCB", "Rev. C2 drawings".
+                    continue
+            if (strong and key in _ADDRESS_UNIT_WORDS and _STREET_DR_RE.search(before)
+                    and re.match(r"\s*#?\d", text[w.end:])):
+                continue
             # 1. Honorific / strong cue: "Dr. Lindqvist", "Chat with Sara Ek".
             if strong and (self._first(w.text) or self._surname(w.text) or (
                 _HONORIFIC_RE.search(before) and self._plain_name_word(w.text)
@@ -2254,13 +2300,53 @@ class Detector:
     def redact(self, text: str) -> str:
         if not text or not any(ch.isalpha() or ch.isdigit() for ch in text):
             return text
+        # Unusual spacing, invisible characters, decomposed accents or
+        # fullwidth letters must not hide a name ("Anna\u00a0Svensson",
+        # "Jo\u0308nsson" from macOS file names). Text with nothing to hide is
+        # returned exactly as typed.
+        from shared.core.text_variants import detect_on_plain
+
+        return detect_on_plain(text, self._redact_text)
+
+    def _redact_text(self, text: str) -> str:
         outer = getattr(_NAMES_SEEN, "names", None)
         _NAMES_SEEN.names = []
         try:
+            if "_" in text:
+                text = _UNDERSCORE_NAME_RE.sub(self._underscore_name, text)
+            text = _CAMEL_NAME_RE.sub(self._underscore_name, text)
+            text = self._lowercase_full_names(text)
             out = self._redact_once(text)
             return self._repeat_mentions(out, _NAMES_SEEN.names)
         finally:
             _NAMES_SEEN.names = outer
+
+    def _underscore_name(self, m: re.Match[str]) -> str:
+        first, last = m.group(1).capitalize(), m.group(2).capitalize()
+        if self._first(first) and not self._ambiguous(first) and self._surname(last):
+            return self.person_token(f"{first} {last}")
+        return m.group(0)
+
+    def _lowercase_full_names(self, text: str) -> str:
+        """Tokenise "anna svensson" when both words are listed and neither is a word.
+
+        A surname that is also a given name ("james wilson", "morgan stanley")
+        or an everyday word ("emma brown", "mark price") stays as written.
+        """
+        pieces: list[str] = []
+        pos = 0
+        for m in _LOWER_PAIR_RE.finditer(text):
+            first, last = m.group("f"), m.group("l")
+            if m.start() < pos or first not in FIRST_NAMES or last not in SURNAMES or last in FIRST_NAMES:
+                continue
+            if any(w in STOPWORDS or w in LOWERCASE_COMMON_WORDS or w in COMMON_TITLE_WORDS or w in _WORD_SURNAMES
+                   or w in AMBIGUOUS_NAMES or w in ORGANIZATIONS or w in PLACE_ORG_NOUNS or w in self._never_words
+                   for w in (first, last)):
+                continue
+            end = m.start() + len(first) + 1 + len(last)
+            pieces += [text[pos:m.start()], self.person_token(f"{first.capitalize()} {last.capitalize()}")]
+            pos = end
+        return "".join(pieces) + text[pos:] if pieces else text
 
     def _repeat_mentions(self, out: str, names: list[str]) -> str:
         """Later bare mentions of a person found in this text get that person's token.
@@ -2696,6 +2782,15 @@ class Detector:
             return (len(a) > 2 and len(b) > 2 and self._first(a) and not self._ambiguous(a)
                     and self._surname(b) and not self._ambiguous(b))
 
+        def title_name(word: str) -> bool:
+            return len(word) > 2 and word.isalpha() and word[0].isupper() and word[1:].islower()
+
+        def file_vocabulary(word: str) -> bool:
+            key = word.casefold()
+            return (key in STOPWORDS or key in LOWERCASE_COMMON_WORDS or key in COMMON_TITLE_WORDS
+                    or key in _DOCUMENT_WORDS or key in ORGANIZATIONS or key in _PLACE_WORDS
+                    or key in PLACE_ORG_NOUNS or key in MONTHS_DAYS or key in _TEAM_WORDS)
+
         def file_stem(m: re.Match[str]) -> str:
             parts = re.split(r"([-_.])", m.group("stem"))
             changed = False
@@ -2717,6 +2812,17 @@ class Detector:
                 if (a.isalpha() and b.isalpha() and (a.islower() == b.islower()) and parts[idx + 1] == "_"
                         and full_listed(b, a)):
                     parts[idx] = self.person_token(f"{b.capitalize()} {a.capitalize()}")
+                    parts[idx + 1] = parts[idx + 2] = ""
+                    changed = True
+                    idx += 4
+                    continue
+                # A listed given name and a Title-case second name inside a longer document
+                # stem: "Report_Ewa_Nowicka.pdf", "ID_scan_Fatima_Zahra.jpg". The stem must
+                # have another part, so "Victoria_Falls.jpg" stays readable.
+                if (len(parts) > 3 and parts[idx + 1] == "_" and title_name(a) and title_name(b)
+                        and self._first(a) and not self._ambiguous(a) and not self._ambiguous(b)
+                        and not file_vocabulary(b)):
+                    parts[idx] = self.person_token(f"{a} {b}")
                     parts[idx + 1] = parts[idx + 2] = ""
                     changed = True
                     idx += 4
@@ -2991,7 +3097,7 @@ class Detector:
         def particle_name(m: re.Match[str]) -> str:
             words = m.group(0).split()
             first, last = m.group("first"), words[-1]
-            arabic = any(w in {"bin", "ben", "ibn", "abu", "Abu", "el", "al", "El", "Al"} for w in words[1:-1])
+            arabic = any(w in {"bin", "binti", "ben", "ibn", "abu", "Abu", "el", "al", "El", "Al"} for w in words[1:-1])
             given = self._first(first) or first.casefold() in MONTHS_DAYS  # "Jan van der Berg"
             # Two particles ("van der", "de la") after a clear given name are a
             # surname shape even when the surname itself is not listed.
@@ -3024,6 +3130,27 @@ class Detector:
             out = _TURKISH_HONORIFIC_RE.sub(hr_name, out)
         if " ile " in out:
             out = _TURKISH_ILE_RE.sub(hr_name, out)
+        if any(f" {noun}" in out for noun in ("family", "household", "kids", "children", "twins", "boys", "girls")):
+            def family_name(m: re.Match[str]) -> str:
+                name = m.group("name")
+                key = _base(name)
+                if (key in STOPWORDS or key in COMMON_TITLE_WORDS or key in LOWERCASE_COMMON_WORDS
+                        or key in ORGANIZATIONS or key in _PLACE_WORDS or key in PLACE_ORG_NOUNS
+                        or self._ambiguous(name)):
+                    return m.group(0)
+                if m.group("noun") not in ("family", "household"):
+                    # Children need "the" and a listed surname: "the Okonkwo kids", but not
+                    # "Okonkwo kids" alone, "the Lost boys" or "the Chosen children".
+                    if m.group("the") and self._surname(name):
+                        return m.group("the") + self.person_token(name)
+                    return m.group(0)
+                # Without "the", the family noun must close the phrase: "Miller family",
+                # "Miller family - Rota"; "Smart household devices" describes a product.
+                closes = re.match(r"\s+(?:family|household)(?:\s*$|\s*[-–—|:,;(]|\s+[A-Z0-9])", m.string[m.end():])
+                if (self._surname(name) and (m.group("the") or closes)) or (m.group("the") and self._plain_name_word(name)):
+                    return (m.group("the") or "") + self.person_token(name)
+                return m.group(0)
+            out = _FAMILY_SURNAME_RE.sub(family_name, out)
         def care_pro(m: re.Match[str]) -> str:
             # German capitalises every noun ("Therapeut Finden Berlin", "Zahnarzt Angst
             # Behandlung"), so the name needs a known given name or surname.
@@ -3134,7 +3261,15 @@ class Detector:
             return m.group(0)
 
         out = _GENITIVE_S_RE.sub(genitive, out)
-        out = _VI_NAME_RE.sub(lambda m: self.person_token(m.group(0)), out)
+        def vi_name(m: re.Match[str]) -> str:
+            parts = m.group(0).split()
+            following = re.match(r"\s+([^\W\d_]+)", m.string[m.end():])
+            nouns = [_base(x) for x in parts[2:]] + ([_base(following.group(1))] if following else [])
+            if _base(parts[1]) not in ("văn", "van", "thị", "thi") and any(
+                    x in _VI_PLACE_NOUNS or x in PLACE_ORG_NOUNS or x in _PLACE_WORDS for x in nouns):
+                return m.group(0)
+            return self.person_token(m.group(0))
+        out = _VI_NAME_RE.sub(vi_name, out)
         def mention(m: re.Match[str]) -> str:
             if _TOKEN_RE.fullmatch(m.group("handle")):
                 return m.group(0)  # "@PERSON_1FD818" was already masked
