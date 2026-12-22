@@ -103,3 +103,11 @@ test('connecting one app never enables reads for all clients',async()=>{
   const secure=fs.readFileSync(path.join(here,'..','..','server','secure_app.py'),'utf8');
   assert.doesNotMatch(secure,/ensureAiAccess\(|setAiAccess\(true\)/);
 });
+
+test('an entry that does not name its app offers an update that keeps the current switch state',()=>{
+  assert.match(source,/info\.can_update/);
+  assert.match(source,/data-on="\$\{info\.enabled\?'true':'false'\}"/);
+  assert.match(source,/toggle\(button\.dataset\.update,button\.dataset\.kind,button\.dataset\.on==='true'\)/);
+  // A manual step is shown instead of claiming that everything is done.
+  assert.ok(source.indexOf('if(change.message)')<source.indexOf("if(action==='off')return"));
+});

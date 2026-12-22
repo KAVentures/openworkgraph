@@ -207,6 +207,8 @@
     // (for example after an upgrade); the switch shows off until repaired.
     for(const [kind,label] of [['mcp','Context'],['observe','Observe']]){
       const info=client[kind];if(!info?.needs_repair)continue;
+      // The entry works but does not name this app (kept in its current on/off state).
+      if(info.can_update)return `<div class="sub warn">${label} needs an update. ${esc(info.repair_reason)} <button class="linkish" type="button" data-update="${esc(client.id)}" data-kind="${kind}" data-on="${info.enabled?'true':'false'}">Update</button></div>`;
       return `<div class="sub warn">${label} needs repair. ${esc(info.repair_reason||'Turn it on again to repair it.')}</div>`;
     }
     return '';
@@ -303,6 +305,7 @@
     if(copy)copy.onclick=async()=>{try{await navigator.clipboard.writeText(card.querySelector('#owgCli').textContent);copy.textContent='Copied';setTimeout(()=>copy.textContent='Copy',1200);}catch(_){window.prompt('Copy this:',card.querySelector('#owgCli').textContent);}};
     card.querySelectorAll('.sw[data-client]').forEach(button=>button.onclick=()=>toggle(button.dataset.client,button.dataset.kind,button.getAttribute('aria-checked')!=='true'));
     card.querySelectorAll('.sw[data-brief]').forEach(button=>button.onclick=()=>toggleBrief(button.dataset.brief,button.dataset.clientId,button.getAttribute('aria-checked')!=='true'));
+    card.querySelectorAll('[data-update]').forEach(button=>button.onclick=()=>toggle(button.dataset.update,button.dataset.kind,button.dataset.on==='true'));
     card.querySelectorAll('[data-remove]').forEach(button=>button.onclick=()=>removeClient(button.dataset.remove));
     card.querySelectorAll('[data-manual]').forEach(button=>button.onclick=()=>window.openAgentSetup?.(button.dataset.manual));
   }
@@ -346,8 +349,10 @@
   function describe(result,kind,action){
     const change=(result.changes||{})[kind]||{};
     const what=kind==='mcp'?'Context':'Observe';
-    if(action==='off')return {text:`${what} off. Takes effect immediately.`};
+    if(change.message)return {text:change.message,warn:true};
+    if(action==='off')return {text:`${what} off. Takes effect ${change.takes_effect||'immediately'}.`};
     if(action==='remove')return {text:'Removed from the app\'s settings.'};
+    if(change.replaced_entries)return {text:`${what} updated. Takes effect ${change.takes_effect}.`,warn:true};
     if(change.repaired)return {text:`${what} repaired.${change.takes_effect&&change.takes_effect!=='immediately'?` Takes effect ${change.takes_effect}.`:''}`,warn:true};
     if(change.takes_effect&&change.takes_effect!=='immediately')return {text:`${what} set up. Takes effect ${change.takes_effect}.`,warn:true};
     return {text:`${what} on.`};

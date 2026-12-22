@@ -212,23 +212,23 @@ def _connection_override_script() -> str:
     }
   };
 
-  async function connectionConfig(){return jsonCall('/v1/mcp-connection-config');}
+  async function connectionConfig(client='other_mcp'){return jsonCall(`/v1/mcp-connection-config?client=${encodeURIComponent(client)}`);}
   async function httpMcp(action){return jsonCall('/v1/mcp-http',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})});}
   function stdioObject(c){return {command:c.command,args:c.args,env:c.env||{}};}
 
   window.connectCursor = async function(){
     try{
-      const c=await connectionConfig();
+      const c=await connectionConfig('cursor');
       const config=b64(JSON.stringify(stdioObject(c)));
-      window.location.href=`cursor://anysphere.cursor-deeplink/mcp/install?name=OpenWorkGraph&config=${encodeURIComponent(config)}`;
+      window.location.href=`cursor://anysphere.cursor-deeplink/mcp/install?name=openworkgraph&config=${encodeURIComponent(config)}`;
       setTimeout(refreshAiPanel,800);
     }catch(e){openModal('Connection unavailable','Local security',`<p>${esc(e.message||'Could not create the local MCP connection.')}</p><div class="note">Reopen the dashboard from the OpenWorkGraph launcher and try again.</div>`);}
   };
 
   window.connectVSCode = async function(){
     try{
-      const c=await connectionConfig();
-      const config={name:'OpenWorkGraph',...stdioObject(c)};
+      const c=await connectionConfig('vscode');
+      const config={name:'openworkgraph',...stdioObject(c)};
       window.location.href=`vscode:mcp/install?${encodeURIComponent(JSON.stringify(config))}`;
       setTimeout(refreshAiPanel,800);
     }catch(e){openModal('Connection unavailable','Local security',`<p>${esc(e.message||'Could not create the VS Code MCP connection.')}</p>`);}
@@ -257,7 +257,7 @@ def _connection_override_script() -> str:
   };
 
   async function claudeConfig(){
-    const c=await connectionConfig();
+    const c=await connectionConfig('claude_desktop');
     return JSON.stringify({mcpServers:{openworkgraph:stdioObject(c)}},null,2);
   }
 
@@ -555,7 +555,10 @@ async def local_capability_guard(request: Request, call_next):
         if not _api_authenticated(request):
             return _json_error("authentication required", 401)
         from .mcp_connection import stdio_connection_config
-        return JSONResponse(stdio_connection_config())
+        try:
+            return JSONResponse(stdio_connection_config(request.query_params.get("client")))
+        except ValueError:
+            return _json_error("invalid client id", 400)
 
     # The local MCP/API bearer is a read capability, never permission to
     # enable ambient recording or widen AI access. These changes require
@@ -654,12 +657,18 @@ def get_claude_mcpb():
 
 
 @app.get("/v1/ai-access")
-def get_ai_access(client: str | None = None):
+def get_ai_access(request: Request, client: str | None = None):
     from .ai_access import ai_access_enabled, resets_on_restart
     global_enabled = ai_access_enabled()
+    from .connections import is_enabled, unscoped_blocked
     if not client:
-        return {"enabled": global_enabled, "resets_on_restart": resets_on_restart()}
-    from .connections import is_enabled
+        state = {"enabled": global_enabled, "resets_on_restart": resets_on_restart()}
+        # An MCP server that does not name its app may belong to one the person
+        # switched off. The dashboard's own reads of this setting are exempt.
+        blocked = [] if _dashboard_authenticated(request) else unscoped_blocked()
+        if blocked:
+            state.update(enabled=False, global_enabled=global_enabled, unscoped_blocked=blocked)
+        return state
     client_enabled = is_enabled(client, "mcp")
     return {
         "enabled": global_enabled and client_enabled,
