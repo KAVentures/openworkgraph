@@ -46,6 +46,20 @@ def test_unknown_apps_and_sites_receive_distinct_report_scoped_aliases():
     assert manager_insights._surface({"app": "Excluded", "metadata": {"page": {"hostname": "acme.zendesk.com"}}}, aliases=aliases) == "Other app"
 
 
+def _colleagues(start):
+    """Three people with another routine, so the tested one is not shared by everyone."""
+    return [{
+        "observed_at": (start + timedelta(hours=person, minutes=index)).isoformat(),
+        "actor_id": f"colleague-{person}", "device_id": f"colleague-device-{person}",
+        "session_id": f"colleague-session-{person}", "app": app, "duration_seconds": 60,
+    } for person in range(3) for index, app in enumerate(("Zendesk", "Slack", "Jira"))]
+
+
+def _use(monkeypatch, sample, start):
+    monkeypatch.setattr(manager_insights, "_aggregate_window", lambda *_args: (None, "2026-10-18T23:59:59.999999Z"))
+    monkeypatch.setattr(manager_insights, "load_gateway_evidence", lambda *_args, **_kw: sample + _colleagues(start))
+
+
 def test_unknown_work_apps_contribute_to_aggregate_motifs_without_name_leaks(monkeypatch):
     start = datetime(2026, 10, 18, 8, tzinfo=timezone.utc)
     secret_apps = (
@@ -66,7 +80,7 @@ def test_unknown_work_apps_contribute_to_aggregate_motifs_without_name_leaks(mon
                 "window_title": "SECRET_CUSTOMER_NAME",
                 "duration_seconds": 60,
             })
-    monkeypatch.setattr(manager_insights, "load_gateway_evidence", lambda *_args, **_kw: sample)
+    _use(monkeypatch, sample, start)
     report = manager_insights.manager_insights(None, organization_id="org-work")
     assert report["workflows"], report
     apps = report["workflows"][0]["apps"]
@@ -98,7 +112,7 @@ def test_unknown_work_sites_contribute_without_revealing_hostnames(monkeypatch):
                 "metadata": {"page": {"hostname": host}},
                 "duration_seconds": 60,
             })
-    monkeypatch.setattr(manager_insights, "load_gateway_evidence", lambda *_args, **_kw: sample)
+    _use(monkeypatch, sample, start)
     report = manager_insights.manager_insights(None, organization_id="org-work")
     assert report["workflows"], report
     apps = report["workflows"][0]["apps"]

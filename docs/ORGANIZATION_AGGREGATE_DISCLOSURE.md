@@ -39,8 +39,8 @@ and noncontributors each meet the effective minimum. Otherwise the label is
 null. This includes zero and unanimous participation. The same rule applies
 to the coverage summary inside team patterns. Regular contributor counts
 also require enough regular and occasional contributors separately. These
-rules protect the coverage fields. Other authorized reports may still show
-a workflow shared by enough people.
+rules protect the coverage fields. `members_with_evidence` in team patterns
+follows the same rule and reads `withheld` when either side is too small.
 
 The human organization patterns endpoint accepts a stricter `min_actors`.
 It rounds that request up to the next whole actor-count bucket when the
@@ -49,3 +49,43 @@ of three, requests for four and five both require five. Requests for six
 through eight require eight. The response and audit log give the effective
 minimum. A policy floor itself is never rounded down. This prevents varying
 the query threshold alone from revealing a count within a rounded bucket.
+
+## Patterns shared by nearly everyone
+
+If every member of a known group shares a pattern, showing it tells the reader
+what each named member does. A pattern is therefore shown only when the people
+with it and the people without it each meet the effective minimum. The group is:
+
+- team patterns: the team's members during the window;
+- organization manager insights: the reported identities with any pattern in the window;
+- human organization patterns: the identities with evidence in the window.
+
+A team or organization needs at least twice the minimum before any pattern can
+appear. Small groups will see fewer patterns. Hidden patterns are not listed,
+and each response says that this rule applies.
+
+## Complete weeks and rounding
+
+Manager insights, like the team and human reports, use complete UTC weeks only.
+Work from the current week appears after the week ends, so reading the report
+before and after one person works shows no difference. People, sessions, days
+and hidden patterns are rounded to the nearest 5, and durations to 15 minutes.
+Small nonzero counts are raised to the minimum shown. Evidence that syncs late
+can still change a past week by a rounded amount.
+
+## Changing teams
+
+Team reports use the membership at the time of the work. Saving a team list
+again keeps the original dates of unchanged teams. When someone leaves a team or
+is offboarded, the gateway keeps that period in `gateway_actor_team_history`:
+organization, identity, team, start and end. Reports about earlier weeks stay the
+same, so comparing them before and after the change does not reveal that person's
+part. The history is used only for these reports and gives no access: reading a
+person's evidence through a team scope still requires current membership.
+
+The table is created at startup, also in existing databases. Current assignments
+are not changed. Earlier removals and date resets were not recorded and cannot be
+restored. Purging evidence does not delete this history.
+
+An administrator can still create identities they control to pad a group. This
+is not prevented.

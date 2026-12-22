@@ -99,6 +99,19 @@ def _seed(app, actors: list[str]) -> None:
         db.insert_events(principal, events)
 
 
+def _seed_others(app, count: int = 3) -> None:
+    """Colleagues who never use Docs, so Docs is not something everybody does."""
+    for index in range(count):
+        principal = Principal(token_id=f"seed-other-{index}", token_type="device", organization_id="acme",
+                              actor_id=f"other-{index}", device_id=f"device-other-{index}",
+                              scopes=frozenset({"evidence:write"}))
+        app.state.db.insert_events(principal, [{
+            "event_id": f"other-{index}", "observed_at": f"2026-09-15T12:{index:02d}:00+00:00",
+            "event_type": "app_focus", "app": "Slack", "session_id": f"session-other-{index}",
+            "duration_seconds": 30, "metadata": {},
+        }])
+
+
 def _app(tmp_path):
     verifier = FakeVerifier(
         {
@@ -190,6 +203,7 @@ def test_aggregate_scope_uses_complete_week_buckets_rounding_and_no_exact_cohort
     app = _app(tmp_path)
     with TestClient(app) as client:
         _seed(app, ["alice", "bob", "carol"])
+        _seed_others(app)
 
         too_low = client.get(
             "/v1/human/aggregate/patterns?min_actors=2",
@@ -294,6 +308,7 @@ def test_aggregate_stricter_minimum_does_not_identify_fourth_contributor(tmp_pat
     app = _app(tmp_path)
     with TestClient(app) as client:
         _seed(app, ["alice", "bob", "carol", "david"])
+        _seed_others(app)
 
         def report(request):
             result = client.get("/v1/human/aggregate/patterns", headers=_headers("aggregate"),
@@ -306,4 +321,6 @@ def test_aggregate_stricter_minimum_does_not_identify_fourth_contributor(tmp_pat
         four = report(4)
         assert four == report(5)
         assert four["minimum_actors"] == 5
-        assert four["suppressed"] and not four["patterns"]
+        assert not four["patterns"]
+        eight = report(8)  # more than the seven people in the window
+        assert eight["suppressed"] and not eight["patterns"]

@@ -43,6 +43,14 @@ CREATE TABLE IF NOT EXISTS gateway_actor_teams (
   PRIMARY KEY (organization_id, actor_id, team_id)
 );
 CREATE INDEX IF NOT EXISTS idx_gateway_actor_teams_team ON gateway_actor_teams(organization_id, team_id, actor_id);
+CREATE TABLE IF NOT EXISTS gateway_actor_team_history (
+  organization_id TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  team_id TEXT NOT NULL,
+  assigned_at TEXT NOT NULL,
+  removed_at TEXT NOT NULL,
+  PRIMARY KEY (organization_id, actor_id, team_id, assigned_at)
+);
 """
 _POSTGRES_SCHEMA = _SQLITE_SCHEMA
 
@@ -231,10 +239,18 @@ def init_human_access_schema(db: GatewayDB) -> None:
 
 def set_actor_teams(db: GatewayDB, organization_id: str, actor_id: str, teams: list[str]) -> list[str]:
     with db.connect() as conn:
+        if not db.is_postgres:
+            conn.execute("BEGIN IMMEDIATE")
         return set_actor_teams_in_transaction(db, conn, organization_id, actor_id, teams)
 
 
 def set_actor_teams_in_transaction(db: GatewayDB, conn: Any, organization_id: str, actor_id: str, teams: list[str]) -> list[str]:
+    """Replace the actor's current teams without rewriting past membership.
+
+    A team the actor keeps retains its assignment date. A team the actor leaves
+    becomes a closed period in ``gateway_actor_team_history``. Reports about past
+    weeks therefore stay the same. The history never grants access.
+    """
     org = str(organization_id or "").strip()
     actor = str(actor_id or "").strip()
     if not org or not actor:
@@ -244,13 +260,32 @@ def set_actor_teams_in_transaction(db: GatewayDB, conn: Any, organization_id: st
     if invalid:
         raise ValueError(f"invalid team identifiers: {invalid}")
     now = normalize_timestamp(datetime.now(timezone.utc).isoformat())
-    db._execute(conn, "DELETE FROM gateway_actor_teams WHERE organization_id = ? AND actor_id = ?", (org, actor))
-    for team in normalized:
+    current = {str(row[0]): str(row[1]) for row in db._execute(
+        conn,
+        "SELECT team_id, updated_at FROM gateway_actor_teams WHERE organization_id = ? AND actor_id = ?"
+        + (" FOR UPDATE" if db.is_postgres else ""),
+        (org, actor),
+    ).fetchall()}
+    for team in sorted(set(current) - set(normalized)):
         db._execute(
             conn,
-            "INSERT INTO gateway_actor_teams(organization_id, actor_id, team_id, updated_at) VALUES (?, ?, ?, ?)",
-            (org, actor, team, now),
+            "INSERT INTO gateway_actor_team_history(organization_id, actor_id, team_id, assigned_at, removed_at) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (org, actor, team, current[team], now),
         )
+        db._execute(
+            conn,
+            "DELETE FROM gateway_actor_teams WHERE organization_id = ? AND actor_id = ? AND team_id = ?",
+            (org, actor, team),
+        )
+    for team in normalized:
+        if team not in current:
+            db._execute(
+                conn,
+                "INSERT INTO gateway_actor_teams(organization_id, actor_id, team_id, updated_at) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT DO NOTHING",
+                (org, actor, team, now),
+            )
     return normalized
 
 def actor_teams(db: GatewayDB, organization_id: str, actor_id: str) -> set[str]:
@@ -317,6 +352,17 @@ def _coarse_count(value: int, *, minimum: int = 0, step: int = 5) -> int:
         return max(1, minimum)
     rounded = int(round(value / step) * step)
     return max(step, minimum, rounded)
+
+
+def _part_disclosable(part: int, whole: int, minimum: int) -> bool:
+    """Whether a report may say that ``part`` of a known group of ``whole`` people share something.
+
+    The people with it and the people without it must each reach the minimum.
+    Otherwise a reader who knows the group learns about named people: when
+    everyone shares a pattern, each member has it, and when all but one do, the
+    colleagues can tell who does not.
+    """
+    return part >= minimum and whole - part >= minimum
 
 
 def _aggregate_request_floor(minimum: int, requested: int | None) -> int:
@@ -433,6 +479,8 @@ def _aggregate_patterns(
     patterns: list[dict[str, Any]] = []
     for row in rows:
         item = db._row(row, columns)
+        if not _part_disclosable(int(item.get("actors") or 0), cohort, min_actors):
+            continue
         item["actors"] = _coarse_count(int(item.get("actors") or 0), minimum=min_actors)
         item["events"] = _coarse_count(int(item.get("events") or 0), minimum=5)
         item["duration_seconds"] = _coarse_duration(float(item.get("duration_seconds") or 0))
@@ -451,6 +499,7 @@ def _aggregate_patterns(
         "effective_until": snapped_until,
         "values_rounded": True,
         "rounding": {"counts_to_nearest": 5, "duration_seconds_to_nearest": 900},
+        "patterns_shared_by_nearly_everyone_are_hidden": True,
         "note": "Thresholded, bucketed aggregation reduces disclosure risk but is not a claim of anonymization or differential privacy.",
     }
 
