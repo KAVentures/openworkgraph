@@ -9,7 +9,7 @@ from fastapi import HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from shared.evidence import rich_evidence_row
-from shared.history_policy import active_ai_history_access, ai_history_snapshot, read_policy, set_ai_history_access, update_retention, update_run_memory
+from shared.history_policy import active_ai_history_access, ai_history_snapshot, policy_damage, read_policy, retention_deletion_paused, set_ai_history_access, update_retention, update_run_memory
 from .continuity_history_response import history_state_fingerprint
 from shared.lifespan import extend_lifespan
 from .db import connect
@@ -57,7 +57,8 @@ def _retention_loop() -> None:
             # saved reviewer labels refer to. Purge those labels as well;
             # otherwise they could survive until the next manual review read.
             cleanup_expired_history(startup=False)
-            clear_saved_reconstruction_review()
+            if not retention_deletion_paused():
+                clear_saved_reconstruction_review()
         except Exception:
             import logging
             logging.getLogger(__name__).exception("hourly local retention cleanup failed")
@@ -79,7 +80,10 @@ def _history_shutdown() -> None:
         _retention_thread.join(timeout=2)
     cleanup_expired_history(startup=True)
     # Startup/shutdown retention cleanup must not strand stale reviewer labels.
-    clear_saved_reconstruction_review()
+    # While the policy is damaged that cleanup deletes nothing older, so the
+    # labels are kept too.
+    if not retention_deletion_paused():
+        clear_saved_reconstruction_review()
 
 
 extend_lifespan(app, startup=_history_startup, shutdown=_history_shutdown)
@@ -88,7 +92,8 @@ extend_lifespan(app, startup=_history_startup, shutdown=_history_shutdown)
 @app.get("/v1/history-policy")
 def get_history_policy() -> dict[str, Any]:
     value=read_policy()
-    return {"onboarding_complete":bool(value.get("onboarding_complete")),"human_retention":value.get("human_retention"),"agent_retention":value.get("agent_retention"),"history_generation":int(value.get("history_generation") or 1),"upgrade_preserved_existing_history":bool(value.get("upgrade_preserved_existing_history")),"run_memory":value.get("run_memory"),"tradeoff":{"ephemeral":"Live context works, but completed sessions are deleted and cannot support later month/week comparisons.","run_memory":"Unless turned off, a content-free summary of each run (steps, outcome, commands, test results, counts, tokens; no titles, paths or content) is kept on this computer for the chosen number of days, even after its session is deleted by retention. Deleting a session or time range yourself deletes its summary too.","saved":"Saved history stays on this computer until its retention period expires or you delete it.","ai_access_separate":True}}
+    damage=policy_damage(policy=value)
+    return {"policy_damaged":damage is not None,"policy_damage":damage,"onboarding_complete":bool(value.get("onboarding_complete")),"human_retention":value.get("human_retention"),"agent_retention":value.get("agent_retention"),"history_generation":int(value.get("history_generation") or 1),"upgrade_preserved_existing_history":bool(value.get("upgrade_preserved_existing_history")),"run_memory":value.get("run_memory"),"tradeoff":{"ephemeral":"Live context works, but completed sessions are deleted and cannot support later month/week comparisons.","run_memory":"Unless turned off, a content-free summary of each run (steps, outcome, commands, test results, counts, tokens; no titles, paths or content) is kept on this computer for the chosen number of days, even after its session is deleted by retention. Deleting a session or time range yourself deletes its summary too.","saved":"Saved history stays on this computer until its retention period expires or you delete it.","ai_access_separate":True}}
 
 @app.put("/v1/history-policy")
 def set_history_policy(request: RetentionChoice) -> dict[str, Any]:
@@ -166,7 +171,8 @@ def run_history_cleanup()->dict[str,Any]:
     result = cleanup_expired_history(startup=False)
     # Cleanup may remove source observations; never retain labels whose
     # source evidence may no longer exist.
-    clear_saved_reconstruction_review()
+    if not retention_deletion_paused():
+        clear_saved_reconstruction_review()
     return result
 
 @app.get("/v1/history/export-json")

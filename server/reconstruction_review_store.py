@@ -18,7 +18,7 @@ import threading
 from typing import Any
 
 from .local_auth import auth_dir
-from shared.history_policy import read_policy
+from shared.history_policy import read_policy, retention_deletion_paused
 
 _LOCK = threading.RLock()
 _FILENAME = ".reconstruction_review_labels.json"
@@ -139,7 +139,9 @@ def read_saved_reconstruction_review(
 ) -> dict[str, Any] | None:
     with _store_guard():
         if not _retention_allowed() or grant.get("mode") != "all_saved":
-            _path().unlink(missing_ok=True)
+            # A damaged policy forces both checks off; hide, do not delete.
+            if not retention_deletion_paused():
+                _path().unlink(missing_ok=True)
             return None
         result = _load(grant, generation, evidence_sha256)
         # Loading and decoding evidence may overlap a consent/retention change.

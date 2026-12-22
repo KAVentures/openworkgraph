@@ -20,7 +20,7 @@ from urllib.parse import quote
 
 from .local_auth import auth_dir
 from .open_work_reviews import list_review_intentions
-from shared.history_policy import read_policy
+from shared.history_policy import read_policy, retention_deletion_paused
 
 _REF = re.compile(r"^owg:w:[0-9a-f]{32}$")
 _SCOPE = re.compile(r"^owg:scope:[0-9a-f]{32}$")
@@ -822,8 +822,10 @@ def list_case_declarations(scope_ref: str, *, now: datetime | None = None) -> di
     current = _current(now)
     days = _retention_days()
     if days is None:
-        # Session-only retention must not keep durable case declarations.
-        clear_case_declarations()
+        # Session-only retention must not keep durable case declarations
+        # (hidden but kept while the policy is damaged).
+        if not retention_deletion_paused():
+            clear_case_declarations()
         rows: list[tuple[Any, ...]] = []
     else:
         reviewed = _reviewed(current)
@@ -850,7 +852,8 @@ def list_case_declarations(scope_ref: str, *, now: datetime | None = None) -> di
         # This narrows TOCTOU, not a cross-process source-grant fence.
         live_days = _retention_days()
         if live_days is None:
-            clear_case_declarations()
+            if not retention_deletion_paused():
+                clear_case_declarations()
         elif candidates:
             days = min(days, live_days)
             live_reviewed = _reviewed(current)
