@@ -241,7 +241,9 @@ MANIFESTS = (
         dashboard_script_url="/automation-pipeline.js",
         auxiliary_static_routes=("/investment-stress.js", "/deadline-schedule-ui.js",
                                  "/deadline-schedule.js", "/deadline-windows.js",
-                                 "/project-source-cohort.js"),
+                                 "/project-source-cohort.js", "/joint-shadow-source-review.js",
+                                 "/ai-implementation-campaign.js", "/ai-implementation-campaign-outcomes.js",
+                                 "/native-skill-download.js", "/ai-opportunity-handoff.js"),
         # Cross-feature project and saved-process links are not isolated.
     ),
     ModuleManifest(
