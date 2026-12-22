@@ -47,8 +47,9 @@
     ['process-decisions', ['process-mining', ['process-design-model-v1']]],
     ['process-case-join', ['process-mining', ['process-mining-v1','process-csv-mapping-v1']]],
     ['process-mining', ['process-mining', ['process-csv-mapping-v1','process-case-join-v1','process-graph-v1','opportunity-review-v1','process-designer-v1','process-catalog-v1']]],
-    ['process-catalog', ['process-catalog', ['process-graph-v1','process-rule-editor-v1','process-decision-editor-v1','process-designer-v1','process-mining-v1']]],
-    ['event-log-workspace', ['event-log', ['process-graph-v1','process-catalog-v1']]]
+    ['process-catalog', ['process-catalog', ['process-graph-v1','process-rule-editor-v1','process-decision-editor-v1','process-designer-v1','process-mining-v1','process-catalog-workforce-v1']]],
+    ['process-catalog-workforce', ['process-catalog', ['process-catalog-v1']]],
+    ['event-log-workspace', ['event-log', ['process-graph-v1','process-catalog-v1','event-log-signals-v1','event-log-predictions-v1','event-log-domain-packs-v1','event-log-object-review-v1','event-log-conformance-v1','event-log-analysis-v1']]]
   ]);
   const contracts = new Map();
 

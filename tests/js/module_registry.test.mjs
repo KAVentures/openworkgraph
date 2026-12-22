@@ -216,3 +216,22 @@ test('dashboard reporting requires startup opt-in and honors withdrawal',()=>{
     }
   }
 });
+
+
+test('event-log and workforce companion calls use declared consumer and provider features',()=>{
+  const api=registry({features:{'event-log':true,'process-catalog':true,'process-mining':true}});
+  for(const name of ['signals','predictions','domain-packs','object-review','conformance','analysis']){
+    const contract='event-log-'+name+'-v1';
+    assert.equal(api.publishContract('event-log',contract,{bind:()=>name}),true);
+    assert.equal(api.consumeContract('event-log-workspace',contract).bind(),name);
+    assert.equal(api.consumeContract('process-catalog',contract),undefined);
+  }
+  assert.equal(api.publishContract('process-catalog','process-catalog-workforce-v1',{install:()=>1,installJournalWorkbench:()=>2}),true);
+  assert.equal(api.consumeContract('process-catalog','process-catalog-workforce-v1').install(),1);
+  assert.equal(api.publishContract('process-catalog','process-catalog-v1',{saveDesigner:()=>1,draftObserved:()=>2,draftDiscovered:()=>3,openSaved:()=>4}),true);
+  assert.equal(api.consumeContract('process-catalog-workforce','process-catalog-v1').openSaved(),4);
+  assert.equal(api.consumeContract('process-catalog-workforce','process-catalog-workforce-v1'),undefined);
+  const disabled=registry({features:{'event-log':false,'process-catalog':true}});
+  assert.equal(disabled.publishContract('process-catalog','process-catalog-v1',{saveDesigner(){},draftObserved(){},draftDiscovered(){},openSaved(){}}),true);
+  assert.equal(disabled.consumeContract('event-log-workspace','process-catalog-v1'),undefined);
+});
