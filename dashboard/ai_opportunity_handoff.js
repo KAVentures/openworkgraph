@@ -96,6 +96,8 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
   }
   function acceptPrepared(response){
     const compact=response.compaction,compactDownload=response.compact_download;
+    downloadPacket.disabled=downloadGuide.disabled=busy;
+    downloadCompact.disabled=downloadCompactGuide.disabled=busy||!compactDownload;
       preparedPacket=response;firstWorkflow?.refresh();knowledgePanel?.refresh();proposalInspector?.refresh();jointRevision?.refresh();evidenceRefresh?.refresh();knowledgePublication?.refresh();claimReview?.refresh();evidenceCollection?.refresh();crossPacket?.refresh();
       packetStatus.textContent='Packet ready: '+response.event_count+' events, '+response.coverage_gap_count+' coverage gaps, '+response.packet_bytes+' bytes. SHA-256: '+response.packet_sha256+'. Review before sharing with your chosen AI. No upload or inference occurred.'+(compact?(compact.available?' Optional compact representation saves '+compact.bytes_saved+' evidence bytes; token savings unmeasured.':' Compaction does not reduce evidence bytes.'):'')+(compactDownload?' Compact external handoff saves '+compactDownload.total_bytes_saved+' combined evidence/instruction bytes. Use the matching compact instructions; token savings and model quality remain unverified.':'');
   }

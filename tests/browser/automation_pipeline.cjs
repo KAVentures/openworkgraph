@@ -36,6 +36,11 @@ const path=require('node:path');
    const fixture=JSON.parse(portable.stdout),handoff=page.locator('#owgAiOpportunityHandoff');
    await handoff.locator(':scope > summary').click();
    await require('./implementation_delivery_study.cjs').exercise(page);
+   // The release review leaves fresh evidence selected. Start the first-use journey in a clean editor.
+   await page.goto("about:blank");
+   await page.goto(base+"/#session="+session);
+   await page.locator("[role=tab][data-tab=evidence]").click();
+   await handoff.locator(":scope > summary").click();
    const firstWorkflow=handoff.locator('#owgFirstWorkflowGuide');
    await firstWorkflow.getByText('1. Select work to understand',{exact:true}).waitFor();
    const firstPicker=handoff.locator('#owgImplementationEvidencePicker');
