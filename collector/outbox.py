@@ -672,20 +672,24 @@ class EventOutbox:
             row = conn.execute("SELECT COUNT(*) AS n FROM pending_events").fetchone()
         return int(row["n"] if row else 0)
 
-    def prune_expired(self, cutoffs: dict[str, datetime]) -> int:
+    def prune_expired(self, cutoffs: dict[str, datetime], *,
+                      keep_session_ids: frozenset[str] = frozenset()) -> int:
         """Remove queued rows that history retention has expired, delivered or not.
 
         ``cutoffs`` maps ``human``/``agent`` to the oldest observation time
         still kept. Blocked and retry-deferred rows never reach the local
         database, so they would otherwise outlive retention. A row whose
         envelope cannot be read is removed only when it was queued before
-        both cutoffs, since its kind is unknown.
+        both cutoffs, since its kind is unknown. Readable rows of a session
+        in ``keep_session_ids`` are always kept.
         """
         wanted = {kind: value for kind, value in cutoffs.items() if kind in {"human", "agent"}}
         if not wanted:
             return 0
 
         def expired(event: dict[str, Any]) -> bool:
+            if keep_session_ids and str(event.get("session_id") or "") in keep_session_ids:
+                return False
             cutoff = wanted.get(event_kind(event))
             observed = datetime.fromisoformat(str(event["observed_at"]).replace("Z", "+00:00"))
             return cutoff is not None and observed.astimezone(timezone.utc) < cutoff
