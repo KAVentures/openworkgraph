@@ -14,7 +14,7 @@ from typing import Any
 
 from shared.core.browser_privacy import reharden_synced_browser_event
 from shared.evidence import rich_evidence_row
-from shared.time_utils import normalize_optional_timestamp, normalize_timestamp
+from shared.time_utils import normalize_query_bound, normalize_timestamp
 
 from server.workflow_evidence import (
     WorkflowEvidenceError,
@@ -91,8 +91,8 @@ def load_proposal_source_window(
     contributes to the source fingerprint; no additional payload is returned.
     """
     bounded = max(1, min(int(limit), 100_000))
-    requested_since = normalize_optional_timestamp(since)
-    requested_until = normalize_optional_timestamp(until)
+    requested_since = normalize_query_bound(since)
+    requested_until = normalize_query_bound(until, end=True)
     snapshot_until = requested_until or normalize_timestamp(datetime.now(timezone.utc).isoformat())
     floor = effective_since(db, organization_id, requested_since)
     try:

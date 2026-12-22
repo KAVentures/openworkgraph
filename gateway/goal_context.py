@@ -482,7 +482,7 @@ def gateway_goal_context(
     """
     from .query import workflow_trace
     from .lifecycle import get_retention_policy
-    from shared.time_utils import normalize_optional_timestamp
+    from shared.time_utils import normalize_query_bound
 
     # Reject malformed requests before any evidence or retention lookup.
     if not isinstance(goal, str) or not 4 <= len(goal.strip()) <= 500:
@@ -490,8 +490,8 @@ def gateway_goal_context(
     _validated_seen_ids(seen_event_ids)
     max_examples = max(1, min(int(max_examples), 8))
     terms, app_hints = _goal_terms(goal)
-    since = normalize_optional_timestamp(since)
-    until = normalize_optional_timestamp(until)
+    since = normalize_query_bound(since)
+    until = normalize_query_bound(until, end=True)
     lower, upper = _iso(since), _iso(until)
     if lower and upper and lower >= upper:
         raise ValueError("until must be after since")

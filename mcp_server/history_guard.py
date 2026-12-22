@@ -7,10 +7,12 @@ secure local API transport so old and new MCP tools cannot bypass a user's saved
 history choice merely because a particular endpoint predates History settings.
 """
 
-from datetime import datetime, time, timezone
+from datetime import datetime
 from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
+
+from shared.time_utils import complete_query_bound
 
 
 _FULL_HISTORY_PATHS = {
@@ -47,20 +49,6 @@ def _parse(value: Any) -> datetime | None:
         return parsed
     except Exception:
         return None
-
-
-def _bound(value: Any, *, end: bool = False) -> Any:
-    """Give a bound without a time zone one (UTC); a plain date as the end means that whole day.
-
-    AI apps often send plain dates. Unchanged, the end of "14 December" is its
-    first instant, and comparing it with a saved-history grant is an error.
-    """
-    parsed = _parse(value)
-    if parsed is None or parsed.tzinfo is not None:
-        return value
-    if end and len(str(value).strip()) <= 10:
-        parsed = datetime.combine(parsed, time.max)
-    return parsed.replace(tzinfo=timezone.utc).isoformat()
 
 
 def _iso_max(left: str | None, right: str | None) -> str | None:
@@ -112,7 +100,8 @@ def install_history_guard(runtime_module: Any) -> None:
         result = dict(params)
         for key in ("since", "until"):
             if result.get(key):
-                result[key] = _bound(result[key], end=key == "until")
+                # Before any comparison: a zone-less bound cannot be compared with a grant.
+                result[key] = complete_query_bound(str(result[key]), end=key == "until")
         lease = access()
         mode = str(lease.get("mode") or "off")
         if mode == "all_saved":
