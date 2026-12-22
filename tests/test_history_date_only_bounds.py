@@ -42,7 +42,7 @@ def test_a_single_day_covers_the_whole_day(path):
 def test_times_without_a_zone_are_utc_and_exact_times_are_unchanged():
     assert _sent(ALL, since="2026-12-14T09:00", until="2026-12-14 12:30") == (
         "2026-12-14T09:00:00+00:00", "2026-12-14T12:30:00+00:00")
-    exact = ("2026-12-14T09:00:00Z", "2026-12-14T10:00:00+02:00")
+    exact = ("2026-12-14T09:00:00Z", "2026-12-14T12:00:00+02:00")
     assert _sent(ALL, since=exact[0], until=exact[1]) == exact
 
 
@@ -59,5 +59,9 @@ def test_plain_dates_cannot_reach_earlier_work_while_saved_history_is_off():
     assert _sent(OFF, since="2026-12-18", until="2026-12-18") == (RUN_STARTED, "2026-12-18T23:59:59.999999+00:00")
 
 
-def test_text_that_is_not_a_date_is_left_for_the_server_to_reject():
-    assert _sent(ALL, since="yesterday", until=None) == ("yesterday", None)
+@pytest.mark.parametrize("grant", [ALL, OFF, RANGE])
+def test_words_and_backwards_ranges_are_refused_with_a_reason(grant):
+    with pytest.raises(ToolError, match="since must be a date such as"):
+        _sent(grant, since="yesterday")
+    with pytest.raises(ToolError, match="since is later than until"):
+        _sent(grant, since="2026-12-15", until="2026-12-12")

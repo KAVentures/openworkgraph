@@ -84,6 +84,39 @@ def overview_transport_fence(function):
     return wrapped
 
 
+class RequestRefused(ToolError):
+    """The local service said what was wrong with the request; pass that on.
+
+    Any other exception reaches the AI app as "Error executing tool", which it
+    cannot act on. ``response`` stays available to callers that inspect it.
+    """
+
+    def __init__(self, message: str, response: httpx.Response) -> None:
+        super().__init__(message)
+        self.response = response
+
+
+# Faults in the request itself. A 401 or 403 is about access and keeps its own handling.
+_REQUEST_FAULTS = frozenset({400, 404, 409, 413, 422})
+NOT_RUNNING = ("OpenWorkGraph is not answering on this computer. Ask the person to open the OpenWorkGraph app, then "
+               "try again. This says nothing about their past work.")
+
+
+def _raise_for_refusal(response: httpx.Response) -> None:
+    if response.status_code in _REQUEST_FAULTS:
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        detail = body.get("detail") if isinstance(body, dict) else None
+        if isinstance(detail, list) and detail and isinstance(detail[0], dict):  # field validation; never holds the input
+            field = (detail[0].get("loc") or [""])[-1]
+            detail = f"{field}: {detail[0].get('msg') or 'invalid value'}"
+        if isinstance(detail, str) and detail.strip():
+            raise RequestRefused(" ".join(detail.split())[:400], response)
+    response.raise_for_status()
+
+
 @lru_cache(maxsize=1)
 def _tls_context() -> ssl.SSLContext:
     """httpx's normal certificate checks, loaded once instead of for every read of a multi-page answer."""
@@ -112,7 +145,7 @@ def secure_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any
                         or (state.marker is None and not response.is_success)):
                     _overview_rejected(state)
                 state.marker, state.detail = marker, detail
-            response.raise_for_status()
+            _raise_for_refusal(response)
             # The unguarded access preflight is not evidence; do not let an
             # earlier detail setting affect the guarded overview's projection.
             if state is None or guarded:
@@ -123,6 +156,8 @@ def secure_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any
                 # marker. Never accept a similarly named body field.
                 payload["history_state_fingerprint"] = response.headers.get("X-OpenWorkGraph-History-State")
             return payload
+    except httpx.ConnectError as exc:
+        raise ToolError(NOT_RUNNING) from exc
     except httpx.TimeoutException as exc:
         # Do not reflect arbitrary query text, URLs, credentials or titles.
         # The endpoint alone is enough to explain this recoverable failure.
@@ -134,12 +169,15 @@ def secure_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any
 
 
 def secure_post(path: str, payload: dict[str, Any]) -> dict[str, Any]:
-    with httpx.Client(timeout=15, headers=_headers(), verify=_tls_context()) as client:
-        response = client.post(f"{API_URL}{path}", json=payload)
-        response.raise_for_status()
-        if _OVERVIEW_STATE.get() is None:
-            _record_detail(response)
-        return response.json()
+    try:
+        with httpx.Client(timeout=15, headers=_headers(), verify=_tls_context()) as client:
+            response = client.post(f"{API_URL}{path}", json=payload)
+            _raise_for_refusal(response)
+            if _OVERVIEW_STATE.get() is None:
+                _record_detail(response)
+            return response.json()
+    except httpx.ConnectError as exc:
+        raise ToolError(NOT_RUNNING) from exc
 
 
 def _activity_summary(result: dict[str, Any]) -> dict[str, Any]:

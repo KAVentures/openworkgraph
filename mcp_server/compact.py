@@ -1464,7 +1464,8 @@ def find_repeated_workflows(
         ),
         "next_step": (
             "Select candidate execution_ids, then call get_workflow_evidence with "
-            "those explicit execution_ids and the same dates. Inspect canonical "
+            "those explicit execution_ids and the same dates. For repeated_passages, open several "
+            "latest_examples with get_workflow_trace instead. Inspect canonical "
             "evidence before inferring workflow meaning or business rules."
         ),
         "canonical_evidence_tool": "get_workflow_trace",
