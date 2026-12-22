@@ -71,6 +71,8 @@ Install it, open **OpenWorkGraph** from Applications, and approve Accessibility/
 
 Install it and open **OpenWorkGraph** from the Start menu. Start at sign-in is enabled by default and can be disabled during Setup.
 
+To upgrade, run the newer Setup. It asks to close OpenWorkGraph if it is running, replaces the bundled runtime, keeps your data and settings, and updates AI apps you connected so they use the new runtime.
+
 ### Linux
 
 From a release that ships it (the script is pinned to that release's source archive):

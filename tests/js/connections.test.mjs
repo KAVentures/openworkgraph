@@ -48,6 +48,17 @@ test('both Agents-tab scripts request the same history-filtered run list',()=>{
   assert.match(read('agent_control_plane.js'),/Show past runs from agents whose Observe is off/);
 });
 
+test('entries that can no longer start are shown as needing repair, not on',()=>{
+  assert.match(source,/info\?\.needs_repair/);
+  assert.match(source,/info\.repair_reason/);
+  assert.match(source,/needs repair\./);
+  assert.match(source,/change\.repaired/);
+  // The repair line wins over the restart hint for the same app.
+  assert.ok(source.indexOf('const repair=repairLine(client)')<source.indexOf('const restart=restartLine(client)'));
+  // The switch reflects the server's "on", which is false while repair is needed.
+  assert.match(source,/aria-checked="\$\{info\.on\?'true':'false'\}"/);
+});
+
 test('restart-needed and cloud-app guidance are shown',()=>{
   assert.match(source,/restart_needed/);
   assert.match(source,/Quit and reopen/);

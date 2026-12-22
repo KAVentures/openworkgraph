@@ -23,13 +23,32 @@ New-Item -ItemType Directory -Force -Path $RuntimeRoot | Out-Null
 & $Uv python install 3.12 --install-dir $RuntimeRoot
 if ($LASTEXITCODE -ne 0) { throw "uv python install failed with exit code $LASTEXITCODE" }
 
-$Python = Get-ChildItem $RuntimeRoot -Recurse -Filter python.exe |
+# uv names the folder after the exact CPython build (cpython-3.12.X-windows-...).
+# AI app connections registered by OpenWorkGraph store the interpreter path, so
+# keep it the same across releases: move the runtime to a version-independent
+# folder before installing packages into it. The setup program removes the
+# whole .runtime\python folder on upgrade, so no stale interpreter remains.
+# uv can also create a minor-version junction pointing to the same build.
+$Candidates = @(Get-ChildItem $RuntimeRoot -Directory -Filter "cpython-*")
+$Aliases = @($Candidates | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint })
+$Installed = @($Candidates | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })
+if ($Installed.Count -ne 1) {
+    throw "Expected exactly one CPython folder under $RuntimeRoot, found $($Installed.Count)"
+}
+# Delete only the link, never recurse into its target.
+foreach ($Alias in $Aliases) {
+    [IO.Directory]::Delete($Alias.FullName)
+}
+$RuntimeDir = Join-Path $RuntimeRoot "current"
+Rename-Item -LiteralPath $Installed[0].FullName -NewName "current"
+
+$Python = Get-ChildItem $RuntimeDir -Recurse -Filter python.exe |
     Where-Object { $_.FullName -match "\\python\.exe$" } |
     Select-Object -First 1 -ExpandProperty FullName
-$Pythonw = Get-ChildItem $RuntimeRoot -Recurse -Filter pythonw.exe |
+$Pythonw = Get-ChildItem $RuntimeDir -Recurse -Filter pythonw.exe |
     Select-Object -First 1 -ExpandProperty FullName
 if (-not $Python -or -not $Pythonw) {
-    throw "Embedded CPython executables were not found under $RuntimeRoot"
+    throw "Embedded CPython executables were not found under $RuntimeDir"
 }
 
 Push-Location $Payload

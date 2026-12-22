@@ -182,6 +182,16 @@
     finally{busy.delete(key);await refresh();window.refreshHistory?.();}
   }
 
+  function repairLine(client){
+    // The app's entry points at a Python or launcher that no longer exists
+    // (for example after an upgrade); the switch shows off until repaired.
+    for(const [kind,label] of [['mcp','Context'],['observe','Observe']]){
+      const info=client[kind];if(!info?.needs_repair)continue;
+      return `<div class="sub warn">${label} needs repair. ${esc(info.repair_reason||'Turn it on again to repair it.')}</div>`;
+    }
+    return '';
+  }
+
   function restartLine(client){
     // The app loads this config only at startup and has not restarted since.
     for(const [kind,label] of [['observe','Observe'],['mcp','Context']]){
@@ -220,6 +230,7 @@
   }
 
   function subline(client){
+    const repair=repairLine(client);if(repair)return repair;
     const restart=restartLine(client);if(restart)return restart;
     const msg=lastMessage[client.id];
     if(msg)return `<div class="sub${msg.warn?' warn':''}">${esc(msg.text)}</div>`;
@@ -317,6 +328,7 @@
     const what=kind==='mcp'?'Context':'Observe';
     if(action==='off')return {text:`${what} off. Takes effect immediately.`};
     if(action==='remove')return {text:'Removed from the app\'s settings.'};
+    if(change.repaired)return {text:`${what} repaired.${change.takes_effect&&change.takes_effect!=='immediately'?` Takes effect ${change.takes_effect}.`:''}`,warn:true};
     if(change.takes_effect&&change.takes_effect!=='immediately')return {text:`${what} set up. Takes effect ${change.takes_effect}.`,warn:true};
     return {text:`${what} on.`};
   }
