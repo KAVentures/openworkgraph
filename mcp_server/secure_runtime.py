@@ -234,6 +234,14 @@ def authorize_tool(tool_name: str) -> None:
         pass
     if state.get("global_enabled", True) and state.get("client_enabled") is False:
         raise ToolError("OpenWorkGraph context is switched OFF for this app. Turn it on in the OpenWorkGraph dashboard (Connect tab).")
+    if state.get("global_enabled") and state.get("unscoped_blocked"):
+        apps = ", ".join(str(app) for app in state["unscoped_blocked"])
+        raise ToolError(
+            f"OpenWorkGraph context is switched OFF for {apps}, and this connection does not say which app "
+            "it belongs to, so it is refused as well. If this is another app, restart it. If its OpenWorkGraph "
+            'entry was added by hand, first add "--client", "<app name>" after launcher.py in that entry. '
+            "To allow the app that was switched off, turn it on in the OpenWorkGraph dashboard (Connect tab)."
+        )
     raise ToolError("OpenWorkGraph AI access is OFF. Enable AI access in the local dashboard for this run.")
 
 

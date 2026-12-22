@@ -15,7 +15,7 @@ def test_connection_config_points_to_openworkgraph_launcher_without_secrets():
     cfg = stdio_connection_config()
     assert cfg["transport"] == "stdio"
     assert cfg["command"] == sys.executable
-    assert len(cfg["args"]) == 1
+    assert cfg["args"][1:] == ["--client", "other_mcp"]
     assert cfg["args"][0].endswith("mcp_server/launcher.py") or cfg["args"][0].endswith("mcp_server\\launcher.py")
     assert cfg["env"] == {}
     encoded = repr(cfg)

@@ -224,7 +224,7 @@ def test_stdio_connection_config_contains_no_long_lived_mcp_bearer(v49_api):
     cfg = httpx.get(v49_api["base"] + "/v1/mcp-connection-config", headers=v49_api["headers"]).json()
     assert cfg["transport"] == "stdio"
     assert cfg["command"] == sys.executable
-    assert len(cfg["args"]) == 1
+    assert cfg["args"][1:] == ["--client", "other_mcp"]
     assert cfg["args"][0].endswith("mcp_server/launcher.py") or cfg["args"][0].endswith("mcp_server\\launcher.py")
     assert cfg["env"] == {}
     assert "token" not in cfg

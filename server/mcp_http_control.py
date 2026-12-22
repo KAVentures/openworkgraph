@@ -98,6 +98,7 @@ def start_http_mcp() -> dict[str, Any]:
             token = secrets.token_urlsafe(48)
             env = os.environ.copy()
             env.pop("WORKFLOW_OBSERVER_DASHBOARD_BOOTSTRAP", None)
+            env["OWG_MCP_CLIENT"] = "local_http"  # not an app's stdio server
             env["WORKFLOW_OBSERVER_MCP_INSTANCE_NONCE"] = nonce
             env["WORKFLOW_OBSERVER_MCP_BRIDGE_TOKEN"] = token
             process = subprocess.Popen(
