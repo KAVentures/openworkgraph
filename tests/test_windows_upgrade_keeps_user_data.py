@@ -134,6 +134,7 @@ def _script(path: Path, body: str) -> Path:
         # paths. Use the same console launcher as pip-installed entry points.
         import platform
         import zipfile
+        from io import BytesIO
         from pip._vendor import distlib
 
         arch = "32" if sys.maxsize <= 2**32 else "64"
@@ -144,8 +145,11 @@ def _script(path: Path, body: str) -> Path:
         with path.open("wb") as stream:
             stream.write(stub.read_bytes())
             stream.write(f'#!"{sys.executable}"\n'.encode())
-            with zipfile.ZipFile(stream, "w") as archive:
+            # distlib locates the shebang using offsets relative to the ZIP payload.
+            payload = BytesIO()
+            with zipfile.ZipFile(payload, "w") as archive:
                 archive.writestr(zipfile.ZipInfo("__main__.py"), body)
+            stream.write(payload.getvalue())
         return path
     path.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
     path.chmod(0o755)
@@ -314,7 +318,7 @@ def test_upgrade_leaves_connected_ai_apps_pointing_at_paths_that_exist(tmp_path,
 def test_upgrade_refuses_while_openworkgraph_is_running_and_changes_nothing(tmp_path, port_free):
     install, env = _existing_install(tmp_path)
     # An OpenWorkGraph process (for example an AI app's MCP server) running from the install.
-    running = install / ".runtime" / "python" / "owg-running"
+    running = install / ".runtime" / "python" / ("owg-running" if sys.platform == "win32" else "sleep")
     if sys.platform == "win32":
         running = running.with_suffix(".exe")
         shutil.copyfile(Path(os.environ["SystemRoot"]) / "System32" / "ping.exe", running)
