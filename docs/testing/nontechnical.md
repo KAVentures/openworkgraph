@@ -37,6 +37,18 @@ The current open-source installer may show Windows SmartScreen until code signin
 
 Only after the normal installer path has been tested, optionally verify the release-matched `install.sh` / `install.ps1` bootstrap or tester ZIP. These are fallback/debug paths, not the expected nontechnical onboarding.
 
+### Windows upgrade check (ZIP / `install.ps1` path)
+
+Running `install.ps1` or a newer tester ZIP over an existing install replaces only the application files. Automated tests (`tests/test_windows_upgrade_keeps_user_data.py`) check that it:
+
+- keeps the `data` folder (database, history policy, capture files, outbox), `config.json` (settings and never-record lists), the private runtime and logs;
+- leaves connected AI apps pointing at the same private Python and launcher, which still exist after the upgrade;
+- refuses, without changing anything, while OpenWorkGraph is still running, including an AI app's OpenWorkGraph connection. Quit OpenWorkGraph from its tray icon and close those AI apps first;
+- puts the previous version back if the upgrade fails part way, and finishes that restore at the next start if Windows stopped mid-upgrade;
+- refuses to copy over an install made by the Windows setup program. Update that one with the newer setup program.
+
+To check by hand: note a few recent activities and your never-record list, run the newer installer, and confirm both are unchanged and your AI apps still connect.
+
 ### Uninstall check
 
 After the rest of your test, quit OpenWorkGraph. Remove the installed desktop app through the normal OS path, then use the release uninstall helper if you also want to verify full local-data removal. The helper must ask you to type **DELETE** before deleting the local installation/data and must refuse while port 8787 is still in use. On macOS, Linux and Windows it first removes OpenWorkGraph's own MCP connections and hooks from your AI apps and leaves their other settings alone; if that fails, it stops and keeps the installation and data. On Windows it also reports any file it could not delete (for example one still open in another app) instead of reporting success. Browser-extension removal remains browser-managed.
