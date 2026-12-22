@@ -227,18 +227,18 @@
   const section=(title)=>{const box=el('div');box.style.marginTop='12px';box.appendChild(el('h3',title));return box;};
   // Signal, prediction, domain-pack, object-centric, conformance and analysis-builder sections live in companion scripts. They receive
   // only these workspace helpers, through versioned contracts.
-  const signalsContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-signals-v1'):window.owgEventLogSignals;
-  const predictionsContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-predictions-v1'):window.owgEventLogPredictions;
-  const domainPacksContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-domain-packs-v1'):window.owgEventLogDomainPacks;
-  const objectReviewContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-object-review-v1'):window.owgEventLogObjectReview;
-  const conformanceContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-conformance-v1'):window.owgEventLogConformance;
-  const analysisContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-analysis-v1'):window.owgEventLogAnalysis;
+  const signalsContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-signals-v1'):window.owgEventLogSignals;
+  const predictionsContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-predictions-v1'):window.owgEventLogPredictions;
+  const domainPacksContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-domain-packs-v1'):window.owgEventLogDomainPacks;
+  const objectReviewContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-object-review-v1'):window.owgEventLogObjectReview;
+  const conformanceContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-conformance-v1'):window.owgEventLogConformance;
+  const analysisContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-analysis-v1'):window.owgEventLogAnalysis;
   function companion(contract,title){
     const found=contract();
     if(found)return found.bind({activityLabelLookup,analyse,api,attributeChangeSummary,button,caseInspector,download,downloadBlob,duration,el,exportButtons,field,filterOn,flatteningSummary,getJSON,globalCohort,graphContract,input,logPath,monitoringRows,packReportRows,pct,refreshLogs,section,select,setOptions,show,state,status,table,toCSV});
