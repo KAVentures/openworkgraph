@@ -55,7 +55,12 @@ and capture-health evidence, and prints it at startup. The block has the
 session type, the desktop, the reader, whether window titles can be read
 and a plain explanation with the setting to use. The dashboard's recording
 label then adds "window titles unavailable" and shows the explanation on
-hover. A Wayland, X11 or headless session where titles cannot be read is
+hover. In the Basic view, Today shows "Recording without window titles" with
+the same explanation, and Privacy → Recording says "On, with limits." If full
+screen capture is on but not possible in the session, both also say that
+screenshots are missing. When everything works, neither mentions limits.
+If the recorder has not reported for more than 90 seconds, Today says
+"Waiting for the recorder" and when it last reported. A Wayland, X11 or headless session where titles cannot be read is
 never shown as recording them. Interaction counts and other signals keep
 working and are still recorded.
 
