@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+PERSON = "Robin"
 TODAY = datetime(2026, 12, 18, tzinfo=UTC)  # a Friday
 NOW = TODAY.replace(hour=16, minute=30)
 SEED = 20261222
@@ -146,9 +147,14 @@ def _title(target: Any) -> tuple[str, str]:
 
 
 def build(seed: int = SEED) -> World:
+    return assemble(FILES, SCRIPT, AGENT, NOISE, seed)
+
+
+def assemble(files: dict[str, tuple[str, str, str]], script: list[tuple[int, str, int, Any]],
+             agent: list[tuple[int, str, str, str]], noise: list[tuple[str, str]], seed: int) -> World:
     rng = random.Random(seed)
     world = World(files={name: {"modified": day, "modified_by": who, "text": text}
-                         for name, (day, who, text) in FILES.items()})
+                         for name, (day, who, text) in files.items()})
     counter = 0
 
     def add(when: datetime, app: str, title: str, seconds: float, **extra: Any) -> None:
@@ -160,7 +166,7 @@ def build(seed: int = SEED) -> World:
             "session_id": f"day-{when:%Y-%m-%d}", "app": app, "window_title": title,
             "event_type": "app_focus", "duration_seconds": round(seconds, 1), "metadata": {}, **extra})
 
-    for day, start, minutes, target in SCRIPT:
+    for day, start, minutes, target in script:
         hour, minute = map(int, start.split(":"))
         when = TODAY.replace(day=day, hour=hour, minute=minute)
         end = when + timedelta(minutes=minutes)
@@ -172,15 +178,15 @@ def build(seed: int = SEED) -> World:
             when += timedelta(seconds=stretch)
             if when < end and rng.random() < 0.6:
                 detour = rng.uniform(15, 90)
-                noise_app, noise_title = rng.choice(NOISE)
+                noise_app, noise_title = rng.choice(noise)
                 add(when, noise_app, noise_title, detour)
                 when += timedelta(seconds=detour)
         # A little inbox and chat before the next block.
         for _ in range(rng.randint(1, 3)):
             when += timedelta(seconds=rng.uniform(20, 60))
-            noise_app, noise_title = rng.choice(NOISE)
+            noise_app, noise_title = rng.choice(noise)
             add(when, noise_app, noise_title, rng.uniform(20, 60))
-    for day, start, run, name in AGENT:
+    for day, start, run, name in agent:
         hour, minute = map(int, start.split(":"))
         when = TODAY.replace(day=day, hour=hour, minute=minute)
         for step in range(3):

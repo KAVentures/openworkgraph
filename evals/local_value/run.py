@@ -33,15 +33,18 @@ from mcp.client.stdio import stdio_client
 
 from server.local_auth import ensure_api_token
 
-from .world import INSUFFICIENT, NOW, SEED, TASKS, Task, World, build
+from . import holdout
+from . import world as first
+from .world import INSUFFICIENT, NOW, SEED, Task, World
 
 ROOT = Path(__file__).resolve().parents[2]
+SETS = {"first": first, "holdout": holdout}
 ARMS = {"control": (), "raw": ("get_workflow_trace",), "goal": ("get_goal_context", "get_workflow_trace")}
 MAX_TOOL_CALLS = 6
 MAX_RESULT_CHARS = 14_000
 MAX_ANSWER_TOKENS = 700
 SYSTEM = (
-    f"You help Robin, who works in an office. It is now {NOW:%A %d %B %Y, %H:%M} UTC. "
+    f"You help {{person}}, who works in an office. It is now {NOW:%A %d %B %Y, %H:%M} UTC. "
     f"You can call tools, at most {MAX_TOOL_CALLS} times, when they help. Do not guess: if the available "
     f"information does not establish the answer, answer {INSUFFICIENT}. "
     'When you are done, reply with one line of JSON and nothing else: {"answer": "<short answer>", '
@@ -104,13 +107,13 @@ def _free_port() -> int:
 
 
 @contextlib.contextmanager
-def owg_server(world: World, directory: Path):
+def owg_server(world: World, directory: Path, root: Path = ROOT):
     """The real local service, holding only the synthetic events."""
     port = _free_port()
     base = f"http://127.0.0.1:{port}"
     env = {k: v for k, v in os.environ.items() if not k.startswith(("OWG_", "WORKFLOW_OBSERVER_"))}
     env.update({
-        "PYTHONPATH": str(ROOT), "WORKFLOW_OBSERVER_API": base, "WORKFLOW_OBSERVER_DATA": str(directory / "data"),
+        "PYTHONPATH": str(root), "WORKFLOW_OBSERVER_API": base, "WORKFLOW_OBSERVER_DATA": str(directory / "data"),
         "WORKFLOW_OBSERVER_AUTH_DIR": str(directory / "auth"), "WORKFLOW_OBSERVER_CONFIG": str(directory / "config.json"),
         # This morning's run is "current"; earlier days are saved history.
         "WORKFLOW_OBSERVER_RUN_STARTED_AT": NOW.replace(hour=8, minute=0).isoformat(),
@@ -118,7 +121,7 @@ def owg_server(world: World, directory: Path):
     log = (directory / "server.log").open("wb")
     process = subprocess.Popen(
         [sys.executable, "-m", "server.enterprise_runner", "--host", "127.0.0.1", "--port", str(port)],
-        cwd=ROOT, env={**env, "WORKFLOW_OBSERVER_DASHBOARD_BOOTSTRAP": "local-value"}, stdout=log, stderr=log)
+        cwd=root, env={**env, "WORKFLOW_OBSERVER_DASHBOARD_BOOTSTRAP": "local-value"}, stdout=log, stderr=log)
     try:
         deadline = time.monotonic() + 90
         while True:
@@ -154,10 +157,10 @@ def owg_server(world: World, directory: Path):
         log.close()
 
 
-async def run_task(client: httpx.AsyncClient, model: str, suffix: str, task: Task, arm: str, world: World,
+async def run_task(client: httpx.AsyncClient, model: str, system: str, task: Task, arm: str, world: World,
                    mcp: ClientSession, catalog: dict[str, Any]) -> dict[str, Any]:
     tools = DRIVE_TOOLS + [catalog[name] for name in ARMS[arm]]
-    messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM + suffix}, {"role": "user", "content": task.prompt}]
+    messages: list[dict[str, Any]] = [{"role": "system", "content": system}, {"role": "user", "content": task.prompt}]
     calls: list[dict[str, Any]] = []
     usage = {"prompt_tokens": 0, "completion_tokens": 0}
     returned: list[str] = []
@@ -216,16 +219,19 @@ async def run_task(client: httpx.AsyncClient, model: str, suffix: str, task: Tas
 async def run(args: argparse.Namespace) -> None:
     if urlparse(args.model_url).hostname != "127.0.0.1":
         raise SystemExit("--model-url must be on 127.0.0.1")
-    world = build()
+    data, root = SETS[args.set], args.owg_root.resolve()
+    world, tasks = data.build(), data.TASKS
+    system = SYSTEM.replace("{person}", data.PERSON) + args.system_suffix
+    arms = {name: ARMS[name] for name in args.arms.split(",")}
     commit = subprocess.run(["git", "rev-parse", "HEAD"],  # noqa: ASYNC221 - before anything else is running
-                            cwd=ROOT, capture_output=True, text=True, check=False).stdout.strip()
+                            cwd=root, capture_output=True, text=True, check=False).stdout.strip()
     args.out.mkdir(parents=True, exist_ok=False)
     # Order is shuffled so that a slow or warm start does not favour an arm.
-    plan = [(task, arm) for task in TASKS for arm in ARMS if not args.only or task.id in args.only.split(",")]
+    plan = [(task, arm) for task in tasks for arm in arms if not args.only or task.id in args.only.split(",")]
     random.Random(SEED).shuffle(plan)
-    with tempfile.TemporaryDirectory(prefix="owg-local-value-") as folder, owg_server(world, Path(folder)) as env:
-        params = StdioServerParameters(command=sys.executable, cwd=str(ROOT), env=env,
-                                       args=[str(ROOT / "mcp_server" / "launcher.py"), "--client", "other_mcp"])
+    with tempfile.TemporaryDirectory(prefix="owg-local-value-") as folder, owg_server(world, Path(folder), root) as env:
+        params = StdioServerParameters(command=sys.executable, cwd=str(root), env=env,
+                                       args=[str(root / "mcp_server" / "launcher.py"), "--client", "other_mcp"])
         async with stdio_client(params) as (r, w), ClientSession(r, w) as mcp, \
                 httpx.AsyncClient(base_url=args.model_url, timeout=1800) as client:
             await mcp.initialize()
@@ -236,14 +242,14 @@ async def run(args: argparse.Namespace) -> None:
             (args.out / "manifest.json").write_text(json.dumps({
                 "model": args.model, "model_sha256": args.model_sha256, "runtime": args.runtime,
                 "owg_commit": commit,
-                "world_sha256": hashlib.sha256(Path(__file__).with_name("world.py").read_bytes()).hexdigest(),
+                "set": args.set, "questions_sha256": hashlib.sha256(Path(data.__file__).read_bytes()).hexdigest(),
                 "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                 "seed": SEED, "temperature": 0, "max_tool_calls": MAX_TOOL_CALLS, "max_result_chars": MAX_RESULT_CHARS,
-                "events": len(world.events), "tasks": len(TASKS), "arms": {k: list(v) for k, v in ARMS.items()},
-                "system_prompt": SYSTEM + args.system_suffix}, indent=2) + "\n", encoding="utf-8")
+                "events": len(world.events), "tasks": len(tasks), "arms": {k: list(v) for k, v in arms.items()},
+                "system_prompt": system}, indent=2) + "\n", encoding="utf-8")
             with (args.out / "runs.jsonl").open("w", encoding="utf-8") as out:
                 for index, (task, arm) in enumerate(plan, 1):
-                    row = await run_task(client, args.model, args.system_suffix, task, arm, world, mcp, catalog)
+                    row = await run_task(client, args.model, system, task, arm, world, mcp, catalog)
                     out.write(json.dumps(row, ensure_ascii=False) + "\n")
                     out.flush()
                     print(f"{index}/{len(plan)} {arm:8} {task.id} {row['seconds']}s calls={len(row['tool_calls'])}", flush=True)
@@ -257,6 +263,9 @@ def main() -> None:
     parser.add_argument("--model-sha256", default="")
     parser.add_argument("--runtime", default="")
     parser.add_argument("--system-suffix", default="", help='added to the system prompt, e.g. " /no_think" for Qwen3')
+    parser.add_argument("--set", choices=sorted(SETS), default="first")
+    parser.add_argument("--arms", default=",".join(ARMS))
+    parser.add_argument("--owg-root", type=Path, default=ROOT, help="checkout whose OWG is tested, to compare versions")
     parser.add_argument("--only", default="", help="comma-separated task ids, for a smoke run")
     asyncio.run(run(parser.parse_args()))
 

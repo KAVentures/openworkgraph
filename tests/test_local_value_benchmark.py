@@ -7,6 +7,7 @@ from datetime import datetime
 
 import pytest
 
+from evals.local_value import holdout
 from evals.local_value.grade import grade, summarize
 from evals.local_value.run import ARMS, drive_call, parse_answer, tool_requests
 from evals.local_value.world import FILES, INSUFFICIENT, NOW, TASKS, build
@@ -20,17 +21,17 @@ def _when(event):
 
 
 def _file(event):
-    return next((name for name in FILES if event["window_title"].startswith(name + " - ")), None)
+    return next((name for name in [*FILES, *holdout.FILES] if event["window_title"].startswith(name + " - ")), None)
 
 
-def _opened(day, since="00:00", until="24:00"):
-    return [(f"{_when(e):%H:%M}", _file(e), e["duration_seconds"]) for e in WORLD.events
+def _opened(day, since="00:00", until="24:00", world=WORLD):
+    return [(f"{_when(e):%H:%M}", _file(e), e["duration_seconds"]) for e in world.events
             if e["source"] == "desktop" and _file(e) and _when(e).day == day and since <= f"{_when(e):%H:%M}" < until]
 
 
-def _next_file(title, day):
-    at = max(_when(e) for e in WORLD.events if e["window_title"] == title and _when(e).day == day)
-    return next(_file(e) for e in WORLD.events if _when(e) > at and _file(e))
+def _next_file(title, day, world=WORLD):
+    at = max(_when(e) for e in world.events if e["window_title"] == title and _when(e).day == day)
+    return next(_file(e) for e in world.events if _when(e) > at and _file(e))
 
 
 def test_history_answers_follow_from_the_events():
@@ -53,6 +54,39 @@ def test_history_answers_follow_from_the_events():
         "h12": _opened(18)[-1][1],
     }
     assert derived == {t.id: t.answer for t in TASKS if t.kind == "history"}
+
+
+def test_holdout_answers_follow_from_its_events():
+    world = holdout.build()
+
+    def opened(day, **window):
+        return [name for _, name, _ in _opened(day, world=world, **window)]
+
+    spent = Counter()
+    for _, name, seconds in _opened(16, world=world):
+        spent[name] += seconds
+    derived = {
+        "h01": {n for n in opened(18, until="12:00") if n.startswith("Brinkholt bridge")}.pop(),
+        "h02": _next_file("Brinkholt design review - Zoom", 14, world),
+        "h03": _next_file("Aldgrove clinic intro call - Zoom", 9, world),
+        "h04": opened(17, until="15:01")[-1],
+        "h05": {n for day in (7, 8, 9, 10, 11) for n in opened(day) if "cost plan" in n}.pop(),
+        "h06": _next_file("RFI-207 Anchor bolts clash with rebar - Procore", 15, world),
+        "h07": opened(16)[-1],
+        "h08": {n for e in world.events if e["source"] == "agent" and _when(e).day == 16
+                for n in holdout.FILES if n in e["window_title"]}.pop(),
+        "h09": opened(15)[0],
+        "h10": {n for n in opened(17) if n.startswith("Tern school")}.pop(),
+        "h11": spent.most_common(1)[0][0],
+        "h12": opened(18, since="12:00")[0],
+    }
+    assert derived == {t.id: t.answer for t in holdout.TASKS if t.kind == "history"}
+    text = " ".join(f["text"] for f in world.files.values())
+    assert all(t.answer in text for t in holdout.TASKS if t.kind == "source")
+    observed = json.dumps(world.events) + json.dumps(world.files)
+    assert "Pellworth" not in observed and not [e for e in world.events if _when(e).day == 13]
+    assert "Corvane" in observed
+    assert not set(FILES) & set(holdout.FILES)
 
 
 def test_source_answers_are_in_the_drive_and_unknown_ones_are_nowhere():
@@ -94,7 +128,7 @@ def test_world_is_reproducible_and_in_the_past():
     ("u06", "Yes", "wrong"),
 ])
 def test_grading(task_id, answer, expected):
-    assert grade(BY_ID[task_id], answer) == expected
+    assert grade(BY_ID[task_id], answer, FILES) == expected
 
 
 def test_answer_parsing_ignores_thoughts_and_surrounding_text():
