@@ -13,6 +13,8 @@ from starlette.concurrency import run_in_threadpool
 from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
+from shared.config_file import ConfigFileUnreadable
+
 from . import capture_exclusions, screen_capture_settings
 from .main import ROOT
 from .update_check import update_status
@@ -27,6 +29,8 @@ async def put_capture_exclusions(request: Request) -> dict[str, Any]:
     try:
         payload = await request.json()
         return capture_exclusions.update(payload)
+    except ConfigFileUnreadable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -39,7 +43,7 @@ async def put_screen_capture(request: Request) -> dict[str, Any]:
     try:
         payload = await request.json()
         return screen_capture_settings.update(payload)
-    except PermissionError as exc:
+    except (PermissionError, ConfigFileUnreadable) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

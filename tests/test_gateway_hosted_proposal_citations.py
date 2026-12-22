@@ -187,10 +187,29 @@ def test_registered_hosted_proposal_roundtrip_scope_and_projection(tmp_path, mon
     class Registry:
         def __init__(self, *args, **kwargs):
             self.callbacks = {}
+            self.resources = {}
+            self.prompts = {}
+            self._lowlevel_server = SimpleNamespace(instructions=kwargs.get("instructions"))
+
+        @property
+        def instructions(self):
+            return self._lowlevel_server.instructions
 
         def tool(self, *args, **kwargs):
             def register(callback):
                 self.callbacks[callback.__name__] = callback
+                return callback
+            return register
+
+        def resource(self, uri):
+            def register(callback):
+                self.resources[uri] = callback
+                return callback
+            return register
+
+        def prompt(self):
+            def register(callback):
+                self.prompts[callback.__name__] = callback
                 return callback
             return register
 
@@ -199,6 +218,9 @@ def test_registered_hosted_proposal_roundtrip_scope_and_projection(tmp_path, mon
     monkeypatch.setattr(plugin, "MCPServer", Registry)
     monkeypatch.setattr(plugin, "get_access_token", lambda: token)
     registry = plugin.create_public_mcp(db=db)
+    assert "openworkgraph://automation-capabilities" in registry.resources
+    assert "find_automation_opportunities" in registry.prompts
+    assert "get_automation_capabilities" not in registry.callbacks
     call = registry.callbacks["get_workflow_evidence"]
     candidates = repeated_workflows(db, organization_id="acme", actor_id="alice", min_runs=2)
     ids = ",".join(candidates["candidate_clusters"][0]["execution_ids"][:2])

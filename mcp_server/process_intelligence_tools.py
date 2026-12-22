@@ -17,7 +17,6 @@ from shared.compact_mcp_catalog import (
 
 _LOG_ID = re.compile(r"^log_[0-9a-f]{16}$")
 _OUTCOMES = {"duration_over", "rework", "contains_activity", "ends_with"}
-_REGISTERED: set[int] = set()
 _READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 _NOTE = ("Describes recorded events in an owner-shared event log. Durations are elapsed time between recorded "
          "events; associations are not causes. Nothing here authorizes an action or changes the log.")
@@ -154,10 +153,9 @@ def evaluate_change_prompt(change: str = "", log_id: str = "") -> str:
 
 def register_process_intelligence_tools(mcp: Any, runtime_module: Any, *, profile: str = "full") -> None:
     selected = process_intelligence_profile(profile)
-    sid = id(mcp)
-    if sid in _REGISTERED:
+    if getattr(mcp, "_owg_process_intelligence_tools_registered", False):
         return
-    _REGISTERED.add(sid)
+    mcp._owg_process_intelligence_tools_registered = True
     declared: set[str] = set()
 
     def _profile_tool(**options):

@@ -27,7 +27,10 @@ from server.local_auth import (
     write_browser_pairing_bundle,
 )
 
-CONFIG = ROOT / "config.json"
+from shared.settings_path import SETTINGS_ENV, settings_path
+
+# The same settings file the server, browser routes and recorder use.
+CONFIG = settings_path(ROOT)
 EXAMPLE = HERE / "config.example.json" if HERE != ROOT else ROOT / "config.example.json"
 API_HOST = "127.0.0.1"
 API_PORT = 8787
@@ -43,6 +46,7 @@ BUILD_COMMIT = (
 
 def ensure_config() -> None:
     if not CONFIG.exists():
+        CONFIG.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(EXAMPLE, CONFIG)
 
 
@@ -120,6 +124,9 @@ def mode_environment(mode: str) -> dict[str, str]:
     env["WORKFLOW_OBSERVER_DATA"] = str(data_dir)
     env["WORKFLOW_OBSERVER_AUTH_DIR"] = str(auth_dir)
     env["WORKFLOW_OBSERVER_MODE"] = mode
+    # Pin the settings file for the server and recorder this launcher starts,
+    # so a relative WORKFLOW_OBSERVER_CONFIG cannot resolve differently there.
+    env[SETTINGS_ENV] = str(CONFIG)
     env["WORKFLOW_OBSERVER_DASHBOARD_BOOTSTRAP"] = secrets.token_urlsafe(32)
 
     # Create local capabilities before child processes start so collector/API and

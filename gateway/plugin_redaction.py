@@ -294,6 +294,20 @@ class PublicRedactor:
         return f"{kind}_{digest}"
 
     def text(self, value: str, *, max_chars: int = _MAX_TEXT) -> str:
+        # Unicode spacing, dash and width variants must not hide a name, email
+        # or number; text with nothing to hide keeps its original spelling.
+        from shared.core.text_variants import detect_on_plain
+
+        text = detect_on_plain(str(value), self._redact_body)
+        max_chars = max(40, min(int(max_chars), 1200))
+        if len(text) <= max_chars:
+            return text
+        from shared.work_text_context import cut_at_word
+
+        # Never end inside a word or a privacy token ("PERSON_1F" is neither).
+        return (cut_at_word(text, max_chars) or text[:max_chars]) + "…[truncated]"
+
+    def _redact_body(self, value: str) -> str:
         # UUIDs are references, not phone or card numbers: no detector sees them.
         text, uuids = shield_uuids(str(value))
         # Same identifier/secret detectors as on-device capture, re-applied at
@@ -419,14 +433,7 @@ class PublicRedactor:
             text, person_token=lambda name: self._token("PERSON", name),
             blocked_names=_CUE_BLOCKED,
         )
-        text = unshield_uuids(text, uuids)
-        max_chars = max(40, min(int(max_chars), 1200))
-        if len(text) <= max_chars:
-            return text
-        from shared.work_text_context import cut_at_word
-
-        # Never end inside a word or a privacy token ("PERSON_1F" is neither).
-        return (cut_at_word(text, max_chars) or text[:max_chars]) + "…[truncated]"
+        return unshield_uuids(text, uuids)
 
     def target_label(self, value: str, *, token_kind: str = "TARGET") -> str:
         """Mask sensitive spans, retaining Swedish UI, PR numbers and resources.

@@ -3,7 +3,6 @@ from mcp_server import record_graph_tools
 
 
 def test_local_mcp_record_graph_explains_stripe_jira_and_github_limits(monkeypatch):
-    monkeypatch.setattr(record_graph_tools, "_REGISTERED", set())
     handlers = []
     class FakeMCP:
         def tool(self, **kwargs):

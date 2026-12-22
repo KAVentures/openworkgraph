@@ -18,6 +18,7 @@
     if (!data) return null;
     cachedPolicy = {
       settings: data?.signal_settings || {},
+      everything_excluded: data?.never_record_everything === true,
       excluded_browser_host_patterns: Array.isArray(data?.excluded_browser_host_patterns) ? data.excluded_browser_host_patterns : [],
       excluded_title_patterns: Array.isArray(data?.excluded_title_patterns) ? data.excluded_title_patterns : [],
     };
@@ -156,7 +157,7 @@
     if (!candidate) return;
 
     const policy = await loadPolicy();
-    if (!captureAllowed(epoch) || !policy?.settings.business_object_references) return;
+    if (!captureAllowed(epoch) || !policy?.settings.business_object_references || policy.everything_excluded) return;
 
     let currentTab = tab || null;
     try {
