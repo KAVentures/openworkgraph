@@ -68,6 +68,15 @@ def days_covered(since: str | None, until: str | None) -> str | None:
     return f"{names[0]} (UTC)" if names[0] == names[1] else f"{names[0]} to {names[1]} (UTC)"
 
 
+def empty_period_hint(today: date | None = None) -> str:
+    """What to do when nothing was found for the dates a call asked for."""
+    today = today or datetime.now(UTC).date()
+    recent = [today - timedelta(days=back) for back in range(8)]
+    days = ", ".join(f"{_DAYS[day.weekday()].capitalize()} {day.isoformat()}" for day in recent)
+    return ("Nothing matched for these dates. Check that days_covered is the day the question means, and if not, "
+            f"call again with the right date. Today and the 7 days before it: {days}.")
+
+
 def period_hint(goal: str, today: date | None = None) -> dict[str, object] | None:
     if (period := named_period(goal, today)) is None:
         return None

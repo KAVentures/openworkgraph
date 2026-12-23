@@ -16,7 +16,7 @@ from .continuity import (
     build_continuity_context, continuity_agent_window, observed_resource_refs, supplement_reference_tail, _ts,
 )
 from .trace_folding import VISIT, fold_visits
-from .goal_period import days_covered, period_hint
+from .goal_period import days_covered, empty_period_hint, period_hint
 from .trace_overview import MAX_READS, ROWS_PER_READ, window_overview
 
 
@@ -1236,7 +1236,8 @@ def get_workflow_trace(
         if overview:
             output = {"period_overview": overview, **output}
     if covered := days_covered(since, until):
-        output = {"days_covered": covered, **output}
+        hint = {} if result.get("rows") or cursor else {"empty_period_hint": empty_period_hint()}
+        output = {"days_covered": covered, **hint, **output}
     if selected == "compact":
         output["page_budget"] = _page_budget(result, output)
         if query is None:

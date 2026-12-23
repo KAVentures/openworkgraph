@@ -147,3 +147,10 @@ def test_a_visit_cut_by_the_page_limit_is_still_one_visit(newest_first):
     rows = [_row(n, 2 * n) for n in range(30)]
     [visit] = fold_visits(rows[::-1] if newest_first else rows)
     assert visit["event_id"] == "e0" and visit["duration_seconds"] == 3600 and visit["until"] == "2026-12-17T10:00:00Z"
+
+
+def test_only_an_empty_period_gets_the_date_check(day, monkeypatch):
+    assert "empty_period_hint" not in compact.get_workflow_trace(since="2026-12-17", limit=5)
+    monkeypatch.setattr(compact.secure_runtime, "secure_get", lambda *_a, **_k: {"rows": [], "has_more": False})
+    empty = compact.get_workflow_trace(since="2026-12-12", until="2026-12-12")
+    assert empty["rows"] == [] and list(empty)[:2] == ["days_covered", "empty_period_hint"]

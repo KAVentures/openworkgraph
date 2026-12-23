@@ -760,9 +760,10 @@ async def change_mcp_http(request: Request):
         payload = {}
     action = str(payload.get("action") or "status").lower()
     if action == "start":
-        return start_http_mcp()
+        # Starting takes seconds; on this thread it would block every other local request.
+        return await _to_thread(start_http_mcp)
     if action == "stop":
-        return stop_http_mcp()
+        return await _to_thread(stop_http_mcp)
     if action == "status":
         from .mcp_http_control import status
         return status()

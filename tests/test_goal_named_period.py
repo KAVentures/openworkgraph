@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from mcp_server.goal_period import days_covered, named_period, period_hint
+from mcp_server.goal_period import days_covered, empty_period_hint, named_period, period_hint
 
 TODAY = date(2026, 12, 18)  # a Friday
 
@@ -43,6 +43,12 @@ def test_no_time_that_has_started_gives_no_hint(goal):
 ])
 def test_a_reply_names_the_weekdays_it_covers(since, until, expected):
     assert days_covered(since, until) == expected
+
+
+def test_an_empty_period_gives_the_dates_of_the_recent_weekdays():
+    hint = empty_period_hint(TODAY)
+    assert "Friday 2026-12-18, Thursday 2026-12-17" in hint and "Monday 2026-12-14" in hint
+    assert hint.endswith("Friday 2026-12-11.")
 
 
 def test_goal_search_offers_the_call_only_when_no_dates_were_given(monkeypatch):
