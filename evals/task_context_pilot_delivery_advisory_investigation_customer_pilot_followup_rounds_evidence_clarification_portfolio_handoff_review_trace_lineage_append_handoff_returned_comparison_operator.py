@@ -22,6 +22,7 @@ from . import task_context_pilot_delivery_advisory_investigation_manual_evidence
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_questions as questions
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison as compare
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 INDEX = 'openworkgraph.delivery-advisory-returned-analysis-comparison-index.v1'
 FORMAT = 'openworkgraph.delivery-advisory-returned-analysis-comparison-package.v1'
@@ -109,6 +110,7 @@ def project(value, expected, question_pin, index_pin, supplied, maximum):
     return files, receipt, report
 
 
+@replay.unchanged_sources
 def _material(args, question_root, question_pin, index_path, index_pin, maximum, extras=(), *, include_originals=False):
     require(isinstance(args, (list, tuple)) and len(args) == 6 and matrix.pin(question_pin),
             'Exact complete original question package bindings required')

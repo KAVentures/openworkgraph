@@ -11,6 +11,7 @@ from . import task_context_pilot_delivery_advisory_investigation_cohort_operator
 from . import task_context_pilot_delivery_advisory_investigation_cohort_revision_operator as revisions
 from . import task_context_pilot_delivery_advisory_investigation_cohort_release_history as history
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 require = ab.require
 canonical = cohort.canonical
@@ -22,6 +23,7 @@ def release(label, declared_date, index_path, index_pin, report_path, report_pin
     return (label, declared_date, revisions.release(index_path, index_pin, report_path, report_pin))
 
 
+@replay.unchanged_sources
 def _sources(releases):
     require(isinstance(releases, (list, tuple)) and 2 <= len(releases) <= history.MAX_RELEASES,
             'Explicit bounded release source roster required')

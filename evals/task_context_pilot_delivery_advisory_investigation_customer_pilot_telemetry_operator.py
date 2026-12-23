@@ -19,6 +19,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_custody as cus
 from . import task_context_pilot_delivery_advisory_customer_pilot_telemetry as telemetry
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_derivatives as derivatives
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 INDEX = 'openworkgraph.delivery-advisory-customer-pilot-telemetry-source-index.v1'
 INDEX_V2 = 'openworkgraph.delivery-advisory-customer-pilot-telemetry-source-index.v2'
@@ -98,6 +99,7 @@ def _read_sources(rows):
     return results
 
 
+@replay.unchanged_sources
 def _material(spec_path, spec_pin, index_path, index_pin, additional=()):
     protected = [Path(p) for p in (spec_path, index_path, *additional)]
     operator._separate(protected)

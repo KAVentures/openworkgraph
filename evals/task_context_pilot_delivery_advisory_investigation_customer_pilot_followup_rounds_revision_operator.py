@@ -16,6 +16,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_revie
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_revision as revision
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_revision as bridge
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-followup-rounds-revision-package.v1'
 PIN = 'advisory_customer_pilot_followup_rounds_revision_package_sha256'
@@ -30,6 +31,7 @@ canonical = matrix.canonical
 digest = matrix.digest
 
 
+@replay.unchanged_sources
 def _material(earlier_index, earlier_pin, later_index, later_pin, earlier_followup_pin,
               later_followup_pin, revision_pin, round_index, round_index_pin, rounds_pin, target=None):
     raw_before, before_index = source._read_canonical(earlier_index, earlier_pin, historyop.MAX_INDEX_BYTES)

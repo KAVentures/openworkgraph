@@ -13,6 +13,7 @@ verification is intentionally distinct from the original full query replay.
 from pathlib import Path
 
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_chain_selection_verification_operator as selected_verification
+from . import task_context_pilot_replay as replay
 
 selection = selected_verification.selection
 single = selection.single
@@ -166,6 +167,7 @@ def project(selected_files, selected_pin, verification_pin, full, full_pin,
     return files, receipt
 
 
+@replay.unchanged_sources
 def _material(root, selected_pin, verification_pin, retained_verification,
               query_args, full_path, full_pin, ordinals, batch_maximum, maximum,
               *, confirmed=False, extras=()):

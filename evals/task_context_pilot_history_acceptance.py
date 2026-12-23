@@ -18,6 +18,7 @@ from . import task_context_pilot_provider_suite as suite
 from . import task_context_pilot_source_cohort as source
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 SPEC = 'openworkgraph.task-context-history-acceptance-spec.v1'
 POLICY = 'openworkgraph.task-context-history-acceptance-policy.v1'
@@ -193,6 +194,7 @@ def _member(roots, policy, member, original, custody, status):
     }
 
 
+@replay.unchanged_sources
 def review(roots, frozen, pin, policy, policy_pin, history_spec, history_spec_pin,
            entries, history_review_pin, suite_inputs, suite_review_pin, *,
            source_data=None, options=None, reconcile=None, confirmed=False):

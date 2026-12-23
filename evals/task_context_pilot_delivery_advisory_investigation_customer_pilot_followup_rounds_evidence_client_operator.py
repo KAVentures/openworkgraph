@@ -15,6 +15,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_response as response
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_client as client
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 LIMITS = {client.PACKET: evidence.MAX_BYTES, client.TEMPLATE: response.MAX_BYTES,
           client.PROMPT: client.MAX_BYTES, client.RECEIPT: client.MAX_RECEIPT_BYTES}
@@ -22,6 +23,7 @@ require = matrix.require
 canonical = matrix.canonical
 
 
+@replay.unchanged_sources
 def _material(packet_path, packet_pin, maximum, target=None):
     if target is not None:
         operator._separate([Path(packet_path), Path(target)])

@@ -9,6 +9,7 @@ from . import task_context_pilot_delivery_advisory_investigation_cohort_release_
 from . import task_context_pilot_delivery_advisory_investigation_cohort_release_context as context
 from . import task_context_pilot_delivery_advisory_investigation_cohort_release_context_operator as retained
 from . import task_context_pilot_delivery_advisory_investigation_cohort_release_chain as chain
+from . import task_context_pilot_replay as replay
 
 require = ab.require
 
@@ -19,6 +20,7 @@ def stage(plan_path, plan_pin, bundle_path, bundle_pin):
     return Path(plan_path), plan_pin, Path(bundle_path), bundle_pin
 
 
+@replay.unchanged_sources
 def _sources(rows):
     require(isinstance(rows, (tuple, list)) and 1 <= len(rows) <= chain.MAX_STAGES,
             'Explicit bounded retained stage source population required')
@@ -31,6 +33,7 @@ def _sources(rows):
     return result
 
 
+@replay.unchanged_sources
 def _material(args, rows, additional=()):
     sources = _sources(rows)
     protected = [*(path for row in sources for path in row[::2]),

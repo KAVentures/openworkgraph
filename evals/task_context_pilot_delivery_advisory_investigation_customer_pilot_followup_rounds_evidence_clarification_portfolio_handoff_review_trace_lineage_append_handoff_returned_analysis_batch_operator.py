@@ -23,6 +23,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_questions as questions
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison as compare
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 INDEX = 'openworkgraph.delivery-advisory-returned-analysis-batch-index.v1'
 FORMAT = 'openworkgraph.delivery-advisory-returned-analysis-batch.v1'
@@ -156,6 +157,7 @@ def project(value, expected, question_pin, schema_pin, blank_pin, index_pin, ent
     return packages, receipt
 
 
+@replay.unchanged_sources
 def _material(args, question_root, question_pin, index_path, index_pin, maximum, extras=()):
     require(isinstance(args, (tuple, list)) and len(args) == 6 and matrix.pin(question_pin),
             'Exact complete original question package bindings required')

@@ -17,11 +17,13 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_supplement_response_operator as responseop
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_returns as returns
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 require = matrix.require
 canonical = matrix.canonical
 
 
+@replay.unchanged_sources
 def _material(root, handoff_pin, original_packets, bindings, maximum, extras=()):
     require(isinstance(bindings, (list, tuple)) and bool(bindings),
             'Explicit retained raw return bindings required')

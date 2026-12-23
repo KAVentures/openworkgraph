@@ -13,6 +13,7 @@ not independently reproduced facts. No further retrieval is executed.
 from pathlib import Path
 
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_chain_selection_operator as selection
+from . import task_context_pilot_replay as replay
 
 chain = selection.chain
 single = selection.single
@@ -276,6 +277,7 @@ def verify_files(files, expected):
     return result
 
 
+@replay.unchanged_sources
 def _material(root, expected, *, confirmed=False, extras=()):
     """Return exact verified package files and a repeatable private custody check."""
     require(confirmed is True, 'Explicit local standalone selected package verification required')

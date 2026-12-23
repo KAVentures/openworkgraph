@@ -15,6 +15,7 @@ from . import task_context_pilot_joint_evidence as joint
 from . import task_context_pilot_source_cohort as source
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 SPEC = 'openworkgraph.task-context-provider-suite-spec.v1'
 PLAN = 'openworkgraph.task-context-provider-suite-plan.v1'
@@ -258,6 +259,7 @@ def _cross_provider(cases, members, primary):
     return result
 
 
+@replay.unchanged_sources
 def review(roots, frozen, pin, inputs, *, source_data=None, options=None, reconcile=None, confirmed=False):
     require(confirmed is True, 'Explicit local provider suite review required')
     ids = [m['member_id'] for m in frozen['members']]

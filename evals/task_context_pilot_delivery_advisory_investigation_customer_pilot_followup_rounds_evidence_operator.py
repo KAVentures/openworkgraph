@@ -12,6 +12,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_response as response
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_intake as intake
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 require = matrix.require
 canonical = matrix.canonical
@@ -58,6 +59,7 @@ def selection_retain(*args, target, expected, verify=False, confirmed=False):
     return receipt
 
 
+@replay.unchanged_sources
 def _material(base, round_index, round_index_pin, rounds_pin, queue_pin,
               selection, selection_pin, extras=()):
     raw, spec = source._read_canonical(selection, selection_pin, SPEC_LIMIT)

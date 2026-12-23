@@ -21,6 +21,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_analysis as analysis
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare as compare
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 SPEC = 'openworkgraph.delivery-advisory-customer-pilot-clarification-append-analysis-comparison-index.v1'
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-append-analysis-comparison-package.v1'
@@ -91,6 +92,7 @@ def _repeat(original_root, original_files, retained, index_path, index_raw):
     reviewop._repeat(index_path, index_raw, MAX_INDEX_BYTES)
 
 
+@replay.unchanged_sources
 def _material(args, handoff_root, handoff_pin, index_path, index_pin, input_maximum, extras=(), *, include_originals=False):
     require(len(args) == 7 and matrix.pin(handoff_pin), 'Complete original retained handoff bindings required')
     matrix.integer(input_maximum, 1, MAX_ANALYSIS_INPUT_BYTES)

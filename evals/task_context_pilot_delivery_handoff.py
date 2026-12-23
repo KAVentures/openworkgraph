@@ -20,6 +20,7 @@ from . import task_context_pilot_provider_suite as suite
 from . import task_context_pilot_source_cohort as source
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 PLAN = 'openworkgraph.task-context-delivery-handoff-plan.v1'
 FORMAT = 'openworkgraph.task-context-delivery-handoff-review.v1'
@@ -153,6 +154,7 @@ def _isolation(preparation, evidence_dir, entries, source_data):
         output.disjoint_outputs([entry['exchange'], entry['returns']], protected)
 
 
+@replay.unchanged_sources
 def review(roots, frozen, preparation, policies, plan, plan_pin, review_inputs, suite_inputs,
            entries, evidence_dir, *, source_data=None, options=None, reconcile=None, confirmed=False):
     require(confirmed is True, 'Explicit private delivery handoff review required')

@@ -8,12 +8,14 @@ from . import task_context_pilot_delivery_advisory_investigation_worklist_client
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_review_operator as reviewop
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_worksheet as worksheet
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 LIMITS = {worksheet.HTML: worksheet.MAX_HTML_BYTES, worksheet.RECEIPT: worksheet.MAX_RECEIPT_BYTES}
 require = matrix.require
 canonical = matrix.canonical
 
 
+@replay.unchanged_sources
 def _material(args, intake_pin, declaration_path, declaration_pin, target=None, extras=()):
     value, declared = reviewop._declaration(args, intake_pin, declaration_path, declaration_pin,
                                            [*extras, *([target] if target is not None else [])])

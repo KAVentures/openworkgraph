@@ -12,6 +12,7 @@ from . import task_context_pilot_delivery_advisory_evidence_bundle_projection as
 from . import task_context_pilot_delivery_advisory_evidence_projection as evidence
 from . import task_context_pilot_delivery_advisory_item_projection as items
 from . import task_context_pilot_delivery_advisory_item_compact_projection as compact
+from . import task_context_pilot_replay as replay
 
 PLAN = 'openworkgraph.delivery-advisory-mixed-context-plan.v1'
 FORMAT = 'openworkgraph.delivery-advisory-mixed-context-bundle.v1'
@@ -203,6 +204,7 @@ def _coverage(state, ordinal):
     }
 
 
+@replay.unchanged_sources
 def _material(timeline_pin, report_pin, value, states, pages):
     coverage = [_coverage(state, number) for number, state in enumerate(states, 1)]
     refs = []

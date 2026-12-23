@@ -20,6 +20,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_batch as batch
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 SPEC = 'openworkgraph.delivery-advisory-customer-pilot-clarification-trace-lineage-inputs.v1'
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-trace-lineage-package.v1'
@@ -227,6 +228,7 @@ def _package(status, spec, spec_pin, material, history_pin, index_pin, maximum):
     return files, receipt
 
 
+@replay.unchanged_sources
 def _material(args, current, expected_history, index_path, index_pin, latest, latest_pin,
               selection_path, selection_pin, maximum, extras=()):
     path = Path(selection_path)
