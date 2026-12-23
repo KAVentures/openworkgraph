@@ -181,4 +181,6 @@ else
 fi
 EXTRA=()
 if [ "${OWG_NO_OPEN_DASHBOARD:-0}" = "1" ]; then EXTRA+=(--no-open-dashboard); fi
+# Output goes through tee above; without this Python would show it only on exit.
+export PYTHONUNBUFFERED=1
 exec .venv/bin/python start.py --mode "$MODE" "${EXTRA[@]}"

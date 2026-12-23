@@ -65,9 +65,9 @@ def test_a_second_start_opens_a_signed_in_dashboard_and_keeps_the_data(running, 
     assert "already running" in capsys.readouterr().out
     assert before <= {p.name for p in running.iterdir()}
     session = opened[0].split("#session=")[1]
-    request = urllib.request.Request(f"{start.DASHBOARD}/v1/capture/status", headers={"Authorization": f"OWG-Session {session}"})
+    request = urllib.request.Request(f"{start.DASHBOARD}/v1/ai-access", headers={"Authorization": f"OWG-Session {session}"})
     with pytest.raises(urllib.error.HTTPError):  # not signed in without it
-        urllib.request.urlopen(f"{start.DASHBOARD}/v1/capture/status", timeout=5)
+        urllib.request.urlopen(f"{start.DASHBOARD}/v1/ai-access", timeout=5)
     with urllib.request.urlopen(request, timeout=5) as response:
         assert response.status == 200
 

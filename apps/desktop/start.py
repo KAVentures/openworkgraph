@@ -161,7 +161,7 @@ def open_dashboard(url: str) -> bool:
     except Exception:
         opened = False
     if not opened:
-        print(f"\nNo browser could be opened. Open this link on this computer; it works once:\n{url}")
+        print(f"\nNo browser could be opened. Open this private link on this computer:\n{url}")
     return opened
 
 
