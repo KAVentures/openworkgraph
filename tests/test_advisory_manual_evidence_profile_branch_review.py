@@ -379,7 +379,7 @@ def test_workbench_package_retains_exact_scope_and_refuses_mutation(retained_rev
     assert workbench.retain(*args, target=target, expected=receipt[workbench.PIN],
                             verify=True, confirmed=True) == receipt
     assert (target / workbench.SCOPE).read_bytes() == scope_path.read_bytes()
-    html = (target / workbench.HTML).read_text()
+    html = (target / workbench.HTML).read_text(encoding='utf-8')
     prefix = '<script type="application/json" id="workbench-data">'
     payload = json.loads(html.split(prefix, 1)[1].split('</script>', 1)[0])
     assert payload['scope'] == scope
@@ -390,7 +390,7 @@ def test_workbench_package_retains_exact_scope_and_refuses_mutation(retained_rev
     assert "connect-src 'none'" in html
     assert str(tmp_path) not in html
     assert script == workbench._script()
-    (target / workbench.HTML).write_text(html + ' ')
+    (target / workbench.HTML).write_text(html + ' ', encoding='utf-8')
     with pytest.raises(ValueError):
         workbench.retain(*args, target=target, expected=receipt[workbench.PIN],
                          verify=True, confirmed=True)

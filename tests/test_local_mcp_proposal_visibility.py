@@ -1,8 +1,6 @@
 """Local proposal HTTP privacy fences, scoped to the protected MCP read path."""
 from __future__ import annotations
 
-import inspect
-
 import httpx
 import pytest
 
@@ -10,13 +8,17 @@ from test_ai_context_http_v092 import _SETUP, _run
 
 
 @pytest.fixture(autouse=True)
-def _transport_without_history_guard(monkeypatch):
-    """These tests cover the transport. Another test may have started a real MCP server in this
-    process, which puts the saved-history guard in front of it; the guard has its own tests below."""
+def _transport_below_history_guard(monkeypatch):
+    """Test secure_runtime's own proposal transport in any test order.
+
+    Importing a composed MCP app (as other test files do) installs the saved-history
+    guard on this shared module for the rest of the process. The guard has its own tests.
+    """
     from mcp_server import secure_runtime as runtime
 
-    for name in ("secure_get_proposal", "authorize_proposal_release"):
-        monkeypatch.setattr(runtime, name, inspect.unwrap(getattr(runtime, name)))
+    if getattr(runtime, "_owg_history_guard_installed", False):
+        for name in ("secure_get_proposal", "authorize_proposal_release"):
+            monkeypatch.setattr(runtime, name, getattr(runtime, name).__wrapped__)
 
 
 def test_opt_in_policy_marker_changes_and_remains_content_free(tmp_path):

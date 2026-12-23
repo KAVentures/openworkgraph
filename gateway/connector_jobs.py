@@ -14,6 +14,7 @@ import json
 import secrets
 import time
 from typing import Literal
+from shared.connector_recovery import job_step
 from shared.enterprise_connector_contract import Provider
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
@@ -214,6 +215,8 @@ class Jobs:
         readiness=j.get("worker_readiness")
         result["worker_readiness"]=readiness
         result["worker_readiness_stale"]=readiness is None or self.clock()-readiness["observed_at"]>120
+        result["next_step"]=job_step(j["paused_reason"],(j["last_receipt"] or {}).get("code"),
+                                     None if result["worker_readiness_stale"] else readiness["code"])
         result.update(raw_events_received=False,source_credentials_received=False,provider_health_verified=False,
                       worker_receipts_independently_verified=False)
         return result

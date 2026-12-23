@@ -54,7 +54,7 @@ guide.querySelector=selector=>{
   return match?controls.find(c=>c.dataset.owgJourney===match[1]):null;
 };
 guide.querySelectorAll=()=>controls;
-for(const stage of ['privacy','discovery','map','review','handoff']){
+for(const stage of ['privacy','discovery','map','review','handoff','implement']){
   const handlers={};
   controls.push({dataset:{owgJourney:stage},addEventListener(k,fn){handlers[k]=fn},
     click(){handlers.click()}});
@@ -84,7 +84,7 @@ controls[2].click();
 assert.equal(state.active,active);
 assert.equal(events.length,before);
 assert.match(element('owgJourneyStatus').textContent,/not available/);
-assert.equal(controls.length,5);
+assert.equal(controls.length,6);
 element('owgCatalogEditor');
 assert.equal(element('owgJourneyReviewHandoff').disabled,true);
 controls[0].click();
@@ -101,6 +101,20 @@ assert.equal(element('owgJourneyReviewHandoff').disabled,false);
 controls[0].click();
 assert.equal(element('owgJourneyReviewHandoff').disabled,true);
 assert.equal(reviewInputs.review.checked,false);
+// The main action waits for its lazily loaded workspace, then opens it.
+controls[5].click();
+assert.match(element('owgJourneyStatus').textContent,/AI implementation guide is not available/);
+const handoff=element('owgAiOpportunityHandoff');handoff.open=false;
+controls[5].click();
+assert.equal(state.active,'evidence');
+assert.equal(handoff.open,true);
+assert.ok(events.includes('scroll:owgAiOpportunityHandoff'));
+assert.match(element('owgJourneyStatus').textContent,/No consent, approval or execution/);
+// Basic view hides Settings, so the first step uses its Privacy tab.
+element('tab-privacy');element('panel-privacy');
+controls[0].click();
+assert.equal(state.active,'privacy');
+assert.equal(reviewInputs.privacy.disabled,false);
 """
         result = subprocess.run(
             ["node", "-e", harness, script], capture_output=True, text=True,

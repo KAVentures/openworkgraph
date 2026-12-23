@@ -8,6 +8,7 @@ history choice merely because a particular endpoint predates History settings.
 """
 
 from datetime import datetime
+from functools import wraps
 from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
@@ -196,10 +197,12 @@ def install_history_guard(runtime_module: Any) -> None:
             except (TypeError, ValueError, OverflowError):
                 raise ToolError("Invalid saved-history boundary; refresh access and prepare again.") from None
 
+        @wraps(original_proposal_get)
         def guarded_proposal_get(path: str, params: dict[str, Any] | None = None):
             query = proposal_query(params) if path == "/v1/workflow-evidence" else guarded_query(path, params)
             return original_proposal_get(path, query if query else None)
 
+        @wraps(original_proposal_release)
         def guarded_proposal_release(tool_name: str, level: str, marker: str, effective_params: dict[str, Any]):
             original_proposal_release(tool_name, level, marker, effective_params)
             # If the lease expires or narrows while evidence is being prepared,

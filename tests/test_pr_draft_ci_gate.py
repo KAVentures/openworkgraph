@@ -33,6 +33,9 @@ def test_drafts_skip_expensive_jobs_but_ready_event_enables_all_required_ci():
             if job == "publish-release":
                 assert filename == "release.yml"
                 assert next_nonempty == "if: github.ref == 'refs/heads/main'"
+            elif (filename, job) == ("tests.yml", "pytest"):
+                # Runs after a failed shard too: a skipped required check could look like a pass.
+                assert next_nonempty == GUARD.replace("if: ", "if: (!cancelled()) && (") + ")"
             else:
                 assert next_nonempty == GUARD, (filename, job, next_nonempty)
 

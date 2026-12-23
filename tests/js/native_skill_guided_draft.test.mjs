@@ -8,3 +8,9 @@ test('preserve existing human entries and fill only missing mappings',()=>{const
 test('switching option starts fresh with exact mapping requirements',()=>{const d=blankDraft(options,0);d.instructions='Previous';d.tool_mappings['read-invoice']='read only';const next=blankDraft(options,1);assert.equal(next.instructions,'');assert.deepEqual(next.tool_mappings,{});assert.equal(next.option_index,1);});
 test('reject unexpected fields, wrong tools and invalid indexes',()=>{for(const modify of [d=>d.option_index=9,d=>d.tool_mappings.extra='x',d=>d.instructions='x'.repeat(16001),d=>d.permission=true,d=>d.tool_mappings=[]]){const d=blankDraft(options,0);modify(d);assert.throws(()=>readDraft(JSON.stringify(d),options));}});
 test('reject malformed options and duplicate tool names',()=>{for(const modify of [p=>p.execution_options=[],p=>p.execution_options[0].required_tools=['same','same'],p=>p.execution_options[0].environment='unknown',p=>p.format='other']){const p=structuredClone(fixture);modify(p);assert.throws(()=>optionsFromProposal(JSON.stringify(p)));}});
+test('names and descriptions a skill client would refuse are listed before the server review',()=>{
+  const d=blankDraft(options,1);for(const k of Object.keys(d))if(d[k]==='')d[k]='Text';
+  d.name='refund-triage';assert.deepEqual(draftChecklist(d),[]);
+  for(const name of ['Refund triage','refund--triage','-refund','refund-','claude-refunds','a'.repeat(65)]){d.name=name;assert.match(draftChecklist(d).join(),/Skill name \(use lowercase letters/);}
+  d.name='refund-triage';d.description='Refunds > 100 EUR';assert.match(draftChecklist(d).join(),/without < or >/);
+});

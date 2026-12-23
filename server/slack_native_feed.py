@@ -280,7 +280,7 @@ class Reader:
                 if response.status_code!=200:
                     raise rest.FeedError("provider_http_failure",502)
                 raw=bytearray()
-                for chunk in response.iter_bytes(chunk_size=65536):
+                for chunk in response.iter_bytes():
                     if time.monotonic()>self.deadline:
                         raise rest.FeedError("read_time_budget_exceeded")
                     raw.extend(chunk)
@@ -336,7 +336,7 @@ class Reader:
                     "inclusive":"true","limit":cfg["page_size"]}
         seen=set()
         rows={}
-        received=duplicates=fallbacks=0
+        received=duplicates=fallbacks=deleted=0
         for index in range(1,rest.MAX_PAGES+1):
             body=self.get(url,params)
             records=body.get("entries" if audit else "messages")
@@ -350,6 +350,13 @@ class Reader:
             if received>rest.MAX_ROWS:
                 raise rest.FeedError("provider_row_budget_exceeded")
             for item in records:
+                # Slack keeps a placeholder for a deleted message that has replies. It carries nothing of the
+                # original, so it is counted, not recorded; a message retained earlier stays as it was.
+                if not audit and isinstance(item,dict) and item.get("type")=="message" and item.get("subtype")=="tombstone":
+                    if not since<=_parse_ts(item.get("ts"))<=until:
+                        raise rest.FeedError("slack_event_outside_requested_window",502)
+                    deleted+=1
+                    continue
                 row,fallback=(project_audit if audit else project_message)(self.p,item,since,until)
                 if row[0] in rows:
                     if rows[row[0]]!=row:
@@ -365,8 +372,11 @@ class Reader:
             if cursor in (None,""):
                 if body.get("has_more") is True:
                     raise rest.FeedError("slack_more_without_cursor",502)
-                return list(rows.values()),{"pages":index,"records_received":received,
+                counts={"pages":index,"records_received":received,
                         "duplicate_records_in_window":duplicates,"fallback_case_events":fallbacks}
+                if deleted:
+                    counts.update(source_deletions_in_window=deleted,previously_retained_events_not_removed=True)
+                return list(rows.values()),counts
             if (not isinstance(cursor,str) or not 1<=len(cursor)<=1024
                     or any(ord(c)<33 or ord(c)>126 for c in cursor) or cursor in seen):
                 raise rest.FeedError("invalid_or_repeated_provider_cursor",502)

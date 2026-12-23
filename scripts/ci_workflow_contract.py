@@ -293,15 +293,41 @@ def workflow_inventory(git, entries):
     return out
 
 
+SHARD_RUN = 'python -m scripts.ci_native_shards run $SHARD_ARGS'
+SHARD_ARGS = '--shard ${{ matrix.shard }} --shards ${{ matrix.shards }}'
+SHARD_VERIFY = 'python -m scripts.ci_native_shards verify --shards ${{ matrix.shards }} '
+
+
+def shard_counts(job):
+    """The shard total each operating system declares in a job matrix."""
+    rows = job.get('strategy', {}).get('matrix', {}).get('include', [])
+    return {row.get('os'): row.get('shards') for row in rows} if isinstance(rows, list) else {}
+
+
 def native_contract(doc):
-    """Check the existing OWG native suite's explicit repeat and database gate."""
-    job = doc.get('jobs', {}).get('pytest', {})
+    """Check the existing OWG native suite's explicit repeat and database gate.
+
+    The suite is either one unfiltered pytest step or the verified shards of
+    scripts/ci_native_shards.py, whose gate compares them with a full collection.
+    """
+    gate = doc.get('jobs', {}).get('pytest', {})
+    sharded = 'pytest-shard' in doc.get('jobs', {})
+    job = doc['jobs']['pytest-shard'] if sharded else gate
     steps = job.get('steps', [])
     matrix = job.get('strategy', {}).get('matrix', {})
     required_os = {'ubuntu-latest', 'windows-latest', 'macos-latest'}
     os_values = matrix.get('os', [])
-    normal = [s for s in steps if s.get('run') == 'python -m pytest -q' and 'if' not in s]
-    repeat = [s for s in steps if s.get('run') == 'python -m pytest -q' and s.get('if') == "matrix.os == 'ubuntu-latest'"]
+    if sharded:
+        verified = (job.get('env', {}).get('SHARD_ARGS') == SHARD_ARGS and gate.get('needs') == 'pytest-shard' and
+                    set(gate.get('strategy', {}).get('matrix', {}).get('os', [])) == required_os and
+                    shard_counts(job) == shard_counts(gate) and shard_counts(job).keys() == required_os and
+                    any(str(s.get('run', '')).startswith(SHARD_VERIFY) and 'if' not in s for s in gate.get('steps', [])))
+        normal = [s for s in steps if verified and 'if' not in s and str(s.get('run', '')).startswith(SHARD_RUN + ' --record ')]
+        command = SHARD_RUN
+    else:
+        normal = [s for s in steps if s.get('run') == 'python -m pytest -q' and 'if' not in s]
+        command = 'python -m pytest -q'
+    repeat = [s for s in steps if s.get('run') == command and s.get('if') == "matrix.os == 'ubuntu-latest'"]
     expected_db = ['test ! -e data/workflow_observer.db', 'test ! -e data/gateway/openworkgraph_gateway.db']
     database = [s for s in steps if s.get('if') == "matrix.os == 'ubuntu-latest'" and
                 s.get('shell') == 'bash' and str(s.get('run', '')).strip().splitlines() == expected_db]

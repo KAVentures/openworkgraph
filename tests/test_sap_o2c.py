@@ -249,3 +249,233 @@ with TestClient(app) as client:
     result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env,
                             capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr + result.stdout
+
+
+class ODataSap(FakeSap):
+    """Applies $filter, $orderby and $top as SAP does: $top ends the result without a next link."""
+
+    def __call__(self, url, raw=False):
+        import re
+        parts = urlsplit(url)
+        if parts.path.endswith("$metadata"):
+            return self.metadata
+        self.calls.append(url)
+        entity = next(e for e in sap.ENTITY_SETS if e.entity == parts.path.rsplit("/", 1)[1])
+        query = {k: v[0] for k, v in parse_qs(parts.query).items()}
+        times = [datetime.fromisoformat(t.rstrip("Z")).replace(tzinfo=timezone.utc)
+                 for t in re.findall(r"datetime(?:offset)?'([^']+)'", query["$filter"])]
+        after = re.search(r"gt '([^']*)'\)", query["$filter"])
+        rows = sorted((sap.parse_date(r[entity.changed_field]), r[entity.id_field], r) for r in self.data[entity.entity])
+        rows = [r for at, number, r in rows
+                if (at >= times[0] if after is None else at > times[0] or at == times[0] and number > after[1])]
+        return {"d": {"results": rows[:int(query["$top"])]}}
+
+
+def order(number, at):
+    return {**documents()["A_SalesOrder"][0], "SalesOrder": number, "CreationDate": ms(at), "LastChangeDateTime": ms(at)}
+
+
+def counts(workspace, log_id):
+    return next(log["events"] for log in workspace.list_logs()["logs"] if log["log_id"] == log_id)
+
+
+def test_more_documents_than_one_request_returns_are_all_read(sync):
+    module, workspace = sync
+    fake = ODataSap()
+    # A mass change gives many orders the same time, across the 500-document boundary and with milliseconds.
+    at = T0 + timedelta(milliseconds=250)
+    fake.data = {"A_SalesOrder": [order(f"{i:06}", at if i > 200 else T0) for i in range(1203)],
+                 "A_OutbDeliveryHeader": [], "A_BillingDocument": []}
+    result = module.run(fetch=fake, sleep=lambda s: None, now=T0 + timedelta(days=10))
+    assert result["documents"]["sales_orders"] == 1203 and result["events_added"] == 1203
+    fake.data["A_SalesOrder"] = fake.data["A_SalesOrder"][:500]
+    assert len(sap.extract(BASE, fake, T0)["records"]["sales_orders"]) == 500
+
+
+def test_change_dates_without_a_time_are_not_missed_later_the_same_day(sync):
+    module, workspace = sync
+    module.configure({"service_root": BASE, "overlap_hours": 2, "initial_days": 30})
+    fake = ODataSap()
+    delivery = documents()["A_OutbDeliveryHeader"][0]
+    fake.data = {"A_SalesOrder": [], "A_OutbDeliveryHeader": [], "A_BillingDocument": []}
+    module.run(fetch=fake, sleep=lambda s: None, now=T0 + timedelta(days=5, hours=12))
+    # Changed at 15:00; SAP reports only the date, which is before the new window's start of 10:00.
+    fake.data["A_OutbDeliveryHeader"] = [{**delivery, "LastChangeDate": ms(T0 + timedelta(days=5))}]
+    result = module.run(fetch=fake, sleep=lambda s: None, now=T0 + timedelta(days=5, hours=16))
+    assert result["documents"]["deliveries"] == 1 and result["events_added"] == 3
+
+
+@pytest.mark.parametrize("damage", [{"SalesOrder": None}, {"CreationDate": None}, {"to_Item": None}])
+def test_unreadable_documents_stop_the_read_instead_of_being_skipped(sync, damage):
+    module, workspace = sync
+    fake = FakeSap()
+    fake.data["A_SalesOrder"][1].update(damage)
+    with pytest.raises(module.SyncError) as error:
+        module.run(fetch=fake, sleep=lambda s: None, now=T0 + timedelta(days=10))
+    assert error.value.code == "invalid_response" and "SO-SECRET" not in str(error.value)
+    state = module.status()
+    assert state["checkpoint"] is None and state["last_run"]["outcome"] == "failed"
+    assert workspace.list_logs()["logs"] == []
+
+
+def test_an_item_added_later_does_not_repeat_the_saved_event(sync):
+    module, workspace = sync
+    fake = FakeSap()
+    first = module.run(fetch=fake, sleep=lambda s: None, now=T0 + timedelta(days=10))
+    fake.data["A_SalesOrder"][0]["to_Item"]["results"].append({"SalesOrderItem": "30"})
+    second = module.run(fetch=fake, sleep=lambda s: None, now=T0 + timedelta(days=10, hours=1))
+    assert second["events_added"] == 0 and counts(workspace, first["log_id"]) == first["events_added"]
+
+
+@pytest.mark.parametrize("window", ["first", "second"])
+def test_process_killed_around_the_log_write_does_not_repeat_or_lose_events(sync, tmp_path, window):
+    module, workspace = sync
+    saved = module.run(fetch=FakeSap(), sleep=lambda s: None, now=T0 + timedelta(days=10)) if window == "second" else None
+    code = f"""
+import os, sys
+from datetime import timedelta
+sys.path[:0] = [{str(ROOT / 'tests')!r}]
+from test_sap_o2c import FakeSap, T0
+from server import sap_o2c_sync as module
+module._write = lambda data: os._exit(42)      # the log write is complete, the configuration file is not
+module.run(fetch=FakeSap(extra_order=True), sleep=lambda s: None, now=T0 + timedelta(days=11))
+"""
+    child = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120,
+                           env={**os.environ, "PYTHONPATH": str(ROOT), "WORKFLOW_OBSERVER_DATA": str(tmp_path)})
+    assert child.returncode == 42, child.stderr
+    logs = workspace.list_logs()["logs"]
+    assert len(logs) == 1
+    state = module.status()
+    assert state["log_id"] == logs[0]["log_id"] and state["last_run"]["outcome"] == "succeeded"
+    assert state["checkpoint"] == (T0 + timedelta(days=11)).isoformat()
+    again = module.run(fetch=FakeSap(extra_order=True), sleep=lambda s: None, now=T0 + timedelta(days=11, hours=1))
+    assert again["events_added"] == 0 and again["log_id"] == logs[0]["log_id"]
+    assert len(workspace.list_logs()["logs"]) == 1
+    if saved:
+        assert logs[0]["events"] == saved["events_added"] + 1
+
+
+def test_deleted_log_is_named_and_does_not_start_a_partial_new_one(sync):
+    module, workspace = sync
+    first = module.run(fetch=FakeSap(), sleep=lambda s: None, now=T0 + timedelta(days=10))
+    workspace.delete_log(first["log_id"])
+    fake = FakeSap()
+    with pytest.raises(module.SyncError, match="disconnect and set up") as error:
+        module.run(fetch=fake, sleep=lambda s: None, now=T0 + timedelta(days=11))
+    assert error.value.code == "dataset_deleted" and fake.calls == [] and workspace.list_logs()["logs"] == []
+
+
+def test_unexpected_failure_is_recorded_without_its_details(sync, monkeypatch):
+    module, workspace = sync
+
+    def full(*args, **kwargs):
+        raise OSError("No space left on /private/path")
+    monkeypatch.setattr(workspace, "import_log", full)
+    with pytest.raises(module.SyncError) as error:
+        module.run(fetch=FakeSap(), sleep=lambda s: None, now=T0 + timedelta(days=10))
+    state = module.status()
+    assert error.value.code == state["last_run"]["error"] == "failed" and state["checkpoint"] is None
+    assert "private" not in json.dumps(state)
+
+
+def test_local_clock_ahead_of_sap_leaves_the_checkpoint(sync):
+    module, workspace = sync
+    fake = FakeSap()
+    now = T0 + timedelta(days=10)
+    fake.served_at = now - timedelta(hours=30)
+    with pytest.raises(module.SyncError, match="clock is behind") as error:
+        module.run(fetch=fake, sleep=lambda s: None, now=now)
+    assert error.value.code == "clock_mismatch" and module.status()["checkpoint"] is None
+    fake.served_at = now - timedelta(hours=20)      # the 24-hour overlap covers this
+    assert module.run(fetch=fake, sleep=lambda s: None, now=now)["outcome"] == "succeeded"
+
+
+def test_redirect_is_refused_so_the_credential_stays_with_the_configured_host(monkeypatch):
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import threading
+    from server import sap_o2c_sync as module
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            seen.append((self.path, self.headers.get("Authorization")))
+            if self.path == "/first":
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            else:
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        fetch = module._http_fetch("Bearer synthetic")
+        address = f"http://127.0.0.1:{server.server_address[1]}"
+        with pytest.raises(urllib.error.HTTPError) as error:
+            fetch(address + "/first")
+        assert error.value.code == 302 and seen == [("/first", "Bearer synthetic")]
+        assert fetch(address + "/plain") == {} and fetch.served_at is not None
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_error_after_the_window_was_committed_is_not_reported_as_a_failed_read(sync, monkeypatch):
+    module, workspace = sync
+    real = workspace.import_log
+
+    def late(*args, **kwargs):
+        real(*args, **kwargs)
+        raise RuntimeError("report could not be written")
+    monkeypatch.setattr(workspace, "import_log", late)
+    result = module.run(fetch=FakeSap(), sleep=lambda s: None, now=T0 + timedelta(days=10))
+    assert result["outcome"] == "succeeded" and result["checkpoint"] == (T0 + timedelta(days=10)).isoformat()
+    assert counts(workspace, result["log_id"]) == result["events_added"] == module.status()["last_run"]["events_added"]
+
+
+@pytest.mark.parametrize("fault", ["trickle", "cut"])
+def test_a_slow_or_cut_sap_response_cannot_hold_or_pass_for_a_read(monkeypatch, fault):
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from server import sap_o2c_sync as module
+
+    requests, stop = [], threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Length", "5000")
+            self.end_headers()
+            try:
+                self.wfile.write(b"{}")
+                self.wfile.flush()
+                while fault == "trickle" and not stop.wait(0.05):
+                    self.wfile.write(b" ")
+                    self.wfile.flush()
+            except OSError:
+                pass
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(module, "MAX_RESPONSE_SECONDS", 0.5)
+    try:
+        call = module._with_retries(module._http_fetch("Bearer synthetic"), lambda _: None, {"retries": 0})
+        started = time.monotonic()
+        with pytest.raises(ValueError, match="too slowly" if fault == "trickle" else "could not be reached"):
+            call(f"http://127.0.0.1:{server.server_port}/x")
+        assert time.monotonic() - started < 10
+        assert len(requests) == (1 if fault == "trickle" else module.MAX_ATTEMPTS)
+    finally:
+        stop.set()
+        server.shutdown()
+        server.server_close()

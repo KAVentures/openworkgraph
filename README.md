@@ -28,6 +28,17 @@ It works without an account, and your history stays on your computer unless you 
 - **Follow your coding agents.** See the steps, tool calls, failures and timings of Claude Code, Codex, Cursor and others. See [Connecting AI apps](docs/CONNECTIONS.md).
 - **Analyse business processes.** Import event logs (CSV, Excel, XES, OCEL 2.0 and more) for process maps, variants, conformance checks and simulation, all on your computer. See [Event-log workspace](docs/EVENT_LOG_WORKSPACE.md).
 
+## From recorded work to an AI skill
+
+OWG supplies the evidence; the AI you already use does the interpreting; you decide.
+
+1. **Record** normal work, then open the dashboard and choose **Turn recorded work into an AI skill**.
+2. **Pick a few real examples** and let OWG prepare them. It shows coverage gaps instead of filling them in.
+3. **Ask your own AI** (Claude, ChatGPT or another) to propose a workflow, using the one file OWG prepares.
+4. **Review the proposal** against the original evidence, then keep it as an idea or prepare a skill to try in shadow mode.
+
+Nothing is uploaded, approved or run for you. Details: **[First workflow](docs/AI_IMPLEMENTATION_FIRST_WORKFLOW.md)** and **[tracking it to an outcome](docs/PIPELINE_JOURNEY_GUIDE.md)**.
+
 ## Install
 
 ### macOS and Windows

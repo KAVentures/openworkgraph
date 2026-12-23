@@ -11,4 +11,4 @@ Use this workflow when you need to connect events from several sources, review e
 
 Revisit the preview and approvals after a plan change. Offline digests cannot authenticate the sender or confirm a live grant. Revocation blocks live access and leaves previously downloaded copies subject to their own retention controls.
 
-The integrated regression in [test_enterprise_evidence_journey.py](../tests/test_enterprise_evidence_journey.py) covers publication through local import. It also checks that saved-review and exception-queue deletion requests reach their specific handlers before the generic publication deletion route.
+The integrated regression in [test_enterprise_evidence_journey.py](../tests/test_enterprise_evidence_journey.py) covers publication through local import. It also checks that saved-review and exception-queue deletion requests reach their specific handlers before the generic publication deletion route. The [Gateway browser test](../tests/browser/connector_crosswalks.cjs) downloads the ordinary, portable and quality-checked files from the console and imports the same bytes into a separate local dashboard.

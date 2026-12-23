@@ -134,9 +134,9 @@ const path=require('node:path');
    await page.route(familyPattern,async route=>{
      discoveryCalls++;const q=new URL(route.request().url()).searchParams;
      assert.equal(q.get('since'),window.since);assert.equal(q.get('until'),window.until);
-     assert.equal(q.get('min_runs'),'1');assert.equal(q.get('limit'),'20');
+     assert.equal(q.get('min_runs'),'1');assert.equal(q.get('limit'),'20');assert.equal(q.get('describe_executions'),'true');
      await route.fulfill({json:{format:liveSource.format,authoritative:false,family_grouping_is_navigation_only:true,requested_window:window,source_limit_reached:true,
-       families_returned:1,families_total:2,families:[{family_key:'fixture',family_is_ground_truth:false,execution_count:2,executions:[{execution_id:eid,actor_kind:'human',started_at:window.since},{execution_id:missing,actor_kind:'agent',started_at:window.since}]}]}});
+       families_returned:1,families_total:2,families:[{family_key:'fixture',family_is_ground_truth:false,execution_count:2,executions:[{execution_id:eid,actor_kind:'human',started_at:window.since,observed:{apps:['Zendesk','Stripe'],titles:['Ticket 4821 refund'],duration_seconds:254}},{execution_id:missing,actor_kind:'agent',started_at:window.since}]}]}});
    });
    await page.route(evidencePattern,async route=>{
      evidenceCalls++;const q=new URL(route.request().url()).searchParams;
@@ -152,6 +152,7 @@ const path=require('node:path');
      await picker.getByLabel('Evidence window start (ISO 8601 with offset)',{exact:true}).fill('2026-11-28T08:00:00+01:00');
      await picker.getByLabel('Evidence window end (ISO 8601 with offset)',{exact:true}).fill('2026-11-28T12:00:00+01:00');
      await find.click();await picker.getByText('Returned 1 of 2 candidate families;',{exact:false}).waitFor();assert(await use.isDisabled());
+     await picker.getByText('4 min · Zendesk → Stripe · “Ticket 4821 refund”',{exact:false}).waitFor();
      await picker.getByRole('button',{name:'Add '+eid,exact:true}).click();
      await use.click();await picker.getByText('Original source loaded into the handoff below.',{exact:false}).waitFor();
      assert.equal(discoveryCalls,1);assert.equal(evidenceCalls,1);
@@ -399,9 +400,14 @@ const path=require('node:path');
    await createButton.click();
    await handoff.getByText('Unassessed idea created:',{exact:false}).waitFor();
    await page.getByRole('button',{name:'Open idea Reviewed AI opportunity changed',exact:true}).waitFor();
+   // Creating the idea leaves the same exact review usable for a skill draft.
+   assert(await createButton.isDisabled());
+   assert(await handoff.getByRole('button',{name:'Start new shadow skill draft from reviewed proposal',exact:true}).isEnabled());
+   assert(await handoff.locator('#owgFirstWorkflowGuide').getByRole('button',{name:'Go to shadow skill draft',exact:true}).isVisible());
    const imported=await page.evaluate(async()=>(await(await fetch('/v1/automation-pipeline')).json()).ideas);
    assert.equal(imported.length,1);assert.equal(imported[0].state,'idea');assert.equal(imported[0].assessment,null);
    assert.equal(imported[0].execution_authorized,false);assert.equal(imported[0].ai_proposal_handoff.structural_review_only,true);
+   assert.equal(imported[0].proposal_review.evidence_sha256,imported[0].ai_proposal_handoff.packet_sha256);
    await page.evaluate(async id=>{const r=await fetch('/v1/automation-pipeline/'+id+'/delete',{method:'POST'});if(!r.ok)throw Error(await r.text());},imported[0].idea_id);
    await handoff.locator(':scope > summary').click();
    await page.locator('#owgPipelineRefresh').click();

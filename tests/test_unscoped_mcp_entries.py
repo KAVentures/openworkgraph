@@ -159,6 +159,14 @@ def test_switching_an_app_off_stops_its_unnamed_entry_end_to_end(home, tmp_path)
     {"command": "python", "args": ["-m", "mcp_server.compact_stdio", "--client", "claude_desktop"]},
 ])
 def test_unnamed_entries_are_reported_and_off_rewrites_them(home, entry):
+    if os.name == "nt" and entry["command"].startswith("C:\\OWG\\"):
+        # Windows can see that this install does not exist, and an entry that cannot start is not on.
+        install = home.parent / "OWG"
+        (install / "mcp_server").mkdir(parents=True)
+        files = install / "python.exe", install / "mcp_server" / "launcher.py"
+        for file in files:
+            file.touch()
+        entry = {"command": str(files[0]), "args": [str(files[1])]}
     path = _write("claude_desktop", {"openworkgraph": entry})
     status = _mcp("claude_desktop")
     # It can read right now, so the switch must not claim it is off.

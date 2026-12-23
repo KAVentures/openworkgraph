@@ -2,8 +2,51 @@ const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const {spawn,spawnSync}=require('node:child_process');
+const {createHash}=require('node:crypto');
 const os=require('node:os');
 const path=require('node:path');
+const stop=child=>new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null||child.pid===undefined)return resolve();child.once('exit',resolve);child.kill('SIGTERM');});
+// Import the files the Gateway pages actually produced into a separate local
+// dashboard, unchanged. The local API accepts browser writes only on its own port.
+async function importGatewayDownloads(browser,scratch){
+ const dir=await fs.mkdtemp(path.join(scratch,'local-')),local='http://127.0.0.1:8787';
+ const server=spawn(process.env.OWG_BROWSER_PYTHON||'python',['-m','uvicorn','process_logs_app:app','--app-dir','tests/browser','--host','127.0.0.1','--port','8787'],{env:{...process.env,OWG_BROWSER_TEST_DIR:dir},stdio:['ignore','pipe','pipe']});
+ let logs='',failure;server.on('error',e=>failure=e);
+ for(const stream of [server.stdout,server.stderr])stream.on('data',x=>logs=(logs+x).slice(-8000));
+ const context=await browser.newContext({bypassCSP:true});
+ try{
+  let ready=false;
+  for(let i=0;i<100;i++){if(failure)throw failure;if(server.exitCode!==null)throw Error(logs);try{await fs.access(path.join(dir,'session.txt'));if((await fetch(local+'/')).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,200));}
+  assert.ok(ready,logs);
+  const page=await context.newPage(),errors=[],foreign=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('request',r=>{if(new URL(r.url()).origin!==local)foreign.push(r.url());});
+  await page.goto(local+'/#session='+encodeURIComponent((await fs.readFile(path.join(dir,'session.txt'),'utf8')).trim()));
+  await page.goto(local+'/enterprise-bundle-import');
+  await page.locator('#logs').getByText('No verified bundle logs yet.').waitFor();
+  await page.locator('#inspectConsent').check();
+  for(const [filename,name,linked] of [['ordinary-quality.json','Gateway ordinary quality handoff',false],
+    ['portable.json','Gateway portable handoff',true],['portable-quality.json','Gateway linked quality handoff',true]]){
+   const file=path.join(scratch,filename),bytes=await fs.readFile(file),expected=JSON.parse(bytes);
+   await page.locator('#target').selectOption('');
+   await page.locator('#name').fill(name);
+   await page.locator('#file').setInputFiles(file);
+   await page.locator('#preview').click();
+   await page.locator('#reviewPanel').waitFor({state:'visible'});
+   await page.locator('#review').getByText(createHash('sha256').update(bytes).digest('hex'),{exact:true}).waitFor();
+   await page.locator('#origin').check();await page.locator('#retention').check();
+   if(linked){assert.ok(await page.locator('#retain').isDisabled());await page.locator('#linkageConsent').check();}
+   if(expected.quality_review){assert.ok(await page.locator('#retain').isDisabled());await page.locator('#qualityConsent').check();}
+   await page.locator('#retain').click();
+   await page.locator('#status').filter({hasText:'Bundle retained: '+name}).waitFor();
+   const card=page.locator('#logs article').filter({has:page.getByRole('heading',{name,exact:true})});
+   await card.getByRole('button',{name:'View import receipts'}).click();
+   await page.locator('#history').getByRole('heading',{name:name+' · import receipts'}).waitFor();
+   if(expected.quality_review)await page.locator('#history').getByText(expected.quality_review.quality_sha256,{exact:true}).waitFor();
+  }
+  assert.deepEqual(errors,[]);assert.deepEqual(foreign,[]);
+ }finally{await context.close();await stop(server);}
+}
 (async()=>{
  const scratch=await fs.mkdtemp(path.join(os.tmpdir(),'owg-crosswalk-browser-'));
  const port=process.env.OWG_BROWSER_TEST_PORT||'8791',base='http://127.0.0.1:'+port;
@@ -97,6 +140,8 @@ const path=require('node:path');
   assert.deepEqual(errors,[]);
   console.log('Crosswalk browser acceptance: explicit candidate review, exact plan revisions, export consent, deletion and mobile layout.');
   {
+  const reviewBytes=[];
+  await page.route('**/quality-review',async route=>{const response=await route.fetch(),body=await response.body();reviewBytes.push(body);await route.fulfill({response,body});});
   await page.goto(base+'/admin/connector-publication-quality');
   await page.locator('#snapshots article').nth(1).waitFor();
   for(const item of await page.locator('#snapshots input').all())await item.check();
@@ -114,6 +159,7 @@ const path=require('node:path');
   await page.locator('#review').click();
   await page.locator('#exportPanel').waitFor({state:'visible'});
   assert.ok(await page.locator('#export').isDisabled());
+  const [passingDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#reportDownload').click()]);
   await page.locator('#qualityConsent').check();await page.locator('#eventConsent').check();
   const [qualityDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#export').click()]);
   const accepted=JSON.parse(await fs.readFile(await qualityDownload.path(),'utf8'));
@@ -127,7 +173,11 @@ const path=require('node:path');
   await page.locator('#inspection').uncheck();
   assert.ok(await page.locator('#exportPanel').isHidden());
   const qualityPath=path.join(scratch,'passing-quality.json');
-  await fs.writeFile(qualityPath,JSON.stringify(accepted.quality_review));
+  // The report file must keep the Gateway's own bytes: re-serializing in the
+  // browser can change number encoding and break its digest.
+  await fs.copyFile(await passingDownload.path(),qualityPath);
+  assert.deepEqual(await fs.readFile(qualityPath),reviewBytes.at(-1));
+  assert.equal(JSON.parse(await fs.readFile(qualityPath,'utf8')).quality_sha256,accepted.quality_review.quality_sha256);
   await page.goto(base+'/admin/connector-case-review');
   await page.locator('#snapshots article').nth(1).waitFor();
   for(const item of await page.locator('#snapshots input').all())await item.check();
@@ -144,8 +194,20 @@ const path=require('node:path');
   const linked=JSON.parse(await fs.readFile(await linkedDownload.path(),'utf8'));
   assert.equal(linked.event_count,2);assert.equal(new Set(linked.events.map(x=>x.case_id)).size,1);
   assert.equal(linked.quality_review.quality_sha256,accepted.quality_review.quality_sha256);
+  // The same downloaded report also attaches to the portable package.
+  await page.locator('#portableQualityFile').setInputFiles(qualityPath);
+  await page.locator('#portableQualityStatus').filter({hasText:'Attached passing report'}).waitFor();
+  await page.locator('#assertions').check();await page.locator('#exportConfirm').check();
+  await page.locator('#portableConsent').check();await page.locator('#portableQualityConsent').check();
+  const [linkedPortableDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#portable').click()]);
+  const linkedPortable=JSON.parse(await fs.readFile(await linkedPortableDownload.path(),'utf8'));
+  assert.equal(linkedPortable.quality_review.quality_sha256,accepted.quality_review.quality_sha256);
+  for(const [download,name] of [[qualityDownload,'ordinary-quality.json'],[portableDownload,'portable.json'],[linkedPortableDownload,'portable-quality.json']])
+    await fs.copyFile(await download.path(),path.join(scratch,name));
+  assert.ok(await page.locator('#temporalPanel').isVisible());
   await page.locator('#unlinked').uncheck();
   assert.ok(await page.locator('#exportPanel').isHidden());
+  assert.ok(await page.locator('#temporalPanel').isHidden());
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
   assert.deepEqual(errors,[]);
@@ -252,7 +314,11 @@ const path=require('node:path');
   const worklistButton=page.getByRole('button',{name:'Download follow-up worklist'});
   assert.ok(await worklistButton.isDisabled());
   await page.getByLabel(/I approve downloading this queue/).check();
+  // Equivalent JSON in another encoding: a page that re-serializes loses it.
+  let worklistBytes;
+  await page.route('**/followups/worklist-export',async route=>{const response=await route.fetch();worklistBytes=Buffer.concat([await response.body(),Buffer.from('\n')]);await route.fulfill({response,body:worklistBytes});});
   const [followupWorklistDownload]=await Promise.all([page.waitForEvent('download'),worklistButton.click()]);
+  assert.deepEqual(await fs.readFile(await followupWorklistDownload.path()),worklistBytes);
   const followupReport=JSON.parse(await fs.readFile(await followupWorklistDownload.path(),'utf8'));
   assert.ok(followupReport.counts.requested>0&&followupReport.items.every(i=>!('linked_case_id' in i)));
   await packet.getByLabel('I authorize this human status change: in_progress',{exact:true}).check();
@@ -305,5 +371,6 @@ const path=require('node:path');
   await page.locator('#temporalConsent').uncheck();
   assert.ok(await page.locator('#temporalDownload').isDisabled());
   }
- }finally{if(browser)await browser.close();server.kill('SIGTERM');await new Promise(resolve=>{if(server.exitCode!==null||err)resolve();else server.once('exit',resolve);});await fs.rm(scratch,{recursive:true,force:true});}
+  await importGatewayDownloads(browser,scratch);
+ }finally{if(browser)await browser.close();await stop(server);await fs.rm(scratch,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exit(1);});

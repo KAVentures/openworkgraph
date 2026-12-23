@@ -390,7 +390,7 @@ jobs:
       group: openworkgraph-main-downloads
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - name: Download macOS assets
@@ -427,14 +427,19 @@ jobs:
           set -euo pipefail
           # The packaging jobs can finish before the separate tests workflow.
           # A failed or unavailable full test suite must never promote ZIPs.
-          for attempt in $(seq 1 150); do
-            HEAD_SHA="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
+          # A push waits behind the previous main test run and for free runners, so allow
+          # over five hours. This stops within two minutes when main moves or tests finish.
+          for attempt in $(seq 1 165); do
+            [[ "$attempt" == 1 ]] || sleep 120
+            HEAD_SHA="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')" || {
+              echo "GitHub API unavailable; retrying"; continue; }
             if [[ "$HEAD_SHA" != "$GITHUB_SHA" ]]; then
               echo "main moved to $HEAD_SHA; skip superseded build $GITHUB_SHA"
               echo 'publish=false' >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            TEST_STATE="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?event=push&head_sha=$GITHUB_SHA&per_page=10" --jq '(.workflow_runs | sort_by(.created_at) | last) as $run | if $run == null then "not_started" else "\($run.status):\($run.conclusion // "")" end')"
+            TEST_STATE="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?event=push&head_sha=$GITHUB_SHA&per_page=10" --jq '(.workflow_runs | sort_by(.created_at) | last) as $run | if $run == null then "not_started" else "\($run.status):\($run.conclusion // "")" end')" || {
+              echo "GitHub API unavailable; retrying"; continue; }
             case "$TEST_STATE" in
               completed:success)
                 echo 'publish=true' >> "$GITHUB_OUTPUT"
@@ -446,8 +451,7 @@ jobs:
                 exit 1
                 ;;
             esac
-            echo "Waiting for main tests: $TEST_STATE ($attempt/150)"
-            sleep 10
+            echo "Waiting for main tests: $TEST_STATE ($attempt/165)"
           done
           echo 'Timed out waiting for passing main tests; keeping current release unchanged' >&2
           exit 1

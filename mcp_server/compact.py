@@ -46,6 +46,7 @@ def _trace_params(
     app_name: str | None = None,
     session_id: str | None = None,
     order: str = "oldest",
+    exceptions_only: bool = False,
 ) -> dict[str, Any]:
     # The canonical trace endpoint supports only current/all. Reject typos
     # explicitly rather than returning the current session as if it were history.
@@ -68,6 +69,8 @@ def _trace_params(
     }.items():
         if value not in (None, ""):
             params[key] = value
+    if exceptions_only:
+        params["exceptions_only"] = True
     return params
 
 
@@ -192,6 +195,8 @@ def _slim_trace(trace: dict[str, Any]) -> dict[str, Any]:
             )
             if key in trace
         },
+        **_late_rows(trace),
+        **({"exceptions_only": True} if trace.get("exceptions_only") else {}),
         # Keep the older overview marker for saved clients while also exposing the
         # more general v0.112 compact/rich contract.
         "rows_are_compact_overview": True,
@@ -200,6 +205,15 @@ def _slim_trace(trace: dict[str, Any]) -> dict[str, Any]:
         "rich_detail_available": True,
         "canonical_detail_tool": "get_workflow_trace",
     }
+
+
+def _late_rows(trace: dict[str, Any]) -> dict[str, Any]:
+    """Say so when a device stored rows this reader has already paged past; silent otherwise."""
+    if not (missed := int(trace.get("rows_added_behind_cursor") or 0)):
+        return {}
+    return {"rows_added_behind_cursor": missed,
+            "rows_added_behind_cursor_means": "stored after your first page, earlier in this order than your cursor, "
+                                              "and not in any page you read; start again without a cursor to see them"}
 
 
 def _search_completeness(trace: dict[str, Any], *, query: str, scope: str, since: str | None,
@@ -211,6 +225,8 @@ def _search_completeness(trace: dict[str, Any], *, query: str, scope: str, since
         state = "no_lexical_match_in_window"
     elif has_more:
         state = "partial_more_pages"
+    elif trace.get("rows_added_behind_cursor"):
+        state = "partial_rows_added_while_paging"
     else:
         state = "all_lexical_matches_in_window"
     return {
@@ -222,6 +238,8 @@ def _search_completeness(trace: dict[str, Any], *, query: str, scope: str, since
         "next_cursor": trace.get("next_cursor") if has_more else None,
         "window": {"scope": scope, "since": since, "until": until},
         "matching": "lexical" if query else "none_query_free_page",
+        # A service that splits the query says so; an older one looks for it as one phrase.
+        **({"every_one_of_these_must_occur": trace["query_words"]} if query and trace.get("query_words") else {}),
         "not_searched": ["synonyms and paraphrases", "uncaptured or unsynced work", "content outside the window",
                          "source systems (use their connectors)"],
         "complete_for_window_means_all_lexical_matches_only": True,
@@ -245,15 +263,27 @@ def _match_fields(trace: dict[str, Any], query: str | None) -> dict[str, Any]:
             "empty_means_matched_in_a_field_not_returned": True}
 
 
+def _exception_ids(recorded: list[dict[str, Any]], shown: list[dict[str, Any]]) -> list[Any]:
+    """Exception-like rows on this page, naming a merged visit once by the id the page shows for it."""
+    from shared.exception_hint import looks_exceptional
+
+    visible = {row.get("event_id") for row in shown}
+    windows = {(row.get("app"), row.get("window_title")) for row in recorded
+               if row.get("event_id") in visible and looks_exceptional(row)}
+    return [row["event_id"] for row in recorded if row.get("event_id") and looks_exceptional(row) and (
+        row["event_id"] in visible or (row.get("app"), row.get("window_title")) not in windows)]
+
+
 def _page_budget(rich: dict[str, Any], compact: dict[str, Any]) -> dict[str, Any]:
     """What compact mode saved on this page compared with detail='rich': compact-JSON bytes, a labelled token
     estimate (bytes / 4, not a tokenizer count) and the row fields compact mode leaves out (rich has them)."""
-    from gateway.goal_context import CHARS_PER_TOKEN_ESTIMATE, _looks_exceptional
+    from gateway.goal_context import CHARS_PER_TOKEN_ESTIMATE
 
     def size(value: Any) -> int:
         return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"))
     rich_rows = [row for row in list(rich.get("rows") or []) if isinstance(row, dict)]
     rich_bytes, compact_bytes = size(rich_rows), size(compact.get("rows") or [])
+    exceptional = _exception_ids(rich_rows, compact.get("rows") or [])
     kept = {key for row in compact.get("rows") or [] for key in row}
     dropped = sorted({key for row in rich_rows for key, value in row.items()
                       if value not in (None, "", [], {}) and key not in kept})
@@ -267,8 +297,8 @@ def _page_budget(rich: dict[str, Any], compact: dict[str, Any]) -> dict[str, Any
         "fields_only_in_rich": dropped[:40],
         "fields_only_in_rich_truncated": len(dropped) > 40,
         "rich_detail_tool": "get_workflow_trace with detail='rich'",
-        "exception_like_event_ids": [row.get("event_id") for row in rich_rows
-                                     if row.get("event_id") and _looks_exceptional(row)][:50],
+        "exception_like_event_ids": exceptional[:50],
+        "exception_like_event_ids_truncated": len(exceptional) > 50,
         "exception_detection": "lexical_hint_not_relevance",
     }
 
@@ -370,6 +400,21 @@ _MAX_MERGE_READS = 24
 _MIN_MERGE_READ = 20
 
 # Words that say when, not what: searching titles for them wastes a keyword lookup.
+_MAX_KEYWORDS = 4
+
+
+def _goal_keywords(goal: str, terms: set[str], own: set[str]) -> list[str]:
+    """Goal words worth a lookup of their own, most telling first: names, then the goal's words, then synonyms.
+
+    A name such as a customer is the word that finds one old case, but it is rarely the longest.
+    """
+    from gateway.goal_context import goal_names
+
+    names = goal_names(goal)
+    words = [word for word in terms if word not in TIME_WORDS and (len(word) >= 4 or word in names)]
+    return sorted(words, key=lambda word: (word not in names, word not in own, -len(word), word))
+
+
 def _visits_for_goal(evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Examples then show the windows around a match instead of more rows of the same one."""
     ordered = sorted(evidence, key=lambda row: (str(row.get("observed_at") or ""), str(row.get("event_id") or "")))
@@ -933,10 +978,12 @@ def get_current_work_context(
     resumption_count = len(list(continuity_context["resumption"].get("candidates") or []))
 
     tasks_scope = "current" if scope_used == "current" else "all"
+    sections_unavailable: list[str] = []  # an empty section must not read as "nothing found"
     try:
-        tasks = secure_runtime.secure_get("/v1/tasks", {"limit": 5000, "scope": tasks_scope})
+        tasks = secure_runtime.secure_get("/v1/tasks", {"limit": 5000, "scope": tasks_scope, "newest": 3})
     except Exception:
         tasks = {"tasks": [], "patterns": []}
+        sections_unavailable += ["task_hints", "repeated_patterns"]
     semantic_limit = min(_bounded(limit, maximum=200), 6)
     try:
         semantic = secure_runtime.secure_get(
@@ -945,6 +992,7 @@ def get_current_work_context(
         )
     except Exception:
         semantic = {"events": []}
+        sections_unavailable.append("semantic_activity")
     task_hints = [_slim_task(x) for x in list(tasks.get("tasks") or [])[:3]]
     repeated_patterns = [_slim_pattern(x) for x in list(tasks.get("patterns") or [])[:3]]
     semantic_activity = [
@@ -1025,6 +1073,7 @@ def get_current_work_context(
         "authoritative": False,
         "primary_interpretation": "continuity_context identifies observed resource and agent-run candidates; it does not establish task identity.",
         "derived_sections": ["task_hints", "repeated_patterns", "semantic_activity"],
+        "derived_sections_unavailable": sections_unavailable,
         "continuity_context_is_derived": True,
         "reconstruction_guidance": "Use continuity_context to locate likely resources, inspect them with authorized source connectors, and use get_workflow_trace when chronology matters. Do not imitate historical UI steps unless the user asks.",
         "data_layer": "rich_ai_context_compact_overview",
@@ -1057,8 +1106,10 @@ def get_goal_context(
 
     For incremental retrieval, pass the event IDs already received from earlier calls as seen_event_ids (at most
     2000): new examples skip them, and ``deduplication`` counts what was skipped. Repeat while
-    ``more_examples.has_more``. Exceptions that share no words with the goal are never ranked: check every row in
-    ``context_budget.omitted_exception_like_rows`` with get_workflow_trace before saying none occurred.
+    ``more_examples.has_more``. Exceptions that share no words with the goal are never ranked, only listed in
+    ``context_budget.omitted_exception_like_rows``. Before saying none occurred, read them all with
+    get_workflow_trace(exceptions_only=True) and the same dates; ``exception_search_complete`` false means the
+    list does not cover the whole window. ``keywords_not_searched`` were not looked up in older work.
 
     This reuses the same pure ranking/provenance function as hosted OWG, but
     the local trace transport enforces its own recording and saved-history
@@ -1076,15 +1127,15 @@ def get_goal_context(
     name = "get_goal_context"
     core._begin(name)
     since, until = day_words(since, until)
-    from gateway.goal_context import _capture_gaps, _goal_terms, build_goal_context
+    from gateway.goal_context import _capture_gaps, _goal_terms, _terms, build_goal_context
     bounded = _bounded(event_limit, maximum=500)
     # A local goal must not silently inspect the OLDEST 400 events of a
     # multi-day history. Also search short goal keywords across the granted
     # history so a busy morning does not bury an older relevant agreement.
     # Use the existing server-side history gate for EVERY query.
     terms, _hints = _goal_terms(goal)
-    specific = sorted((word for word in terms if len(word) >= 4 and word not in TIME_WORDS),
-                      key=lambda word: (-len(word), word))[:2]
+    keywords = _goal_keywords(goal, terms, _terms(goal))
+    specific = keywords[:_MAX_KEYWORDS]
 
     read: dict[tuple[str, str], dict[str, Any]] = {}
 
@@ -1093,19 +1144,36 @@ def get_goal_context(
         evidence: list[dict[str, Any]] = []
         seen: set[str] = set()
         incomplete = False
-        for term in (None, *specific):
-            page = secure_runtime.secure_get("/v1/workflow-trace", _trace_params(
-                query=term, limit=bounded, **window))
-            if term:
-                read[selected_scope, term] = page
-            incomplete = incomplete or bool(page.get("has_more"))
+
+        def consider(page: dict[str, Any], *, every_row: bool = False) -> None:
             for row in list(page.get("rows") or []):
                 if not isinstance(row, dict):
                     continue
                 event_id = str(row.get("event_id") or "")
-                if term is None or (event_id and event_id not in seen):
+                if every_row or (event_id and event_id not in seen):
                     evidence.append(row)
                     seen.add(event_id)
+
+        def lookup(limit: int, query: str | None = None, **more: Any) -> dict[str, Any]:
+            nonlocal incomplete
+            page = secure_runtime.secure_get("/v1/workflow-trace", {
+                **_trace_params(query=query, limit=max(1, limit), **window), **more})
+            if query:
+                read[selected_scope, query] = page
+            incomplete = incomplete or bool(page.get("has_more"))
+            consider(page, every_row=query is None)
+            return page
+
+        # Rare failures are seldom among the newest rows or the goal's words, so ask for them as such.
+        newest = lookup(bounded, with_exceptions=100)
+        exceptions = newest.get("exceptions")  # absent when these rows are the whole window, or from an older service
+        if searched := isinstance(exceptions, dict):
+            consider(exceptions)
+        by_word = [lookup(bounded // 2, word) for word in specific]
+        # A common word alone fills its page with recent rows; together with a second word it reaches far back.
+        if by_word and by_word[0].get("has_more"):
+            for word in specific[1:]:
+                lookup(bounded // 4, f"{specific[0]} {word}")
         try:
             found = build_goal_context(
                 goal, _visits_for_goal(evidence), max_examples=_bounded(max_examples, maximum=8),
@@ -1115,6 +1183,14 @@ def get_goal_context(
             raise ToolError(str(exc)) from None
         # Silence is measured between recorded rows; a long visit is not a gap.
         found["coverage"]["capture_gaps"] = _capture_gaps(evidence, sampled=incomplete)
+        budget = found["context_budget"]
+        if searched:
+            budget["exception_search_complete"] = not exceptions.get("has_more")
+            budget["exception_like_rows_in_window"] = exceptions.get("total")
+        if budget["omitted_exception_like_rows_total"] or not budget["exception_search_complete"]:
+            budget["more_omitted_exceptions_via"] = {
+                "tool": "get_workflow_trace", "exceptions_only": True, "scope": selected_scope,
+                **{key: value for key, value in (("since", since), ("until", until)) if value}}
         return found, len(evidence)
 
     result, considered = search(scope)
@@ -1133,6 +1209,8 @@ def get_goal_context(
         result["no_relevant_match_means"] = "not found in the searched recorded evidence, not absent from uncaptured history"
     result["retrieval_strategy"] = "newest_first_plus_authorized_keyword_windows"
     result["keyword_windows_tried"] = len(specific)
+    result["keywords_searched"] = specific
+    result["keywords_not_searched"] = keywords[_MAX_KEYWORDS:]
     result["coverage"]["rows_considered"] = considered
     result["source"] = "authorized_local_canonical_workflow_trace"
     result["scope_used"] = scope_used
@@ -1162,10 +1240,13 @@ def search_work(
 ) -> dict[str, Any]:
     """Search captured text lexically, using concrete terms, synonyms, and dates.
 
+    A row matches when every word of the query occurs in it, in any order; put "words in quotes" to keep them
+    together. Fewer words find more, and there is no OR: search synonyms one at a time.
     No matches does not prove absence of the workflow. Inspect chronological
     evidence and ask the person for terms, dates, and rules not captured.
     For incremental searches pass event IDs already received as seen_event_ids
-    (at most 2000, layer=evidence); those rows are left out and counted.
+    (at most 2000, layer=evidence); those rows are left out and counted. Work that went on in a
+    window you have already seen keeps its id: compare ``deduplication.newest_seen_visit``.
     Rows are compact, with consecutive rows about one window merged into a
     ``window_visit``; detail='rich' returns every full authorized row.
     """
@@ -1196,6 +1277,11 @@ def search_work(
             fresh = [r for r in rows if str(r.get("event_id") or "") not in seen]
             dedup = {"seen_event_ids_given": len(seen), "rows_omitted_as_seen": len(rows) - len(fresh),
                      "follow_next_cursor_for_more": True}
+            # The id is that of the visit's first row, so the visit may have grown since it was read.
+            visits = [r for r in rows if r.get("event_type") == VISIT and str(r.get("event_id") or "") in seen]
+            if visits:
+                newest = max(visits, key=lambda r: str(r.get("until") or ""))
+                dedup["newest_seen_visit"] = {key: newest.get(key) for key in ("event_id", "until", "rows_merged")}
             result = {**result, "rows": fresh, "returned": len(fresh)}
         trace = result if detail == "rich" else _slim_trace(result)
         output = {"layer": selected, "query": query, "trace": trace, "search_semantics": "lexical",
@@ -1246,6 +1332,7 @@ def get_workflow_trace(
     app_name: str | None = None,
     session_id: str | None = None,
     detail: str = "compact",
+    exceptions_only: bool = False,
 ) -> dict[str, Any]:
     """Return canonical chronological workflow evidence with stable pagination.
 
@@ -1261,6 +1348,11 @@ def get_workflow_trace(
     has no match and no since is given, shared saved history is searched instead,
     newest first; ``scope_hint`` says so. A trace lists all work from the period, whatever it was about: to check
     whether something named was worked on, use search_work or get_goal_context with its name.
+    Every word of ``query`` must occur in a row, in any order.
+    exceptions_only=True returns only rows that look like an error, rejection, cancellation, timeout or undo, from
+    their words or an agent's recorded status, across the whole period and paginated. It finds rare cases, not every
+    problem: read around each one without it. ``rows_added_behind_cursor`` appears when a device stored earlier rows
+    while you were paging; start again without a cursor to see them.
     """
     selected = str(detail or "compact").strip().lower()
     if selected not in {"compact", "rich"}:
@@ -1269,6 +1361,8 @@ def get_workflow_trace(
     core._begin(name)
     since, until = day_words(since, until)
     filters = {"until": until, "limit": limit, "query": query, "app_name": app_name, "session_id": session_id}
+    if exceptions_only:
+        filters["exceptions_only"] = True
 
     def read(**where: Any) -> dict[str, Any]:
         params = _trace_params(**where, **filters)
@@ -1277,6 +1371,9 @@ def get_workflow_trace(
         return _merged_page(params, params["limit"])
 
     result = read(since=since, cursor=cursor, scope=scope)
+    if exceptions_only and result.get("exceptions_only") is not True:
+        raise ToolError("exceptions_only needs a newer OpenWorkGraph app on this computer. Page the trace without it.")
+    whole_window = query is None and not exceptions_only and not result.get("exceptions_only")
     hint, searched_scope = None, scope
     if scope == "current" and not since and not cursor and not result.get("rows"):
         # The saved-history guard still limits this to what the person shares.
@@ -1288,7 +1385,7 @@ def get_workflow_trace(
     # First in the reply, so a client that cuts long results still passes them on.
     if hint:
         output = {"scope_hint": hint, **output}
-    elif query is None and not cursor:
+    elif whole_window and not cursor:
         overview = _window_overview(result, since=since, scope=scope, **filters)
         if overview:
             output = {"period_overview": overview, **output}
@@ -1300,7 +1397,7 @@ def get_workflow_trace(
         output = {"days_covered": covered, **hint, **output}
     if selected == "compact":
         output["page_budget"] = _page_budget(result, output)
-        if query is None:
+        if whole_window:
             from gateway.goal_context import _capture_gaps
             output["capture_gaps"] = _capture_gaps([r for r in result.get("rows") or [] if isinstance(r, dict)])
     if selected == "rich" and secure_runtime.detail_level() == "full":
@@ -1518,6 +1615,9 @@ def find_repeated_workflows(
             "first_observed_at": row.get("first_observed_at"),
             "last_observed_at": row.get("last_observed_at"),
             "execution_ids": list(row.get("execution_ids") or [])[:10],
+            **({"execution_ids_truncated": True} if len(row.get("execution_ids") or []) > 10 else {}),
+            **({"core_steps_truncated": True} if len(row.get("core_steps") or []) > 10 else {}),
+            **({"variations_truncated": True} if len(row.get("observed_variations") or []) > 6 else {}),
             "possibly_interleaved_execution_ids": list(row.get("possibly_interleaved_execution_ids") or [])[:10],
             "possible_fragment_of": list(row.get("possible_fragment_of") or [])[:5],
             "possibly_interleaved_of": list(row.get("possibly_interleaved_of") or [])[:5],
@@ -1535,6 +1635,8 @@ def find_repeated_workflows(
         "candidate_clusters": compact_clusters,
         "returned": len(compact_clusters),
         "candidate_total": len(clusters),
+        # The service ranks at most 100 candidates; past that, narrower dates show the rest.
+        **({"candidate_limit_reached": True} if len(result.get("candidate_clusters") or []) >= 100 else {}),
         "offset": start,
         # Page with offset=next_offset and the same dates; None when no candidates remain.
         "next_offset": start + bounded if start + bounded < len(clusters) else None,

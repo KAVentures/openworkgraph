@@ -3,9 +3,7 @@ from __future__ import annotations
 import atexit
 import os
 import shutil
-import socket
 import tempfile
-import time
 from pathlib import Path
 
 import pytest
@@ -34,38 +32,6 @@ if os.environ.get("OWG_KEEP_TEST_ROOT") != "1":
 os.environ["WORKFLOW_OBSERVER_DATA"] = str(_LOCAL_DATA)
 os.environ["WORKFLOW_OBSERVER_AUTH_DIR"] = str(_AUTH_DATA)
 os.environ["OWG_GATEWAY_DATABASE_URL"] = f"sqlite:///{_GATEWAY_DATA / 'openworkgraph_gateway.db'}"
-
-
-# These need the app's real port, 8787, and skip or fail when it is busy. When tests run in
-# parallel they take turns, so none of them is skipped because of another.
-_NEEDS_APP_PORT = {
-    "test_linux_install_lifecycle.py",
-    "test_macos_notarization_readiness_v0224.py",
-    "test_windows_uninstall_integrations.py",
-    "test_windows_upgrade_keeps_user_data.py",
-}
-_TURN_PORT = 48787  # held only as a sign; the system frees it even if a worker crashes
-
-
-@pytest.fixture(autouse=True)
-def _take_turns_on_the_app_port(request):
-    if "PYTEST_XDIST_WORKER" not in os.environ or Path(str(request.fspath)).name not in _NEEDS_APP_PORT:
-        yield
-        return
-    deadline = time.monotonic() + 1800
-    while True:
-        turn = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        try:
-            turn.bind(("127.0.0.1", _TURN_PORT))
-            break
-        except OSError:
-            turn.close()
-            assert time.monotonic() < deadline, "another test kept the app port for 30 minutes"
-            time.sleep(0.2)
-    try:
-        yield
-    finally:
-        turn.close()
 
 
 @pytest.fixture(autouse=True)
@@ -157,3 +123,14 @@ def raw_main_app(monkeypatch):
                         [m for m in main.app.user_middleware if not foreign(m)])
     monkeypatch.setattr(main.app, "middleware_stack", None)
     return main.app
+
+
+def pytest_make_parametrize_id(config, val, argname):
+    """Name a very long parameter by its size.
+
+    pytest puts the test's name in an environment variable, which Windows limits
+    to 32,767 characters, so a test of an oversized input could not start there.
+    """
+    if isinstance(val, (str, bytes)) and len(val) > 1000:
+        return f"{argname}-of-{len(val)}"
+    return None

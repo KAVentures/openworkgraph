@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from shared import ai_skill_archive as skill
+from shared.ai_opportunity_handoff import refusal
 from .local_auth import dashboard_session_valid
 
 router = APIRouter()
@@ -78,8 +79,9 @@ async def preview(request: Request):
     payload = await body(request)
     try:
         result = await run_in_threadpool(skill.preview, draft_request(payload))
-    except (ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError):
-        raise HTTPException(422, 'Skill preview refused; check the original evidence, proposal and reviewed draft') from None
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError) as exc:
+        raise HTTPException(422, refusal('Skill preview refused', exc,
+                            'check the original evidence, proposal and reviewed draft')) from None
     _require_dashboard(request)
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 

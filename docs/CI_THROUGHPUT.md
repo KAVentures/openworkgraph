@@ -16,6 +16,29 @@ workflow still runs on the exact tree that merges.
 - Never cancel runs on `main`, on the selected candidate, for unrelated workflows or for active worker-owned work.
   Cancelling runs of PRs that a candidate supersedes needs a reviewed dry-run plan and separate approval.
 
+## How the native suite runs
+
+`tests.yml` splits the suite by whole test file into isolated jobs: 6 on Linux, 5 on Windows, 3 on macOS. Each is
+one ordinary serial pytest run in its own checkout. It imports the complete suite first (about 15 seconds), so its
+tests start from the same state as in an unsharded run, and then runs only its own files. On Linux every shard runs twice in the same checkout and then
+checks that no repository database was written.
+
+The required checks keep their names, `pytest (<os>, 3.11)`. Each one compares its shards with what an unsharded
+pytest collects on that system, and fails unless every collected test ran exactly once, on one commit, and passed.
+
+- **New test files need no bookkeeping.** They count as an average file until measured.
+- **To rebalance,** download the `junit-*` artifacts of a run and pass them to
+  `python -m scripts.ci_native_shards durations <report.xml> ...`. It rewrites `tests/ci_test_durations.json`, which
+  affects balance only, never what runs.
+- **To change a shard count,** change both `include` lists in `tests.yml` and the shard list or its exclusions.
+- **To run one shard locally:** `python -m scripts.ci_native_shards run --shard 2 --shards 6`.
+
+Shards cannot notice one test file changing state that a file in another shard relies on. `native-full-suite.yml`
+runs the whole suite in one process every night for that.
+
+A main build is published only after `tests.yml` passes for that exact commit. The publisher waits up to about five
+and a half hours and stops early when main moves on.
+
 ## Tools
 
 ### Measured test-duration inventory and shard plan
@@ -59,12 +82,10 @@ than one selected candidate. Both only plan; nothing is built, run or cancelled.
 
 ## Measured input
 
-The native `pytest` matrix in `tests.yml` writes a JUnit report to the runner temp directory (not the checkout)
-and uploads it as the `junit-<os>` artifact for 14 days, also when tests fail. Download those artifacts and pass
-them to the inventory script. The suite, its repeat run and the no-database-write check are unchanged.
+Every shard in `tests.yml` writes a JUnit report to the runner temp directory (not the checkout) and uploads it as
+`junit-<os>-<shard>` for 14 days, also when tests fail.
 
 ## Not decided here
 
-- Whether to pilot sharding on isolated native jobs changes shared workflows and needs maintainer approval.
 - Runner capacity (GitHub-hosted concurrency or larger runners) is a plan and billing decision. Untrusted PR code
   must not run on persistent self-hosted runners.

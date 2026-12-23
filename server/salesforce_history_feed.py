@@ -198,12 +198,14 @@ class Reader:
                     headers={"Authorization":"Bearer "+str(token),"Accept":"application/json",
                              "Sforce-Query-Options":"batchSize="+str(self.p["config"]["page_size"])},
                     timeout=min(10,remaining)) as response:
+                if response.status_code==401:
+                    oauth.discard_access(self.p["config"]["connection_id"],token)
                 if response.status_code in (401,403):
                     # Salesforce may report REQUEST_LIMIT_EXCEEDED as 403.
                     # Never persist raw response/error bodies.
                     if response.status_code==403:
                         raw=bytearray()
-                        for chunk in response.iter_bytes(chunk_size=65536):
+                        for chunk in response.iter_bytes():
                             raw.extend(chunk)
                             if len(raw)>rest.MAX_PAGE_BYTES or self.bytes+len(raw)>rest.MAX_TOTAL_BYTES or time.monotonic()>self.deadline:
                                 raise rest.FeedError("provider_response_budget_exceeded")
@@ -220,7 +222,7 @@ class Reader:
                 if response.status_code!=200:
                     raise rest.FeedError("provider_http_failure",502)
                 raw=bytearray()
-                for chunk in response.iter_bytes(chunk_size=65536):
+                for chunk in response.iter_bytes():
                     raw.extend(chunk)
                     if len(raw)>rest.MAX_PAGE_BYTES or self.bytes+len(raw)>rest.MAX_TOTAL_BYTES or time.monotonic()>self.deadline:
                         raise rest.FeedError("provider_response_budget_exceeded")

@@ -54,3 +54,12 @@ def test_stage_verify_and_tamper(tmp_path):
     with pytest.raises(ValueError,match='changed'): verify(root,pin)
     target.unlink(); external=tmp_path/'external';external.write_bytes(raw);target.symlink_to(external)
     with pytest.raises(ValueError,match='Symlinks'): verify(root,pin)
+
+
+def test_refuses_names_and_descriptions_that_skill_clients_reject():
+    """Published Agent Skills rules: no reserved words in the name, no angle brackets in the description."""
+    s,p,d=fixture()
+    for name in ('claude-follow-up','my-anthropic-skill','Refund triage','refund--triage'):
+        with pytest.raises(ValueError,match='lowercase letters'): prepare(s,p,{**d,'name':name},reviewer=reviewer)
+    for description in ('Draft <b>replies</b>','Refunds > 100 EUR'):
+        with pytest.raises(ValueError,match='must not contain'): prepare(s,p,{**d,'description':description},reviewer=reviewer)
