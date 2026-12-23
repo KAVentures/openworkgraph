@@ -40,6 +40,23 @@ export function checkSelectedBundle(value,ids,window){
   if(!events)throw Error('No canonical events returned; choose different executions.');
   return {events,gaps};
 }
+const clean=(value,max)=>String(value).replace(/\s+/g,' ').trim().slice(0,max);
+/* What the owner saw in one run, from their own stored evidence; absent on older servers. */
+export function describeExecution(run){
+  const seen=run?.observed,parts=[];
+  if(!seen||typeof seen!=='object')return '';
+  const strings=(value,max)=>Array.isArray(value)?value.filter(x=>typeof x==='string'&&x.trim()).slice(0,max).map(x=>clean(x,100)):[];
+  const apps=strings(seen.apps,6),titles=strings(seen.titles,3);
+  if(Number.isFinite(seen.duration_seconds)&&seen.duration_seconds>=0)parts.push(seen.duration_seconds<60?'under 1 min':Math.round(seen.duration_seconds/60)+' min');
+  if(apps.length)parts.push(apps.join(' → '));
+  if(titles.length)parts.push(titles.map(t=>'“'+t+'”').join(', '));
+  return parts.join(' · ');
+}
+/* Local time a person recognizes; the exact stored timestamp stays in the evidence. */
+export function runStart(value){
+  const at=typeof value==='string'?Date.parse(value):NaN;
+  return Number.isFinite(at)?new Date(at).toLocaleString([], {weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'Unknown start';
+}
 async function boundedJSON(path,query){
   await window.__owgAuthReady;
   const response=await fetch(path+'?'+new URLSearchParams(query),{cache:'no-store'});
@@ -89,7 +106,7 @@ export function mountImplementationEvidencePicker(host,{getBusy,lock,onSelected,
     const w=evidenceWindow(since.value.trim(),until.value.trim()),ticket=++epoch;
     rows=[];candidates.replaceChildren();lock(true);status.textContent='Reading bounded local navigation candidates.';
     try{
-      const {value:v}=await boundedJSON('/v1/workflow-evidence/families',{...w,source_event_limit:'25000',min_runs:'1',limit:'20'});
+      const {value:v}=await boundedJSON('/v1/workflow-evidence/families',{...w,source_event_limit:'25000',min_runs:'1',limit:'20',describe_executions:'true'});
       if(ticket!==epoch)return;
       if(v?.format!==FORMAT||v.authoritative!==false||v.family_grouping_is_navigation_only!==true||
         v.requested_window?.since!==w.since||v.requested_window?.until!==w.until||typeof v.source_limit_reached!=='boolean'||
@@ -100,13 +117,15 @@ export function mountImplementationEvidencePicker(host,{getBusy,lock,onSelected,
         if(f?.family_is_ground_truth!==false||typeof f.family_key!=='string'||f.family_key.length>200||
           !Array.isArray(f.executions)||f.executions.length>12||!Number.isSafeInteger(f.execution_count)||f.execution_count<f.executions.length)
           throw Error('Unexpected candidate family.');
-        const section=el('section');section.append(el('h4','Candidate family '+f.family_key+' — '+f.execution_count+' observed executions'));
+        const section=el('section'),surfaces=describeExecution({observed:{apps:f.executions.find(r=>r?.observed)?.observed.apps}});
+        section.append(el('h4',(surfaces?'Work in '+surfaces:'Candidate family '+f.family_key)+' — '+f.execution_count+(f.execution_count===1?' observed execution':' observed executions')));
+        if(surfaces)section.append(el('small','Candidate family '+f.family_key));
         for(const r of f.executions){
           if(typeof r?.execution_id!=='string'||!RUN.test(r.execution_id))throw Error('Unexpected candidate execution ID.');
           if(seen.has(r.execution_id))continue;
           seen.add(r.execution_id);
-          const node=button('Add '+r.execution_id);const id=r.execution_id;
-          const label=el('p',(r.actor_kind==='human'?'Human':r.actor_kind==='agent'?'Agent':'Unknown actor')+' · '+String(r.started_at??'Unknown start').slice(0,100)+' · ');
+          const node=button('Add '+r.execution_id);const id=r.execution_id,seenText=describeExecution(r);
+          const label=el('p',(r.actor_kind==='human'?'Human':r.actor_kind==='agent'?'Agent':'Unknown actor')+' · '+runStart(r.started_at)+' · '+(seenText?seenText+' · ':''));
           node.onclick=()=>{
             if(node.disabled||getBusy())return;
             let selected=[];if(ids.value.trim()){try{selected=selectedExecutionIds(ids.value);}catch(e){status.textContent=e.message;return;}}
