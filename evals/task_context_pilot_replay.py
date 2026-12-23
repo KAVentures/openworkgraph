@@ -7,6 +7,10 @@ opened is read again and compared by content, identity and permissions, every di
 listed is listed again, and every path it was given must still resolve through the same
 directories. Any difference, or anything that cannot be tracked, means a full recomputation.
 
+To be kept, a result must come from sources that did not change while it was computed.
+POSIX change times show that. Elsewhere the sources are compared before and after the
+second full computation, so reuse starts with the third.
+
 Refusals are never kept. Nothing is written to disk or shared between processes.
 """
 from __future__ import annotations
@@ -26,6 +30,7 @@ MAX_RESULTS = 256
 MAX_BYTES = 256 * 1024 * 1024
 # A file changed this close to the start may have changed after it was read.
 SETTLE_NS = 50_000_000
+CHANGE_TIMES = os.name == 'posix'
 _WRITES = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
 _UNTRACKED = ('os.', 'shutil.', 'subprocess.', 'socket.', 'sqlite3.', 'tempfile.')
 _READ_ONLY = {'os.listdir', 'os.scandir', 'os.fspath'}
@@ -33,6 +38,7 @@ _READ_ONLY = {'os.listdir', 'os.scandir', 'os.fspath'}
 _local = threading.local()
 _lock = threading.Lock()
 _results: OrderedDict = OrderedDict()
+_seen: OrderedDict = OrderedDict()
 _installed = False
 
 
@@ -153,6 +159,7 @@ def _install():
 def clear():
     with _lock:
         _results.clear()
+        _seen.clear()
 
 
 def _lookup(key):
@@ -180,14 +187,35 @@ def _lookup(key):
     return None
 
 
-def _save(key, record, result, started):
+def _before(key):
+    """The sources a repeated computation is about to read, where change times cannot be used."""
+    names = None if CHANGE_TIMES else _seen.get(key)
+    if names is None:
+        return None
+    _local.checking = True
+    try:
+        return names, _state(*names)
+    except OSError:
+        return None
+    finally:
+        _local.checking = False
+
+
+def _save(key, record, result, started, before):
     if not record.valid:
         return
     names = tuple(frozenset(value) for value in (record.files, record.folders, record.noted))
     _local.checking = True
     try:
         state = _state(*names)
-        if not _settled(state, started):
+        if CHANGE_TIMES:
+            if not _settled(state, started):
+                return
+        elif before != (names, state):
+            with _lock:
+                _seen[key] = names
+                while len(_seen) > MAX_RESULTS:
+                    _seen.popitem(last=False)
             return
         raw = pickle.dumps(result, protocol=pickle.HIGHEST_PROTOCOL)
     except Exception:
@@ -203,9 +231,6 @@ def _save(key, record, result, started):
 
 def unchanged_sources(function):
     """Reuse the result of a pure, read-only function of its arguments and local files."""
-    if os.name != 'posix':
-        return function  # change times are not reliable enough elsewhere
-
     @functools.wraps(function)
     def wrapper(*args, **kwargs):
         try:
@@ -217,6 +242,7 @@ def unchanged_sources(function):
         saved = _lookup(key)
         if saved is not None:
             return pickle.loads(saved[2])
+        before = _before(key)
         record = _Record()
         record.noted.update(_paths((args, kwargs)))
         outer = _records()
@@ -228,7 +254,7 @@ def unchanged_sources(function):
             _local.records = outer
         for parent in outer:
             parent.noted.update(record.noted)
-        _save(key, record, result, started)
+        _save(key, record, result, started, before)
         return result
 
     return wrapper

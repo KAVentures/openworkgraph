@@ -1,16 +1,19 @@
 """A reused pilot check must notice every change a full check would notice."""
 import os
+import threading
 import time
 
 import pytest
 
 from evals import task_context_pilot_replay as replay
 
-pytestmark = pytest.mark.skipif(os.name != 'posix', reason='results are reused on POSIX only')
+MODES = [pytest.param(True, marks=pytest.mark.skipif(os.name != 'posix', reason='needs change times')),
+         False]
 
 
-@pytest.fixture
-def source(tmp_path):
+@pytest.fixture(params=MODES, ids=['change-times', 'before-and-after'])
+def source(tmp_path, request, monkeypatch):
+    monkeypatch.setattr(replay, 'CHANGE_TIMES', request.param)
     replay.clear()
     root = tmp_path / 'source'
     root.mkdir()
@@ -34,17 +37,26 @@ def settle():
     time.sleep(0.08)
 
 
+def prime(calls, function, *args):
+    """Compute until the result can be reused, then forget how many calls that took."""
+    result = function(*args)
+    if not replay.CHANGE_TIMES:
+        assert function(*args) == result
+    calls.clear()
+    return result
+
+
 def test_unchanged_sources_are_checked_but_not_recomputed(source):
     root, check, calls = source
-    first = check(root)
-    assert check(root) == first and len(calls) == 1
+    first = prime(calls, check, root)
+    assert check(root) == first and calls == []
 
 
 def test_callers_cannot_change_a_reused_result(source):
     root, check, calls = source
+    prime(calls, check, root)['raw'].clear()
     check(root)['raw'].clear()
-    check(root)['raw'].clear()
-    assert check(root)['raw'] == [b'one', b'two'] and len(calls) == 1
+    assert check(root)['raw'] == [b'one', b'two'] and calls == []
 
 
 def same_size(root):
@@ -89,18 +101,18 @@ def moved_behind_link(root):
                                     replaced, hard_link, added, moved_behind_link])
 def test_every_change_to_the_sources_forces_a_new_check(source, change):
     root, check, calls = source
-    check(root)
+    prime(calls, check, root)
     change(root)
     result = check(root)
-    assert len(calls) == 2
+    assert len(calls) == 1
     assert result['raw'] == [path.read_bytes() for path in sorted(root.iterdir())]
 
 
 def test_removed_source_is_refused_again(source):
     root, check, calls = source
-    check(root)
+    prime(calls, check, root)
     (root / 'a.json').unlink()
-    assert check(root)['names'] == ['b.json'] and len(calls) == 2
+    assert check(root)['names'] == ['b.json'] and len(calls) == 1
 
 
 def test_a_file_that_appears_where_absence_mattered_forces_a_new_check(source, tmp_path):
@@ -113,21 +125,21 @@ def test_a_file_that_appears_where_absence_mattered_forces_a_new_check(source, t
         replay.note(missing)
         return not missing.exists()
 
-    assert interrupted() and interrupted() and len(calls) == 1
+    assert prime(calls, interrupted) and interrupted() and calls == []
     missing.write_bytes(b'{}')
-    assert not interrupted() and len(calls) == 2
+    assert not interrupted() and len(calls) == 1
 
 
 def test_a_different_or_redirected_target_forces_a_new_check(source, tmp_path):
     root, check, calls = source
     target = tmp_path / 'out'
+    prime(calls, check, root, target)
     check(root, target)
-    check(root, target)
-    assert calls == [target]
+    assert calls == []
     target.symlink_to(root)
     check(root, target)
     check(root, tmp_path / 'other')
-    assert len(calls) == 3
+    assert len(calls) == 2
 
 
 def test_relative_paths_are_not_confused_between_folders(source, tmp_path, monkeypatch):
@@ -156,12 +168,31 @@ def test_changes_below_a_nested_check_reach_the_outer_check(source):
         outer_calls.append(1)
         return check(folder)['raw']
 
-    check(root)
+    prime(calls, check, root)
+    prime(outer_calls, outer, root)
     outer(root)
-    outer(root)
-    assert len(calls) == len(outer_calls) == 1
+    assert calls == outer_calls == []
     same_size(root)
-    assert outer(root) == [b'ONE', b'two'] and len(outer_calls) == 2
+    assert outer(root) == [b'ONE', b'two'] and len(outer_calls) == 1
+
+
+def test_a_source_changed_during_the_check_is_not_reused(source):
+    root, _, _ = source
+    contents = iter([b'11111', b'22222', b'33333', b'44444'])
+    calls = []
+
+    @replay.unchanged_sources
+    def disturbed():
+        calls.append(1)
+        raw = (root / 'a.json').read_bytes()
+        (root / 'b.json').read_bytes()
+        editor = threading.Thread(target=(root / 'a.json').write_bytes, args=(next(contents),))
+        editor.start()  # someone else edits the file after it was read
+        editor.join()
+        return raw
+
+    results = [disturbed() for _ in range(3)]
+    assert results == [b'one', b'11111', b'22222'] and len(calls) == 3
 
 
 def test_refusals_writes_and_just_changed_files_are_never_reused(source, tmp_path):
