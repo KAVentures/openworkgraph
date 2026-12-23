@@ -15,55 +15,113 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  pytest:
+  # The native suite, split by test file into isolated jobs (#1712). Each shard is one ordinary
+  # serial pytest run. The pytest jobs below are the required checks: they prove that the shards
+  # together ran the complete collected suite exactly once.
+  pytest-shard:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    name: suite (${{ matrix.os }}, ${{ matrix.shard }}/${{ matrix.shards }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.11"]
+        shard: [1, 2, 3, 4, 5, 6]
+        # Keep these counts equal to the ones in the pytest job.
+        include:
+          - {os: ubuntu-latest, shards: 6}
+          - {os: windows-latest, shards: 5}
+          - {os: macos-latest, shards: 3}
+        exclude:
+          - {os: windows-latest, shard: 6}
+          - {os: macos-latest, shard: 4}
+          - {os: macos-latest, shard: 5}
+          - {os: macos-latest, shard: 6}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    env:
+      SHARD_ARGS: --shard ${{ matrix.shard }} --shards ${{ matrix.shards }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.11"
           cache: pip
           cache-dependency-path: |
             pyproject.toml
             uv.lock
       - uses: astral-sh/setup-uv@v6
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-latest' && matrix.shard == 1
         with:
           version: "0.10.0"
       - name: Verify dependency lock is current
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-latest' && matrix.shard == 1
         run: uv lock --check
       - name: Install
         run: python -m pip install -e ".[dev,gateway]"
       - name: Architecture layering budget
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-latest' && matrix.shard == 1
         run: python scripts/check_architecture_budget.py
       - name: Test
         shell: bash
-        run: python -m pytest -q --junitxml="$RUNNER_TEMP/junit-${{ matrix.os }}.xml"
+        run: python -m scripts.ci_native_shards run $SHARD_ARGS --record "$RUNNER_TEMP/shard-records" -- --junitxml="$RUNNER_TEMP/junit.xml"
       - name: Upload measured test durations (#1712)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: junit-${{ matrix.os }}
-          path: ${{ runner.temp }}/junit-${{ matrix.os }}.xml
+          name: junit-${{ matrix.os }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/junit.xml
           if-no-files-found: ignore
           retention-days: 14
-      - name: Repeat suite in same checkout
+      - name: Repeat shard in same checkout
         if: matrix.os == 'ubuntu-latest'
-        run: python -m pytest -q
+        run: python -m scripts.ci_native_shards run $SHARD_ARGS
       - name: Verify pytest did not write repository databases
         if: matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
           test ! -e data/workflow_observer.db
           test ! -e data/gateway/openworkgraph_gateway.db
+      # Last, and only on success: a shard without a record fails the pytest job.
+      - name: Upload shard record
+        uses: actions/upload-artifact@v4
+        with:
+          name: shard-record-${{ matrix.os }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-records
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  # The merge coordinator and release publisher require these exact job names.
+  pytest:
+    if: (!cancelled()) && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    needs: pytest-shard
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.11"]
+        include:
+          - {os: ubuntu-latest, shards: 6}
+          - {os: windows-latest, shards: 5}
+          - {os: macos-latest, shards: 3}
+    # Named after the system whose shards it checks; the check itself runs on Linux.
+    name: pytest (${{ matrix.os }}, ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard-record-${{ matrix.os }}-*
+          path: ${{ runner.temp }}/shard-records
+          merge-multiple: true
+      - name: Verify the shards ran the complete suite exactly once
+        run: python -m scripts.ci_native_shards verify --shards ${{ matrix.shards }} --records "$RUNNER_TEMP/shard-records"
 
   enterprise-sql-tls:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
