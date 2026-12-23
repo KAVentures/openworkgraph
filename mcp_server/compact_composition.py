@@ -21,6 +21,7 @@ from .record_graph_tools import register_record_graph_tools
 from .case_context_tools import register_case_context_tools
 from .outcome_receipt_tools import register_outcome_receipt_tools
 from .dispatch_tools import register_dispatch_tools
+from .process_analysis_tools import register_process_analysis_tools
 from .process_intelligence_tools import register_process_intelligence_tools
 from server.process_intelligence_settings import tools_enabled as process_intelligence_tools_enabled
 from server.open_work_mcp_settings import experimental_tools_enabled
@@ -42,6 +43,8 @@ register_context_index(mcp, governance=_governance, open_work=_open_work,
 register_automation_guidance(mcp)
 register_workflow_evidence_tools(mcp, _secure_runtime)
 register_record_graph_tools(mcp, _secure_runtime)
+# Always listed, so agents can find the analyses; sharing is still checked on every call.
+register_process_analysis_tools(mcp, _secure_runtime)
 if _open_work:
     register_case_context_tools(mcp, _secure_runtime)
     register_outcome_receipt_tools(mcp, _secure_runtime)

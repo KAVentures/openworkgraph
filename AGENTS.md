@@ -18,7 +18,7 @@ Before enabling **Observe** for the first time, make sure the person understands
 
 Do not guess another AI product's client id.
 
-- If your shell/process is running on the **user's actual Mac or Windows computer**, you are local.
+- If your shell/process is running on the **user's actual Mac, Windows or Linux computer**, you are local.
 - If you are running in a **cloud VM, hosted coding sandbox, remote container, browser service, or provider infrastructure**, you are remote. Do **not** install the OpenWorkGraph desktop companion there; it would observe the wrong machine.
 - If you cannot tell, run the read-only diagnostic:
 
@@ -40,13 +40,19 @@ Windows:
 
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\integrations\agents\owg_bootstrap.ps1 -Client <client_id>
 
+Linux (from a Git clone; it installs the committed code of that clone):
+
+    /bin/bash integrations/agents/owg_bootstrap.sh --client <client_id>
+
+Linux has no operating-system recording prompt, so the first run changes nothing and returns `recording_consent`. Explain what is recorded, get an explicit yes, then rerun with `--recording-approved` added. Never add that flag without their yes. A Linux server or cloud sandbox is not the person's computer: use the remote path below.
+
 If a usable Python runtime is already available, the equivalent direct command is:
 
     python integrations/agents/owg_connect.py bootstrap --local --client <client_id>
 
 The bootstrap itself will, when needed:
 
-1. download and run the official packaged OpenWorkGraph installer;
+1. download and run the official packaged OpenWorkGraph installer (on Linux, the installer in this clone);
 2. wait for the durable installed runtime and local health endpoint;
 3. start an existing stopped OWG installation;
 4. register MCP for the selected known client without hand-editing its config;
@@ -59,6 +65,7 @@ Do not rerun those steps manually. Read the JSON result.
 - ready: setup and OWG-side context verification passed. Use OpenWorkGraph when relevant.
 - needs_user_action: ask the person **only** for the returned user_actions, then rerun the same bootstrap command yourself.
 - connection_failed, start_failed, or install_*: inspect the returned error/log and fix the machine problem yourself when possible before asking the person.
+- data_is_synthetic_demo: true means OWG is running its demo. Everything it returns is invented; never present it as the person's work.
 - A returned client restart is a user action only when the running app cannot reload MCP dynamically.
 
 ## Local unknown MCP-capable client
@@ -108,6 +115,8 @@ Use OpenWorkGraph automatically when the user's request depends on **previous or
 
 For continuity, start with get_current_work_context. Treat owg:r: and owg:f: values as pointers/provenance, not copies of business objects. Resolve them with the user's currently authorized source-system connectors when available.
 
+For questions about a whole business process (how long orders take, where tickets wait, why cases get stuck, what a change might do), call `list_process_analyses`. It lists the process logs the person shared and more than 60 analyses, or explains how to share a log. Then call `run_process_analysis`, starting with `get_process_brief`. Both are always listed; when a log is shared, the individual process tools are listed too after the client reconnects. Sharing a log is the person's choice in the dashboard; never do it for them.
+
 Use get_workflow_trace when a conclusion needs canonical chronology. Use get_workflow_evidence when drafting a reusable procedure or automation from selected observed examples.
 
 Do **not** call OpenWorkGraph for ordinary coding, general knowledge, or tasks that do not depend on the user's work evidence.
@@ -131,3 +140,30 @@ If you intentionally run OpenWorkGraph from source instead of using the packaged
     .venv/bin/python -m pip install -e .
 
 On Windows use .venv\Scripts\python.exe. This is a development/demo fallback only; normal macOS/Windows bootstrap uses OWG's private packaged runtime.
+
+## Changing the OpenWorkGraph code
+
+Only when the person asks for a code change. Setting up or using OWG never needs this.
+
+| Folder | What it holds |
+| --- | --- |
+| `collector/`, `browser_extension/` | Desktop and browser recording |
+| `server/` | Local API and all local features. `secure_app.py` puts the routes together |
+| `mcp_server/` | Tools for AI clients. `compact_composition.py` decides which are listed |
+| `dashboard/` | Local web interface (plain JavaScript, no build step) |
+| `gateway/` | Optional self-hosted company server |
+| `shared/` | Code used by both `server/` and `gateway/`, including redaction |
+| `integrations/`, `platform/` | Client setup, installers and packaging |
+| `evals/` | Benchmarks and pilot tools. Not needed to run OWG |
+
+Set up and test in an isolated environment:
+
+    python -m venv .venv
+    .venv/bin/python -m pip install -e ".[dev,gateway]"
+    .venv/bin/python -m pytest -q tests/test_<area>.py
+
+- Run the test files for the area you changed, not the whole suite: it has over 30,000 tests and takes hours in one process. CI runs all of it on every pull request.
+- `python scripts/check_architecture_budget.py` must pass. Add routes with a router instead of replacing existing ones at import.
+- Tests use temporary folders. Never point them, or a server you start, at the person's real data.
+- Find the right document in `docs/README.md` instead of reading all of `docs/`.
+- Keep the defaults: AI access off, sharing off, evidence local. Changing one is a product decision for the person.

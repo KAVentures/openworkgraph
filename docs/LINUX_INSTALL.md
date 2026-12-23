@@ -19,6 +19,13 @@ before running. Python and dependency setup may still need network access.
 The installer refuses conflicting source overrides and mismatched versions.
 A matching version alone cannot authenticate an archive.
 
+## Setup by an AI agent
+
+An agent running on your Linux computer can follow `AGENTS.md` from a Git clone
+with `integrations/agents/owg_bootstrap.sh`. It asks before recording starts,
+then installs, starts OpenWorkGraph and connects itself. It installs the clone's
+committed code, like the command above.
+
 ## Install from a release containing the Linux launcher
 
 ```bash

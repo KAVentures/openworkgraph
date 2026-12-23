@@ -41,6 +41,14 @@
       "description": "Read recent local browser work text only with explicit capture and local AI read grants plus master AI access."
     },
     {
+      "name": "list_process_analyses",
+      "description": "See which business process logs the person shared and which analyses can run on them, or how to share one."
+    },
+    {
+      "name": "run_process_analysis",
+      "description": "Run one read-only process analysis on a shared log; AI access and the log's sharing level are checked on every call."
+    },
+    {
       "name": "get_context_pulse",
       "description": "Read what changed since the last check plus new or materially changed factual findings; pass the returned cursor back next time."
     },

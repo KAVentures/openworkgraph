@@ -49,8 +49,14 @@ handful of identifiable cases. Share it at the `cases` level if agents should se
 
 ## MCP tools
 
-These tools are listed once at least one log is shared. Connected apps see them after their next
-restart. If every share is revoked, the tools stay listed but empty until that restart.
+Two tools are always listed, so an agent can find these analyses before anything is shared and use them
+without a restart. `list_process_analyses` returns the shared logs and every analysis with a one-line
+summary, one analysis' full arguments, or how the owner can share a log. `run_process_analysis` runs any
+read-only analysis below by name. Both need AI access, and every call checks the log's sharing level
+exactly as the individual tools do. Case tagging is not available through them.
+
+The individual tools below are also listed once at least one log is shared. Connected apps see them after
+their next restart. If every share is revoked, the tools stay listed but empty until that restart.
 
 **Stop sharing every log** (in *Share with AI agents*, after a confirmation) withdraws every share and every tag permission at once, for all logs. Only the owner's dashboard can do this. Agents can neither stop nor start sharing.
 
