@@ -152,3 +152,50 @@ underlying evidence artifacts, verify an operation was completed,
 authorize disclosure, or run the workflow. Profile paths, the index
 and output must be disjoint from the underlying source population.
 Sequential reads are not an atomic source snapshot.
+
+## Comparison and review profile branches
+
+The question-package profile can extend into either
+returned-analysis-import (one exact raw response) or
+returned-comparison (an explicit index of two to six retained imports).
+These are separate strict extension branches, not interchangeable
+source bindings; create each from the shared question-package parent.
+The returned-comparison profile extends to comparison-review-scope
+and then comparison-review-inspection. The latter supports inspection,
+declaration and result operations with fresh inspection/choices or
+declaration bindings, output destination and preview pin as required.
+Scope selection requires fresh ordered --question aliases.
+Comparison pages use their own exact report digest and explicit
+family. Private reason-bearing declarations cannot be printed through
+the profile wrapper. Every operation still uses the original
+source-bound verification.
+
+The comparison-review-inspection profile also strictly extends to
+comparison-review-workbench once the exact original retained inspection
+and its digest and the workbench byte budget are recorded. Use that
+profile's preview/export/verify operations to produce the offline
+choices workbench without retyping the original source bindings.
+
+## Audit both branches and multiple raw response imports
+
+Use `manual-evidence-profile-tree` when a question-package parent
+has several separately retained descendants, including multiple
+raw response import profiles with different inputs at the same
+stage. Build a canonical private index with the tree operator's
+index(entries) helper, up to 64 profiles. List exactly one root first
+and every retained parent before any child. Unlike a linear history,
+siblings may share a stage; no source value is combined or overwritten.
+
+Preview/export/verify take the private index and independent digest,
+explicit local confirmation and independent output preview pin. The
+report reproduces every supplied parent edge and unchanged inherited
+binding value, describes leaves and branch points, and counts exact
+binding identities separately from repeated binding memberships.
+No paths, source values or per-binding digests are exposed. Compatible
+extension contracts are not operation recommendations. Page families
+are profiles, leaves, branch_points and stage_counts.
+
+The tree is complete only with respect to the explicitly supplied
+population; it does not rule out additional descendants or infer any
+operation's completion, source truth or independence of model outputs.
+No source artifact is read, and no workflow operation is run.

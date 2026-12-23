@@ -42,7 +42,7 @@ jobs:
 
   focused-browser:
     if: github.event.pull_request.draft == true
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       OWG_JIRA_REMEDIATION_WRITE_ENABLED: '0'
