@@ -17,6 +17,13 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def refusal(prefix, exc, fallback):
+    """Name the failed check to the local owner. Our own checks raise plain ValueErrors with fixed texts;
+    any other error may quote the input, so it keeps the general advice."""
+    reason = str(exc) if type(exc) is ValueError else ''
+    return f'{prefix}: {reason}' if 0 < len(reason) <= 200 else f'{prefix}; {fallback}'
+
+
 def human_text(value, limit, required=False):
     require(isinstance(value, str) and len(value) <= limit and
             (not required or bool(value.strip())) and

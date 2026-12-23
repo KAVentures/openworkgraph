@@ -244,8 +244,9 @@ async def preview(request: Request):
     _require_dashboard(request)
     try:
         result = await run_in_threadpool(handoff.prepare, _draft(payload))
-    except (ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError):
-        raise HTTPException(422, "Proposal review refused; check the original evidence, proposal and human-entered idea") from None
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError) as exc:
+        raise HTTPException(422, handoff.refusal("Proposal review refused", exc,
+                            "check the original evidence, proposal and human-entered idea")) from None
     _require_dashboard(request)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
@@ -257,12 +258,13 @@ async def commit(request: Request):
     if not isinstance(payload, dict) or set(payload) != {"draft", "expected_preview_sha256", "confirm_create_idea"}:
         raise HTTPException(422, "Exact preview and confirmation required")
     try:
-        idea, lineage = await run_in_threadpool(handoff.confirm, {**payload, "draft": _draft(payload["draft"])})
+        draft = _draft(payload["draft"])
+        idea, lineage = await run_in_threadpool(handoff.confirm, {**payload, "draft": draft})
     except (ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError):
         raise HTTPException(422, "Creation refused; review the exact preview and explicitly confirm again") from None
     _require_dashboard(request)
     try:
-        result = await run_in_threadpool(pipeline.create_from_ai_review, idea, lineage)
+        result = await run_in_threadpool(pipeline.create_from_ai_review, idea, lineage, draft)
     except pipeline.PipelineError as exc:
         status = 409 if "already recorded" in str(exc) else 422
         raise HTTPException(status, str(exc)) from None
