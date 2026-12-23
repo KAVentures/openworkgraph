@@ -33,11 +33,14 @@ const path=require('node:path');
     await page.goto(base+'/#session='+encodeURIComponent(session));
     await page.locator('a[href="/human-agent-scorecard"]').waitFor({state:'attached'});
     await page.locator('[role=tab][data-tab=export]').click();
+    // A slow computer shows the page before its script runs. A file chosen by then must not be missed.
+    let runScript;const chosen=new Promise(r=>{runScript=r;});
+    await page.route('**/scorecard-packet.js',async route=>{await chosen;await route.continue();});
     await page.locator('a[href="/human-agent-scorecard"]').click();
     await page.getByRole('heading',{name:'Human and agent scorecard'}).waitFor();
     assert.ok(await page.locator('#score').isDisabled());
 
-    await page.locator('#packet').setInputFiles(invalidPath);
+    await page.locator('#packet').setInputFiles(invalidPath);runScript();
     await page.locator('#status').filter({hasText:'Nothing has been sent yet.'}).waitFor();
     assert.deepEqual(posts,[]);
     await page.locator('#score').click();
