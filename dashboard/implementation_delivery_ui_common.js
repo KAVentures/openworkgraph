@@ -11,7 +11,8 @@ export function button(text){
 export function field(label,control){
   const n=node('label',label+' ');n.style.display='block';n.style.margin='0.5rem 0';control.style.maxWidth='100%';
   // Keep the accessible name independent of nested select option text.
-  control.setAttribute('aria-label',label);n.append(control);return n;
+  if(!control.hasAttribute('aria-label')&&!control.hasAttribute('aria-labelledby'))control.setAttribute('aria-label',label);
+  n.append(control);return n;
 }
 export function select(options,value){
   const n=node('select');
