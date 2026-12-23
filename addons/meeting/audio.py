@@ -10,6 +10,7 @@ import time
 RATE = 16000
 SAMPLE_BYTES = 2
 MAX_BACKLOG_SECONDS = 180
+LOOK_SECONDS = 1.0
 SILENT_DEVICE_SECONDS = 5.0
 
 
@@ -79,8 +80,12 @@ class Microphone:
             raise DeviceLost from exc
 
     def working(self) -> bool:
-        return (self._stream is not None and self._stream.active
-                and time.monotonic() - self.buffer.last_data < SILENT_DEVICE_SECONDS)
+        stream = self._stream
+        try:
+            return (stream is not None and stream.active
+                    and time.monotonic() - self.buffer.last_data < SILENT_DEVICE_SECONDS)
+        except Exception:  # closed a moment ago by another thread, or the device is gone
+            return False
 
     def close(self) -> None:
         self._token = None
@@ -97,19 +102,25 @@ class ComputerSound:
     def __init__(self, monitor: str):
         self.buffer, self._monitor, self._process = Buffer(), monitor, None
 
-    @staticmethod
-    def find() -> str | None:
+    @classmethod
+    def find(cls) -> str | None:
         """The monitor of the current default output, or None where this is not supported."""
         if not sys.platform.startswith("linux") or not shutil.which("parec") or not shutil.which("pactl"):
             return None
+        wanted = cls._ask("get-default-sink").strip() + ".monitor"
+        return wanted if cls._exists(wanted) else None
+
+    @staticmethod
+    def _ask(*question: str) -> str:
         try:
-            sink = subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True, timeout=5, check=True)
-            sources = subprocess.run(["pactl", "list", "short", "sources"], capture_output=True, text=True,
-                                     timeout=5, check=True)
+            return subprocess.run(["pactl", *question], capture_output=True, text=True, timeout=5, check=True).stdout
         except (OSError, subprocess.SubprocessError):
-            return None
-        wanted = sink.stdout.strip() + ".monitor"
-        return wanted if wanted in {line.split("\t")[1] for line in sources.stdout.splitlines() if "\t" in line} else None
+            return ""
+
+    @classmethod
+    def _exists(cls, monitor: str) -> bool:
+        lines = cls._ask("list", "short", "sources").splitlines()
+        return monitor in {line.split("\t")[1] for line in lines if "\t" in line}
 
     def open(self) -> None:
         try:
@@ -118,7 +129,7 @@ class ComputerSound:
                  "--latency-msec=100"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         except OSError as exc:
             raise DeviceLost from exc
-        self.buffer.last_data = time.monotonic()
+        self._next_look = 0.0
         threading.Thread(target=self._read, args=(self._process,), daemon=True).start()
 
     def _read(self, process) -> None:
@@ -128,8 +139,15 @@ class ComputerSound:
             self.buffer.add(data)
 
     def working(self) -> bool:
-        # A monitor may send nothing while the computer is silent, so only its process is checked.
-        return self._process is not None and self._process.poll() is None
+        # Silence proves nothing here. When an output disappears, the sound system quietly moves
+        # its listeners to another source, such as the microphone, so look for the output itself.
+        process = self._process
+        if process is None or process.poll() is not None:
+            return False
+        if time.monotonic() >= self._next_look:
+            self._next_look = time.monotonic() + LOOK_SECONDS
+            return self._exists(self._monitor)
+        return True
 
     def close(self) -> None:
         process, self._process = self._process, None

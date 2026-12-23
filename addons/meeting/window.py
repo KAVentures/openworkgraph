@@ -112,10 +112,13 @@ class Window:
             self._show_before(f"{session.reason.message} Not recording. Finishing the last words…")
         else:
             kept = f"{session.saved} note{'' if session.saved == 1 else 's'} saved in OpenWorkGraph."
-            lost = " The last part could not be saved." if session.unsaved or not session.reason.finishes else ""
+            if session.withheld:
+                kept += f" {session.withheld} left out: they may hold a password or key."
+            lost = ("" if session.reason.finishes and not session.unsaved
+                    else " What was said in about the last minute was not kept.")
             self._show_before(f"{session.reason.message} Not recording. {kept}{lost}")
             return
-        self.root.after(TICK_MS, self._tick)
+        self._next = self.root.after(TICK_MS, self._tick)
 
     def stop(self) -> None:
         if self.session is not None:
@@ -124,4 +127,5 @@ class Window:
     def close(self) -> None:
         if self.session is not None and not self.session.finished:
             self.session.stop(Stop.INDICATOR)
+            self.root.after_cancel(self._next)
         self.root.destroy()

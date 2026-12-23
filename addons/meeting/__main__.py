@@ -36,23 +36,29 @@ def get_model(name: str, *, yes: bool) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m addons.meeting", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--model", choices=sorted(models.MODELS), default="small")
-    parser.add_argument("--language", help="for example sv or en; without it each part's language is guessed")
+    parser.add_argument("--model", choices=list(models.MODELS), help="the default is the first one installed")
+    parser.add_argument("--language", help="the language spoken, for example sv or en; "
+                        "without it the language of each part is guessed")
     parser.add_argument("--microphone", help="part of an input device's name; the default is the system's choice")
     parser.add_argument("--title", default="", help="a name for the meeting")
     parser.add_argument("--minutes", type=int, default=DEFAULT_MINUTES, help=f"stop after this long, 1 to {MAX_MINUTES}")
     parser.add_argument("--server", default=DEFAULT_SERVER)
     commands = parser.add_subparsers(dest="command")
     fetch = commands.add_parser("model", help="show and download a speech model")
-    fetch.add_argument("name", choices=sorted(models.MODELS), nargs="?", default="small")
+    fetch.add_argument("name", choices=list(models.MODELS), nargs="?", default="small")
     fetch.add_argument("--yes", action="store_true", help="download without asking")
     args = parser.parse_args(argv)
     if args.command == "model":
         return get_model(args.name, yes=args.yes)
     if not 1 <= args.minutes <= MAX_MINUTES:
         parser.error(f"--minutes must be 1 to {MAX_MINUTES}")
-    if (model := models.installed(args.model)) is None:
-        parser.error(f"The {args.model} speech model is not installed. Run: python -m addons.meeting model {args.model}")
+    name = args.model or next(filter(models.installed, models.MODELS), "small")
+    if (model := models.installed(name)) is None:
+        parser.error(f"The {name} speech model is not installed. Run: python -m addons.meeting model {name}")
+    only = models.MODELS[name].language
+    if only and args.language not in {None, only}:
+        parser.error(f"The {name} speech model is only for the language {only}. Add --model small")
+    language = args.language or only
     try:
         client = Client(args.server)
         client.policy()
@@ -72,9 +78,9 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:
         parser.error("No window could be opened, so nothing was started.")
     try:
-        engine = Engine(model, args.language)
-        if args.language and args.language not in engine.languages:
-            parser.error(f"Unknown language: {args.language}")
+        engine = Engine(model, language)
+        if language and language not in engine.languages:
+            parser.error(f"Unknown language: {language}")
     except Exception as exc:
         parser.error(f"The speech model could not be loaded: {type(exc).__name__}")
     monitor = ComputerSound.find()

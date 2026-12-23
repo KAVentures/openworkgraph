@@ -7,8 +7,8 @@ import time
 from datetime import UTC, datetime
 
 from .audio import DeviceLost
-from .client import MAX_CHARS, Refused, Unavailable
-from .engine import Chunker, Piece
+from .client import MAX_CHARS, NotSaved, Refused, Unavailable
+from .engine import Piece
 
 DEFAULT_MINUTES = 120
 MAX_MINUTES = 240
@@ -28,7 +28,8 @@ class Stop(enum.Enum):
     SLEEP = "Stopped: the computer slept.", False
     PAUSED = "Stopped: OpenWorkGraph is paused or transcripts are turned off.", False
     GONE = "Stopped: OpenWorkGraph is not answering.", False
-    REFUSED = "Stopped: OpenWorkGraph did not accept the transcript.", False
+    REFUSED = "Stopped: this meeting name is on a never-record list, or OpenWorkGraph refused it.", False
+    LOCKED = "Stopped: OpenWorkGraph cannot open its encrypted store. Unlock the system keychain.", False
     INDICATOR = "Stopped: the recording indicator was not visible.", False
     ENGINE = "Stopped: transcription failed.", False
 
@@ -63,6 +64,7 @@ class Session:
         self.reason: Stop | None = None
         self.started_at = 0.0
         self.saved = 0
+        self.withheld = 0  # notes OpenWorkGraph turned down for what they hold
         self.unsaved = False
 
     def start(self, *, everyone_agreed: bool) -> None:
@@ -140,7 +142,11 @@ class Session:
     def _watch(self) -> None:
         unanswered, next_question = 0, 0.0
         while not self._ended.wait(0.2):
-            if reason := self.check():
+            try:
+                reason = self.check()
+            except Exception:
+                reason = Stop.DEVICE  # never go on without these checks
+            if reason:
                 self.stop(reason)
                 return
             if time.monotonic() < next_question:
@@ -161,7 +167,7 @@ class Session:
                 return
 
     def _transcribe(self) -> None:
-        chunkers = [Chunker(self._engine) for _source in self._sources]
+        chunkers = [self._engine.chunker() for _source in self._sources]
         waiting: list[Piece] = []
         last_save = time.monotonic()
         try:
@@ -179,9 +185,10 @@ class Session:
                     last_save = time.monotonic()
                 if ended:
                     return
-        except Refused:
+        except Refused as exc:
             self.unsaved = True
-            self.stop(Stop.REFUSED)
+            self.stop({"disabled": Stop.PAUSED, "paused": Stop.PAUSED, "locked": Stop.LOCKED}.get(
+                exc.reason, Stop.REFUSED))
         except Unavailable:
             self.unsaved = True
             self.stop(Stop.GONE)
@@ -204,7 +211,10 @@ class Session:
                 length += 1 + len(waiting[count].text)
                 count += 1
             note = waiting[:count]
-            self._client.save(" ".join(piece.text for piece in note), _iso(note[0].started_at),
-                              _iso(max(piece.ended_at for piece in note)), self._title)
-            self.saved += 1
+            try:
+                self._client.save(" ".join(piece.text for piece in note), _iso(note[0].started_at),
+                                  _iso(max(piece.ended_at for piece in note)), self._title)
+                self.saved += 1
+            except NotSaved:
+                self.withheld += 1
             del waiting[:count]

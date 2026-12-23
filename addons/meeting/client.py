@@ -19,7 +19,18 @@ class Unavailable(Exception):
 
 
 class Refused(Exception):
-    """OpenWorkGraph does not accept transcripts now."""
+    """OpenWorkGraph answered, and does not accept transcripts now. ``reason`` is one of its fixed words."""
+
+    def __init__(self, reason: str = ""):
+        super().__init__(reason)
+        self.reason = reason
+
+
+class NotSaved(Exception):
+    """This note was turned down for what it holds, for example something like a password. Others may be fine."""
+
+
+_ABOUT_THE_NOTE = {"credential", "protection_failed", "deleted_period"}
 
 
 def token_file() -> Path | None:
@@ -64,9 +75,9 @@ class Client:
             with self._opener.open(request, timeout=3) as response:
                 value = json.loads(response.read(1_000_000))
         except urllib.error.HTTPError as exc:
+            if body is not None and exc.code in {403, 409, 422}:
+                raise self._refusal(exc) from None
             exc.close()
-            if exc.code == 403 and body is not None:
-                raise Refused from None
             raise Unavailable(f"HTTP {exc.code}") from None
         except (OSError, ValueError) as exc:
             raise Unavailable(type(exc).__name__) from None
@@ -74,18 +85,27 @@ class Client:
             raise Unavailable("unexpected answer")
         return value
 
+    @staticmethod
+    def _refusal(answer: urllib.error.HTTPError) -> Exception:
+        with answer:
+            try:
+                reason = str(json.loads(answer.read(10_000)).get("reason") or "")
+            except (OSError, ValueError, AttributeError):
+                reason = ""
+        return NotSaved(reason) if answer.code == 422 or reason in _ABOUT_THE_NOTE else Refused(reason)
+
     def policy(self) -> dict:
-        """The person's settings for transcripts."""
+        """The person's settings for transcripts, and whether OpenWorkGraph is recording now."""
         value = self._call("/v1/captured-content/policy")
-        value = value.get("kinds", value)
-        found = value.get("transcript") if isinstance(value, dict) else None
+        found = value.get("transcript")
         if not isinstance(found, dict):
             raise Unavailable("no transcript settings")
-        return found
+        return {**found, "recording": value.get("recording") is True}
 
     def allowed(self) -> bool:
         """Transcripts are turned on, and OpenWorkGraph is recording rather than paused or stopped."""
-        return self.policy().get("enabled") is True and self._call("/v1/capture/status").get("state") == "recording"
+        policy = self.policy()
+        return policy.get("enabled") is True and policy["recording"]
 
     def save(self, text: str, started_at: str, ended_at: str, title: str = "") -> None:
         body = {"kind": "transcript", "text": text[:MAX_CHARS], "started_at": started_at, "ended_at": ended_at}

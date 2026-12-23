@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from .audio import RATE
 
-CHUNK_SECONDS = 12.0     # wait for this much sound before transcribing
+CHUNK_SECONDS = 20.0     # wait for this much sound before transcribing
 LONGEST_SECONDS = 28.0   # the model hears at most 30 seconds at a time
 PAUSE_SECONDS = 0.5      # a pause this long is a safe place to cut
 # A segment the model itself is unsure of is left out rather than stored as something that was said.
@@ -47,6 +47,9 @@ class Engine:
     @property
     def languages(self) -> list[str]:
         return self._model.supported_languages
+
+    def chunker(self) -> Chunker:
+        return Chunker(self)
 
     def speech(self, samples) -> list[tuple[int, int]]:
         return [(part["start"], part["end"]) for part in self._speech(samples, self._options)]
