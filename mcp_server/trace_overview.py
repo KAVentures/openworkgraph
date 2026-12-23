@@ -53,7 +53,8 @@ def window_overview(rows: list[dict[str, Any]], *, complete: bool) -> dict[str, 
         "titles_not_shown": len(found) - len(shown),
         "covers_whole_period": complete,
         "means": "Observed seconds per window title over the requested period, not only this page. "
-                 "Durations may overlap and do not show effort or completion.",
+                 "Durations may overlap and do not show effort or completion. This is all work from the period: "
+                 "a title that does not name what was asked about is no evidence for it.",
     }
 
 

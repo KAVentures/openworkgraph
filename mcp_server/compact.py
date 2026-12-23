@@ -16,6 +16,7 @@ from .continuity import (
     build_continuity_context, continuity_agent_window, observed_resource_refs, supplement_reference_tail, _ts,
 )
 from .trace_folding import VISIT, fold_visits
+from gateway.name_check import TIME_WORDS, ascii_part, name_check, named_words
 from .goal_period import EMPTY_PERIOD_HINT, day_words, days_covered, period_hint
 from .trace_overview import MAX_READS, ROWS_PER_READ, window_overview
 
@@ -369,13 +370,6 @@ _MAX_MERGE_READS = 24
 _MIN_MERGE_READ = 20
 
 # Words that say when, not what: searching titles for them wastes a keyword lookup.
-_TIME_WORDS = frozenset({
-    "yesterday", "today", "tonight", "morning", "afternoon", "evening", "night", "week", "weeks", "month", "months",
-    "last", "before", "after", "earlier", "recently", "monday", "tuesday", "wednesday", "thursday", "friday",
-    "saturday", "sunday",
-})
-
-
 def _visits_for_goal(evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Examples then show the windows around a match instead of more rows of the same one."""
     ordered = sorted(evidence, key=lambda row: (str(row.get("observed_at") or ""), str(row.get("event_id") or "")))
@@ -418,6 +412,41 @@ def _saved_history_is_off() -> bool:
         return isinstance(access, dict) and access.get("mode") == "off"
     except Exception:
         return False  # unknown: do not claim a setting that was not read
+
+
+def _searched(scope: str, since: str | None, until: str | None) -> str:
+    where = "the current recording" if scope == "current" else "the history shared with AI apps"
+    return f"{where} for the dates asked for" if since or until else where
+
+
+def _goal_name_check(goal: str, scope: str, since: str | None, until: str | None) -> dict[str, Any] | None:
+    """Look each named thing up by itself. What the current recording lacks is checked in shared history too."""
+    words, each = named_words(goal)
+    check = None
+    for where in (scope, "all") if scope == "current" and not since and not until else (scope,):
+        matches: dict[str, Any] = {}
+        for word in words:
+            matches[word] = None
+            if part := ascii_part(word):
+                page = secure_runtime.secure_get("/v1/workflow-trace", _trace_params(
+                    query=part, limit=500, scope=where, since=since, until=until, order="newest"))
+                matches[word] = None if page.get("has_more") else _titled(page)
+        check = name_check(matches, searched=_searched(where, since, until), each=each)
+        if not check:
+            return None
+    return check
+
+
+def _query_name_check(result: dict[str, Any], query: str | None, searched: str) -> dict[str, Any] | None:
+    """The same for one search, which matches the whole query, when this page holds every match."""
+    text = str(query or "").strip().casefold()
+    if len(text) < 3 or not text.isascii() or result.get("has_more"):
+        return None
+    return name_check({text: _titled(result)}, searched=searched)
+
+
+def _titled(page: dict[str, Any]) -> list[tuple[dict[str, Any], str]]:
+    return [(row, str(row.get("window_title") or "")) for row in page.get("rows") or [] if isinstance(row, dict)]
 
 
 def _scope_hint(*, found: bool) -> str:
@@ -1029,6 +1058,7 @@ def get_goal_context(
     If the current recording has no match and no since is given, shared saved
     history is searched instead; ``scope_hint`` says so. When the goal names a
     day or week, ``named_period`` gives the get_workflow_trace call for it.
+    ``name_check`` says when a named thing is not recorded, or only in message or invitation titles.
     """
     if not isinstance(goal, str) or not 4 <= len(goal.strip()) <= 500:
         raise ToolError("goal must contain 4 to 500 characters")
@@ -1044,7 +1074,7 @@ def get_goal_context(
     # history so a busy morning does not bury an older relevant agreement.
     # Use the existing server-side history gate for EVERY query.
     terms, _hints = _goal_terms(goal)
-    specific = sorted((word for word in terms if len(word) >= 4 and word not in _TIME_WORDS),
+    specific = sorted((word for word in terms if len(word) >= 4 and word not in TIME_WORDS),
                       key=lambda word: (-len(word), word))[:2]
 
     def search(selected_scope: str) -> tuple[dict[str, Any], int]:
@@ -1091,6 +1121,8 @@ def get_goal_context(
     result["history_access_not_bypassed"] = True
     result["event_limit"] = _bounded(event_limit, maximum=500)
     result["privacy"] = "local_secure_trace_AI_projection"
+    if check := _goal_name_check(goal, scope, since, until):
+        result = {"name_check": check, **result}
     if not since and not until and (hint := period_hint(goal)):
         result = {"named_period": hint, **result}
     return core._finish(name, result)
@@ -1155,6 +1187,9 @@ def search_work(
                                    "match_fields": _match_fields(result, query)}
         if dedup is not None:
             output["deduplication"] = dedup
+        elif not (cursor or app_name or session_id) and (
+                check := _query_name_check(result, query, _searched(scope, since, until))):
+            output = {"name_check": check, **output}
         return core._finish(name, output)
     if selected == "semantic":
         if since or until:
@@ -1206,7 +1241,8 @@ def get_workflow_trace(
     adds up time per window title for the whole period, beyond this page, and
     ``days_covered`` names the weekdays, so check them against the question. If the current recording
     has no match and no since is given, shared saved history is searched instead,
-    newest first; ``scope_hint`` says so.
+    newest first; ``scope_hint`` says so. A trace lists all work from the period, whatever it was about: to check
+    whether something named was worked on, use search_work or get_goal_context with its name.
     """
     selected = str(detail or "compact").strip().lower()
     if selected not in {"compact", "rich"}:
@@ -1223,12 +1259,12 @@ def get_workflow_trace(
         return _merged_page(params, params["limit"])
 
     result = read(since=since, cursor=cursor, scope=scope)
-    hint = None
+    hint, searched_scope = None, scope
     if scope == "current" and not since and not cursor and not result.get("rows"):
         # The saved-history guard still limits this to what the person shares.
         wider = read(scope="all", order="newest")
         found = bool(wider.get("rows"))
-        result = wider if found else result
+        result, searched_scope = wider if found else result, "all"
         hint = _scope_hint(found=found)
     output = result if selected == "rich" else _slim_trace(result)
     # First in the reply, so a client that cuts long results still passes them on.
@@ -1238,6 +1274,9 @@ def get_workflow_trace(
         overview = _window_overview(result, since=since, scope=scope, **filters)
         if overview:
             output = {"period_overview": overview, **output}
+    if query and not (cursor or app_name or session_id) and (
+            check := _query_name_check(result, query, _searched(searched_scope, since, until))):
+        output = {"name_check": check, **output}
     if covered := days_covered(since, until):
         hint = {} if result.get("rows") or cursor else {"empty_period_hint": EMPTY_PERIOD_HINT}
         output = {"days_covered": covered, **hint, **output}

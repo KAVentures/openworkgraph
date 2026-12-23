@@ -222,7 +222,13 @@ Goal search matches words, so a question about a time ("which file was I in yest
 the goal names a day or week in English and no dates were given, `named_period` holds the `get_workflow_trace` call for
 that period. It is a suggestion: nothing from that period is read until the AI app makes the call.
 
-Locally, `since` and `until` also take the day in words, such as "Monday", "yesterday" or "last week", because small
+When the goal names something that is not recorded, `get_goal_context` starts with `name_check`: `not_found` for names
+nothing recorded matches, `only_in_message_titles` for names seen only in mail, calendar, chat or meeting titles.
+`search_work` does this too, and so does a local trace with a query. It says what was searched and that this does not
+show the work did not happen. No rows are left out because of it. On the hosted Gateway it uses only what the caller
+may see, so it cannot reveal that a hidden name was recorded.
+
+`since` and `until` also take the day in words, such as "Monday", "yesterday" or "last week", because small
 models often work out the wrong date. "Monday" means the most recent Monday before today.
 
 A plain date is accepted for `since` and `until`, locally and on the hosted Gateway. As `until` it includes that whole

@@ -61,7 +61,8 @@ def test_plain_dates_cannot_reach_earlier_work_while_saved_history_is_off():
 
 @pytest.mark.parametrize("grant", [ALL, OFF, RANGE])
 def test_words_and_backwards_ranges_are_refused_with_a_reason(grant):
-    with pytest.raises(ToolError, match="since must be a date such as"):
-        _sent(grant, since="yesterday")
+    for value in ("yesterday", "12:00", "Aldgrove clinic intro call"):
+        with pytest.raises(ToolError, match="since must be a date such as .* A time of day alone, or a title, is not"):
+            _sent(grant, since=value)
     with pytest.raises(ToolError, match="since is later than until"):
         _sent(grant, since="2026-12-15", until="2026-12-12")
