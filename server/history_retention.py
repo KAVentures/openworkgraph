@@ -2,11 +2,12 @@ from __future__ import annotations
 
 """User-controlled local history catalogue and retention cleanup."""
 
+import copy
 import json
 import os
 import sys
 import tempfile
-from collections import defaultdict
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -21,9 +22,8 @@ from shared.history_policy import (
     read_policy,
     retention_for_kind,
 )
-from . import analytics, run_memory
+from . import analytics, db, run_memory
 from .agent_execution_traces import agent_execution_traces
-from .context_layers import factual_context_timeline
 from .db import DATA_DIR, connect
 from .evidence_delete import remove_local_screenshots
 from .local_reference_lookup import LOCAL_REFERENCE_RE, forget_references, unreferenced_tokens
@@ -224,6 +224,7 @@ def delete_sessions(kind: str, session_ids: list[str], *, reason: str) -> dict[s
     skipped_gateway = state.add_skip_ids(local_ids, f"history_{reason}") if local_ids else 0
     screenshots_removed = remove_local_screenshots(screenshots)
     analytics.clear_summary_cache()
+    clear_history_catalogue()
     return {
         "kind": selected,
         "sessions_deleted": len(ids),
@@ -416,6 +417,7 @@ def _cleanup_expired_rows(cutoffs: dict[str, datetime]) -> dict[str, Any]:
         remove_local_screenshots(screenshots)
     if deleted:
         analytics.clear_summary_cache()
+        clear_history_catalogue()
     return {"events_deleted": deleted, "active_sessions_preserved": True}
 
 
@@ -608,83 +610,170 @@ def _activity_blocks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return blocks
 
 
-def _human_sessions(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for row in _kind_rows("human", rows):
-        sid = str(row.get("session_id") or "")
-        if sid:
-            grouped[sid].append(row)
+def _focus_summary(rows: list[dict[str, Any]]) -> tuple[float, list[str]]:
+    """Engaged time and surfaces of the factual focus projection.
 
-    # Reuse the factual focus projection for engaged time/surfaces while keeping
-    # session identity and raw event counts grounded in canonical rows.
-    timeline = factual_context_timeline(_raw_events=_kind_rows("human", rows))
-    spans_by_session: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for span in timeline:
-        spans_by_session[str(span.get("session_id") or "")].append(span)
-
-    output: list[dict[str, Any]] = []
-    retention = retention_for_kind("human")
-    for sid, members in grouped.items():
-        starts = [_parse(row.get("observed_at")) for row in members]
-        starts = [value for value in starts if value is not None]
-        if not starts:
+    These are the only two fields of ``factual_context_timeline`` a history
+    session shows. Reading them directly skips its per-span action labels and
+    evidence references, which dominate the cost of a long history.
+    """
+    browser_context = analytics._browser_context_by_session(rows)
+    engaged = 0.0
+    surfaces: set[str] = set()
+    for row in rows:
+        if row.get("event_type") != "focus_span" or analytics._parse_ts(row.get("observed_at")) is None:
             continue
-        ended = []
-        for row in members:
-            start = _parse(row.get("observed_at"))
-            if start is not None:
-                ended.append(start + timedelta(seconds=max(0.0, float(row.get("duration_seconds") or 0.0))))
-        spans = spans_by_session.get(sid, [])
-        surfaces = sorted({str(span.get("work_surface") or span.get("container_app") or "") for span in spans if span.get("work_surface") or span.get("container_app")})
-        expires_at = None
-        if retention.get("mode") == "days":
-            expires_at = (max(ended or starts) + timedelta(days=int(retention.get("days") or 1))).isoformat()
-        output.append({
-            "history_session_id": f"human:{sid}",
-            "kind": "human",
-            "started_at": min(starts).isoformat(),
-            "ended_at": max(ended or starts).isoformat(),
-            "activity_blocks": _activity_blocks(members),
-            "event_count": len(members),
-            "engaged_seconds": round(sum(float(span.get("engaged_seconds") or 0.0) for span in spans), 3),
-            "surfaces": surfaces[:20],
-            "retention_mode": retention.get("mode"),
-            "expires_at": expires_at,
-        })
-    return output
+        surface, container = analytics._effort_surface(row, browser_context)
+        surfaces.add(str(surface or container or ""))
+        activity = (row.get("metadata") or {}).get("activity") or {}
+        engaged += round(float(activity.get("engaged_seconds") or 0), 3)
+    return round(engaged, 3), sorted(surfaces - {""})[:20]
 
 
-def _agent_sessions(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    agents = _kind_rows("agent", rows)
+def _human_session(sid: str, members: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """One recording run, without the retention choice (that can change alone)."""
+    starts: list[datetime] = []
+    ended: list[datetime] = []
+    for row in members:
+        start = _parse(row.get("observed_at"))
+        if start is not None:
+            starts.append(start)
+            ended.append(start + timedelta(seconds=max(0.0, float(row.get("duration_seconds") or 0.0))))
+    if not starts:
+        return None
+    engaged, surfaces = _focus_summary(members)
+    return {
+        "history_session_id": f"human:{sid}",
+        "kind": "human",
+        "started_at": min(starts).isoformat(),
+        "ended_at": max(ended).isoformat(),
+        "activity_blocks": _activity_blocks(members),
+        "event_count": len(members),
+        "engaged_seconds": engaged,
+        "surfaces": surfaces,
+    }
+
+
+def _with_retention(session: dict[str, Any], retention: dict[str, Any]) -> dict[str, Any]:
+    end = _parse(session.get("ended_at") or session.get("started_at"))
+    expires_at = None
+    if retention.get("mode") == "days" and end is not None:
+        expires_at = (end + timedelta(days=int(retention.get("days") or 1))).isoformat()
+    return {**session, "retention_mode": retention.get("mode"), "expires_at": expires_at}
+
+
+def _agent_sessions(agents: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not agents:
         return []
     payload = agent_execution_traces(agents, limit=1000, max_events_per_execution=1)
-    retention = retention_for_kind("agent")
-    output = []
-    for execution in payload.get("executions") or []:
-        if not isinstance(execution, dict):
-            continue
-        expires_at = None
-        end = _parse(execution.get("ended_at") or execution.get("started_at"))
-        if retention.get("mode") == "days" and end is not None:
-            expires_at = (end + timedelta(days=int(retention.get("days") or 1))).isoformat()
-        output.append({
-            "history_session_id": str(execution.get("execution_id") or ""),
-            "kind": "agent",
-            "started_at": execution.get("started_at"),
-            "ended_at": execution.get("ended_at"),
-            "agent": execution.get("agent"),
-            "observation_level": execution.get("observation_level"),
-            "outcome_status": execution.get("outcome_status"),
-            "event_count": int(execution.get("event_count_total") or 0),
-            "retention_mode": retention.get("mode"),
-            "expires_at": expires_at,
-        })
-    return output
+    return [{
+        "history_session_id": str(execution.get("execution_id") or ""),
+        "kind": "agent",
+        "started_at": execution.get("started_at"),
+        "ended_at": execution.get("ended_at"),
+        "agent": execution.get("agent"),
+        "observation_level": execution.get("observation_level"),
+        "outcome_status": execution.get("outcome_status"),
+        "event_count": int(execution.get("event_count_total") or 0),
+    } for execution in payload.get("executions") or [] if isinstance(execution, dict)]
+
+
+# Summaries of already-read sessions, so opening History re-reads only sessions
+# that received new events. Any update or deletion of evidence moves the
+# database's generation and drops everything (see evidence_cache_revision).
+_CATALOGUE_LOCK = threading.RLock()
+_CATALOGUE: dict[str, Any] = {}
+
+
+def clear_history_catalogue() -> None:
+    with _CATALOGUE_LOCK:
+        _CATALOGUE.clear()
+
+
+def _session_rows(conn: Any, sid: str) -> list[dict[str, Any]]:
+    return [_event(row) for row in conn.execute(
+        "SELECT * FROM events WHERE session_id = ? ORDER BY observed_at ASC, id ASC", (sid,))]
+
+
+def _agent_rows(conn: Any, session_ids: list[str]) -> list[dict[str, Any]]:
+    """Agent rows of these sessions in canonical (observed_at, id) order."""
+    keyed: list[tuple[str, int, dict[str, Any]]] = []
+    for sid in session_ids:
+        for raw in conn.execute("SELECT * FROM events WHERE session_id = ?", (sid,)):
+            row = _event(raw)
+            if _is_agent(row):
+                keyed.append((str(raw["observed_at"]), int(raw["id"]), row))
+    keyed.sort(key=lambda item: item[:2])
+    return [row for _observed_at, _id, row in keyed]
+
+
+def _refresh_catalogue(conn: Any) -> dict[str, Any]:
+    """Bring the per-session summaries up to date with ``conn``'s snapshot."""
+    newest = int(conn.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0])
+    row = conn.execute("SELECT generation FROM evidence_cache_revision WHERE singleton = 1").fetchone()
+    generation = row[0] if row else None
+    key = (str(db.DB_PATH), generation)
+    if generation is None or _CATALOGUE.get("key") != key or newest < _CATALOGUE["newest"]:
+        _CATALOGUE.clear()
+        _CATALOGUE.update(key=key, newest=0, sessions={}, agents=[])
+    sessions = _CATALOGUE["sessions"]
+    changed = [str(item[0]) for item in conn.execute(
+        "SELECT DISTINCT session_id FROM events WHERE id > ?", (_CATALOGUE["newest"],))]
+    agents_changed = False
+    # Not reusable until every changed session has been read.
+    _CATALOGUE["key"] = None
+    for sid in changed:
+        rows = _session_rows(conn, sid)
+        human = [row for row in rows if not _is_agent(row)]
+        observed = [value for row in rows if (value := _parse(row.get("observed_at"))) is not None]
+        has_agent = len(human) < len(rows)
+        agents_changed = agents_changed or has_agent
+        sessions[sid] = {
+            "human": _human_session(sid, human) if sid and human else None,
+            "order": str(human[0].get("observed_at")) if human else "",
+            "agent": has_agent,
+            "span": (min(observed), max(observed)) if observed else None,
+        }
+    if agents_changed:
+        _CATALOGUE["agents"] = _agent_sessions(
+            _agent_rows(conn, [sid for sid, entry in sessions.items() if entry["agent"]]))
+    _CATALOGUE.update(key=key, newest=newest)
+    return _CATALOGUE
+
+
+def _catalogue_sessions(start: datetime | None, end: datetime | None) -> list[dict[str, Any]]:
+    def inside(row: dict[str, Any]) -> bool:
+        observed = _parse(row.get("observed_at"))
+        return observed is not None and not (start and observed < start) and not (end and observed >= end)
+
+    with _CATALOGUE_LOCK, connect() as conn:
+        conn.execute("BEGIN")  # one snapshot for the revision and the rows
+        catalogue = _refresh_catalogue(conn)
+        entries = catalogue["sessions"]
+        humans: list[tuple[str, dict[str, Any]]] = []
+        if not (start or end):
+            humans = [(entry["order"], entry["human"]) for entry in entries.values() if entry["human"]]
+            agents = catalogue["agents"]
+        else:
+            # A range counts only the events inside it: re-read just the
+            # sessions that overlap it.
+            overlapping = [sid for sid, entry in entries.items() if entry["span"]
+                           and not (start and entry["span"][1] < start)
+                           and not (end and entry["span"][0] >= end)]
+            for sid in overlapping:
+                rows = [row for row in _session_rows(conn, sid) if inside(row) and not _is_agent(row)] if sid else []
+                session = _human_session(sid, rows) if rows else None
+                if session:
+                    humans.append((str(rows[0].get("observed_at")), session))
+            agents = _agent_sessions([row for row in _agent_rows(
+                conn, [sid for sid in overlapping if entries[sid]["agent"]]) if inside(row)])
+        humans.sort(key=lambda item: item[0])
+        human_retention, agent_retention = retention_for_kind("human"), retention_for_kind("agent")
+        return [*(_with_retention(session, human_retention) for _order, session in humans),
+                *(_with_retention(session, agent_retention) for session in agents)]
 
 
 def list_history(*, since: str | None = None, until: str | None = None, limit: int = 200) -> dict[str, Any]:
-    rows = _all_rows()
     start = _parse(since) if since else None
     end = _parse(until) if until else None
     if since and start is None:
@@ -693,22 +782,10 @@ def list_history(*, since: str | None = None, until: str | None = None, limit: i
         raise ValueError("invalid history until")
     if start and end and end <= start:
         raise ValueError("history until must be after since")
-    if start or end:
-        filtered = []
-        for row in rows:
-            observed = _parse(row.get("observed_at"))
-            if observed is None:
-                continue
-            if start and observed < start:
-                continue
-            if end and observed >= end:
-                continue
-            filtered.append(row)
-        rows = filtered
-    sessions = [*_human_sessions(rows), *_agent_sessions(rows)]
+    sessions = _catalogue_sessions(start, end)
     sessions.sort(key=lambda item: str(item.get("started_at") or ""), reverse=True)
     bounded = max(1, min(int(limit), 1000))
-    returned = sessions[:bounded]
+    returned = copy.deepcopy(sessions[:bounded])  # callers may edit their copy
     policy = read_policy()
     return {
         "sessions": returned,
