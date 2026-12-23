@@ -626,6 +626,7 @@ def _capture_status() -> dict[str, Any]:
 def get_current_work_context(
     limit: int = 6,
     cursor: str | None = None,
+    detail: str = "compact",
 ) -> dict[str, Any]:
     """Return an optional compact derived overview, now continuity-first.
 
@@ -641,7 +642,12 @@ def get_current_work_context(
 
     capture_status says whether the desktop and browser recorders are
     currently recording; when they are not, missing recent evidence is not evidence of no work.
+
+    detail="compact" leaves out counters at zero and repeated evidence; "full" returns all of it.
     """
+    if detail not in {"compact", "full"}:
+        raise ToolError("detail must be compact or full")
+    from .continuity_compact import compact_continuity
     from .overview_history_guard import read_overview_history_fence, require_unchanged_overview_history
 
     name = "get_current_work_context"
@@ -990,7 +996,7 @@ def get_current_work_context(
 
     overview = {
         "capture_status": _capture_status(),
-        "continuity_context": continuity_context,
+        "continuity_context": continuity_context if detail == "full" else compact_continuity(continuity_context),
         "trace": _slim_trace(trace),
         "previous_work_trace": (
             {"included_in_primary_trace": True, "rows": [], "returned": 0}
@@ -1113,13 +1119,18 @@ def get_goal_context(
 
     result, considered = search(scope)
     scope_used = scope
-    if scope == "current" and not since and result.get("status") == "no_relevant_match":
+    nothing = {"no_relevant_match", "no_synced_evidence"}  # the second: this run has recorded nothing yet
+    if scope == "current" and not since and result.get("status") in nothing:
         # The saved-history guard still limits this to what the person shares.
         wider, wider_considered = search("all")
-        found = wider.get("status") != "no_relevant_match"
+        found = wider.get("status") not in nothing
         if found:
             result, considered, scope_used = wider, wider_considered, "all"
         result["scope_hint"] = _scope_hint(found=found)
+    if result.get("status") == "no_synced_evidence":  # the hosted wording; nothing is synced to this computer
+        result["status"] = "no_recorded_evidence"
+    if "no_relevant_match_means" in result:
+        result["no_relevant_match_means"] = "not found in the searched recorded evidence, not absent from uncaptured history"
     result["retrieval_strategy"] = "newest_first_plus_authorized_keyword_windows"
     result["keyword_windows_tried"] = len(specific)
     result["coverage"]["rows_considered"] = considered
