@@ -291,6 +291,19 @@ def test_cancel_stops_the_download_and_saves_nothing(setup_env, client, mode):
     assert job["status"] == "done" and len(server.pulls()) == 2
 
 
+def test_cancel_stops_a_stalled_download_when_shutdown_does_not_wake_the_read(setup_env, client, monkeypatch):
+    # As on Windows, where a read keeps waiting after its socket is shut down.
+    local_ai_setup, _, fake = setup_env
+    http, person, _ = client
+    server = fake()
+    server.pull_mode = "silent"
+    monkeypatch.setattr(local_ai_setup._CancellableSocket, "shutdown", lambda self, how: None)
+    _start(http, person, server.port)
+    _wait(local_ai_setup, until=lambda j: (j.get("progress") or {}).get("completed", 0) >= 300)
+    http.post("/v1/local-ai/setup/cancel", headers=person)
+    assert _wait(local_ai_setup)["status"] == "cancelled"
+
+
 def test_interrupted_download_is_reported_and_resumes_on_retry(setup_env, client):
     local_ai_setup, _, fake = setup_env
     http, person, _ = client

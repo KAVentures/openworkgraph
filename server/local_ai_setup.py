@@ -55,6 +55,7 @@ PORTS = readiness.PORTS
 START_WAIT_SECONDS = 60.0
 POLL_SECONDS = 0.5
 STALL_TIMEOUT_SECONDS = 120.0
+CANCEL_CHECK_SECONDS = 0.25
 INSTALL_TIMEOUT_SECONDS = 15 * 60
 CHECK_TIMEOUT_SECONDS = 120
 MAX_LINE = 64 * 1024
@@ -65,6 +66,27 @@ DOWNLOADS = {"darwin": "https://ollama.com/download/Ollama.dmg",
 LLAMA_CPP_GUIDE = "https://github.com/ggml-org/llama.cpp#quick-start"
 
 TERMINAL = {"done", "failed", "cancelled"}
+
+
+class _CancellableSocket(socket.socket):
+    """A socket whose reads end soon after ``cancelled`` is set.
+
+    Shutting a socket down wakes a waiting read on POSIX but not on Windows,
+    where Cancel would otherwise wait for the stall limit.
+    """
+    cancelled: threading.Event
+    stall_limit: float
+
+    def recv_into(self, *args: Any, **kwargs: Any) -> int:
+        deadline = time.monotonic() + self.stall_limit
+        while True:
+            if self.cancelled.is_set():
+                raise ConnectionAbortedError("setup was cancelled")
+            try:
+                return super().recv_into(*args, **kwargs)
+            except TimeoutError:
+                if time.monotonic() >= deadline:
+                    raise
 
 
 class SetupBusy(RuntimeError):
@@ -411,6 +433,10 @@ class SetupJob:
             body = json.dumps({"model": self.model, "stream": True}).encode("utf-8")
             conn.request("POST", "/api/pull", body=body,
                          headers={"Content-Type": "application/json", "Accept": "application/x-ndjson"})
+            plain = conn.sock
+            conn.sock = _CancellableSocket(plain.family, plain.type, plain.proto, fileno=plain.detach())
+            conn.sock.cancelled, conn.sock.stall_limit = self.cancel_event, STALL_TIMEOUT_SECONDS
+            conn.sock.settimeout(CANCEL_CHECK_SECONDS)
             response = conn.getresponse()
             if response.status != 200:
                 raw = response.read(MAX_LINE)

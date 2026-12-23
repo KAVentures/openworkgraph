@@ -40,7 +40,8 @@ def _script():
         raw = handle.read(MAX_SCRIPT_BYTES + 1)
     require(0 < len(raw) <= MAX_SCRIPT_BYTES and b'</script' not in raw.lower(),
             'Fixed offline masking script invalid or exceeds byte budget')
-    return raw.decode('utf-8', errors='strict')
+    # Browsers read line endings as \n before they check the script's CSP hash.
+    return raw.decode('utf-8', errors='strict').replace('\r\n', '\n')
 
 
 def _html(receipt, packet_raw, script):

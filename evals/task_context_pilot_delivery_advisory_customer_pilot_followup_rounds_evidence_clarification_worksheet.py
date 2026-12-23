@@ -39,7 +39,8 @@ summary{cursor:pointer;font-weight:bold}.metrics{display:grid;grid-template-colu
 def _asset():
     raw = SCRIPT_PATH.read_bytes()
     require(0 < len(raw) <= 128 * 1024, 'Invalid offline clarification worksheet script size')
-    script = raw.decode('utf-8', errors='strict')
+    # Browsers read line endings as \n before they check the script's CSP hash.
+    script = raw.decode('utf-8', errors='strict').replace('\r\n', '\n')
     require('</script' not in script.lower(), 'Offline worksheet script cannot terminate its own element')
     return script
 
