@@ -50,6 +50,7 @@ does not claim every feature or every documentation file is already owned.
 - [Context/handoff delivery](CONTEXT_HANDOFF_DELIVERY.md)
 - [Context/outcome associations](CONTEXT_OUTCOME_ASSOCIATIONS.md)
 - [The first-day briefing](WORK_BRIEFING.md)
+- [Earned freedom](JOB_FREEDOM.md)
 - [What your AI remembers](REMEMBERED_RULES.md)
 - [Procedural memory](PROCEDURAL_MEMORY.md)
 - [Procedural context packs](PROCEDURAL_CONTEXT_PACK.md)

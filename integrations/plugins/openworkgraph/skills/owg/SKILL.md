@@ -28,6 +28,10 @@ If AI access is off or `setup` lists something, tell the person and call
 procedures the person confirmed. Follow the ones that apply. When the person corrects you,
 offer to keep the correction with `remember_rule`, and save it only after they agree.
 
+Each job has a `freedom` level. At `ask_first`, show the prepared work before anything is sent,
+changed or paid. Report every case with `record_job_result`, truthfully; it says when you may
+ask to do the job alone. Save their answer with `set_job_freedom`.
+
 Read `get_workflow_knowledge` for previously reviewed procedures and business rules.
 When the person corrects a draft or explains a hidden rule, show the complete
 portable record and ask them to confirm it before `save_workflow_knowledge`.

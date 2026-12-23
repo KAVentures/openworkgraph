@@ -24,7 +24,7 @@
     b.onclick=async()=>{b.disabled=true;try{await action();}catch(error){status.textContent=error.message;b.disabled=false;}};
     return b;
   }
-  function entry(item,reload,status){
+  function entry(item,reload,status,freedom){
     const box=el('section');box.style.margin='14px 0';
     box.append(el('h3',item.workflow_id==='rules-always'?'Always':item.title));
     if(item.procedure!==RULES_ONLY){
@@ -42,6 +42,14 @@
       list.append(row);
     });
     if(list.children.length)box.append(list);
+    freedom.filter(job=>job.workflow_id===item.workflow_id&&job.level==='alone').forEach(job=>{
+      const row=el('p',`${job.client} may do this without showing you first${job.limits?`, within: ${job.limits}`:''}. `);
+      row.append(button('Show me first again',`${job.client} must show ${item.title} first`,async()=>{
+        await post('/v1/job-freedom/level',{workflow_id:job.workflow_id,client:job.client,may_do_alone:false});
+        await reload('Your AI is told to show you this job first.');
+      },status));
+      box.append(row);
+    });
     box.append(el('p',`Saved ${new Date(item.saved_at).toLocaleString()} · ${item.source_client}`,'muted'));
     box.append(button('Delete all of this',`Delete everything saved under ${item.title}`,async()=>{
       if(!confirm(`Delete everything saved under "${item.title}"?`)){throw new Error('Nothing was deleted.');}
@@ -97,9 +105,9 @@
     };
     let latest=0;
     const reload=async message=>{
-      const turn=++latest;const items=await all();
+      const turn=++latest;const [items,freedom]=await Promise.all([all(),request('/v1/job-freedom')]);
       if(turn!==latest)return; // a newer read, perhaps after a removal, is on its way
-      list.replaceChildren(...items.map(item=>entry(item,reload,status)));
+      list.replaceChildren(...items.map(item=>entry(item,reload,status,freedom.jobs)));
       status.textContent=message||(items.length?'':'Nothing saved yet. Tell your AI "remember this" when you correct it.');
     };
     const load=()=>reload().catch(error=>{status.textContent=error.message;});

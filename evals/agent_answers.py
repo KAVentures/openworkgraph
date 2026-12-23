@@ -352,6 +352,29 @@ async def _taught(agent: _Agent, correction: str, check: Any) -> None:
     check("a withdrawn rule is gone", correction not in json.dumps(after), after.get("saved_knowledge"))
 
 
+async def _earn_freedom(agent: _Agent, check: Any) -> None:
+    """The invoice job from draft to trusted: confirmed steps, accepted cases, and one correction."""
+    async def job() -> dict[str, Any]:
+        answer = await agent.ask("get_goal_context", goal="Post the supplier invoice from Fabrikam")
+        return answer.get("drafted_procedure") or answer["saved_knowledge"]["procedures"][0]
+
+    draft = await job()
+    check("a new job starts at ask first", draft["freedom"]["level"] == "ask_first", draft["freedom"])
+    mine = {"workflow_id": draft["draft_id"]}
+    for number in range(5):
+        state = await agent.ask("record_job_result", **mine, case=f"INV-{number}", result="unchanged")
+    early = await agent.ask("set_job_freedom", **mine, may_do_alone=True, user_confirmed=True)
+    check("good cases alone do not let an AI act alone", "error" in early and not state["may_ask_to_do_it_alone"], (state, early))
+    await agent.ask("save_workflow_knowledge", **mine, title=draft["name"], user_confirmed=True, source_client="evaluation",
+                    procedure="\n".join(step["step"] for step in draft["steps"]))
+    kept = await job()
+    check("the record stays with the job after the person confirmed its steps",
+          kept.get("workflow_id") == draft["draft_id"] and kept["freedom"]["unchanged_in_a_row"] == 5
+          and kept["freedom"]["level"] == "ask_first", kept)
+    await agent.ask("record_job_result", **mine, case="INV-9", result="corrected")
+    check("one correction starts the count again", (await job())["freedom"]["unchanged_in_a_row"] == 0)
+
+
 async def _score(app: _App, now: datetime, save: Path | None) -> list[dict[str, Any]]:
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -374,6 +397,7 @@ async def _score(app: _App, now: datetime, save: Path | None) -> list[dict[str, 
             await _work_history(agent, truth, check)
             await _process_analyses(agent, app, check)
             await _teach(agent, correction, check)
+            await _earn_freedom(agent, check)
         # A new conversation, as another day or another AI app would have it.
         async with stdio_client(server, errlog=log) as (read, write), ClientSession(read, write) as session:
             await session.initialize()

@@ -127,6 +127,14 @@
     {
       "name": "ask_to_learn_how_i_work",
       "description": "Open one yes/no question in the person's browser: may their AI apps learn how they work? Only the person can answer it."
+    },
+    {
+      "name": "record_job_result",
+      "description": "Report how one case of a recurring job went: accepted unchanged, corrected, a mistake, or not reviewed."
+    },
+    {
+      "name": "set_job_freedom",
+      "description": "Save the person's answer to whether this AI app may do one recurring job without showing them first."
     }
   ],
   "compatibility": {

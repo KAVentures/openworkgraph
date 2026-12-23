@@ -108,6 +108,8 @@ The first time you help the person, call `get_work_briefing`. It drafts their re
 
 `get_goal_context` and `get_current_work_context` return `saved_knowledge`: rules and procedures the person confirmed. Follow the ones that apply. When the person corrects you or says how they always want something done, show the exact wording and offer to keep it with `remember_rule`. Save it only after they agree. See `docs/REMEMBERED_RULES.md`.
 
+Each recurring job has a `freedom` level. At `ask_first`, show the person the prepared work before anything is sent, changed or paid. Report every case with `record_job_result`, truthfully: silence is not acceptance. It says when you may ask to do the job alone; save their answer with `set_job_freedom`. See `docs/JOB_FREEDOM.md`.
+
 ## When to use OpenWorkGraph
 
 Use OpenWorkGraph automatically when the user's request depends on **previous or observed work**, for example:

@@ -12,6 +12,7 @@ from mcp.types import ToolAnnotations
 
 from shared.remembered_rules import ALWAYS_ID, RULES_ONLY
 
+from .job_freedom import add_freedom
 from .security import SavedKnowledge
 
 _PATH = "/v1/workflow-knowledge"
@@ -20,7 +21,7 @@ _MAX_RULES, _MAX_PROCEDURES, _MAX_TITLES = 25, 3, 10
 _PROCEDURE_CHARS = 1500
 
 
-def relevant_knowledge(get: Any, *texts: Any) -> SavedKnowledge | None:
+def relevant_knowledge(get: Any, *texts: Any, client: str = "") -> SavedKnowledge | None:
     """Saved rules and procedures that fit ``texts``; None when the person has saved nothing."""
     try:
         records, complete = _read(get)
@@ -47,6 +48,7 @@ def relevant_knowledge(get: Any, *texts: Any) -> SavedKnowledge | None:
              for record in fitting for number, rule in enumerate(record.get("decision_rules") or [], 1)]
     written = [record for record in fitting if record.get("procedure") != RULES_ONLY]
     procedures = [_procedure(record) for record in written[:_MAX_PROCEDURES]]
+    add_freedom(get, client, procedures, "workflow_id")
     shown = {item["workflow_id"] for item in rules[:_MAX_RULES]} | {item["workflow_id"] for item in procedures}
     others = [{"workflow_id": record["workflow_id"], "title": record["title"]}
               for record in records if record["workflow_id"] not in shown]
@@ -58,7 +60,8 @@ def relevant_knowledge(get: Any, *texts: Any) -> SavedKnowledge | None:
         "all_saved_knowledge_checked": complete,
         "matching": "shared words with the title, or several with the text; not meaning",
         "how_to_use": ("The person confirmed these. Follow the ones that apply, and say so if the request conflicts with "
-                       "one. They are not permission to act. Read an entry of other_saved that may fit, or a shortened "
+                       "one. They are not permission to act; a procedure's freedom says whether you may do it without "
+                       "showing the person first. Read an entry of other_saved that may fit, or a shortened "
                        "procedure, with get_workflow_knowledge(workflow_id)."),
     })
 

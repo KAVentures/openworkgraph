@@ -131,7 +131,7 @@ def test_every_context_mcp_tool_respects_detail_level(tmp_path):
         retention = httpx.put(
             base + "/v1/history-policy",
             json={"human_mode": "forever", "agent_mode": "forever", "onboarding_complete": True},
-            headers=headers,
+            headers=dashboard_headers,
         )
         assert retention.status_code == 200, retention.text
         assert httpx.post(base + "/v1/events", json={"events": _events(now)}, headers=headers).status_code == 200
@@ -139,7 +139,7 @@ def test_every_context_mcp_tool_respects_detail_level(tmp_path):
         lease = httpx.post(
             base + "/v1/history/ai-access",
             json={"mode": "all_saved", "expires_minutes": 60},
-            headers=headers,
+            headers=dashboard_headers,
         )
         assert lease.status_code == 200 and lease.json()["access"]["mode"] == "all_saved"
 

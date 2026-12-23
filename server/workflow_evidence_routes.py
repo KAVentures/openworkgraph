@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StrictBool
 
-from . import learning_access
+from . import job_freedom, learning_access
 from .main import ROOT
 from .process_mining_csv import MAX_BYTES as MAX_PROCESS_CSV_BYTES, ProcessMiningCSVError, mine_csv_events
 from .process_agent_starter import MAX_REQUEST_BYTES as MAX_STARTER_BYTES, AgentStarterError, build_agent_starter
@@ -951,9 +951,29 @@ class KnowledgeForget(BaseModel):
 @router.post("/v1/workflow-knowledge/forget")
 def forget_workflow_knowledge(request: KnowledgeForget) -> dict[str, Any]:
     try:
-        return _knowledge.forget("local", request.workflow_id)
+        result = _knowledge.forget("local", request.workflow_id)
     except ValueError as exc:
         raise HTTPException(409,str(exc)) from None
+    job_freedom.forget(request.workflow_id)
+    return result
+
+
+@router.get("/v1/job-freedom")
+def get_job_freedom(client: str | None = Query(default=None, max_length=80)) -> dict[str, Any]:
+    return job_freedom.states(client)
+
+
+@router.post("/v1/job-freedom/result")
+def record_job_result(request: job_freedom.JobResult) -> dict[str, Any]:
+    return job_freedom.record_result(request)
+
+
+@router.post("/v1/job-freedom/level")
+def set_job_freedom(request: job_freedom.FreedomChange) -> dict[str, Any]:
+    try:
+        return job_freedom.change(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 # Versioned process designs reuse workflow_knowledge and its owner boundary.
 from pydantic import ValidationError

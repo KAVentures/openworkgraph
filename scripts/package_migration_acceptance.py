@@ -123,7 +123,7 @@ import asyncio, json, subprocess, sys, time
 import httpx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from server.local_auth import ensure_api_token
+from server.local_auth import ensure_api_token, ensure_dashboard_reopen_token
 
 python = sys.executable
 api = subprocess.Popen([python, "-m", "server.enterprise_runner", "--host", "127.0.0.1", "--port", "8787"],
@@ -141,8 +141,11 @@ try:
             break
         time.sleep(0.5)
     auth = {"Authorization": f"Bearer {ensure_api_token()}"}
+    opened = httpx.post("http://127.0.0.1:8787/v1/dashboard-session/reopen", timeout=10,
+                        headers={"Authorization": f"Bearer {ensure_dashboard_reopen_token()}"})
+    person = {"Authorization": f"OWG-Session {opened.json()['session']}"}
     lease = httpx.post("http://127.0.0.1:8787/v1/history/ai-access",
-                       json={"mode": "all_saved", "expires_minutes": 30}, headers=auth, timeout=10)
+                       json={"mode": "all_saved", "expires_minutes": 30}, headers=person, timeout=10)
     out["history_lease_granted"] = lease.status_code == 200
 
     async def session():
@@ -220,7 +223,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from server import db
 from server.ai_access import ai_access_enabled
-from server.local_auth import ensure_api_token
+from server.local_auth import ensure_api_token, ensure_dashboard_reopen_token
 from shared.capture_control import read_state, set_state
 
 python = sys.executable
@@ -286,7 +289,10 @@ async def context_call():
 auth = {"Authorization": f"Bearer {ensure_api_token()}"}
 api = serve()
 try:
-    policy = httpx.put("http://127.0.0.1:8787/v1/history-policy", headers=auth, timeout=10, json={
+    opened = httpx.post("http://127.0.0.1:8787/v1/dashboard-session/reopen", timeout=10,
+                        headers={"Authorization": f"Bearer {ensure_dashboard_reopen_token()}"})
+    person = {"Authorization": f"OWG-Session {opened.json()['session']}"}
+    policy = httpx.put("http://127.0.0.1:8787/v1/history-policy", headers=person, timeout=10, json={
         "human_mode": "forever", "agent_mode": "forever", "onboarding_complete": True})
     out["fresh_history_policy_saved"] = policy.status_code == 200
     out["fresh_capture_stored_while_ai_off"] = capture(auth, "fresh-off")

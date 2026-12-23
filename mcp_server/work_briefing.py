@@ -5,6 +5,7 @@ from typing import Any
 
 from mcp.types import ToolAnnotations
 
+from .job_freedom import add_freedom
 from .saved_knowledge import relevant_knowledge
 
 _PATH = "/v1/workflow-evidence/briefing"
@@ -14,11 +15,12 @@ _HOW_TO_USE = (
     "over a draft. Ask one short question only when a wrong guess would matter, and always before a step that sends, "
     "submits, pays or deletes: seeing it done before is not permission. An unmarked step may change something too. When the "
     "person confirms or corrects a draft, save what they agreed to with save_workflow_knowledge, using its draft_id as "
-    "workflow_id; if they say it is not a job, save that. The draft is then no longer offered."
+    "workflow_id; if they say it is not a job, save that. The draft is then no longer offered. Report each case "
+    "you did with record_job_result."
 )
 
 
-def matching_draft(get: Any, goal: str) -> dict[str, Any] | None:
+def matching_draft(get: Any, goal: str, client: str = "") -> dict[str, Any] | None:
     """The drafted job that fits a goal, or None. Never takes the goal's own answer down."""
     from gateway.goal_context import _match, _terms
 
@@ -31,7 +33,9 @@ def matching_draft(get: Any, goal: str) -> dict[str, Any] | None:
                       -number) for number, job in enumerate(jobs)), reverse=True)
     if not ranked or not (ranked[0][0] or ranked[0][1] >= 2):
         return None
-    return {**jobs[-ranked[0][2]], "how_to_use": _HOW_TO_USE}
+    draft = {**jobs[-ranked[0][2]], "how_to_use": _HOW_TO_USE}
+    add_freedom(get, client, [draft], "draft_id")
+    return draft
 
 
 _ANSWERS = {
@@ -64,7 +68,9 @@ def register_work_briefing(mcp: Any, runtime_module: Any) -> None:
         runtime_module.authorize_tool(name)
         result = runtime_module.secure_get(_PATH, {})
         saved = relevant_knowledge(runtime_module.secure_get, *(job["name"] for job in result["jobs"]),
-                                   *(item["title"] for item in result["already_reviewed"]))
+                                   *(item["title"] for item in result["already_reviewed"]),
+                                   client=runtime_module._client_id())
+        add_freedom(runtime_module.secure_get, runtime_module._client_id(), result["already_reviewed"], "workflow_id")
         return runtime_module.core._finish(name, {
             **result, "how_to_use": _HOW_TO_USE, **({"saved_knowledge": saved} if saved else {})})
 

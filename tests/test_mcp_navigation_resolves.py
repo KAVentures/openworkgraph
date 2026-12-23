@@ -138,7 +138,7 @@ def test_every_tool_and_link_in_the_navigation_exists_in_the_same_session(setup,
 
 def test_default_session_stays_compact_and_hides_optional_groups(tmp_path):
     session = asyncio.run(_open(COMPACT, {}, tmp_path))
-    assert len(session.tools) == 26
+    assert len(session.tools) == 28
     assert not set(session.tools) & (GOVERNANCE_TOOLS | OPEN_WORK_TOOLS | PROCESS_INTELLIGENCE_TOOLS)
     assert "Optional groups" not in session.resources[INDEX]
     assert not [uri for uri in session.resources if "process-" in uri]

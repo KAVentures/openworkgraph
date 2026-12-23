@@ -1056,7 +1056,8 @@ def get_current_work_context(
     if cursor in (None, ""):
         shown = [*list(trace.get("rows") or []), *list(overview["continuity_context"].get("resources") or [])]
         saved = relevant_knowledge(secure_runtime.secure_get, *(
-            item.get("window_title") or item.get("display_hint") for item in shown if isinstance(item, dict)))
+            item.get("window_title") or item.get("display_hint") for item in shown if isinstance(item, dict)),
+            client=secure_runtime._client_id())
     protected = core._finish(name, {**overview, "saved_knowledge": saved} if saved else overview)
     require_unchanged_overview_history(history_fence, secure_runtime.secure_get)
     return protected
@@ -1091,6 +1092,7 @@ def get_goal_context(
     day or week, ``named_period`` gives the get_workflow_trace call for it.
     ``saved_knowledge`` holds rules and procedures the person confirmed that fit the goal: follow those.
     ``drafted_procedure`` is how this job usually went, counted from recorded work and not confirmed by the person.
+    ``freedom`` on either says whether to show the person the result first or do the job alone.
     """
     if not isinstance(goal, str) or not 4 <= len(goal.strip()) <= 500:
         raise ToolError("goal must contain 4 to 500 characters")
@@ -1181,9 +1183,9 @@ def get_goal_context(
     result["privacy"] = "local_secure_trace_AI_projection"
     if not since and not until and (hint := period_hint(goal)):
         result = {"named_period": hint, **result}
-    if draft := matching_draft(secure_runtime.secure_get, goal):
+    if draft := matching_draft(secure_runtime.secure_get, goal, secure_runtime._client_id()):
         result = {**result, "drafted_procedure": draft}
-    saved = relevant_knowledge(secure_runtime.secure_get, goal)
+    saved = relevant_knowledge(secure_runtime.secure_get, goal, client=secure_runtime._client_id())
     return core._finish(name, {**result, "saved_knowledge": saved} if saved else result)
 
 
