@@ -217,7 +217,9 @@ def agent_failure_findings(raw_rows: list[dict[str, Any]], lookback_days: int) -
         ).get("executions") or []
         execution_index = {
             str(item.get("execution_id") or ""): item
-            for item in derive_executions(raw_rows)
+            # Only agent runs are looked up; an empty task list skips
+            # inferring every human task just to discard it.
+            for item in derive_executions(raw_rows, _task_data={"tasks": []})
             if item.get("actor_kind") == "agent"
         }
     except Exception:

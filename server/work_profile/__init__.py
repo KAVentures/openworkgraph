@@ -85,6 +85,14 @@ def _canonical_surface(value: Any) -> str:
     return raw
 
 
+class _SurfaceNames(dict):
+    """Canonical names for one read; a long history repeats few surfaces."""
+
+    def __missing__(self, value: Any) -> str:
+        name = self[value] = _canonical_surface(value)
+        return name
+
+
 def _scope_since(scope: str, *, now: datetime | None = None) -> str | None:
     if scope == "all":
         return None
@@ -181,6 +189,7 @@ def _focus_rows(since: str | None, *, until: str | None = None) -> list[dict[str
             params,
         ).fetchall()
     result: list[dict[str, Any]] = []
+    names = _SurfaceNames()
     for row in rows:
         item = dict(row)
         try:
@@ -190,7 +199,7 @@ def _focus_rows(since: str | None, *, until: str | None = None) -> list[dict[str
         activity = meta.get("activity") if isinstance(meta.get("activity"), dict) else {}
         duration = max(0.0, float(item.get("duration_seconds") or 0))
         engaged = max(0.0, min(duration, float(activity.get("engaged_seconds", duration) or 0)))
-        item["surface"] = _canonical_surface(item.get("surface") or item.get("app") or "Unknown")
+        item["surface"] = names[item.get("surface") or item.get("app") or "Unknown"]
         item["foreground_seconds"] = duration
         item["engaged_seconds"] = engaged
         item["keypress_count"] = int(activity.get("keypress_count", 0) or 0)
@@ -222,9 +231,10 @@ def _context_rows(since: str | None, *, until: str | None = None) -> list[dict[s
             params,
         ).fetchall()
     result = []
+    names = _SurfaceNames()
     for row in rows:
         item = dict(row)
-        item["surface"] = _canonical_surface(item.get("surface") or "Unknown")
+        item["surface"] = names[item.get("surface") or "Unknown"]
         try:
             item["metadata"] = json.loads(item.pop("metadata_json") or "{}")
         except Exception:

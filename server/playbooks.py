@@ -30,6 +30,7 @@ MAX_BYTES = 32_000
 MAX_STEPS = 24
 MIN_RUNS = 2
 LOOKBACK_DAYS = 180
+_MAX_SOURCE_EVENTS = 100_000
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.,()\-]{0,79}$")
 _FAMILY_RE = re.compile(r"^agent:(?:workflow|structure):[0-9a-f]{16}$")
 _HASHED_TOOL_RE = re.compile(r"^tool:[0-9a-f]{12}$")
@@ -173,7 +174,23 @@ def sanitize(raw: Any) -> dict[str, Any]:
 
 # ------------------------------------------------------------------ building from local runs
 
-def _local_runs(*, now: datetime | None = None) -> list[dict[str, Any]]:
+def _recent_agent_evidence(since: str) -> list[dict[str, Any]]:
+    """The agent rows of ``load_recent_evidence(limit=_MAX_SOURCE_EVENTS, since=since)``.
+
+    Same bounded window, without decoding the person's own events in it.
+    """
+    from shared.time_utils import normalize_optional_timestamp
+
+    from .db import rows
+
+    return rows(
+        "SELECT * FROM events WHERE id IN (SELECT id FROM events WHERE julianday(observed_at) >= julianday(?)"
+        " ORDER BY julianday(observed_at) DESC, event_id DESC LIMIT ?)"
+        " AND (source = 'agent' OR event_type GLOB 'agent_*') ORDER BY julianday(observed_at), event_id",
+        (normalize_optional_timestamp(since), _MAX_SOURCE_EVENTS))
+
+
+def _local_runs(*, now: datetime | None = None, human_context: bool = True) -> list[dict[str, Any]]:
     from .agent_execution_traces import agent_execution_traces
     from .procedural_memory import load_recent_evidence
     from .run_memory import memory_runs
@@ -182,8 +199,9 @@ def _local_runs(*, now: datetime | None = None) -> list[dict[str, Any]]:
     runs: list[dict[str, Any]] = []
     seen: set[str] = set()
     try:
-        for trace in agent_execution_traces(load_recent_evidence(limit=100_000, since=since), limit=100,
-                                            max_events_per_execution=1).get("executions") or []:
+        evidence = (load_recent_evidence(limit=_MAX_SOURCE_EVENTS, since=since) if human_context
+                    else _recent_agent_evidence(since))
+        for trace in agent_execution_traces(evidence, limit=100, max_events_per_execution=1).get("executions") or []:
             runs.append(trace)
             seen.add(str(trace.get("execution_id")))
     except Exception:
@@ -198,7 +216,7 @@ def _local_runs(*, now: datetime | None = None) -> list[dict[str, Any]]:
 
 def local_families() -> list[dict[str, Any]]:
     groups: dict[str, list[dict[str, Any]]] = {}
-    for run in _local_runs():
+    for run in _local_runs(human_context=False):  # the list shows nothing about the person's work
         groups.setdefault(run["_family"], []).append(run)
     out = []
     for family, runs in groups.items():

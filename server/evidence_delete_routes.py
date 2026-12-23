@@ -19,6 +19,7 @@ from .evidence_delete import (
     rewrite_jsonl_range,
 )
 from shared.conversation_deletion import add_tombstone as add_conversation_tombstone
+from .history_retention import clear_history_catalogue
 from .evidence_deletion_receipt import verify_range
 from .evidence_deletion_receipt import receipt as deletion_receipt
 from .main import CONFIG_PATH, ROOT
@@ -102,6 +103,7 @@ def delete_evidence_range(since: str, until: str, *, include_agent_conversations
             if include_agent_conversations:
                 conversations = delete_agent_conversations_range(since, until)
             analytics.clear_summary_cache()
+            clear_history_catalogue()
             history_generation = bump_history_generation(reason=reason)
 
             audit_deletion(
@@ -126,6 +128,7 @@ def delete_evidence_range(since: str, until: str, *, include_agent_conversations
                 sync_state.set_bool("sharing_paused", True)
         except Exception as exc:
             analytics.clear_summary_cache()
+            clear_history_catalogue()
             try:
                 if sync_state is None:
                     sync_state = SyncState(DATA_DIR / "gateway_sync_state.db")
