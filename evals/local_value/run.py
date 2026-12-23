@@ -33,12 +33,12 @@ from mcp.client.stdio import stdio_client
 
 from server.local_auth import ensure_api_token
 
-from . import holdout
+from . import fresh, holdout
 from . import world as first
 from .world import INSUFFICIENT, NOW, SEED, Task, World
 
 ROOT = Path(__file__).resolve().parents[2]
-SETS = {"first": first, "holdout": holdout}
+SETS = {"first": first, "holdout": holdout, "fresh": fresh}
 ARMS = {"control": (), "raw": ("get_workflow_trace",), "goal": ("get_goal_context", "get_workflow_trace")}
 MAX_TOOL_CALLS = 6
 MAX_RESULT_CHARS = 14_000

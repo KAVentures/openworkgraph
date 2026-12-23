@@ -7,7 +7,7 @@ from datetime import datetime
 
 import pytest
 
-from evals.local_value import holdout
+from evals.local_value import fresh, holdout
 from evals.local_value.grade import grade, summarize
 from evals.local_value.run import ARMS, drive_call, parse_answer, tool_requests
 from evals.local_value.world import FILES, INSUFFICIENT, NOW, TASKS, build
@@ -21,7 +21,7 @@ def _when(event):
 
 
 def _file(event):
-    return next((name for name in [*FILES, *holdout.FILES] if event["window_title"].startswith(name + " - ")), None)
+    return next((name for name in [*FILES, *holdout.FILES, *fresh.FILES] if event["window_title"].startswith(name + " - ")), None)
 
 
 def _opened(day, since="00:00", until="24:00", world=WORLD):
@@ -87,6 +87,45 @@ def test_holdout_answers_follow_from_its_events():
     assert "Pellworth" not in observed and not [e for e in world.events if _when(e).day == 13]
     assert "Corvane" in observed
     assert not set(FILES) & set(holdout.FILES)
+
+
+def test_fresh_answers_follow_from_its_events():
+    world = fresh.build()
+
+    def opened(day, **window):
+        return [name for _, name, _ in _opened(day, world=world, **window)]
+
+    def by_agent(day):
+        return {n for e in world.events if e["source"] == "agent" and _when(e).day == day
+                for n in fresh.FILES if n in e["window_title"]}.pop()
+
+    spent = Counter()
+    for _, name, seconds in _opened(14, world=world):
+        spent[name] += seconds
+    order = list(dict.fromkeys(opened(16)))
+    derived = {
+        "f01": opened(18)[0],
+        "f02": _next_file("Rosevale kick-off call - Zoom", 15, world),
+        "f03": opened(16, until="12:30")[-1],
+        "f04": spent.most_common(1)[0][0],
+        "f05": [n for day in range(7, 19) for n in opened(day) if "lease" in n][-1],
+        "f06": opened(17)[-1],
+        "f07": by_agent(17),
+        "f08": opened(14, until="13:31")[-1],
+        "f09": {n for n in opened(18) if n.endswith(".pdf")}.pop(),
+        "f10": _next_file("Quillon quarterly review - Zoom", 9, world),
+        "f11": order[1],
+        "f12": opened(8)[0],
+        "f13": opened(18)[-1],
+        "f14": _next_file("Halden landlord call - Zoom", 17, world),
+    }
+    assert derived == {t.id: t.answer for t in fresh.TASKS if t.kind == "history"}
+    text = " ".join(f["text"] for f in world.files.values())
+    assert all(t.answer in text for t in fresh.TASKS if t.kind == "source")
+    observed = json.dumps(world.events) + json.dumps(world.files)
+    assert "Morvik" not in observed and not [e for e in world.events if _when(e).day == 12]
+    assert "Tarnby" in observed and "Tarnby" not in json.dumps(world.files)
+    assert not (set(FILES) | set(holdout.FILES)) & set(fresh.FILES)
 
 
 def test_source_answers_are_in_the_drive_and_unknown_ones_are_nowhere():
