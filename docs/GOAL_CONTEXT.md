@@ -224,6 +224,11 @@ The first query-free page of a trace also has `period_overview`: observed second
 per window title for the whole requested period, not only that page. `covers_whole_period` is false when the period
 holds more than about 2,000 recorded rows.
 
+A local trace of one or two whole days starts with `day_timeline`: what was open, in order, with start and end times.
+Visits under two minutes are named inside the stretch they interrupted (`glanced_at`), or together between stretches
+(`brief_visits`), so nothing seen is hidden. The single rows are then left out (`rows_left_out`); send `limit=25` to
+read them. AI agents' actions are marked `by_ai_agent` and get no minutes.
+
 When a trace call has `since`, the local reply starts with `days_covered`, which names the weekdays: "Saturday
 2026-12-12 (UTC)". An AI app that worked out "Monday" as the wrong date can see it. When nothing matched, `empty_period_hint` says to send the day in words.
 
@@ -232,8 +237,13 @@ the saved history the person shares with AI apps, and `scope_hint` says so. If s
 older is read, and the hint says that earlier work may exist but cannot be seen.
 
 Goal search matches words, so a question about a time ("which file was I in yesterday?") often matches nothing. When
-the goal names a day or week in English and no dates were given, `named_period` holds the `get_workflow_trace` call for
-that period. It is a suggestion: nothing from that period is read until the AI app makes the call.
+the goal names one day in English and no dates were given, the local reply starts with that day's `day_timeline`. For
+a week, `named_period` holds the `get_workflow_trace` call for it instead. When no period is named, `around_best_match`
+shows what was open just before and after the best match, which often answers "what did I do after that call?". Both
+read only what the saved-history setting allows. The hosted Gateway does not do this yet.
+
+When the person lets local AI apps read [copied text or meeting transcripts](CAPTURED_CONTENT.md) and some match,
+`captured_text` says how many and how to read them. It never quotes them.
 
 When the goal names something that is not recorded, `get_goal_context` starts with `name_check`: `not_found` for names
 nothing recorded matches, `only_in_message_titles` for names seen only in mail, calendar, chat or meeting titles.
@@ -245,4 +255,5 @@ may see, so it cannot reveal that a hidden name was recorded.
 models often work out the wrong date. "Monday" means the most recent Monday before today.
 
 A plain date is accepted for `since` and `until`, locally and on the hosted Gateway. As `until` it includes that whole
-day. Days are UTC, like the times in the results.
+day. On the person's own computer, days and times are local time: replies carry the offset, such as `+01:00`, and a time
+sent without a zone is read as local. The hosted Gateway uses UTC days.
