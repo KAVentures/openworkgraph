@@ -80,11 +80,16 @@ def _isolate_agent_ingestion_database(request):
     original = server_db.DB_PATH
     isolated_dir = Path(tempfile.mkdtemp(prefix="owg-agent-test-", dir=str(_TEST_ROOT)))
     server_db.DB_PATH = isolated_dir / "agent-evidence.db"
+    # Their events have fixed dates. An earlier test that starts the app on an empty store leaves the
+    # new-install policy ("keep 7 days") in the shared data folder, which would drop them.
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(isolated_dir))
     analytics.clear_summary_cache()
     server_db.init_db()
     try:
         yield
     finally:
+        monkeypatch.undo()
         analytics.clear_summary_cache()
         server_db.DB_PATH = original
 
