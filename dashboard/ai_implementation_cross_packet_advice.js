@@ -148,6 +148,7 @@ export function mountCrossPacketAdvice(host,{core,getBasis,getBusy,post,lock,dow
   if(!b)return;
   for(const r of distinct(b.inventory)){
    const select=el('select');select.append(option('summary_only','Summary only (default)'),option('include_original_proposal','Include exact original proposal text'));
+   select.setAttribute('aria-label','Proposal disclosure for '+r.candidate_id);
    select.onchange=()=>{clearHandoff();refresh();};
    dispositions.push({key:r.candidate_id,select});scopeHost.append(field('Proposal disclosure for '+r.candidate_id,select));
   }
