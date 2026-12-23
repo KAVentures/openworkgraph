@@ -209,6 +209,9 @@ def install_history_guard(runtime_module: Any) -> None:
                    for key in ("since", "until")):
                 raise ToolError("Saved-history AI access changed during proposal read; prepare again.")
 
+        # As functools.wraps does, so the transport beneath the guard can be tested by itself.
+        guarded_proposal_get.__wrapped__ = original_proposal_get
+        guarded_proposal_release.__wrapped__ = original_proposal_release
         runtime_module.secure_get_proposal = guarded_proposal_get
         runtime_module.authorize_proposal_release = guarded_proposal_release
 
