@@ -30,8 +30,10 @@ def zone(moment: datetime | None = None) -> str:
     return f"UTC{'+' if minutes > 0 else '-'}{abs(minutes) // 60:02d}:{abs(minutes) % 60:02d}" if minutes else "UTC"
 
 
-def bound(value: str | None, *, end: bool = False) -> str | None:
-    """A date, or a time without a zone, as the person means it. Anything with its own zone is passed on."""
+def bound(value: str | None, *, end: bool = False, exact: bool = False) -> str | None:
+    """A date, or a time without a zone, as the person means it. Anything with its own zone is passed on.
+
+    On a computer set to UTC the value stays as it is, unless ``exact`` asks for a full time."""
     text = (value or "").strip()
     try:
         if _DATE.fullmatch(text):
@@ -43,7 +45,7 @@ def bound(value: str | None, *, end: bool = False) -> str | None:
             moment = moment.astimezone()
     except (ValueError, OverflowError, OSError):
         return value
-    return moment.astimezone(UTC).isoformat() if moment.utcoffset() else value
+    return moment.astimezone(UTC).isoformat() if exact or moment.utcoffset() else value
 
 
 def localize(value: Any) -> Any:

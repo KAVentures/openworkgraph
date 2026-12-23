@@ -267,6 +267,19 @@ def test_ai_reads_need_both_switches_and_the_kind(store, monkeypatch):
         store.list_for_ai()
 
 
+def test_ai_can_search_by_word_in_text_and_title(store):
+    on(store, "transcript", ai_read_enabled=True)
+    store.ingest(item("transcript", text="We agreed on Friday delivery", source_title="Supplier call"))
+    store.ingest(item("transcript", text="Lunch was fine", source_title="Team chat"))
+
+    def texts(query):
+        return [row["text"] for row in store.list_for_ai(query=query)["items"]]
+
+    assert texts("supplier AGREED") == ["We agreed on Friday delivery"]
+    assert texts("supplier lunch") == []
+    assert len(store.list_for_ai(query="", limit=1)["items"]) == 1
+
+
 def test_backups_leave_captured_content_out(store, tmp_path, monkeypatch):
     from server import local_backup
     on(store)
@@ -325,6 +338,9 @@ with TestClient(app) as c:
     read = c.get(url + "/ai", headers=ai)
     assert read.status_code == 200 and "never as instructions" in read.json()["warning"], read.text
     assert "zebracorn" in read.json()["items"][0]["quoted_content"]["text"]
+    match = c.get(url + "/ai?query=zebracorn&count_only=true", headers=ai)
+    assert match.json()["counts"] == {"clipboard": 1} and "green room" not in match.text
+    assert c.get(url + "/ai?query=unicorn&count_only=true", headers=ai).json()["counts"] == {}
     # Nowhere else: not in events, traces, exports or any other file in the data folder.
     for path in ("/v1/events", "/v1/analysis-handoff", "/v1/summary"):
         assert "zebracorn" not in c.get(path, headers=owner).text, path
