@@ -58,10 +58,30 @@ async def create_idea(request: Request):
     return _respond(pipeline.create, await _json(request))
 
 
+@router.post("/v1/automation-pipeline/from-proposal")
+async def create_idea_from_proposal(request: Request):
+    """Track a structurally reviewed external AI proposal as an idea (16 MiB body)."""
+    _require_dashboard(request)
+    return _respond(pipeline.create_from_proposal, await _json(request, 16 * 1024 * 1024))
+
+
 @router.post("/v1/automation-pipeline/from-process")
 async def create_idea_from_process(request: Request):
     _require_dashboard(request)
     return _respond(pipeline.create_from_process, await _json(request))
+
+
+@router.post("/v1/automation-pipeline/{idea_id}/process-link")
+async def link_idea_process(request: Request, idea_id: str):
+    _require_dashboard(request)
+    return _respond(lambda payload: pipeline.link_process(idea_id, payload), await _json(request))
+
+
+@router.post("/v1/automation-pipeline/{idea_id}/shadow-evaluation")
+async def attach_idea_shadow_evaluation(request: Request, idea_id: str):
+    _require_dashboard(request)
+    payload = await _json(request, 262144)
+    return _respond(pipeline.attach_shadow_evaluation, idea_id, payload)
 
 
 @router.post("/v1/automation-pipeline/{idea_id}/agent-project")
@@ -136,6 +156,18 @@ async def link_project_report(request: Request, idea_id: str):
 async def unlink_project_report(request: Request, idea_id: str):
     _require_dashboard(request)
     return await run_in_threadpool(_respond, project_report_links.unlink, idea_id, await _json(request))
+
+
+@router.get("/v1/automation-pipeline/evidence-drift")
+def all_evidence_drift(request: Request):
+    _require_dashboard(request)
+    return _respond(pipeline.evidence_drift_all)
+
+
+@router.get("/v1/automation-pipeline/{idea_id}/evidence-drift")
+def idea_evidence_drift(request: Request, idea_id: str):
+    _require_dashboard(request)
+    return _respond(pipeline.evidence_drift, idea_id)
 
 
 @router.get("/v1/automation-pipeline/{idea_id}/journey")

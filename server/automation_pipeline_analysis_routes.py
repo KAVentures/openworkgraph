@@ -5,13 +5,37 @@ are owned here. Mount before the retained idea-ID catch-all routes.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
+from . import automation_pipeline as pipeline
 from .automation_pipeline_http import _require_dashboard, _respond, _benefit
 
 router = APIRouter()
+
+
+@router.get("/v1/automation-pipeline/ranking.csv")
+def export_implementation_ranking(request: Request, team: str | None = Query(default=None, max_length=80),
+                                  order: str = Query(default="weighted_hours", max_length=20)):
+    _require_dashboard(request)
+    try:
+        body = pipeline.export_ranking_csv(team, order)
+    except pipeline.PipelineError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return Response(body, media_type="text/csv", headers={
+        "Cache-Control": "no-store", "Content-Disposition": 'attachment; filename="implementation-ranking.csv"'})
+
+
+@router.get("/v1/automation-pipeline/ranking")
+def implementation_ranking(request: Request, team: str | None = None,
+                           order: str = Query(default="weighted_hours", max_length=20)):
+    _require_dashboard(request)
+    if team is not None and len(team) > 80:
+        raise HTTPException(status_code=400, detail="team must be at most 80 characters")
+    return _respond(lambda: pipeline.implementation_ranking(team, order))
+
+
 
 
 @router.get("/v1/automation-pipeline/budget-scenario/inventory")
