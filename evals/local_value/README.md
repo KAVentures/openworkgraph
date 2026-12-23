@@ -42,6 +42,7 @@ result in that same run.
   **development data**. A run on it was stopped after 16 of 72 answers. Those
   answers were read and OWG was changed because of them, so its results show
   nothing about the improved OWG.
+- `--set fresh` and `--set fourth` are a third and fourth set, described with their results below.
 - `--set holdout` (`holdout.py`, committed in `09cdcc228`) has another person,
   other files and 24 other questions. It is the set to compare versions on.
 
@@ -122,6 +123,41 @@ words as dates. That is not part of these results, and this set can no longer te
 have been read.
 
 The answers, settings and grades are in `results/answers-holdout-*`.
+
+## Third set: did the day timeline help?
+
+**No, not by itself.** Another person and 28 other questions, more of them about days and order, one run each, same
+model, finished 2026-12-23. "Before" is `120ec93f3`; "after" is `485146d06`, the first version with `day_timeline`.
+
+| Correct answers | Without OWG | Goal search and trace, before | after |
+| --- | --- | --- | --- |
+| history (14) | 2 | 6 | **7** |
+| source (6) | **4** | 3 | 2 |
+| unknown (8) | **3** | 2 | 2 |
+| All (28) | 9 | **11** | **11** |
+| Wrong claims | **9** | 14 | 11 |
+| Said it could not tell, though an answer existed | 6 | **3** | 6 |
+| No answer | 4 | 0 | 0 |
+| Median prompt tokens | **1,391** | 10,571 | 5,044 |
+
+- No difference in correct answers is statistically reliable (after against no OWG: p = 0.75).
+- The replies cost the model half as many tokens as before, with the same number of right answers.
+- **Questions about what a document says went worse with OWG than without.** The model asked OWG, which knows titles
+  and times, found nothing and did not open the file.
+- Times are not compared: other work shared the CPU.
+- By our own reading, which is not blind, counting answers that say in other words that nothing was found gives 10
+  without OWG, 15 before and 14 after.
+- Before the change was made, a check without a model had shown that goal search found the right file for 3 of the 14
+  history questions here. The change itself was designed on the second set.
+- 14 of the "after" answers ran with a context window of 24,576 tokens and all others with 20,480. Every question
+  fit in both.
+
+**What went wrong most.** The model often sent a guessed moment, such as "now", as the dates, found nothing and gave
+up. A day sent as dates did not get its timeline. OWG has since been changed for both, and its tools now say that they
+do not know what a document says. This set can no longer test those changes, because its answers led to them. The
+fourth set (`fourth.py`) was written for that before anything was run on it.
+
+The answers, settings and grades are in `results/answers-fresh-*`.
 
 ## Run it
 

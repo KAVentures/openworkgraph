@@ -1206,6 +1206,9 @@ def get_goal_context(
 ) -> dict[str, Any]:
     """Find authorized work relevant to a goal (not verified task identity).
 
+    OpenWorkGraph knows what was open and when, not what a document says. For a figure, date or reason written in a
+    file, find and read the file itself with your file tools.
+
     When the question names a day, ``day_timeline`` is that day in order. Otherwise ``around_best_match`` is what was
     open just before and after the best match, which is often the answer to "what did I do next?".
 
@@ -1323,7 +1326,8 @@ def get_goal_context(
     if result.get("status") == "no_synced_evidence":  # the hosted wording; nothing is synced to this computer
         result["status"] = "no_recorded_evidence"
     if "no_relevant_match_means" in result:
-        result["no_relevant_match_means"] = "not found in the searched recorded evidence, not absent from uncaptured history"
+        result["no_relevant_match_means"] = ("not found in the searched recorded evidence, not absent from uncaptured "
+                                              "history. If the answer is written in a document, read the document")
     result["retrieval_strategy"] = "newest_first_plus_authorized_keyword_windows"
     result["keyword_windows_tried"] = len(specific)
     result["keywords_searched"] = specific
@@ -1460,6 +1464,9 @@ def get_workflow_trace(
     exceptions_only: bool = False,
 ) -> dict[str, Any]:
     """Return canonical chronological workflow evidence with stable pagination.
+
+    OpenWorkGraph knows what was open and when, not what a document says. For a figure, date or reason written in a
+    file, find and read the file itself with your file tools.
 
     Use this first to reconstruct what happened. This is the primary Context MCP
     evidence surface. Compact rows are the default to keep a normal page within a
