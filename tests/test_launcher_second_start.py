@@ -107,9 +107,10 @@ def test_an_unknown_service_on_the_port_never_gets_the_credential(tmp_path, monk
         server.server_close()
 
 
-def test_the_link_is_printed_when_no_browser_opens(monkeypatch, capsys):
-    monkeypatch.setattr(start.webbrowser, "open", lambda _url: False)
-    assert start.open_dashboard("http://127.0.0.1:8787/#bootstrap=x") is False
+@pytest.mark.parametrize("reported", [True, False])
+def test_the_link_is_always_printed(monkeypatch, capsys, reported):
+    monkeypatch.setattr(start.webbrowser, "open", lambda _url: reported)
+    start.open_dashboard("http://127.0.0.1:8787/#bootstrap=x")
     assert "http://127.0.0.1:8787/#bootstrap=x" in capsys.readouterr().out
 
 

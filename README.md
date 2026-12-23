@@ -121,7 +121,7 @@ See [Self-hosting](docs/SELF_HOSTING.md), the [Enterprise Deployment Kit](platfo
 - **Its benefit is not proven yet.** The only check of whether AI answers get better is a [small synthetic one](evals/local_value/README.md), too small to settle it. No study with real users has been done.
 - **OWG records what happened, not why.** Two things done close together may be unrelated, and workflows it finds are suggestions to review. A past action is never permission to repeat it.
 - **Installers are not signed**, and the browser sensor is not in the stores.
-- **Linux is newest.** Window titles on Wayland need extra setup, and screens can't be captured there.
+- **Linux is newest.** Clicks and key counts are not recorded in desktop apps. Window titles on Wayland need extra setup, and screens can't be captured there.
 - **Local does not mean protected from everything.** Other software running under your user account may be able to read the data.
 
 Automated tests run on Linux, macOS and Windows. The exact rules for what counts as evidence are in **[SPEC.md](SPEC.md)**.

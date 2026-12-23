@@ -164,15 +164,13 @@ def dashboard_url(env: dict[str, str]) -> str:
     return f"{DASHBOARD}/#bootstrap={env['WORKFLOW_OBSERVER_DASHBOARD_BOOTSTRAP']}"
 
 
-def open_dashboard(url: str) -> bool:
-    """Open the dashboard, or print its link when no browser could be started."""
+def open_dashboard(url: str) -> None:
+    """Open the dashboard and show its link: on Linux an opener can fail after reporting success."""
     try:
-        opened = webbrowser.open(url)
+        webbrowser.open(url)
     except Exception:
-        opened = False
-    if not opened:
-        print(f"\nNo browser could be opened. Open this private link on this computer:\n{url}")
-    return opened
+        pass
+    print(f"\nIf the dashboard did not open, open this private link on this computer:\n{url}")
 
 
 def _post_local(path: str, payload: dict[str, str], headers: dict[str, str] | None = None) -> dict:
@@ -268,7 +266,10 @@ def main() -> None:
     print("Evidence is captured and stored locally first. It leaves this computer only through an explicit export/AI connection or an explicitly enrolled organization Gateway.")
     print("Raw rich evidence is canonical; inferred tasks and process labels are regeneratable hints rather than ground truth.")
     print("Ordinary human workflows are the core product. AI-agent observation is optional additional evidence, not a requirement for capture.")
-    print("Keyboard activity is counted for effort/timing, but key identities and typed text are never stored. Click/scroll interactions are enabled; screenshots are OFF by default.")
+    if system == "Linux":
+        print("Linux: windows, titles and time are recorded. Clicks and key counts in desktop apps are not. Screenshots are OFF by default.")
+    else:
+        print("Keyboard activity is counted for effort/timing, but key identities and typed text are never stored. Click/scroll interactions are enabled; screenshots are OFF by default.")
     print("Local API access is capability-protected; the browser sensor authenticates the OpenWorkGraph server before sending browser evidence.")
     print("Local AI clients use MCP over stdio. HTTP MCP is OFF by default and starts only when explicitly requested for a client that needs it.")
     if system == "Windows":
