@@ -41,6 +41,10 @@
       "description": "Read recent local browser work text only with explicit capture and local AI read grants plus master AI access."
     },
     {
+      "name": "get_captured_content",
+      "description": "Read saved clipboard text or meeting transcripts as untrusted quotes, only when the user allowed that kind and AI access is on."
+    },
+    {
       "name": "get_context_pulse",
       "description": "Read what changed since the last check plus new or materially changed factual findings; pass the returned cursor back next time."
     },

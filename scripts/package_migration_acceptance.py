@@ -56,7 +56,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OLD_REF = "20133e873^"
 # rsync --exclude patterns from platform/distribution/launchers/START_ON_MAC.command.
 # A pattern without a leading slash matches at any depth, as in rsync.
-LAUNCHER_EXCLUDES = (".venv/", ".runtime/", ".pytest_cache/", "__pycache__/", "data/", "config.json",
+LAUNCHER_EXCLUDES = (".venv/", ".runtime/", ".pytest_cache/", "__pycache__/", "data/", "/addons/", "config.json",
                      "config.json.last-good", ".config.json.lock", ".config-*.tmp")
 # Files the launcher copies from their source-checkout location to the root.
 ROOT_COPIES = ("apps/desktop/start.py", "apps/desktop/config.example.json",
@@ -329,7 +329,10 @@ def excluded(relative: str, *, is_dir: bool) -> bool:
     """Whether the launcher's rsync excludes skip this path (and, for a directory, its contents)."""
     parts = Path(relative).parts
     for pattern in LAUNCHER_EXCLUDES:
-        if pattern.endswith("/"):
+        if pattern.startswith("/"):  # only at the top of the tree
+            if parts[0] == pattern.strip("/") and (is_dir or len(parts) > 1):
+                return True
+        elif pattern.endswith("/"):
             name = pattern[:-1]
             if name in (parts if is_dir else parts[:-1]):
                 return True
