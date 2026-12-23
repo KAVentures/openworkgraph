@@ -17,7 +17,7 @@ from .continuity import (
 )
 from .trace_folding import VISIT, fold_visits
 from gateway.name_check import TIME_WORDS, ascii_part, name_check, named_words
-from .day_timeline import day_timeline
+from .day_timeline import day_timeline, days_summary
 from .goal_period import EMPTY_PERIOD_HINT, day_words, days_covered, named_period, period_hint
 from .local_time import bound, on_local_clock, parse
 from .trace_overview import MAX_READS, ROWS_PER_READ, long_enough, window_overview
@@ -453,6 +453,41 @@ def _whole_period(first_page: dict[str, Any], **filters: Any) -> tuple[list[dict
     return [row for row in rows if isinstance(row, dict)], not page.get("has_more")
 
 
+_TIMELINE_READS = 12
+
+
+def _timeline_rows(**where: Any) -> tuple[list[dict[str, Any]], bool] | None:
+    """What took time in a period, without the clicks that would fill the reads on a busy day.
+
+    None from an older service. Agents can write thousands of rows, so only the first pages of theirs are used."""
+    def pages(only: str, reads: int) -> tuple[list[dict[str, Any]], bool] | None:
+        rows: list[dict[str, Any]] = []
+        cursor = None
+        for _ in range(reads):
+            page = secure_runtime.secure_get("/v1/workflow-trace", {
+                **_trace_params(limit=ROWS_PER_READ, cursor=cursor, **where), "only": only})
+            if page.get("only") != only:
+                return None
+            rows += [row for row in page.get("rows") or [] if isinstance(row, dict)]
+            cursor = page.get("next_cursor")
+            if not page.get("has_more") or not cursor:
+                return rows, True
+        return rows, False
+
+    if (timed := pages("time", _TIMELINE_READS)) is None or not timed[1]:
+        return timed
+    agents = pages("agents", 2)
+    return timed[0] + (agents[0] if agents else []), True
+
+
+def _period_view(rows: list[dict[str, Any]], complete: bool) -> dict[str, Any]:
+    """``day_timeline`` for one or two days, ``days_summary`` for up to two weeks, else nothing."""
+    for name, build in (("day_timeline", day_timeline), ("days_summary", days_summary)):
+        if view := build(rows, complete=complete):
+            return {name: view}
+    return {}
+
+
 def _timeline_for_goal(goal: str, result: dict[str, Any], since: str | None, until: str | None,
                        scope: str) -> dict[str, Any]:
     """The day a question names, or what was open around the best match: "what did I do after that call?".
@@ -460,8 +495,10 @@ def _timeline_for_goal(goal: str, result: dict[str, Any], since: str | None, unt
     Goal search finds titles that share words with the question. The answer is often the title next to one."""
     def read(first: str, last: str, **shape: Any) -> tuple[dict[str, Any] | None, bool]:
         where = {"since": bound(first), "until": bound(last, end=True), "scope": scope}
-        page = secure_runtime.secure_get("/v1/workflow-trace", _trace_params(limit=ROWS_PER_READ, **where))
-        rows, complete = _whole_period(page, **where)
+        if (found := _timeline_rows(**where)) is None:
+            page = secure_runtime.secure_get("/v1/workflow-trace", _trace_params(limit=ROWS_PER_READ, **where))
+            found = _whole_period(page, **where)
+        rows, complete = found
         return day_timeline(rows, complete=complete, **shape), complete and not rows
 
     try:
@@ -473,8 +510,13 @@ def _timeline_for_goal(goal: str, result: dict[str, Any], since: str | None, unt
                 timeline = {"days": [], "means": "Nothing was recorded then, in what AI apps may read. That does not "
                                                  "show that no work was done."}
             return {"days_covered": days_covered(first, last), "day_timeline": timeline} if timeline else {}
+        if period:
+            first, last = (day.isoformat() for day in period)
+            found = _timeline_rows(since=bound(first), until=bound(last, end=True), scope=scope)
+            view = _period_view(*found) if found else {}
+            return {"days_covered": days_covered(first, last), **view} if view else {}
         examples = result.get("examples") or []
-        if period or not examples or "name_check" in result or (at := parse(examples[0].get("anchor_observed_at"))) is None:
+        if not examples or "name_check" in result or (at := parse(examples[0].get("anchor_observed_at"))) is None:
             return {}
         day = at.astimezone().date().isoformat()
         timeline, _empty = read(day, day, around=at)
@@ -1283,7 +1325,7 @@ def get_goal_context(
     check = _goal_name_check(goal, scope, since, until, read)
     checked = {"name_check": check} if check else {}
     timeline = _timeline_for_goal(goal, {**checked, **result}, since, until, scope_used)
-    if "day_timeline" not in timeline and not since and not until and (hint := period_hint(goal)):
+    if "days_covered" not in timeline and not since and not until and (hint := period_hint(goal)):
         timeline = {"named_period": hint, **timeline}
     result = {**checked, **timeline, **result}
     return core._finish(name, on_local_clock(result))
@@ -1412,7 +1454,8 @@ def get_workflow_trace(
     Follow next_cursor until has_more is false when a whole period is requested.
     For one day, send it as both since and until, in the words of the question: 'Monday', 'yesterday' or
     '9 December'. OpenWorkGraph works out the date, so do not do that yourself. Times are the person's local
-    time: send '2026-12-16T15:00' without Z. For a day the reply is ``day_timeline``, the day in order; send
+    time: send '2026-12-16T15:00' without Z. A day is answered with ``day_timeline``, the day in order, and up to two
+    weeks with ``days_summary``; send
     limit=25 to get its single rows as well. ``period_overview``
     adds up time per window title for the whole period, beyond this page, and
     ``days_covered`` names the weekdays, so check them against the question. If the current recording
@@ -1461,17 +1504,18 @@ def get_workflow_trace(
     if hint:
         output = {"scope_hint": hint, **output}
     elif whole_window and not cursor:
-        everything, complete = _whole_period(result, since=since, scope=scope, **filters)
+        dated = since and until and not app_name and not session_id
+        everything, complete = (_timeline_rows(since=since, until=until, scope=scope) if dated else None) or (
+            _whole_period(result, since=since, scope=scope, **filters))
         overview = window_overview(everything, complete=complete)
         if overview:
             output = {"period_overview": overview, **output}
-        timeline = day_timeline(everything, complete=complete) if overview and since and until else None
-        if timeline and selected == "compact":
-            output = {"day_timeline": timeline, **output}
+        if overview and dated and selected == "compact" and (view := _period_view(everything, complete)):
+            output = {**view, **output}
             if summary_is_enough:
                 # The same rows again, one by one, bury the answer. They stay one call away.
                 output.update({"rows": [], "returned": 0, "has_more": False, "next_cursor": None,
-                               "rows_left_out": "day_timeline covers them. Send limit=25 to read them one by one."})
+                               "rows_left_out": f"{next(iter(view))} covers them. Send limit=25 to read them one by one."})
                 overview["titles"], brief = long_enough(overview["titles"])
                 overview["titles_not_shown"] += brief
     if query and not (cursor or app_name or session_id) and (
@@ -1486,10 +1530,13 @@ def get_workflow_trace(
     if selected == "compact":
         output["page_budget"] = _page_budget(result, output)
         if "rows_left_out" in output:  # the rows were not sent, so their size says nothing
-            exceptional = _exception_ids(everything, [])
+            marked = secure_runtime.secure_get("/v1/workflow-trace", {
+                **_trace_params(since=since, until=until, scope=scope, limit=500), "exceptions_only": True})
+            marked_rows = [row for row in marked.get("rows") or [] if isinstance(row, dict)]
+            exceptional = _exception_ids(marked_rows, fold_visits(marked_rows))
             output["page_budget"] = {
                 "exception_like_event_ids": exceptional[:50],
-                "exception_like_event_ids_truncated": len(exceptional) > 50,
+                "exception_like_event_ids_truncated": len(exceptional) > 50 or bool(marked.get("has_more")),
                 "exception_detection": "lexical_hint_not_relevance"}
         if whole_window:
             from gateway.goal_context import _capture_gaps

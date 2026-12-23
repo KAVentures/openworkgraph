@@ -227,7 +227,11 @@ holds more than about 2,000 recorded rows.
 A local trace of one or two whole days starts with `day_timeline`: what was open, in order, with start and end times.
 Visits under two minutes are named inside the stretch they interrupted (`glanced_at`), or together between stretches
 (`brief_visits`), so nothing seen is hidden. The single rows are then left out (`rows_left_out`); send `limit=25` to
-read them. AI agents' actions are marked `by_ai_agent` and get no minutes.
+read them. AI agents' actions are marked `by_ai_agent` and get no minutes. A form or message sent in the browser is
+listed under `submitted`: it was submitted, which does not show that it was accepted.
+
+Three days to two weeks get `days_summary` instead: the titles each day was mostly spent on. Both read rows that took
+time and leave clicks and scrolls out, so a busy day does not outgrow them (up to 6,000 such rows).
 
 When a trace call has `since`, the local reply starts with `days_covered`, which names the weekdays: "Saturday
 2026-12-12 (UTC)". An AI app that worked out "Monday" as the wrong date can see it. When nothing matched, `empty_period_hint` says to send the day in words.
@@ -237,8 +241,9 @@ the saved history the person shares with AI apps, and `scope_hint` says so. If s
 older is read, and the hint says that earlier work may exist but cannot be seen.
 
 Goal search matches words, so a question about a time ("which file was I in yesterday?") often matches nothing. When
-the goal names one day in English and no dates were given, the local reply starts with that day's `day_timeline`. For
-a week, `named_period` holds the `get_workflow_trace` call for it instead. When no period is named, `around_best_match`
+the goal names a day or week in English and no dates were given, the local reply starts with its `day_timeline` or
+`days_summary`. If that cannot be read in full, `named_period` holds the `get_workflow_trace` call instead. When no
+period is named, `around_best_match`
 shows what was open just before and after the best match, which often answers "what did I do after that call?". Both
 read only what the saved-history setting allows. The hosted Gateway does not do this yet.
 

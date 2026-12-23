@@ -242,6 +242,36 @@ def _evidence_tool(build):
     return tools["get_workflow_evidence"]
 
 
+def test_a_busy_day_keeps_its_timeline_however_many_clicks_it_had(store):
+    def span(n, title, minute):
+        return {**_event(f"span{n}", title, minute, kind="focus_span"), "duration_seconds": 1500}
+
+    store([span(n, f"File {n}.docx", 30 * n) for n in range(10)])
+    store([_event(f"c{n}", f"File {n // 600}.docx", 30 * (n // 600) + (n % 600) / 30) for n in range(6000)])
+    store([_event(f"a{n}", "AI agent edited A", 400 + n / 100, app="AI agent", kind="agent_tool_call")
+           for n in range(1500)])
+    store([_event("failed", "Upload failed", 299)])
+    day = {"since": "2026-09-01T00:00:00Z", "until": "2026-09-01T23:59:59Z", "scope": "all"}
+    reply = compact.get_workflow_trace(**day)
+    stretches = reply["day_timeline"]["days"][0]["in_order"]
+    assert [s["window_title"] for s in stretches if "minutes" in s] == [f"File {n}.docx" for n in range(10)]
+    assert stretches[-1]["by_ai_agent"] is True and len(stretches) == 11
+    assert reply["period_overview"]["covers_whole_period"] is True
+    assert reply["page_budget"]["exception_like_event_ids"] == ["failed"]
+    assert len(json.dumps(reply)) < 9_000
+
+
+def test_a_timeline_read_keeps_its_filter_while_paging(store):
+    store([{**_event(f"e{n}", "Plan", n, kind=("focus_span", "screen_click")[n % 2]), "duration_seconds": 60 * (1 - n % 2)}
+           for n in range(20)])
+    first = workflow_trace(**WINDOW, only="time", limit=6)
+    second = workflow_trace(**WINDOW, limit=6, cursor=first["next_cursor"])
+    ids = [row["event_id"] for page in (first, second) for row in page["rows"]]
+    assert ids == [f"e{n}" for n in range(0, 20, 2)] and second["only"] == "time" and first["total"] == 10
+    with pytest.raises(ValueError):
+        workflow_trace(only="anything")
+
+
 def test_runs_and_failures_cut_from_an_evidence_bundle_are_named(store):
     from server.workflow_evidence import build_workflow_evidence, list_workflow_evidence_candidates
 

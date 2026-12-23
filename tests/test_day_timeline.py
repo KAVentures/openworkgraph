@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from mcp_server.day_timeline import day_timeline
+from mcp_server.day_timeline import day_timeline, days_summary
 from mcp_server.goal_period import days_covered, named_period
 from mcp_server.local_time import bound, localize, on_local_clock
 
@@ -77,6 +77,29 @@ def test_an_unread_or_long_period_gets_no_timeline():
     assert day_timeline(rows, complete=False) is None
     assert day_timeline([row(1440 * day, "Plan.docx", 600) for day in range(3)], complete=True) is None
     assert day_timeline([], complete=True) is None
+
+
+def test_a_submitted_form_is_named_in_the_stretch_it_happened_in():
+    sent = row(5, "Renewal reply", 0, app="Chrome", kind="browser_submit")
+    first, second = entries([row(0, "Renewal request", 600, app="Chrome"), {**sent, "target_label": "Send"},
+                             row(30, "Plan.docx", 600)])
+    assert first["submitted"] == [{"window_title": "Renewal reply", "target_label": "Send"}]
+    assert "submitted" not in second
+    [alone] = entries([sent])
+    assert alone["submitted"][0]["target_label"] == "a form"
+
+
+def test_a_week_is_summed_up_per_day():
+    rows = [row(1440 * day, f"File {day}.docx", 600) for day in range(5)]
+    rows += [row(1440 + 20, "Budget.xlsx", 3000, app="Excel"), row(1440 + 80, "Inbox", 30, app="Outlook"),
+             row(1440 + 90, "AI agent edited B", 0, app="AI agent", source="agent", kind="agent_tool_call")]
+    week = days_summary(rows, complete=True)
+    assert [day["day"][:3] for day in week["days"]] == ["Wed", "Thu", "Fri", "Sat", "Sun"]
+    thursday = week["days"][1]
+    assert [(t["window_title"], t["minutes"]) for t in thursday["in_order_of_first_use"]] == [
+        ("File 1.docx", 10), ("Budget.xlsx", 50)]
+    assert thursday["other_titles"] == 1 and thursday["by_ai_agent"] == [{"window_title": "AI agent edited B"}]
+    assert days_summary(rows, complete=False) is None and days_summary(rows[:2], complete=True) is None
 
 
 def test_the_day_and_the_times_are_the_persons_own(stockholm):
