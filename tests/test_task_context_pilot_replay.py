@@ -31,6 +31,9 @@ def source(tmp_path, request, monkeypatch):
     settle()
     yield root, check, calls
     replay.clear()
+    for path in (root, root / 'a.json'):  # Windows does not delete what is read-only
+        if path.exists():
+            path.chmod(0o700)
 
 
 def settle():
