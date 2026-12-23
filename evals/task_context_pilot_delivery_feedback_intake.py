@@ -20,6 +20,7 @@ from . import task_context_pilot_handoff as handoff
 from . import task_context_pilot_input_lineage as lineage
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 SPEC = 'openworkgraph.task-context-feedback-intake-index.v1'
 FORMAT = 'openworkgraph.task-context-feedback-intake-review.v1'
@@ -153,6 +154,7 @@ def _collect(original, pin, specification, specification_pin, submission_dir,
     return reviewers, actions, original_entries
 
 
+@replay.unchanged_sources
 def review(*args, queue_options, queue_pin, specification, specification_pin, as_of,
            confirmed=False):
     require(confirmed is True, 'Explicit private coordinator intake required')

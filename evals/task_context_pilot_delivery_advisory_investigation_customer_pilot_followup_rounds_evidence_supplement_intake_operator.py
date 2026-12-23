@@ -18,11 +18,13 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_supplement_response as response
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_supplement_intake as intake
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 require = matrix.require
 canonical = matrix.canonical
 
 
+@replay.unchanged_sources
 def _material(args, question_drilldown_pin, packet_pin, spec_path, spec_pin,
             supplement_path, supplement_pin, response_path, response_pin, *,
             extras=(), include_sources=False):

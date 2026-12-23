@@ -22,6 +22,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh as refresh
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh_append as audit
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-lineage-refresh-append-package.v1'
 PIN = 'advisory_customer_pilot_clarification_lineage_refresh_append_package_sha256'
@@ -94,6 +95,7 @@ def _assemble(status, selection, selection_pin, result, refresh_receipt,
     return files, receipt
 
 
+@replay.unchanged_sources
 def _material(old_args, new_args, current, old_latest, new_latest, source_path, source_pin,
               refresh_root, refresh_package_pin, selection_path, selection_pin, refresh_maximum,
               append_maximum, maximum, extras=()):

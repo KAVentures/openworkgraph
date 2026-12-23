@@ -119,19 +119,21 @@ def _lcs(left: tuple[str, ...], right: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def _lcs_length(left: tuple[str, ...], right: tuple[str, ...]) -> int:
-    """Exact LCS length using O(min(len(left), len(right))) working memory."""
+    """Exact LCS length, one integer operation row per step (Hyyro 2004).
+
+    Bit ``i`` of ``row`` is zero where the classic table grows at ``left[i]``.
+    """
     if not left or not right:
         return 0
-    if len(right) > len(left):
-        left, right = right, left
-    previous = [0] * (len(right) + 1)
-    for word in left:
-        current = [0] * len(previous)
-        for j, other in enumerate(right, start=1):
-            current[j] = (previous[j - 1] + 1 if word == other
-                          else max(previous[j], current[j - 1]))
-        previous = current
-    return previous[-1]
+    positions: dict[str, int] = {}
+    for index, word in enumerate(left):
+        positions[word] = positions.get(word, 0) | (1 << index)
+    full = (1 << len(left)) - 1
+    row = full
+    for word in right:
+        matches = row & positions.get(word, 0)
+        row = ((row + matches) | (row - matches)) & full
+    return len(left) - row.bit_count()
 
 
 def sequence_similarity(left: Iterable[Any] | None, right: Iterable[Any] | None) -> float:

@@ -943,7 +943,8 @@ def approval_patterns(
 ) -> dict[str, Any]:
     if family_key and not _FAMILY_KEY_RE.fullmatch(family_key):
         raise ValueError("invalid family_key")
-    executions = [item for item in derive_executions(raw_events) if item.get("actor_kind") == "agent"]
+    executions = [item for item in derive_executions(raw_events, _task_data={"tasks": []})
+                  if item.get("actor_kind") == "agent"]
     if family_key:
         executions = [item for item in executions if item.get("family_key") == family_key]
     family_totals = Counter(str(item.get("family_key") or "") for item in executions)

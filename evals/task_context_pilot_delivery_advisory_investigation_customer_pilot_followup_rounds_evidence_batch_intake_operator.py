@@ -17,6 +17,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_batch as batch
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_batch_intake as intake
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 SPEC = 'openworkgraph.delivery-advisory-customer-pilot-rounds-evidence-batch-response-index.v1'
 INDEX_LIMIT = 256 * 1024
@@ -120,6 +121,7 @@ def index_retain(args, root, package_pin, bindings, target, expected, *, verify=
     return receipt
 
 
+@replay.unchanged_sources
 def _material(args, root, package_pin, index_path, index_pin, extras=()):
     raw, index = source._read_canonical(index_path, index_pin, INDEX_LIMIT)
     result = _project(args, root, package_pin, index, index_pin, [index_path, *extras])

@@ -10,6 +10,7 @@ from . import task_context_pilot_delivery_advisory_investigation_plan_amendment 
 from . import task_context_pilot_delivery_advisory_investigation_plan_amendment_operator as retained
 from . import task_context_pilot_delivery_advisory_investigation_plan_lineage as lineage
 from . import task_context_pilot_delivery_advisory_investigation_release_plan_operator as release_cli
+from . import task_context_pilot_replay as replay
 
 require = ab.require
 canonical = lineage.canonical
@@ -27,6 +28,7 @@ def _amendment_tuple(value):
     return amendment_source(*value)
 
 
+@replay.unchanged_sources
 def _sources(plans, amendments):
     require(isinstance(plans, (tuple, list)) and 2 <= len(plans) <= lineage.MAX_VERSIONS
             and isinstance(amendments, (tuple, list)) and len(amendments) == len(plans) - 1,
@@ -57,6 +59,7 @@ def _pass(human, plans, amendments, candidates):
     return source, plan_material, amendment_material
 
 
+@replay.unchanged_sources
 def _material(human, plans, amendments, additional=()):
     require(isinstance(human, (tuple, list)) and len(human) == 3 and ab.pin(human[-1]),
             'Exact retained original human review source required')

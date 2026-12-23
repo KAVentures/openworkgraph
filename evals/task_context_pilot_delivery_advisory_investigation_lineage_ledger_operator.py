@@ -18,6 +18,7 @@ from . import task_context_pilot_delivery_advisory_investigation_lineage_scope_e
 from . import task_context_pilot_delivery_advisory_investigation_lineage_revision_session as session
 from . import task_context_pilot_delivery_advisory_investigation_lineage_revision_session_operator as revise
 from . import task_context_pilot_delivery_advisory_investigation_lineage_ledger as ledger
+from . import task_context_pilot_replay as replay
 
 INDEX = 'openworkgraph.delivery-advisory-investigation-lineage-ledger-index.v1'
 MAX_INDEX_BYTES = 512 * 1024
@@ -107,6 +108,7 @@ def _snapshot(path, pin, protected):
     return ledger.snapshot(value, pin, summary, summary[scoped.SUMMARY_PIN])
 
 
+@replay.unchanged_sources
 def _walk(value, protected):
     (path, pin), rows, _ = _validate(value)
     initial = _snapshot(path, pin, protected)
@@ -134,6 +136,7 @@ def _walk(value, protected):
     return ledger.project(initial, transitions)
 
 
+@replay.unchanged_sources
 def _values(index_path, index_pin, target=None, additional=()):
     raw, value = operator._canonical_file(index_path, index_pin, MAX_INDEX_BYTES)
     _, _, paths = _validate(value)

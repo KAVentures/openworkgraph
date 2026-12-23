@@ -14,6 +14,7 @@ from . import task_context_pilot_delivery_advisory_investigation_manual_evidence
 from . import task_context_pilot_delivery_advisory_investigation_operator as operator
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_review_operator as reviewop
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 INDEX = 'openworkgraph.delivery-advisory-manual-evidence-profile-tree-index.v1'
 FORMAT = 'openworkgraph.delivery-advisory-manual-evidence-profile-tree.v1'
@@ -236,6 +237,7 @@ def page(report, expected, family, offset, limit):
     return result
 
 
+@replay.unchanged_sources
 def _material(index_path, index_pin, extras=()):
     index_path = Path(profile._path(str(index_path)))
     raw, value = reviewop._read(index_path, index_pin, MAX_INDEX_BYTES)

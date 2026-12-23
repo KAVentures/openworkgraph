@@ -10,6 +10,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup as followup
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_review as review
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 NOTE_SPEC = 'openworkgraph.delivery-advisory-customer-pilot-followup-note-index.v1'
 MAX_INDEX_BYTES = 4 * 1024 * 1024
@@ -18,6 +19,7 @@ canonical = matrix.canonical
 digest = matrix.digest
 
 
+@replay.unchanged_sources
 def _sources(index_path, index_pin, extras=()):
     raw = batch._private_bytes(Path(index_path), historyop.MAX_INDEX_BYTES)
     index = inspector._json(raw, historyop.MAX_INDEX_BYTES)
@@ -62,6 +64,7 @@ def _note_index(value, expected, required):
     return found
 
 
+@replay.unchanged_sources
 def _review(index_path, index_pin, followup_pin, declaration_path, declaration_pin,
             note_index_path, note_index_pin, inspection_date, target=None):
     raw_decl, declaration = _read_canonical(declaration_path, declaration_pin, review.MAX_BYTES)

@@ -158,7 +158,11 @@ if [ -f shared/package_identity.py ]; then
 fi
 if [ ! -f .deps-stamp ] || [ "$(cat .deps-stamp)" != "$STAMP" ]; then
   echo "Installing OpenWorkGraph dependencies…"
-  "$UV_BIN" pip install --python .venv/bin/python "${REINSTALL[@]}" -e .
+  "$UV_BIN" pip install --python .venv/bin/python "${REINSTALL[@]}" -e ".[desktop]" || {
+    # Speech recognition has no build for some systems. Everything else works without it.
+    echo "Installing without meeting transcription, which is not available for this system."
+    "$UV_BIN" pip install --python .venv/bin/python "${REINSTALL[@]}" -e .
+  }
   printf '%s\n' "$STAMP" > .deps-stamp
 fi
 
@@ -181,4 +185,6 @@ else
 fi
 EXTRA=()
 if [ "${OWG_NO_OPEN_DASHBOARD:-0}" = "1" ]; then EXTRA+=(--no-open-dashboard); fi
+# Output goes through tee above; without this Python would show it only on exit.
+export PYTHONUNBUFFERED=1
 exec .venv/bin/python start.py --mode "$MODE" "${EXTRA[@]}"

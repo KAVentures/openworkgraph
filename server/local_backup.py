@@ -6,6 +6,9 @@ SQLite databases through SQLite's online backup API, DuckDB databases through
 files byte for byte. A manifest records the OWG version and a SHA-256 for every
 file, so ``verify_backup`` detects any change or truncation.
 
+Opt-in captured content (clipboard text and transcripts), its settings and its
+key are never included: see docs/CAPTURED_CONTENT.md.
+
 Secrets (API tokens, HMAC keys in the auth folder) are left out unless a
 passphrase is given. With a passphrase the whole archive is encrypted
 (scrypt-derived key, AES-256-GCM), so a copied backup file is unreadable
@@ -40,7 +43,10 @@ MANIFEST = "manifest.json"
 ENCRYPTED_MAGIC = b"OWGBAK1\n"
 _SQLITE_MAGIC = b"SQLite format 3\x00"
 _DUCKDB_MAGIC = b"DUCK"
-_SKIP_NAMES = {".DS_Store"}
+# Clipboard text and transcripts are kept for a short time on purpose. A backup would keep them for
+# good, and would bring them back after they were deleted.
+_SKIP_NAMES = {".DS_Store", "captured_content.db", "captured_content_policy.json",
+               "captured_content_status.json"}
 _SKIP_SUFFIXES = ("-wal", "-shm", "-journal", ".wal", ".tmp", ".lock")
 _SCRYPT = {"n": 2 ** 15, "r": 8, "p": 1}
 MAX_FILES = 20_000
@@ -96,7 +102,7 @@ def _kind(path: Path) -> str:
 
 
 def _skipped(path: Path) -> bool:
-    return path.name in _SKIP_NAMES or path.name.endswith(_SKIP_SUFFIXES)
+    return path.name in _SKIP_NAMES or path.name.startswith(".captured_content_key") or path.name.endswith(_SKIP_SUFFIXES)
 
 
 def _copy_sqlite(source: Path, target: Path) -> None:

@@ -19,6 +19,7 @@ from . import task_context_pilot_provider_suite as suite
 from . import task_context_pilot_source_cohort as source
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 SPEC = 'openworkgraph.task-context-exchange-ledger.v1'
 FORMAT = 'openworkgraph.task-context-exchange-ledger-audit.v1'
@@ -135,6 +136,7 @@ def _open_state(plan, current, statuses):
     return result, all_counts, state
 
 
+@replay.unchanged_sources
 def audit(roots, frozen, pin, ledger, ledger_pin, entries, *,
           source_inputs=None, options=None, confirmed=False):
     """Read-only exact export/closure custody and current outstanding status."""

@@ -21,6 +21,7 @@ from . import task_context_pilot_handoff as handoff
 from . import task_context_pilot_input_lineage as lineage
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.task-context-delivery-review-worklist.v1'
 BUNDLE = 'openworkgraph.task-context-delivery-review-worklist-bundle.v1'
@@ -240,6 +241,7 @@ def _project(original, pin, report, report_pin, mode):
     }, 'delivery_review_worklist_sha256')
 
 
+@replay.unchanged_sources
 def review(*args, queue_options, queue_pin, mode, basis, basis_pin, confirmed=False):
     require(confirmed is True and ab.pin(basis_pin), 'Explicit independent feedback basis required')
     original = feedback._queue(args, queue_options, queue_pin)

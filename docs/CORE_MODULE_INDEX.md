@@ -5,7 +5,7 @@ Mandatory recovery and security groups are not optional disable targets.
 This is an exact route inventory, not an authorization or semantic-overlap audit.
 Regenerate: `python -m server.core_module_registry --write`.
 
-22 groups; 314 method/path pairs.
+23 groups; 324 method/path pairs.
 
 Composition tests: [tests/test_core_module_registry.py](../tests/test_core_module_registry.py).
 
@@ -446,6 +446,23 @@ Composition tests: [tests/test_core_module_registry.py](../tests/test_core_modul
 - `POST /v1/open-work/declarations/human-outcomes/case-review`
 - `POST /v1/open-work/declarations/human-outcomes/bound-provider-review`
 - `POST /v1/open-work/declarations/human-outcomes/bound-provider-event`
+
+## captured-content
+
+- Source: [server/captured_content_routes.py](../server/captured_content_routes.py)
+- Exact HTTP method/path pairs: 10
+- Startup disable: not supported
+
+- `GET /v1/captured-content/policy`
+- `POST /v1/captured-content/policy`
+- `POST /v1/captured-content`
+- `GET /v1/captured-content/meeting`
+- `POST /v1/captured-content/meeting/model`
+- `POST /v1/captured-content/meeting/open`
+- `GET /v1/captured-content`
+- `GET /v1/captured-content/ai`
+- `DELETE /v1/captured-content`
+- `DELETE /v1/captured-content/{item_id}`
 
 ## discovery-mode
 

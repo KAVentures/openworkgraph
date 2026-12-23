@@ -113,16 +113,16 @@ case "$PACKAGE_STATE" in
   legacy)
     echo "Updating OpenWorkGraph's private package identity…"
     "$UV_BIN" pip uninstall --python .venv/bin/python workflow-observer
-    "$UV_BIN" pip install --python .venv/bin/python --reinstall-package openworkgraph -e .
+    "$UV_BIN" pip install --python .venv/bin/python --reinstall-package openworkgraph -e ".[desktop]"
     ;;
   missing)
     echo "Installing OpenWorkGraph dependencies…"
-    "$UV_BIN" pip install --python .venv/bin/python -e .
+    "$UV_BIN" pip install --python .venv/bin/python -e ".[desktop]"
     ;;
   current)
     if [ ! -f "$DEPS_STAMP" ] || [ "$(cat "$DEPS_STAMP")" != "$DEPS_HASH" ]; then
       echo "Updating OpenWorkGraph dependencies…"
-      "$UV_BIN" pip install --python .venv/bin/python -e .
+      "$UV_BIN" pip install --python .venv/bin/python -e ".[desktop]"
     fi
     ;;
   *) echo "Unexpected package identity state; refusing to start." >&2; exit 2 ;;
@@ -139,4 +139,6 @@ else
   echo "Starting OpenWorkGraph…"
 fi
 trap - ERR
+# Output goes through tee above; without this Python would show it only on exit.
+export PYTHONUNBUFFERED=1
 exec .venv/bin/python start.py --mode "$MODE"

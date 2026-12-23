@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-"""Large-history acceptance for the observed-workflow explorer (roadmap #264 Stage 1).
+"""Large-history acceptance for the observed-workflow explorer, History and pulse (#264 Stage 1).
 
 The equivalence check always runs. The 300k-event acceptance seeds a real,
-isolated SQLite history and times the authenticated explorer endpoints; it is
+isolated SQLite history and times the authenticated explorer endpoints, History and the pulse; it is
 opt-in (``OWG_SCALE_ACCEPTANCE=1``) because seeding alone takes minutes.
 """
 
@@ -124,6 +124,19 @@ _SCALE_SCRIPT = textwrap.dedent(r"""
             assert body.get("source_limit_reached") is True, name
         with db.connect() as conn:
             rows = conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+    # The History tab and the assistant's pulse over the same history.
+    from server.context_pulse import context_pulse
+    from server.history_retention import list_history
+
+    for name, read in {
+        "history_first": lambda: list_history(limit=200)["sessions"],
+        "history_again": lambda: list_history(limit=200)["sessions"],
+        "context_pulse": lambda: context_pulse(cursor=None, lookback_days=60)["findings"],
+    }.items():
+        began = time.perf_counter()
+        found = read()
+        timings[name] = time.perf_counter() - began
+        assert found, name
     print(json.dumps({"rows": rows, **timings}))
 """)
 
@@ -146,3 +159,7 @@ def test_explorer_endpoints_stay_bounded_on_300k_event_history():
     # Generous runner-speed margins; each endpoint scans a bounded source window.
     assert timings["families"] < 60, timings
     assert timings["transition_maps"] < 60, timings
+    assert timings["history_first"] < 60, timings
+    # Nothing new was recorded, so no evidence row is read again.
+    assert timings["history_again"] < 3, timings
+    assert timings["context_pulse"] < 90, timings

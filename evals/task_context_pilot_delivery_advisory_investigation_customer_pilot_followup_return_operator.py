@@ -13,6 +13,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_excha
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_return as returned
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_review as review
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 REPORT = 'return-report.json'
 NOTE_INDEX_SPEC = 'openworkgraph.delivery-advisory-customer-pilot-reviewer-note-index.v1'
@@ -105,6 +106,7 @@ def note_index_retain(*args, target, expected, verify=False, confirmed=False):
     return receipt
 
 
+@replay.unchanged_sources
 def _material(packet_path, packet_pin, declaration_path, declaration_pin, note_index, note_index_pin, target=None):
     raw_packet, packet = exchangeop.read_packet(packet_path, packet_pin)
     raw_decl, declaration = source._read_canonical(declaration_path, declaration_pin, returned.MAX_BYTES)

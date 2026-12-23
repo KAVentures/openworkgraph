@@ -13,6 +13,7 @@ from . import task_context_pilot_delivery_advisory_investigation_manual_evidence
 from . import task_context_pilot_delivery_advisory_investigation_operator as operator
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_review_operator as reviewop
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 WORKSHEET = 'openworkgraph.delivery-advisory-profile-operation-worksheet.v1'
 WORKSHEET_PIN = 'profile_operation_worksheet_sha256'
@@ -133,6 +134,7 @@ def _separate_sources(value, protected, fresh=None):
             operator._separate([private, path])
 
 
+@replay.unchanged_sources
 def _material(path, expected, operation, input_path, input_pin, extras=()):
     path = Path(profile._path(str(path)))
     input_path = Path(profile._path(str(input_path)))

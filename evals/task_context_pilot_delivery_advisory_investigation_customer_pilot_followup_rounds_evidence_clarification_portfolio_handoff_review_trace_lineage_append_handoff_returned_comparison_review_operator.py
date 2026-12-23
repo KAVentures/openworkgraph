@@ -17,6 +17,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison as compare
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_review as review
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 CHOICES = 'openworkgraph.delivery-advisory-returned-comparison-review-choices.v1'
 INSPECTION = 'openworkgraph.delivery-advisory-returned-comparison-review-inspection-package.v1'
@@ -42,6 +43,7 @@ digest = matrix.digest
 canonical = matrix.canonical
 
 
+@replay.unchanged_sources
 def _material(args, comparison_root, comparison_pin, extras=()):
     require(isinstance(args, (tuple, list)) and len(args) == 6 and matrix.pin(comparison_pin),
             'Exact complete original returned analysis comparison bindings required')

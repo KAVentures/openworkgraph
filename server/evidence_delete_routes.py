@@ -19,9 +19,11 @@ from .evidence_delete import (
     rewrite_jsonl_range,
 )
 from shared.conversation_deletion import add_tombstone as add_conversation_tombstone
+from .history_retention import clear_history_catalogue
 from .evidence_deletion_receipt import verify_range
 from .evidence_deletion_receipt import receipt as deletion_receipt
 from .main import CONFIG_PATH, ROOT
+from .captured_content import delete_range as delete_captured_content_range
 from .work_text_capture import delete_range as delete_work_text_range
 from .offline_work_store import delete_range as delete_offline_work_range
 from .secure_app import app
@@ -69,6 +71,7 @@ def delete_evidence_range(since: str, until: str, *, include_agent_conversations
         screenshots_removed = 0
         jsonl_removed = 0
         deleted_work_text = 0
+        deleted_captured_content = 0
         deleted_offline_days = 0
         conversations = {"agent_session_messages": 0, "agent_working_detail": 0}
         gateway_cursor = 0
@@ -98,10 +101,12 @@ def delete_evidence_range(since: str, until: str, *, include_agent_conversations
                                for path in event_capture_paths(event.get("screenshot_path"), event.get("metadata"))]
             screenshots_removed = remove_local_screenshots(list(result.get("screenshot_paths") or []) + queued_captures)
             deleted_work_text = delete_work_text_range(since, until)
+            deleted_captured_content = delete_captured_content_range(since, until)
             deleted_offline_days = delete_offline_work_range(since, until)
             if include_agent_conversations:
                 conversations = delete_agent_conversations_range(since, until)
             analytics.clear_summary_cache()
+            clear_history_catalogue()
             history_generation = bump_history_generation(reason=reason)
 
             audit_deletion(
@@ -126,6 +131,7 @@ def delete_evidence_range(since: str, until: str, *, include_agent_conversations
                 sync_state.set_bool("sharing_paused", True)
         except Exception as exc:
             analytics.clear_summary_cache()
+            clear_history_catalogue()
             try:
                 if sync_state is None:
                     sync_state = SyncState(DATA_DIR / "gateway_sync_state.db")
@@ -159,6 +165,7 @@ def delete_evidence_range(since: str, until: str, *, include_agent_conversations
             "until": until,
             "deleted_events": int((result or {}).get("deleted_events") or 0),
             "deleted_work_text_snapshots": int(deleted_work_text),
+            "deleted_captured_content_items": int(deleted_captured_content),
             "deleted_offline_work_days": int(deleted_offline_days),
             "jsonl_events_removed": int(jsonl_removed),
             "collector_outbox_events_removed": int(pruned_outbox),
@@ -175,7 +182,7 @@ def delete_evidence_range(since: str, until: str, *, include_agent_conversations
             "gateway_recall_performed": False,
             "rows_at_or_before_gateway_cursor": int(at_or_before_cursor),
             "notice": (
-                "This deletes the selected evidence (including opted-in browser work-text snapshots and whole overlapping offline work declarations) "
+                "This deletes the selected evidence (including opted-in browser work-text snapshots, saved clipboard text and transcripts, and whole overlapping offline work declarations) "
                 "from this computer and prevents unsent/late local copies "
                 "from being shared later. Evidence already synchronized to an organization Gateway is not "
                 "automatically recalled."

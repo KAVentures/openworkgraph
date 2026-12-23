@@ -99,7 +99,7 @@ def test_windows_tray_recovers_only_unexpected_child_exits():
     assert "_RESTART_WINDOW_SECONDS = 5 * 60" in text
     assert "_restart_delay_after_crash" in text
     assert 'launched_in_background = "--background" in sys.argv[1:]' in text
-    assert 'command.append("--no-open-dashboard")' in text
+    assert '[*command, "--no-open-dashboard"]' in text
     assert "_CHILD is not child" in text
     assert "_SHUTTING_DOWN.set()" in text
     assert "_RESTART_TIMES.clear()" in text
@@ -120,7 +120,7 @@ def test_start_py_supports_silent_supervisor_launches():
     text = (ROOT / "apps" / "desktop" / "start.py").read_text(encoding="utf-8")
 
     assert 'parser.add_argument("--no-open-dashboard", action="store_true")' in text
-    assert text.count("if not args.no_open_dashboard:") == 2
+    assert text.count("if not args.no_open_dashboard:") == 3  # demo, observe, and when already running
 
 
 def test_enterprise_windows_installer_is_machine_wide_but_keeps_user_state_writable():
@@ -164,7 +164,8 @@ def test_macos_menu_reopens_authenticated_dashboard_without_restarting_observer(
     secure = (ROOT / "server" / "secure_app.py").read_text(encoding="utf-8")
 
     assert "/v1/dashboard-session/reopen" in text
-    assert ".api_token" in text
+    # The server accepts only this credential here; with .api_token the menu item did nothing.
+    assert ".dashboard_reopen_token" in text and ".api_token" not in text
     assert "#session=" in text
     assert 'URLSession.shared.dataTask' in text
     assert 'URL(string: "http://127.0.0.1:8787")' not in text

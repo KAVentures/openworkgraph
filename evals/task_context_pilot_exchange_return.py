@@ -18,12 +18,14 @@ from . import task_context_pilot_source_cohort as source
 from . import task_context_pilot_suite_batch as sb
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 PREFLIGHT = 'openworkgraph.task-context-managed-return-preflight.v1'
 RESULT = 'openworkgraph.task-context-managed-return-import.v1'
 require = ab.require
 
 
+@replay.unchanged_sources
 def _open(roots, frozen, pin, directory, head_pin, *, locked, source_inputs, options):
     head, pending, total = store._snapshot(directory, pin, locked=locked, expected=head_pin)
     require(pending is None, 'Unfinished export intent requires independent recovery')

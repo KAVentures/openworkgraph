@@ -19,6 +19,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_review as view
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh as refresh
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 CHOICES = 'openworkgraph.delivery-advisory-customer-pilot-clarification-lineage-decision-refresh-choices.v1'
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-lineage-decision-refresh-package.v1'
@@ -206,6 +207,7 @@ def _package(status, spec, spec_pin, result, ordinary, source_pin, maximum):
     return files, limits, receipt
 
 
+@replay.unchanged_sources
 def _material(old_args, new_args, current, old_latest, new_latest, source_path, source_pin,
               selection_path, selection_pin, maximum, extras=()):
     path = Path(selection_path)

@@ -22,6 +22,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup as followup
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup_analysis as plan
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 CHOICES = 'openworkgraph.delivery-advisory-customer-pilot-clarification-append-followup-worklist-choices.v1'
 CANDIDATES = 'openworkgraph.delivery-advisory-customer-pilot-clarification-append-followup-candidates.v1'
@@ -83,6 +84,7 @@ def _choices(value, expected, summary_pin):
     return value['disclosure_mode'], choices
 
 
+@replay.unchanged_sources
 def _material(args, review_root, review_pin, extras=()):
     require(isinstance(args, (list, tuple)) and len(args) == 8 and matrix.pin(review_pin),
             'Exact original retained comparison review bindings required')

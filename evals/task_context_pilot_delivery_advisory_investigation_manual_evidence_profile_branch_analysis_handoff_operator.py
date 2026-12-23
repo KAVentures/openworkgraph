@@ -19,6 +19,7 @@ from . import task_context_pilot_delivery_advisory_investigation_worklist_client
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_operator as handoffop
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_review_operator as reviewop
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 PREFIX = masking.PREFIX + '-analysis'
 DECLARATION = PREFIX + '-declaration.v1'
@@ -248,6 +249,7 @@ def project(receipt, receipt_pin, files, declaration, declaration_pin, maximum):
     return output, receipt_value
 
 
+@replay.unchanged_sources
 def _material(args, mask_root, receipt_pin, declaration_path, declaration_pin, maximum, extras=()):
     require(isinstance(args, (tuple, list)) and len(args) == 6 and matrix.pin(receipt_pin),
             'Complete original retained masked candidate bindings required')

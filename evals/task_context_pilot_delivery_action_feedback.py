@@ -19,6 +19,7 @@ from . import task_context_pilot_handoff as handoff
 from . import task_context_pilot_input_lineage as lineage
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 PACKET = 'openworkgraph.task-context-action-feedback-packet.v1'
 FEEDBACK = 'openworkgraph.task-context-action-feedback-declarations.v1'
@@ -215,6 +216,7 @@ def _feedback(packet, declared, declared_pin, as_of):
     return [found[aid] for aid in sorted(found)], pins
 
 
+@replay.unchanged_sources
 def review(*args, queue_options, queue_pin, entries, as_of, confirmed=False):
     """Reconcile all submitted actions; missing feedback is explicit pending."""
     require(confirmed is True, 'Explicit private feedback reconciliation required')

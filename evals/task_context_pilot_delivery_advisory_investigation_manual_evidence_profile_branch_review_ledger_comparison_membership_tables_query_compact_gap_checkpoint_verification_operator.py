@@ -12,6 +12,7 @@ of source truth, authenticated review or authorization.
 from pathlib import Path
 
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_operator as checkpoint
+from . import task_context_pilot_replay as replay
 
 selection = checkpoint.selection
 selected_verification = checkpoint.selected_verification
@@ -346,6 +347,7 @@ def verify_files(files, expected):
     return result
 
 
+@replay.unchanged_sources
 def _material(root, expected, *, confirmed=False, extras=()):
     require(confirmed is True, 'Explicit local standalone checkpoint verification required')
     root = single.clientop._root(Path(root), verify=True)

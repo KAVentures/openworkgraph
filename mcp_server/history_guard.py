@@ -106,8 +106,8 @@ def install_history_guard(runtime_module: Any) -> None:
                 # Before any comparison: a zone-less bound cannot be compared with a grant.
                 result[key] = complete_query_bound(str(result[key]), end=key == "until")
                 if _parse(result[key]) is None:
-                    raise ToolError(f"{key} must be a date such as 2026-12-18 or a time such as "
-                                    "2026-12-18T14:30:00Z, not words like 'yesterday'.")
+                    raise ToolError(f"{key} must be a date such as 2026-12-18 or a date with a time "
+                                    "such as 2026-12-18T14:30:00Z. A time of day alone, or a title, is not a date.")
         if result.get("since") and result.get("until") and _parse(result["since"]) > _parse(result["until"]):
             raise ToolError("since is later than until, so nothing can match. Swap them or correct the dates.")
         lease = access()
@@ -212,6 +212,9 @@ def install_history_guard(runtime_module: Any) -> None:
                    for key in ("since", "until")):
                 raise ToolError("Saved-history AI access changed during proposal read; prepare again.")
 
+        # As functools.wraps does, so the transport beneath the guard can be tested by itself.
+        guarded_proposal_get.__wrapped__ = original_proposal_get
+        guarded_proposal_release.__wrapped__ = original_proposal_release
         runtime_module.secure_get_proposal = guarded_proposal_get
         runtime_module.authorize_proposal_release = guarded_proposal_release
 

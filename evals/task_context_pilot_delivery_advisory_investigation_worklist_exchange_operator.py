@@ -17,6 +17,7 @@ from . import task_context_pilot_delivery_advisory_investigation_lineage_worklis
 from . import task_context_pilot_delivery_advisory_investigation_worklist_exchange as exchange
 from . import task_context_pilot_delivery_advisory_investigation_worklist_context as context
 from . import task_context_pilot_delivery_advisory_review_handoff as handoff
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-investigation-worklist-exchange-bundle.v1'
 PIN = 'advisory_investigation_worklist_exchange_sha256'
@@ -268,6 +269,7 @@ def _review_material(scope_path, scope_pin, root, exchange_pin, response_path, r
     return result, report
 
 
+@replay.unchanged_sources
 def _review(*args, target=None):
     return _review_material(*args, target=target)[0]
 

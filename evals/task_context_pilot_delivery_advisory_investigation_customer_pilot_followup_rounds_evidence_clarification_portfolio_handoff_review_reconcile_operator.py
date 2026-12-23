@@ -24,6 +24,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_batch as batch
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_reconcile as reconcile
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-handoff-reconcile-package.v1'
 PIN = 'advisory_customer_pilot_clarification_handoff_reconcile_package_sha256'
@@ -162,6 +163,7 @@ def _package(status, spec, spec_pin, material):
     return files, receipt
 
 
+@replay.unchanged_sources
 def _material(trace_args, latest_pin, spec_path, spec_pin, current, latest, extras=()):
     raw, spec = source._read_canonical(spec_path, spec_pin, reconcile.MAX_SPEC_BYTES)
     protected = [spec_path, *extras]

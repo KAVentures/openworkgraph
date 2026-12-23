@@ -14,6 +14,7 @@ from . import task_context_pilot_gate as gate
 from . import task_context_pilot_source_cohort as source
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 SPEC = 'openworkgraph.task-context-joint-evidence-spec.v1'
 CRITERIA = 'openworkgraph.task-context-joint-evidence-criteria.v1'
@@ -254,6 +255,7 @@ def _combine(plan, frozen, workspace_review, source_report):
     return result
 
 
+@replay.unchanged_sources
 def _review(root, workspace_pin, source_plan, source_pin, criteria, criteria_pin,
             declarations, declarations_pin, documents, output_args, *, mode,
             options, reconcile, confirmed):

@@ -18,6 +18,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_request_review as review
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_manual_collection as collection
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-manual-evidence-collection-package.v1'
 PIN = 'advisory_manual_evidence_collection_package_sha256'
@@ -33,6 +34,7 @@ digest = matrix.digest
 canonical = matrix.canonical
 
 
+@replay.unchanged_sources
 def _material(args, reviewed_root, reviewed_pin, extras=()):
     require(isinstance(args, (list, tuple)) and len(args) == 6 and matrix.pin(reviewed_pin),
             'Exact complete original request review package bindings required')
