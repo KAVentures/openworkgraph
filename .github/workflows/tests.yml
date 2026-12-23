@@ -406,6 +406,8 @@ jobs:
         run: NODE_PATH="$RUNNER_TEMP/owg-browser/node_modules" node tests/browser/capture_depth_fixtures.cjs
       - name: Verify the interaction-detail Privacy controls in Chromium
         run: NODE_PATH="$RUNNER_TEMP/owg-browser/node_modules" node tests/browser/capture_depth_privacy.cjs
+      - name: Verify the copied-text and transcript Privacy controls in Chromium
+        run: NODE_PATH="$RUNNER_TEMP/owg-browser/node_modules" node tests/browser/captured_content.cjs
       - name: Verify the local interaction replay in Chromium
         run: NODE_PATH="$RUNNER_TEMP/owg-browser/node_modules" node tests/browser/interaction_playback.cjs
       - name: Verify the SAP order-to-cash source controls in Chromium

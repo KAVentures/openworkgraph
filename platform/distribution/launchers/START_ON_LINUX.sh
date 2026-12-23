@@ -74,7 +74,8 @@ echo "Preparing OpenWorkGraph in $INSTALL_DIR…"
 # Preserve the local runtime, environment, configuration and captured data.
 # rsync is not installed on every distribution, so fall back to tar with the
 # same exclusions and remove files that the new version no longer ships.
-EXCLUDES=(.owg-linux-install .git .venv .runtime .pytest_cache __pycache__ data config.json .deps-stamp)
+# addons/ holds optional clipboard and meeting programs that the person starts separately.
+EXCLUDES=(.owg-linux-install .git .venv .runtime .pytest_cache __pycache__ data addons config.json .deps-stamp)
 if [ "$SOURCE_DIR" != "$INSTALL_DIR" ]; then
   if command -v rsync >/dev/null 2>&1; then
     RSYNC_ARGS=()

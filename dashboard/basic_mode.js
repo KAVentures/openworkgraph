@@ -232,7 +232,7 @@
     panel.innerHTML = `
       <div class="card pv-intro">
         <div class="pv-shield" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 2.5 4.5 5.5v5.7c0 4.6 3.1 8.7 7.5 10.3 4.4-1.6 7.5-5.7 7.5-10.3V5.5L12 2.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m8.6 12.1 2.3 2.3 4.6-4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-        <div><h2>Your privacy</h2><div class="muted">Your evidence is stored locally by default. If you connect an organization, permitted structural evidence can be shared with its Gateway. Optional cloud work-text sharing below is a separate personal-account choice that uploads redacted excerpts. Names, email addresses, phone numbers and personal numbers are filtered before storage. Typing is not captured by default; optional browser work-text capture can save visible drafts after you turn it on below. Password fields and clipboard contents are excluded.</div></div>
+        <div><h2>Your privacy</h2><div class="muted">Your evidence is stored locally by default. If you connect an organization, permitted structural evidence can be shared with its Gateway. Optional cloud work-text sharing below is a separate personal-account choice that uploads redacted excerpts. Names, email addresses, phone numbers and personal numbers are filtered before storage. Typing is not captured by default; optional browser work-text capture can save visible drafts after you turn it on below. Password fields are excluded. Copied text and meeting transcripts are saved only if you turn them on below and start their separate add-ons.</div></div>
       </div>
 
       <div class="card">
@@ -305,6 +305,16 @@
           <div class="pv-control"><div class="seg" role="radiogroup" aria-label="Browser detail">
             <button type="button" role="radio" data-profile="privacy_first">Standard</button><button type="button" role="radio" data-profile="context">More context</button></div></div>
         </div>
+      </div>
+
+      <div class="card" id="pvCaptured">
+        <h2>Copied text and meeting transcripts</h2>
+        <div class="muted">Off by default. OpenWorkGraph does not read your clipboard or microphone. Each needs a separate add-on that you start yourself, and the switch here only allows it to save. What it saves is encrypted, stays on this computer, is never sent to an organization or put in exports and backups, and stops when recording is paused. Apps and words under Never record are skipped, and text that looks like a password or key is refused, but filters can miss private information.</div>
+        ${capturedRows('clipboard', 'Save text I copy', 'Saves the text of each copy, with the app and window title. Copies marked private by a password manager are skipped before their text is read. Images and files are not saved.')}
+        ${capturedRows('transcript', 'Save meeting transcripts', 'Saves written text from meetings you choose to transcribe with the meeting add-on, not sound. Tell everyone in the meeting first.')}
+        <div class="muted" id="pvCapturedKey" role="status" aria-live="polite"></div>
+        <div style="margin-top:10px"><button type="button" class="secondary" id="pvCapturedShow">Show what is saved</button></div>
+        <div id="pvCapturedItems" role="region" aria-label="Saved copied text and transcripts"></div>
       </div>
 
       <div class="card" id="pvNeverRecord">
@@ -539,6 +549,7 @@
     if (aiWorkText) aiWorkText.disabled = !p.workText?.capture_enabled;
     const cloudText = $('#pvWorkTextCloudSwitch');
     if (cloudText) cloudText.disabled = !p.workText?.capture_enabled || !p.workText?.ai_read_enabled;
+    renderCaptured();
     // Browser detail
     const profile = String(p.browser?.profile || '');
     document.querySelectorAll('#pvBrowserRow [data-profile]').forEach(button => button.setAttribute('aria-checked', button.dataset.profile === profile ? 'true' : 'false'));
@@ -1581,6 +1592,7 @@
       } catch (error) { if (oauthStatus) oauthStatus.textContent = error.message || 'Could not start sign-in.'; }
     };
     refreshOAuth();
+    wireCaptured(panel);
     panel.querySelector('#pvWorkTextSwitch').onclick = async () => {
       const enabled = !!privacy.workText?.capture_enabled;
       if (!enabled && !confirm('Enable automatic browser work-text capture? Email/page text and drafts may contain sensitive information that filters cannot always detect. Content stays local unless you separately opt into cloud synchronization below. Local retention defaults to 7 days, and never exceeds your history retention. Turning capture off deletes saved text.')) return;
@@ -1652,7 +1664,7 @@
       try {
         const result = await api('/v1/evidence/delete', send('POST', {since: since.toISOString(), until: until.toISOString()}));
         window.closeModal?.();
-        toast(`${Number(result.deleted_events || 0)} activity events and ${Number(result.deleted_work_text_snapshots || 0)} browser text snapshots deleted.`);
+        toast(`${Number(result.deleted_events || 0)} activity events and ${Number(result.deleted_work_text_snapshots || 0)} browser text snapshots deleted${result.deleted_captured_content_items ? `, and ${Number(result.deleted_captured_content_items)} saved copies and transcripts` : ''}.`);
         window.load?.(); window.refreshHistory?.();
       } catch (error) {
         button.disabled = false; button.textContent = 'Delete';
@@ -1661,18 +1673,121 @@
     };
   }
 
+  // ------------------------------------------------------ Copied text and transcripts
+
+  const CAPTURED = {clipboard: 'copied text', transcript: 'transcripts'};
+  const KEEP_HOURS = [[1, '1 hour'], [24, '24 hours'], [72, '3 days'], [168, '7 days'], [720, '30 days']];
+
+  function capturedRows(kind, title, text) {
+    return `<div class="pv-row" data-captured="${kind}">
+          <div><h3>${title}</h3><div class="muted">${text}</div><div class="muted" data-captured-count></div></div>
+          <div class="pv-control"><select data-captured-keep aria-label="How long to keep ${CAPTURED[kind]}">${KEEP_HOURS.map(([hours, label]) => `<option value="${hours}">Keep ${label}</option>`).join('')}</select><button type="button" class="sw" role="switch" data-captured-switch="enabled" aria-checked="false" aria-label="${title}"></button></div>
+        </div>
+        <div class="pv-row pv-sub" data-captured="${kind}">
+          <div><h3>Allow local AI apps to read saved ${CAPTURED[kind]}</h3><div class="muted">A separate permission. It also needs "AI apps can read my work" above.</div></div>
+          <div class="pv-control"><button type="button" class="sw" role="switch" data-captured-switch="ai_read_enabled" aria-checked="false" aria-label="Allow local AI apps to read saved ${CAPTURED[kind]}"></button></div>
+        </div>`;
+  }
+
+  function renderCaptured() {
+    const state = privacy.captured;
+    document.querySelectorAll('#pvCaptured [data-captured]').forEach(row => {
+      const kind = row.dataset.captured, chosen = state?.[kind];
+      row.querySelectorAll('[data-captured-switch]').forEach(button => {
+        button.setAttribute('aria-checked', chosen?.[button.dataset.capturedSwitch] ? 'true' : 'false');
+        button.disabled = !chosen || (button.dataset.capturedSwitch === 'ai_read_enabled' && !chosen.enabled);
+      });
+      const keep = row.querySelector('[data-captured-keep]');
+      if (keep && chosen) {
+        const hours = String(chosen.retention_hours);
+        if (![...keep.options].some(option => option.value === hours)) keep.add(new Option(`Keep ${hours} hours`, hours));
+        keep.value = hours;
+      }
+      const count = row.querySelector('[data-captured-count]');
+      if (count) count.textContent = chosen?.enabled ? `On. ${Number(state.counts?.[kind] || 0)} saved. Nothing is saved until the add-on is running.` : '';
+    });
+    const key = $('#pvCapturedKey');
+    if (key) key.textContent = state && state.key_storage !== 'none' ? state.key_protection : '';
+    const show = $('#pvCapturedShow');
+    if (show) show.disabled = !state || !Object.keys(CAPTURED).some(kind => state.counts?.[kind]);
+  }
+
+  async function saveCaptured(kind, change) {
+    try { privacy.captured = await api('/v1/captured-content/policy', send('POST', {[kind]: change})); toast('Saved.'); }
+    catch (error) { toast(error.message || 'Could not change this setting.'); }
+    $('#pvCapturedItems')?.replaceChildren();
+    renderCaptured();
+  }
+
+  async function showCaptured() {
+    const box = $('#pvCapturedItems');
+    let saved;
+    try { saved = await api('/v1/captured-content?limit=100'); }
+    catch (error) { box.textContent = error.message || 'Could not open what is saved.'; return; }
+    // Saved text can contain anything: it is only ever set as text, never as markup.
+    box.replaceChildren(...saved.items.map(item => {
+      const row = document.createElement('div'), body = document.createElement('div'), remove = document.createElement('button');
+      const about = document.createElement('div'), text = document.createElement('div');
+      row.className = 'pv-row'; about.className = 'muted';
+      about.textContent = [new Date(item.started_at).toLocaleString(), item.source_app, item.source_title].filter(Boolean).join(' · ');
+      text.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto'; text.tabIndex = 0;
+      text.textContent = item.unreadable ? 'This item is damaged and cannot be opened.' : item.text;
+      remove.type = 'button'; remove.className = 'secondary'; remove.textContent = 'Delete';
+      remove.onclick = async () => {
+        try { await api('/v1/captured-content/' + encodeURIComponent(item.id), {method: 'DELETE'}); } catch (error) { toast(error.message || 'Could not delete.'); }
+        privacy.captured = await api('/v1/captured-content/policy').catch(() => privacy.captured);
+        renderCaptured(); showCaptured();
+      };
+      body.append(about, text); row.append(body, remove);
+      return row;
+    }));
+    for (const kind of Object.keys(CAPTURED).filter(kind => saved.counts?.[kind])) {
+      const all = document.createElement('button');
+      all.type = 'button'; all.className = 'secondary'; all.textContent = `Delete all ${CAPTURED[kind]}`;
+      all.onclick = async () => {
+        if (!confirm(`Delete all saved ${CAPTURED[kind]}? This cannot be undone.`)) return;
+        try { await api('/v1/captured-content?kind=' + kind, {method: 'DELETE'}); } catch (error) { toast(error.message || 'Could not delete.'); }
+        privacy.captured = await api('/v1/captured-content/policy').catch(() => privacy.captured);
+        renderCaptured(); showCaptured();
+      };
+      box.append(all, ' ');
+    }
+    if (!saved.items.length) box.textContent = 'Nothing is saved.';
+  }
+
+  function wireCaptured(panel) {
+    panel.querySelectorAll('#pvCaptured [data-captured]').forEach(row => {
+      const kind = row.dataset.captured, name = CAPTURED[kind];
+      row.querySelectorAll('[data-captured-switch]').forEach(button => button.onclick = () => {
+        const field = button.dataset.capturedSwitch, on = !!privacy.captured?.[kind]?.[field];
+        const question = field === 'ai_read_enabled' ? `Allow connected local AI apps to read your saved ${name}? What an AI app has read cannot be taken back.`
+          : on ? `Turn this off and delete all saved ${name}?` : privacy.captured?.acknowledgements?.[kind];
+        if (!(on && field === 'ai_read_enabled') && !confirm(question)) return;
+        saveCaptured(kind, field === 'enabled' && !on ? {enabled: true, acknowledged: true} : {[field]: !on});
+      });
+      const keep = row.querySelector('[data-captured-keep]');
+      if (keep) keep.onchange = () => {
+        const hours = Number(keep.value);
+        if (hours < privacy.captured?.[kind]?.retention_hours && !confirm(`Anything older is deleted now. Keep ${name} for a shorter time?`)) return renderCaptured();
+        saveCaptured(kind, {retention_hours: hours});
+      };
+    });
+    panel.querySelector('#pvCapturedShow').onclick = showCaptured;
+  }
+
   let privacyLoading = false;
   async function refreshPrivacy() {
     if (privacyLoading) return;
     privacyLoading = true;
     try {
-      const [capture, policy, access, history, detail, browser, lists, workText, screen] = await Promise.all([
+      const [capture, policy, access, history, detail, browser, lists, workText, screen, captured] = await Promise.all([
         api('/v1/capture/status').catch(() => null), api('/v1/history-policy').catch(() => null), api('/v1/ai-access').catch(() => null),
         api('/v1/history/ai-access').catch(() => null), api('/v1/ai-context').catch(() => null),
         api('/v1/browser-signal-settings').catch(() => null), api('/v1/capture-exclusions').catch(() => null),
         api('/v1/work-text/policy').catch(() => null), api('/v1/screen-capture').catch(() => null),
+        api('/v1/captured-content/policy').catch(() => null),
       ]);
-      Object.assign(privacy, {capture, policy, access, history: history?.access || null, detail, browser, lists, workText, screen});
+      Object.assign(privacy, {capture, policy, access, history: history?.access || null, detail, browser, lists, workText, screen, captured});
       renderPrivacy();
       renderHero();
     } finally { privacyLoading = false; }

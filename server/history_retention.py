@@ -493,6 +493,8 @@ def _skip_cleanup_while_policy_damaged(startup: bool, damage: dict[str, Any]) ->
         communications_retention_checked = True
     except Exception:
         communications_retention_checked = False
+    from .captured_content import prune as prune_captured_content
+    prune_captured_content()  # has its own time limit, which does not depend on the damaged policy
     return {"startup": startup, "cleanups": results, "skipped": "history_policy_damaged",
             "policy_damaged": damage, "process_logs_pruned": process_logs_pruned,
             "communications_retention_checked": communications_retention_checked}
@@ -562,9 +564,16 @@ def cleanup_expired_history(*, startup: bool = False) -> dict[str, Any]:
         work_text_pruned = prune_work_text(None)
     elif "human" in cutoffs:
         work_text_pruned = prune_work_text(cutoffs["human"])
+    from . import captured_content
+    captured_content_pruned = captured_content.prune()
+    if "human" in ephemeral:
+        captured_content_pruned += captured_content.delete_observed_before(None)
+    elif "human" in cutoffs:
+        captured_content_pruned += captured_content.delete_observed_before(cutoffs["human"])
     return {"startup": startup, "cleanups": results, "run_memory_pruned": memory_pruned,
             "process_logs_pruned": process_logs_pruned, "offline_days_pruned": offline_days_pruned,
             "work_text_pruned": work_text_pruned,
+            "captured_content_pruned": captured_content_pruned,
             "communications_retention_checked": communications_retention_checked}
 
 
@@ -587,6 +596,8 @@ def cleanup_ephemeral_session(kind: str, session_id: str) -> dict[str, Any]:
         # Ephemeral history keeps nothing past the session, page text included.
         from .work_text_capture import delete_observed_before
         result["work_text_pruned"] = delete_observed_before(None)
+        from .captured_content import delete_observed_before as delete_captured_before
+        result["captured_content_pruned"] = delete_captured_before(None)
     return result
 
 

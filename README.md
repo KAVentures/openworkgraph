@@ -98,13 +98,14 @@ Other apps that support MCP can connect too. See [Connecting AI apps](docs/CONNE
 | **If you turn it on** | Every connected screen at full resolution, with text recognition on your computer |
 | **If you turn it on** (experimental) | Visible text of web pages and some drafts |
 | **If you turn it on** | Visible messages in your AI agent sessions |
-| **Never** | Individual keystrokes, clipboard contents and password fields. Full screen capture still saves whatever is visible |
+| **If you turn it on and start a separate add-on** (experimental) | [Text you copy](docs/CAPTURED_CONTENT.md), encrypted on your computer |
+| **Never** | Individual keystrokes and password fields. Full screen capture still saves whatever is visible, and the copied-text add-on can save a password that is not marked or recognized as one |
 
 In the **Privacy** tab you can also pause recording, list apps and sites that are never recorded, set how long history is kept (7 days until you choose) and delete past activity.
 
 Recording something does not share it. AI access, cloud sync and sharing with an organization are separate choices. Names, contact details and secrets that OWG detects are replaced with tokens before anything is stored, but detection can miss some. That does not apply to screenshots, which show everything except windows on your never-record list that OWG can locate.
 
-See [Privacy and data handling](docs/PRIVACY_AND_DATA.md) and [Interaction detail](docs/CAPTURE_DEPTH.md).
+See [Privacy and data handling](docs/PRIVACY_AND_DATA.md), [Copied text and meeting transcripts](docs/CAPTURED_CONTENT.md) and [Interaction detail](docs/CAPTURE_DEPTH.md).
 
 ## For organizations
 

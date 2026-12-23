@@ -45,6 +45,8 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
+# Optional programs a person starts separately; never part of the base install.
+exclude = ["addons*"]
 
 [tool.setuptools.package-data]
 # Bundled name lists for contextual AI-context redaction (US Census 1990: public

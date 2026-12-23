@@ -9,4 +9,5 @@ dist
 config.json
 *.pyc
 evals
+addons
 tests
