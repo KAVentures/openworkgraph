@@ -7,7 +7,8 @@ it stops.
 ## Set up
 
 1. In OpenWorkGraph, open **Privacy**, turn on **Save meeting transcripts** and choose how long to keep them.
-2. Choose a speech model and press **Download speech model**. This is needed once. After that it works without internet.
+2. Choose a speech model and press **Download speech model**. The first time this also downloads speech recognition itself
+   (61 MB on macOS, 94 MB on Windows, 114 MB on Linux) from pypi.org, because the installer leaves it out. This is needed once. After that it works without internet.
    A file with the wrong size or checksum is deleted.
 
 | Model | Download | Use it for |
@@ -15,6 +16,8 @@ it stops.
 | `small` | 486 MB | Most languages, English included |
 | `swedish` | 489 MB | Swedish only. From the National Library of Sweden (KBLab) |
 | `base` | 148 MB | Slow computers. Clearly less accurate, especially outside English |
+
+It needs macOS 14 or newer on Apple silicon, 64-bit Windows, or Linux with glibc 2.28 or newer.
 
 On Linux you may also need `libportaudio2` from your package manager. On macOS, the system asks once whether
 OpenWorkGraph may use the microphone.

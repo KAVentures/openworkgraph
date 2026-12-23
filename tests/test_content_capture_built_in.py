@@ -112,6 +112,7 @@ def test_a_process_that_cannot_start_never_stops_recording(tmp_path):
 
 @pytest.fixture
 def meeting(tmp_path, monkeypatch):
+    from collector.meeting import parts
     from server import captured_content, meeting_transcription
     monkeypatch.setattr(captured_content, "_DB", tmp_path / "c.db")
     monkeypatch.setattr(captured_content, "_POLICY", tmp_path / "p.json")
@@ -120,6 +121,7 @@ def meeting(tmp_path, monkeypatch):
     monkeypatch.setattr(meeting_transcription, "_window", None)
     monkeypatch.setattr(meeting_transcription, "_download", {})
     monkeypatch.setattr(meeting_transcription, "missing_part", lambda: "")
+    monkeypatch.setattr(parts, "built_in", lambda: True)
     allow = {"enabled": True, "ai_read_enabled": False, "retention_hours": 1, "acknowledged": True}
     meeting_transcription.turn_on = lambda: (tmp_path / "p.json").write_text(json.dumps({"transcript": allow}))
     yield meeting_transcription
@@ -161,6 +163,41 @@ def test_the_download_reports_progress_and_failure(meeting, monkeypatch):
     assert meeting.status()["download"]["error"] == "model.bin did not match"
 
 
+def test_the_first_download_brings_speech_recognition_too(meeting, monkeypatch):
+    from collector.meeting import models, parts
+    meeting.turn_on()
+    there, order = set(), []
+    monkeypatch.setattr(parts, "built_in", lambda: False)
+    monkeypatch.setattr(parts, "installed", lambda: ROOT if "parts" in there else None)
+    monkeypatch.setattr(parts, "files", lambda: [{"bytes": 60_000_000}])
+    monkeypatch.setattr(models, "installed", lambda name: ROOT if name in there else None)
+
+    def fetch(name, size):
+        def run(*_args, progress):
+            progress(size, size)
+            order.append((name, meeting._download["done"], meeting._download["total"]))
+            there.add(name)
+        return run
+
+    size = models.MODELS["base"].size
+    monkeypatch.setattr(parts, "download", fetch("parts", 60_000_000))
+    monkeypatch.setattr(models, "download", fetch("base", size))
+    base = next(item for item in meeting.status()["models"] if item["name"] == "base")
+    assert base["megabytes"] == round((size + 60_000_000) / 1e6) and "pypi.org" in base["source"]
+    meeting.start_download("base")
+    for thread in threading.enumerate():
+        if thread.name == "owg-speech-model":
+            thread.join(10)
+    assert order == [("parts", 60_000_000, size + 60_000_000), ("base", size + 60_000_000, size + 60_000_000)]
+    base = next(item for item in meeting.status()["models"] if item["name"] == "base")
+    assert base["installed"] and "pypi.org" not in base["source"]
+    there.remove("parts")  # an update that needs newer parts keeps the model
+    base = next(item for item in meeting.status()["models"] if item["name"] == "base")
+    assert not base["installed"] and base["megabytes"] == 60
+    with pytest.raises(PermissionError):
+        meeting.open_window("base", 1)
+
+
 def test_one_window_at_a_time_and_its_own_reason_when_it_fails(meeting, monkeypatch):
     from collector.meeting import models
     meeting.turn_on()
@@ -183,7 +220,7 @@ def test_one_window_at_a_time_and_its_own_reason_when_it_fails(meeting, monkeypa
     assert meeting.status()["problem"] == "No window could be opened."
 
 
-def test_every_installer_includes_speech_recognition_and_no_hosted_service_does():
+def test_no_installer_or_hosted_service_includes_speech_recognition():
     def text(path):
         return (ROOT / path).read_text(encoding="utf-8")
 
@@ -192,8 +229,9 @@ def test_every_installer_includes_speech_recognition_and_no_hosted_service_does(
     assert "faster-whisper" not in config.split("\ndependencies = [", 1)[1].split("\n]", 1)[0]
     for path in ("scripts/build_macos_app_bundle.sh", "scripts/embed_windows_runtime.ps1",
                  *(f"platform/distribution/launchers/START_ON_{name}" for name in ("MAC.command", "WINDOWS.ps1", "LINUX.sh"))):
-        assert '".[desktop]"' in text(path), path
+        assert "desktop]" not in text(path), path
     for path in ("Dockerfile.vercel", "platform/deploy/Dockerfile.gateway", "platform/deploy/Dockerfile.chatgpt-plugin"):
         assert "desktop" not in re.findall(r"\.\[(.*?)\]", text(path)), path
     assert "NSMicrophoneUsageDescription" in text("scripts/build_macos_app_bundle.sh")
     assert "com.apple.security.device.audio-input" in text("scripts/build_macos_signed_pkg.sh")
+    assert "com.apple.security.cs.disable-library-validation" in text("scripts/build_macos_signed_pkg.sh")

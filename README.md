@@ -52,7 +52,7 @@ The dashboard opens in your browser. If you close it, open it again from OpenWor
 
 ### Linux
 
-The v0.123.1 source tag is older than Linux support, so install from a checkout:
+Install from a checkout:
 
 ```bash
 git clone https://github.com/KAVentures/openworkgraph.git
