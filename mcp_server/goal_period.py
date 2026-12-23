@@ -15,6 +15,7 @@ _MONTH = (r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|au
           r"|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
 _DAY_MONTH = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?(?: of)? {_MONTH}\b(?:,? (\d{{4}}))?")
 _MONTH_DAY = re.compile(rf"\b{_MONTH} (\d{{1,2}})(?:st|nd|rd|th)?\b(?:,? (\d{{4}}))?")
+_ISO_VALUE = re.compile(r"\s*\d{4}-\d{2}-\d{2}")
 _ISO = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 
 
@@ -75,9 +76,10 @@ EMPTY_PERIOD_HINT = (
 
 
 def day_words(since: str | None, until: str | None, today: date | None = None) -> tuple[str | None, str | None]:
-    """Accept "Monday", "yesterday" or "last week" as since and until; anything else is passed on unchanged."""
+    """Accept "Monday", "9 December" or "last week" as since and until. ISO dates and times, and anything that
+    names no day, are passed on unchanged."""
     def resolve(value: str | None, end: int) -> str | None:
-        if not value or value.strip()[:1].isdigit() or (period := named_period(value, today)) is None:
+        if not value or _ISO_VALUE.match(value) or (period := named_period(value, today)) is None:
             return value
         return period[end].isoformat()
     return resolve(since, 0), resolve(until, 1)
