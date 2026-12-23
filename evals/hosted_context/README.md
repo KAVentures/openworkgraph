@@ -94,3 +94,5 @@ for proportions and paired task-score changes with uncertainty. With zero
 completed turns, every behavior metric and interval is **unmeasured**.
 
 See the [local synthetic timestamp recall diagnostic](results/local/README.md) for measured CPU inference with a frozen MCP trace.
+
+The [three-arm resource diagnostic](results/resources/README.md) reports all 36 local model trials, including invalid decisions and missing citations.
