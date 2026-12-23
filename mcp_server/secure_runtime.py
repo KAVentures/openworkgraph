@@ -228,6 +228,11 @@ def secure_get_proposal(
             raise ToolError("AI context policy changed during proposal read; prepare again.") from None
         if exc.response.status_code == 413:
             raise ToolError("Local proposal response exceeds byte budget; narrow the evidence selection.") from None
+        if exc.response.status_code == 422:
+            # A run is identified by its events, so deleting or revoking some of them removes the run as well.
+            raise ToolError("Local proposal evidence request refused: the selected runs or bounds do not match the "
+                            "evidence this AI may read now. If you prepared it earlier, pass every review_parameters "
+                            "value unchanged; if evidence was deleted, expired or revoked since, prepare again.") from None
         raise ToolError("Local proposal evidence request refused; check access or narrow the selection.") from None
     except httpx.RequestError:
         # Connection, protocol and decoding exceptions may contain a private

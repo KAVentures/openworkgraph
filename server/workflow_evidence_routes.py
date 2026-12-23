@@ -50,6 +50,7 @@ def _build(
     omit_derived_indexes: bool = False,
     exclude_execution_ids: str = "",
     require_clean_source: bool = False,
+    stored_through: int | None = None,
 ) -> dict[str, Any]:
     try:
         return build_workflow_evidence(
@@ -64,6 +65,7 @@ def _build(
             omit_derived_indexes=omit_derived_indexes,
             exclude_execution_ids=exclude_execution_ids,
             require_clean_source=require_clean_source,
+            stored_through=stored_through,
         )
     except (TypeError, ValueError, WorkflowEvidenceError) as exc:
         raise HTTPException(status_code=422, detail=str(exc) or "invalid workflow-evidence query") from exc
@@ -589,6 +591,7 @@ def get_workflow_evidence(
     include_canonical_evidence: bool = True,
     omit_derived_indexes: bool = False,
     exclude_execution_ids: str = "",
+    stored_through: int | None = Query(default=None, ge=0, le=2**63 - 1, description="proposal reads only"),
 ) -> dict[str, Any]:
     """Return one descriptive bundle for an external AI to turn into a skill/procedure.
 
@@ -612,6 +615,7 @@ def get_workflow_evidence(
             request.headers.get("X-OpenWorkGraph-Context", "").strip().lower() == "ai"
             and request.headers.get("X-OpenWorkGraph-Proposal-Visibility") == "check"
         ),
+        stored_through=stored_through,
     )
 
 
