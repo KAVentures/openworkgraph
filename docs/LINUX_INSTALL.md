@@ -52,6 +52,8 @@ What it does:
    `OWG_INSTALL_NO_SHORTCUT=1` to skip it.
 4. Starts the synthetic demo by default. To authorize live observation, set
    `OWG_INSTALL_MODE=observe` for the installer or pass `--mode observe` to the launcher.
+   The menu entry starts the mode you installed with. Opening it while OpenWorkGraph runs in that
+   mode only opens the dashboard. The terminal also shows a private link, in case no browser opens.
 
 Choose a dedicated empty directory for a custom `OWG_LINUX_INSTALL_DIR`.
 Upgrades and removal require the installation marker `.owg-linux-install`.

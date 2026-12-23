@@ -466,7 +466,7 @@ def main() -> int:
     launcher_copy(work / "old", install)
     shutil.copy2(install / "config.example.json", install / "config.json")
     _run([uv, "venv", "--python", "3.12", ".venv"], install)
-    _run([uv, "pip", "install", "--python", str(python), "-e", "."], install)
+    _run([uv, "pip", "install", "--python", str(python), "-e", ".[desktop]"], install)
     report["old_distribution"] = "workflow-observer" in _run([uv, "pip", "list", "--python", str(python)], install)
     _run([str(python), "-c", SEED, str(work / "baseline.json")], install)
     data_before = _tree_digest(install / "data")
@@ -478,7 +478,7 @@ def main() -> int:
     if state != "legacy":
         raise RuntimeError(f"expected the legacy package state, got {state!r}")
     _run([uv, "pip", "uninstall", "--python", str(python), "workflow-observer"], install)
-    _run([uv, "pip", "install", "--python", str(python), "--reinstall-package", "openworkgraph", "-e", "."], install)
+    _run([uv, "pip", "install", "--python", str(python), "--reinstall-package", "openworkgraph", "-e", ".[desktop]"], install)
     listing = _run([uv, "pip", "list", "--python", str(python)], install)
     report["new_distribution_only"] = "openworkgraph" in listing and "workflow-observer" not in listing
     report["config_unchanged"] = hashlib.sha256((install / "config.json").read_bytes()).hexdigest() == config_before
@@ -494,7 +494,7 @@ def main() -> int:
     launcher_copy(work / "new", fresh)
     shutil.copy2(fresh / "config.example.json", fresh / "config.json")
     _run([uv, "venv", "--python", "3.12", ".venv"], fresh)
-    _run([uv, "pip", "install", "--python", str(fresh_python), "-e", "."], fresh)
+    _run([uv, "pip", "install", "--python", str(fresh_python), "-e", ".[desktop]"], fresh)
     report.update(json.loads(_run([str(fresh_python), "-c", FRESH], fresh).splitlines()[-1]))
     # Last: uninstall removes the upgraded installation and its AI-client entries.
     report.update(uninstall_leg(python, install, work))

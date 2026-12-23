@@ -19,6 +19,7 @@ from . import task_context_pilot_provider_suite as suite
 from . import task_context_pilot_source_cohort as source
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 REVISION = 'openworkgraph.task-context-exchange-store-revision.v1'
 INTENT = 'openworkgraph.task-context-exchange-store-intent.v1'
@@ -236,6 +237,7 @@ def _entries(index):
     return {eid: ledger._entry(value) for eid, value in index.items()}
 
 
+@replay.unchanged_sources
 def _audit(roots, frozen, pin, store, head, *, source_inputs, options):
     output.disjoint_outputs([store], [*roots.values(), *_paths(head['index'])])
     return ledger.audit(roots, frozen, pin, head['ledger'], ab.digest(head['ledger']),

@@ -19,6 +19,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_reconcile_operator as reconcileop
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_guard as guard
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-trace-review-guard-package.v1'
 PIN = 'advisory_customer_pilot_clarification_trace_review_guard_package_sha256'
@@ -145,6 +146,7 @@ def _package(report, status, spec, spec_pin, material, expected_history):
     return files, receipt
 
 
+@replay.unchanged_sources
 def _material(args, current, expected_history, trace_spec_path, trace_spec_pin, trace_root, trace_pin,
               trace_maximum, latest, latest_pin, selection_path, selection_pin, extras=()):
     path = Path(selection_path)

@@ -39,6 +39,7 @@ DEFAULT_TOOLS = {
     "get_opted_in_work_text",
     "list_process_analyses",
     "run_process_analysis",
+    "get_captured_content",
 }
 EXPERIMENTAL_GOVERNANCE_TOOLS = {
     "get_action_policy_advisory",
@@ -406,7 +407,7 @@ def test_optional_compact_groups_have_disjoint_exact_tool_inventories():
     )
 
     groups = (MCP_TOOLS, GOVERNANCE_TOOLS, OPEN_WORK_TOOLS, PROCESS_INTELLIGENCE_TOOLS)
-    assert len(MCP_TOOLS) == 28
+    assert len(MCP_TOOLS) == 29
     assert len(set().union(*groups)) == sum(map(len, groups))
     assert expected_compact_tools() == DEFAULT_TOOLS
     assert GOVERNANCE_TOOLS == EXPERIMENTAL_GOVERNANCE_TOOLS
@@ -483,7 +484,7 @@ def test_starter_process_catalog_is_exact_and_still_requires_sharing(tmp_path):
     listed = asyncio.run(_listed_tools(tmp_path, governance=False,
         process_intelligence=True, process_profile="starter"))
     assert listed == expected_compact_tools(process_intelligence=True, process_profile="starter")
-    assert len(listed) == 36
+    assert len(listed) == 37
     assert "tag_process_cases" not in listed
     blocked = asyncio.run(_listed_tools(tmp_path, governance=False,
         process_intelligence=False, process_profile="starter"))

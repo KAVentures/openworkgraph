@@ -1,6 +1,8 @@
 """Development evaluation assets must not ship in runtime packages."""
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 

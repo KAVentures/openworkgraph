@@ -15,6 +15,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup as fo
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_source_drilldown as drill
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_source_index as index
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 require = matrix.require
 canonical = matrix.canonical
@@ -41,6 +42,7 @@ def _repeat(index_path, original):
             'Original retained pilot index changed during drilldown')
 
 
+@replay.unchanged_sources
 def _material(base, spec_path, spec_pin, extras=()):
     raw, spec = source._read_canonical(spec_path, spec_pin, drill.MAX_SPEC_BYTES)
     index_path, index_pin, followup_pin = base

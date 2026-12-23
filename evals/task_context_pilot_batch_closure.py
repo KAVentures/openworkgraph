@@ -18,6 +18,7 @@ from . import task_context_pilot_source_cohort as source
 from . import task_context_pilot_suite_batch as sb
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.task-context-closed-matched-exchange.v1'
 require = ab.require
@@ -161,6 +162,7 @@ def close(roots, frozen, pin, exchange, preview_pin, export_pin, returns, declar
     return result
 
 
+@replay.unchanged_sources
 def verify(roots, frozen, pin, exchange, preview_pin, export_pin, returns, declarations,
            declaration_pins, closed, closed_pin, *, source_inputs=None, options=None, confirmed=False):
     """Recompute a previously closed exchange against retained historical artifacts."""

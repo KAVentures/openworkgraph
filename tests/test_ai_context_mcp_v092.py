@@ -222,7 +222,7 @@ def test_every_context_mcp_tool_respects_detail_level(tmp_path):
         assert "Re: Contract for PERSON_" in combined
 
         # --- Full (user choice) ---
-        setting = httpx.post(base + "/v1/ai-context", json={"detail": "full"}, headers=headers)
+        setting = httpx.post(base + "/v1/ai-context", json={"detail": "full"}, headers=dashboard_headers)
         assert setting.status_code == 200 and setting.json()["detail_level"] == "full"
         assert history_marker("full") == redacted_marker
         full_overview_marker = overview_marker("full", previous=redacted_overview_marker)
@@ -258,7 +258,7 @@ def test_every_context_mcp_tool_respects_detail_level(tmp_path):
         assert "Anna" not in combined and "Svensson" not in combined
         assert all(s.get("detail_level") == "redacted" for _, s in forced.values())
         assert forced_overview_marker not in forced["get_current_work_context"][0]
-        refused = httpx.post(base + "/v1/ai-context", json={"detail": "full"}, headers=headers)
+        refused = httpx.post(base + "/v1/ai-context", json={"detail": "full"}, headers=dashboard_headers)
         assert refused.status_code == 409
     finally:
         _stop(api)

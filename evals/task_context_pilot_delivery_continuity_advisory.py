@@ -16,6 +16,7 @@ from . import task_context_pilot_delivery_review_worklist as worklist
 from . import task_context_pilot_gate as gate
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 PACKET = 'openworkgraph.delivery-continuity-advisory-packet.v1'
 CUSTODY = 'openworkgraph.delivery-continuity-advisory-custody.v1'
@@ -211,6 +212,7 @@ def validate_response(packet, packet_pin, response, response_pin):
     return advice
 
 
+@replay.unchanged_sources
 def _review(packet, custody, response, response_pin):
     advice = validate_response(packet, custody['packet_sha256'], response, response_pin)
     rows = [{**entry, 'untrusted_advice': advice[entry['item']],

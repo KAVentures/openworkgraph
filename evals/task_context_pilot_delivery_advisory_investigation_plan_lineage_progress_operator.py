@@ -9,6 +9,7 @@ from . import task_context_pilot_delivery_advisory_investigation_history_operato
 from . import task_context_pilot_delivery_advisory_investigation_plan_lineage as lineage
 from . import task_context_pilot_delivery_advisory_investigation_plan_lineage_operator as retained
 from . import task_context_pilot_delivery_advisory_investigation_plan_lineage_progress as progress
+from . import task_context_pilot_replay as replay
 
 require = ab.require
 canonical = progress.canonical
@@ -66,6 +67,7 @@ def _stage_pass(plans, sources, inventory):
     return result
 
 
+@replay.unchanged_sources
 def _verified_sources(human, plans, amendments, lineage_path, lineage_pin, stages, additional=()):
     require(ab.pin(lineage_pin), 'Independent retained original lineage digest required')
     plans, amendments = retained._sources(plans, amendments)
@@ -91,6 +93,7 @@ def _verified_material(human, plans, amendments, lineage_path, lineage_pin, stag
     return result, plan_pairs, stage_values
 
 
+@replay.unchanged_sources
 def _material(human, plans, amendments, lineage_path, lineage_pin, stages, additional=()):
     return _verified_material(human, plans, amendments, lineage_path, lineage_pin, stages, additional)[0]
 

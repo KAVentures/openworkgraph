@@ -11,6 +11,7 @@ import atexit
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -147,6 +148,27 @@ def _restart_delay_after_crash(now: float | None = None) -> float | None:
         return _RESTART_DELAYS[min(len(_RESTART_TIMES) - 1, len(_RESTART_DELAYS) - 1)]
 
 
+def _command(*, open_dashboard: bool) -> list[str]:
+    command = [sys.executable, str(ROOT / "start.py"), "--mode", "observe"]
+    return command if open_dashboard else [*command, "--no-open-dashboard"]
+
+
+def _handed_over(*, open_dashboard: bool) -> bool:
+    """Whether OpenWorkGraph already runs, in which case start.py shows its dashboard and exits with 0."""
+    try:
+        with socket.create_connection(("127.0.0.1", 8787), timeout=0.3):
+            pass
+    except OSError:
+        return False
+    try:
+        return subprocess.run(
+            _command(open_dashboard=open_dashboard), cwd=str(ROOT), timeout=60,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def _start_child(*, open_dashboard: bool) -> None:
     global _CHILD
     if _SHUTTING_DOWN.is_set():
@@ -156,11 +178,8 @@ def _start_child(*, open_dashboard: bool) -> None:
         if _CHILD is not None and _CHILD.poll() is None:
             return
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        command = [sys.executable, str(ROOT / "start.py"), "--mode", "observe"]
-        if not open_dashboard:
-            command.append("--no-open-dashboard")
         _CHILD = subprocess.Popen(
-            command,
+            _command(open_dashboard=open_dashboard),
             cwd=str(ROOT),
             creationflags=flags,
         )
@@ -228,6 +247,8 @@ def main() -> int:
     _configure_runtime_root()
     _repair_connections_in_background()
     launched_in_background = "--background" in sys.argv[1:]
+    if _handed_over(open_dashboard=not launched_in_background):
+        return 0  # A second tray icon would only watch a copy that cannot start.
     _start_child(open_dashboard=not launched_in_background)
     menu = pystray.Menu(
         pystray.MenuItem(

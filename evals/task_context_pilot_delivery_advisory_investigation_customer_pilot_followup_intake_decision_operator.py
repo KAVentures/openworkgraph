@@ -16,6 +16,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_intak
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_intake_decision as decision
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_review as review
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-followup-intake-decision-package.v1'
 DESCRIPTOR = 'openworkgraph.delivery-advisory-customer-pilot-followup-selected-review-source.v1'
@@ -118,6 +119,7 @@ def _descriptor(base, root, candidate, result):
             'execution_authorized': False, 'external_distribution_authorized': False}
 
 
+@replay.unchanged_sources
 def _material(base, intake_args, candidate_root, candidate_pin, declaration_path, declaration_pin, reason_path,
               history_args, target):
     raw_decl, declared = source._read_canonical(declaration_path, declaration_pin, decision.MAX_BYTES)

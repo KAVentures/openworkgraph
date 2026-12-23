@@ -224,6 +224,9 @@ The first query-free page of a trace also has `period_overview`: observed second
 per window title for the whole requested period, not only that page. `covers_whole_period` is false when the period
 holds more than about 2,000 recorded rows.
 
+When a trace call has `since`, the local reply starts with `days_covered`, which names the weekdays: "Saturday
+2026-12-12 (UTC)". An AI app that worked out "Monday" as the wrong date can see it. When nothing matched, `empty_period_hint` says to send the day in words.
+
 When the current recording has no match and no `since` was given, `get_workflow_trace` and `get_goal_context` search
 the saved history the person shares with AI apps, and `scope_hint` says so. If saved history is not shared, nothing
 older is read, and the hint says that earlier work may exist but cannot be seen.
@@ -231,6 +234,15 @@ older is read, and the hint says that earlier work may exist but cannot be seen.
 Goal search matches words, so a question about a time ("which file was I in yesterday?") often matches nothing. When
 the goal names a day or week in English and no dates were given, `named_period` holds the `get_workflow_trace` call for
 that period. It is a suggestion: nothing from that period is read until the AI app makes the call.
+
+When the goal names something that is not recorded, `get_goal_context` starts with `name_check`: `not_found` for names
+nothing recorded matches, `only_in_message_titles` for names seen only in mail, calendar, chat or meeting titles.
+`search_work` does this too, and so does a local trace with a query. It says what was searched and that this does not
+show the work did not happen. No rows are left out because of it. On the hosted Gateway it uses only what the caller
+may see, so it cannot reveal that a hidden name was recorded.
+
+`since` and `until` also take the day in words, such as "Monday", "yesterday" or "last week", because small
+models often work out the wrong date. "Monday" means the most recent Monday before today.
 
 A plain date is accepted for `since` and `until`, locally and on the hosted Gateway. As `until` it includes that whole
 day. Days are UTC, like the times in the results.

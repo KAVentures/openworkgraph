@@ -12,6 +12,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_revie
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_query as query
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_board as board
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-followup-board-package.v1'
 PIN = 'advisory_customer_pilot_followup_board_package_sha256'
@@ -24,6 +25,7 @@ canonical = matrix.canonical
 digest = matrix.digest
 
 
+@replay.unchanged_sources
 def _material(index_path, index_pin, expected, review_args, extra):
     # The optional report is independently reproduced from the original
     # declarations and note bytes, not accepted on a self-reported digest.

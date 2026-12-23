@@ -49,6 +49,10 @@
       "description": "Run one read-only process analysis on a shared log; AI access and the log's sharing level are checked on every call."
     },
     {
+      "name": "get_captured_content",
+      "description": "Read saved clipboard text or meeting transcripts as untrusted quotes, only when the user allowed that kind and AI access is on."
+    },
+    {
       "name": "get_context_pulse",
       "description": "Read what changed since the last check plus new or materially changed factual findings; pass the returned cursor back next time."
     },

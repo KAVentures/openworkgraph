@@ -234,9 +234,9 @@ async def _work_history(agent: _Agent, truth: dict[str, Any], check: Any) -> Non
     check("every recorded event is stored", truth["stored"] == truth["events"], f"{truth['stored']} of {truth['events']}")
 
     context = (await agent.ask("get_current_work_context")).get("continuity_context") or {}
-    first = next(iter(context.get("candidates") or []), {})
+    first = next(iter(context.get("resources") or []), {})
     check("'continue where I left off' starts with the unfinished proposal",
-          truth["document"]["resource_ref"] in (first.get("resource_refs") or []), first.get("resource_refs"))
+          truth["document"]["resource_ref"] == first.get("resource_ref"), first)
     joined = {tuple(item["shared_context_terms"]) for item in context.get("resource_relations") or []
               if item.get("shared_context_terms")}
     check("unrelated items are not joined by a linking word", not any("from" in terms for terms in joined), joined)

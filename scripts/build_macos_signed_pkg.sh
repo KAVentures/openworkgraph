@@ -46,13 +46,20 @@ rm -f "$UNSIGNED" "$SIGNED" "$SIGNED.sha256" "$APP_ZIP"
 # Sign embedded Mach-O code first, then the stable application bundle. The
 # embedded Python interpreter/dependencies therefore carry a Developer ID code
 # requirement instead of changing identity on each tester extraction.
+# The meeting window runs in the embedded Python, and the hardened runtime blocks the microphone without this.
+ENTITLEMENTS="$(mktemp)"
+cat > "$ENTITLEMENTS" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>com.apple.security.device.audio-input</key><true/></dict></plist>
+PLIST
 while IFS= read -r -d '' file_path; do
   if /usr/bin/file -b "$file_path" | grep -q 'Mach-O'; then
-    codesign --force --options runtime --timestamp       --sign "$APPLE_APPLICATION_IDENTITY" "$file_path"
+    codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$APPLE_APPLICATION_IDENTITY" "$file_path"
   fi
 done < <(find "$APP/Contents/Resources/openworkgraph/.runtime" -type f -print0)
 
-codesign --force --options runtime --timestamp --deep   --sign "$APPLE_APPLICATION_IDENTITY" "$APP"
+codesign --force --options runtime --timestamp --deep --entitlements "$ENTITLEMENTS" --sign "$APPLE_APPLICATION_IDENTITY" "$APP"
 codesign --verify --deep --strict --verbose=2 \
   -R "anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\"" "$APP"
 

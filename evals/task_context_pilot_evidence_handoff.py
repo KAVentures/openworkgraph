@@ -18,6 +18,7 @@ from . import task_context_pilot_provider_suite as suite
 from . import task_context_pilot_source_cohort as source
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 PLAN = 'openworkgraph.task-context-evidence-handoff-plan.v1'
 FORMAT = 'openworkgraph.task-context-evidence-handoff-review.v1'
@@ -162,6 +163,7 @@ def _member(original, relevance_decision):
     }
 
 
+@replay.unchanged_sources
 def review(roots, frozen, preparation, plan, plan_pin, evidence_policy, evidence_pin,
            handoff_plan, handoff_pin, relevance_inputs, suite_inputs, expected_pins,
            handoff_inputs, evidence_dir, *, source_data=None, options=None, reconcile=None,

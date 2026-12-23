@@ -280,7 +280,7 @@ OpenWorkGraph deliberately cannot reconstruct:
 
 - the exact text a user typed
 - the keys pressed
-- clipboard contents
+- clipboard contents (copied text saved with the opt-in add-on is never exported, and only its own MCP tool can read it)
 - content hidden behind excluded surfaces
 - a visual screenshot of the screen in normal operation
 - whether every second of foreground time represented active cognitive work

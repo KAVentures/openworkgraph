@@ -18,6 +18,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_source_query as query
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_supplement_intake as intake
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-coverage.v1'
 PIN = 'advisory_customer_pilot_clarification_coverage_sha256'
@@ -47,6 +48,7 @@ def _coverage(in_packet, supplied, expected):
     return trace.COVERAGE[3]
 
 
+@replay.unchanged_sources
 def _material(sources):
     require(isinstance(sources, list) and 2 <= len(sources) <= MAX_SESSIONS,
             'Two to twelve exact separately retained clarification sessions required')

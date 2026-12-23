@@ -27,6 +27,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence as evidence
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_review_operator as reviewop
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-continuation-portfolio-package.v1'
 PIN = 'advisory_customer_pilot_clarification_continuation_portfolio_package_sha256'
@@ -61,6 +62,7 @@ def _specifications(bindings):
     return specifications, files
 
 
+@replay.unchanged_sources
 def _material(base_path, base_index_pin, base_pin, plans, current=None, new_bindings=None, extras=(), *, pending=None, handoff_material=False, review_material=False):
     raw_base, baseline_index = source._read_canonical(base_path, base_index_pin, coverageop.MAX_INDEX_BYTES)
     base_rows, _ = coverageop._index(baseline_index, base_index_pin)

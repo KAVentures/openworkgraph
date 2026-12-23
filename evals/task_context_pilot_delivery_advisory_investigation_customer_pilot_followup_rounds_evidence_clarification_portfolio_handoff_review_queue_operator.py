@@ -26,6 +26,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_supplement_intake as intake
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_review as review
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-handoff-review-package.v1'
 PIN = 'advisory_customer_pilot_clarification_handoff_review_package_sha256'
@@ -43,6 +44,7 @@ canonical = matrix.canonical
 digest = matrix.digest
 
 
+@replay.unchanged_sources
 def _material(args, current, portfolio_pin, handoff_root, handoff_pin, original_packets,
               archive_root, archive_pin, extras=(), *, include_requested=False):
     handoff_root, archive_root = Path(handoff_root), Path(archive_root)

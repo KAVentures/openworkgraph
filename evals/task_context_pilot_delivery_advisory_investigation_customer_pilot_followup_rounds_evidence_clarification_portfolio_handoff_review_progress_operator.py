@@ -20,6 +20,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_progress as progress
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff as handoff
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 require = matrix.require
 canonical = matrix.canonical
@@ -56,6 +57,7 @@ def _bindings(rows):
     return parsed, protected
 
 
+@replay.unchanged_sources
 def _material(args, current, spec_path, spec_pin, package_root, package_pin, maximum, bindings, extras=(), *, include_contexts=False):
     require(matrix.pin(package_pin), 'Independent immutable prepared review package digest required')
     root = clientop._root(Path(package_root), verify=True)

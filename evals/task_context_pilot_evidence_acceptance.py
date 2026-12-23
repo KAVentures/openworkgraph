@@ -17,6 +17,7 @@ from . import task_context_pilot_relevance_adjudication as adjudication
 from . import task_context_pilot_source_cohort as source
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 POLICY = 'openworkgraph.task-context-evidence-acceptance-policy.v1'
 FORMAT = 'openworkgraph.task-context-evidence-acceptance-review.v1'
@@ -141,6 +142,7 @@ def _combine(a, b):
     return 'declared_criteria_met_review_required'
 
 
+@replay.unchanged_sources
 def review(roots, frozen, preparation, policy, policy_pin, relevance_inputs, suite_inputs, *,
            source_data=None, options=None, reconcile=None, confirmed=False):
     """Recompute both complete original reviews; preserve every original failure."""

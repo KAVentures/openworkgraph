@@ -52,7 +52,7 @@
     .status-chip{border-color:var(--line);box-shadow:0 1px 2px rgba(20,32,24,.04)}
     .note{background:#f6f7f3;border-color:#e6e8e1;border-radius:12px}
     .modal{border-radius:22px}.toast{border-radius:14px}
-    .owg-basic-hide{}body.mode-basic .owg-basic-hide{display:none!important}.owg-superseded{display:none!important}
+    .owg-basic-hide{}body.mode-basic .owg-basic-hide{display:none!important}body:not(.mode-basic) .owg-basic-only{display:none!important}.owg-superseded{display:none!important}
     body.mode-basic #panel-overview>.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
     .mode-switch{display:inline-flex;background:#2a312d;border:1px solid #3a423d;border-radius:12px;padding:3px;gap:2px;margin-left:auto}
     .mode-switch button{min-height:32px;padding:4px 12px;font-size:12.5px;border:0;border-radius:9px;background:transparent;color:#b8c0b9;font-weight:700}
@@ -110,7 +110,7 @@
     <button id="aiStatusChip" class="status-chip action off" type="button">AI access: checking…</button>
     <button id="gatewayStatusChip" class="status-chip action" type="button" onclick="activateTab('organization')">Organization sharing: checking…</button>
     <button id="browserStatusChip" class="status-chip action" type="button" style="display:none" onclick="activateTab('settings')">Browser sensor not connected · Fix</button>
-    <span class="status-spacer"></span><span class="privacy-line">Stored only on this computer · typed text and clipboard contents are never captured</span>
+    <span class="status-spacer"></span><span class="privacy-line">Stored only on this computer · typed and copied text are saved only if you turn that on</span>
   </div>
   <div id="toastArea" class="toast-area" aria-live="polite"></div>
   <nav class="tabs" role="tablist" aria-label="OpenWorkGraph dashboard">
@@ -123,7 +123,7 @@
     <button role="tab" id="tab-organization" aria-controls="panel-organization" aria-selected="false" data-tab="organization">Organization</button>
   </nav>
 
-  <section id="owgJourneyGuide" class="card" aria-labelledby="owgJourneyTitle">
+  <section id="owgJourneyGuide" class="card owg-basic-hide" aria-labelledby="owgJourneyTitle">
     <h2 id="owgJourneyTitle">Explore work → review → prepare handoff</h2>
     <p class="muted">A guided route through existing local tools. Each step only opens a workspace. No consent is granted, evidence is approved, provider is contacted, or agent is executed by this guide.</p>
     <p><button type="button" data-owg-journey="implement">Turn recorded work into an AI skill</button>
@@ -169,7 +169,7 @@
     </section>
 
     <section class="tabpanel" role="tabpanel" id="panel-evidence" aria-labelledby="tab-evidence" data-panel="evidence" hidden>
-      <div class="card"><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap"><h2>Activity</h2><button type="button" class="secondary" id="openExport" onclick="activateTab('export')">Export…</button></div><div class="muted">Recorded activity for the selected work period, newest first. Titles keep their context; detected names, email addresses, phone numbers and personal numbers are shown as tokens such as PERSON_1A2B3C. Detection is best effort. Typed text and clipboard contents are never captured. Agent runs are on the Agents tab.</div>
+      <div class="card"><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap"><h2>Activity</h2><button type="button" class="secondary" id="openExport" onclick="activateTab('export')">Export…</button></div><div class="muted">Recorded activity for the selected work period, newest first. Titles keep their context; detected names, email addresses, phone numbers and personal numbers are shown as tokens such as PERSON_1A2B3C. Detection is best effort. Typed text and clipboard contents are never part of this list. Agent runs are on the Agents tab.</div>
         <div class="filter-row" role="group" aria-label="Evidence view"><button class="filter-chip active" data-evidence-view="all">Events</button><button class="filter-chip" data-evidence-view="loops">Navigation loops</button><button class="filter-chip" data-evidence-view="transitions">Transitions</button></div><div class="filter-row" id="evidenceFilterRow"><div id="surfaceFilters" style="display:flex;gap:6px;flex-wrap:wrap"><button class="filter-chip active" data-filter="all">All</button></div><div class="search-box"><label for="evidenceSearch">Search titles, tools or actions</label><input id="evidenceSearch" type="search" autocomplete="off" placeholder="Search evidence"></div></div>
         <div id="evidenceTableView"><div class="table-wrap"><table><thead><tr><th>Time</th><th>Tool</th><th>Page or window</th><th>Action</th></tr></thead><tbody id="evidenceTable"></tbody></table></div><div class="evidence-meta"><span class="muted" id="evidenceCount"></span></div></div>
         <div id="loopView" hidden><div class="table-wrap"><table><thead><tr><th>Observed navigation loop</th><th>Count</th></tr></thead><tbody id="seqTable"></tbody></table></div></div>
@@ -197,7 +197,7 @@
     </section>
 
     <section class="tabpanel" role="tabpanel" id="panel-agents" aria-labelledby="tab-agents" data-panel="agents" hidden>
-      <div class="card">
+      <div class="card owg-basic-hide">
         <h2>Native agent shadow testing</h2>
         <p class="muted">Review explicitly selected retained agent evidence and frozen test rosters. These reviews do not run agents, authorize execution, or verify business outcomes.</p>
         <div id="owgNativeShadowReviewHost"></div>
@@ -591,7 +591,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const panel = document.getElementById('panel-connect');
   if (!panel) return;
   const card = document.createElement('section');
-  card.className = 'card';
+  card.className = 'card owg-basic-hide';  // for operators, not for a person connecting an AI app
   card.id = 'owgM365OperatorAudit';
   card.innerHTML = '<h3>Microsoft 365 operator evidence</h3><p class="muted">Local, explicitly recorded review steps only. Not proof of tenant validation or completed sync.</p><button type="button" id="owgM365AuditRefresh">Refresh audit receipts</button><div id="owgM365AuditResult" role="status" aria-live="polite">Not loaded.</div>';
   panel.appendChild(card);

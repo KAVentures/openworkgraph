@@ -12,6 +12,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_intak
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_intake_history as history
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_review as review
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 SPEC = 'openworkgraph.delivery-advisory-customer-pilot-followup-intake-history-index.v1'
 INDEX_LIMIT = 128 * 1024
@@ -62,6 +63,7 @@ def _snapshot(base, row, args, protected):
     return report, report[intake.PIN], candidate, candidate[review.PIN]
 
 
+@replay.unchanged_sources
 def _material(base, rows, bindings, protected):
     value, original, selection, plan = exchangeop._material(*base, extras=protected)
     snapshots = [_snapshot(base, row, args, protected) for row, args in zip(rows, bindings)]

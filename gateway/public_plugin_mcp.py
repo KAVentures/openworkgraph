@@ -25,6 +25,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.types import ToolAnnotations
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp_server.goal_period import day_words
 from mcp_server.security import protect_observed_payload
 
 from shared.evidence import rich_evidence_row
@@ -39,7 +40,8 @@ from .workflow_evidence import (WorkflowEvidenceError, fixed_proposal_window_met
                                  proposal_pin_bundle, stable_proposal_window)
 from shared.time_utils import normalize_query_bound
 from .plugin_context import make_orientation
-from .goal_context import _looks_exceptional, gateway_goal_context
+from .goal_context import VISIBLE_HISTORY, _looks_exceptional, gateway_goal_context
+from .name_check import name_check
 from .browser_ai_run_recall import browser_ai_agent_runs
 from .plugin_redaction import project as project_hosted, PublicRedactor
 from . import work_text_cloud, private_search_consent
@@ -298,6 +300,15 @@ def _navigation_items(linked: Any, limit: int) -> dict[str, Any]:
         "no_item_means_no_linking_evidence_not_no_work": True,
         "derived": True, "authoritative": False,
     }
+
+
+def _visible_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Rows as this person's AI app may see them."""
+    organization_id, actor_id, claims = _identity()
+    return list(project_hosted(
+        {"rows": rows}, secret=os.environ["OWG_PLUGIN_PROFILE_KEY"], principal=f"{organization_id}|{actor_id}",
+        detail="rich", owner_names=_owner_names(claims),
+    )["rows"])
 
 
 def _protected(value: Any, *, detail: str = "compact") -> Any:
@@ -559,10 +570,11 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         organization_id, actor_id, _claims = _identity()
         if detail not in ("compact", "rich", "minimal"):
             raise ValueError("detail must be compact, minimal or rich")
+        since, until = day_words(since, until)
         result = gateway_goal_context(
             db, organization_id=organization_id, actor_id=actor_id,
             goal=goal, max_examples=max_examples, since=since, until=until,
-            seen_event_ids=seen_event_ids,
+            seen_event_ids=seen_event_ids, visible=_visible_rows,
         )
         _audit(db, organization_id, actor_id, "plugin.goal_context.read", {
             "returned": result["returned"],
@@ -655,6 +667,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                 not isinstance(seen_event_ids, list) or len(seen_event_ids) > 2000
                 or not all(isinstance(i, str) and 0 < len(i) <= 200 for i in seen_event_ids)):
             raise ValueError("seen_event_ids must be a list of at most 2000 event ID strings")
+        since, until = day_words(since, until)
         seen = set(seen_event_ids or ())
         skipped_seen = 0
         cleaner = PublicRedactor(
@@ -736,6 +749,11 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         for row in result["rows"]:
             row["matched_fields"] = matched_fields[str(row["event_id"])]
         result["query"] = query
+        if (len(needle) >= 3 and not cursor and not seen and not result.get("has_more")
+                and (check := name_check(
+                    {needle: [(row, str(row.get("window_title") or "")) for row in _visible_rows(result["rows"])]},
+                    searched=VISIBLE_HISTORY))):
+            result = {"name_check": check, **result}
         result["private_title_match_enabled"] = bool(include_private_matches)
         result["private_match_discloses_term_existence"] = bool(include_private_matches)
         result["private_query_scanned_visible_only"] = visible_only_scan
@@ -775,7 +793,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         session_id: str | None = None, query: str | None = None,
         detail: str = "compact",
     ) -> dict[str, Any]:
-        """Canonical privacy-hardened chronology. Use query-free pagination to avoid inference misses. Private-name queries are rejected here; explicit owner-authorized name search uses search_work(include_private_matches=true)."""
+        """Canonical privacy-hardened chronology. since and until take a date or the day in words ('Monday', 'yesterday'); days are UTC. It lists all work from the period: to check whether something named was worked on, use search_work or get_goal_context. Use query-free pagination to avoid inference misses. Private-name queries are rejected here; explicit owner-authorized name search uses search_work(include_private_matches=true)."""
         organization_id, actor_id, claims = _identity()
         def guard_query(effective_query: str) -> None:
             if PublicRedactor(
@@ -788,6 +806,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                     "use search_work(include_private_matches=true) explicitly "
                     "or inspect query-free raw chronology."
                 )
+        since, until = day_words(since, until)
         result = workflow_trace(
             db, organization_id=organization_id, actor_id=actor_id,
             since=since, until=until, cursor=cursor,

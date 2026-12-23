@@ -1,6 +1,6 @@
 # Connecting AI apps
 
-OpenWorkGraph has one list of AI apps, on the dashboard's **Connect** tab under **Connections**. Each app has up to two switches:
+OpenWorkGraph has one list of AI apps, on the dashboard's **AI apps** tab (**Connect AI** in the Advanced view). Each app has up to two switches:
 
 | Switch | What it does |
 |---|---|

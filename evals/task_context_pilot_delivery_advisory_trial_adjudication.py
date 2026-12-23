@@ -10,6 +10,7 @@ from datetime import date
 
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
 from . import task_context_pilot_delivery_advisory_trial_query as query
+from . import task_context_pilot_replay as replay
 
 SELECTION = 'openworkgraph.delivery-advisory-trial-adjudication-selection.v1'
 PACKET = 'openworkgraph.delivery-advisory-trial-adjudication-packet.v1'
@@ -90,6 +91,7 @@ def source(trial_id, packet, returned, return_pin):
             'return_report_sha256': return_pin}
 
 
+@replay.unchanged_sources
 def _material(case, trial, entry):
     matrix.exact(entry, ('trial_id', 'packet', 'return_report', 'return_report_sha256'))
     packet, returned = entry['packet'], entry['return_report']

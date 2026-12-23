@@ -17,6 +17,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_excha
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_review as review
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_intake as intake
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 SPEC = 'openworkgraph.delivery-advisory-customer-pilot-followup-return-index.v1'
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-followup-intake-package.v1'
@@ -91,6 +92,7 @@ def _load_packets(plan, index, roots):
     return records, paths
 
 
+@replay.unchanged_sources
 def _material(index_path, index_pin, expected, review_args, selection_path, selection_pin,
               return_index, return_index_pin, inspection_date, target=None):
     raw, index = source._read_canonical(return_index, return_index_pin, INDEX_LIMIT)

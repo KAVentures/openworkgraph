@@ -12,6 +12,7 @@ EXPECTED_COMPACT_TOOLS = {
     "get_opted_in_work_text",
     "list_process_analyses",
     "run_process_analysis",
+    "get_captured_content",
     "get_context_pulse",
     "list_history",
     "search_work",

@@ -12,6 +12,7 @@ permission to access, disclose or execute are not inferred.
 from pathlib import Path
 
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_chain_selection_continuation_operator as continuation
+from . import task_context_pilot_replay as replay
 
 selection = continuation.selection
 selected_verification = continuation.selected_verification
@@ -147,6 +148,7 @@ def _load(root, expected, selected_pin, verification_pin):
     return files, limits
 
 
+@replay.unchanged_sources
 def _material(selected_root, selected_pin, verification_pin, root, expected,
               *, confirmed=False, extras=()):
     """Return exact verified continuation inputs and a final custody check."""

@@ -17,6 +17,7 @@ from .local_auth import auth_dir
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = "127.0.0.1"
+START_SECONDS = 45.0  # Loading takes 3-6 s, and longer on a slow or busy computer.
 _LOCK = threading.RLock()
 _PROCESS: subprocess.Popen | None = None
 _ENDPOINT: str | None = None
@@ -91,7 +92,12 @@ def start_http_mcp() -> dict[str, Any]:
             # setup UI, but ordinary status calls never reveal it.
             return {**current, "token": _TOKEN}
 
+        # A server that is still loading is healthy: only one that exits, for instance because
+        # another program took its port, is replaced on the next port.
+        deadline = time.monotonic() + START_SECONDS
         for port in _candidate_ports():
+            if time.monotonic() >= deadline:
+                break
             if not _port_free(port):
                 continue
             nonce = secrets.token_urlsafe(32)
@@ -105,8 +111,7 @@ def start_http_mcp() -> dict[str, Any]:
                 [sys.executable, "-m", "uvicorn", "mcp_server.compact_http_app:app", "--host", HOST, "--port", str(port)],
                 cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
-            deadline = time.time() + 4.0
-            while time.time() < deadline:
+            while time.monotonic() < deadline:
                 if process.poll() is not None:
                     break
                 if _verify_instance(port, nonce, token):

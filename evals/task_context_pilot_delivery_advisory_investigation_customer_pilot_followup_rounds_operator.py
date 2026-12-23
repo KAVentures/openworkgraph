@@ -26,6 +26,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_intak
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_review as review
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds as rounds
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 SPEC = 'openworkgraph.delivery-advisory-customer-pilot-followup-rounds-index.v1'
 INDEX_LIMIT = 256 * 1024
@@ -222,6 +223,7 @@ def _round_material(base, original_args, row, protected):
             'reason_bytes': reason, 'decision_report': verdict}, next_args
 
 
+@replay.unchanged_sources
 def _material(base, initial_args, bindings, protected):
     value, original, original_pin = views._material(*base, initial_args, protected)
     previous = initial_args

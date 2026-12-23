@@ -14,7 +14,7 @@ import re
 from typing import Any
 
 
-_TOKEN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{2,}")
+_TOKEN_RE = re.compile(r"[^\W_][\w.-]{2,}")
 _REDACTED_TOKEN_RE = re.compile(r"^(?:PERSON|EMAIL|PHONE|PERSONNUMMER|ID)_[0-9A-F]{4,}$", re.I)
 _STOP_TOKENS = {
     "gmail", "google", "chrome", "safari", "firefox", "edge", "browser",
@@ -27,8 +27,17 @@ _STOP_TOKENS = {
     "invoice", "issue", "ticket", "project", "review", "update", "request",
     "order", "report", "task", "case",
     # Linking words join unrelated titles ("Invoice 12 from A", "Invoice 13 from B"). Shorter ones never count.
-    "about", "after", "before", "from", "have", "into", "over", "that", "their", "then", "there", "these",
-    "this", "were", "when", "where", "which", "will", "with", "your",
+    "about", "after", "before", "have", "into", "over", "their", "then", "there", "these",
+    "were", "when", "where", "which", "will",
+    # Words on buttons and links. Two titles that both say "Open" have nothing in common.
+    "open", "close", "save", "send", "reply", "forward", "edit", "create", "delete", "remove", "search", "share",
+    "copy", "paste", "submit", "cancel", "confirm", "select", "view", "show", "download", "upload", "print",
+    "attach", "apply", "approve", "back", "next", "previous", "more", "menu", "button", "link", "click", "sign",
+    "login", "logout", "settings", "help", "file", "files", "folder", "email", "mail", "message", "messages",
+    "chat", "thread", "record", "form", "list", "details", "comment", "comments", "untitled", "with", "from",
+    "this", "that", "your",
+    "öppna", "stäng", "spara", "skicka", "svara", "redigera", "skapa", "radera", "sök", "dela", "visa", "avbryt",
+    "godkänn", "ladda", "inkorg", "utkast", "meddelande", "från",
 }
 _MAX_HINT = 240
 _MAX_RELATION_GAP = 1800

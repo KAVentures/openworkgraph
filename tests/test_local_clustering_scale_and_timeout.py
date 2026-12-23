@@ -42,6 +42,15 @@ def test_lcs_matches_prior_exact_subsequence_and_all_similarity_scores():
             assert sequence_similarity(a, b) == 0.0
 
 
+def test_lcs_length_is_exact_beyond_one_machine_word():
+    rng = random.Random(20261223)
+    pool = tuple(f"step{i}" for i in range(12))
+    for _ in range(40):
+        a = tuple(rng.choices(pool, k=rng.randrange(60, 140)))
+        b = tuple(rng.choices(pool, k=rng.randrange(60, 140)))
+        assert _lcs_length(a, b) == _lcs_length(b, a) == len(_lcs(a, b))
+
+
 def test_mcp_timeout_is_actionable_and_omits_raw_parameters():
     # The full suite installs a history-permission wrapper on secure_get.
     # Isolate transport behavior so the permission guard is never bypassed.

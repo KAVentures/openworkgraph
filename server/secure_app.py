@@ -32,7 +32,8 @@ from .main import DASHBOARD, app
 from .export_window import selection
 from urllib.parse import urlencode
 
-COLLECTOR_ROUTES = {("POST", "/v1/events"), ("POST", "/v1/heartbeat")}
+COLLECTOR_ROUTES = {("POST", "/v1/events"), ("POST", "/v1/heartbeat"),
+                    ("POST", "/v1/captured-content")}
 BROWSER_ROUTES = {
     ("GET", "/v1/browser-context"),
     ("POST", "/v1/browser-events"),
@@ -566,7 +567,8 @@ async def local_capability_guard(request: Request, call_next):
     # kept (a shorter period deletes evidence). These changes require
     # a real dashboard session. Ignoring the "ai" header is insufficient:
     # non-browser callers can simply omit it.
-    if (method, path) in {("POST", "/v1/work-text/policy"), ("POST", "/v1/ai-access"),
+    if (method, path) in {("POST", "/v1/work-text/policy"), ("POST", "/v1/captured-content/policy"),
+                          ("POST", "/v1/ai-access"), ("POST", "/v1/ai-context"),
                           ("POST", "/v1/history/ai-access"), ("PUT", "/v1/history-policy")}:
         if not _dashboard_authenticated(request):
             # Preserve 401 for anonymous/cookie-only callers, while making it
@@ -764,9 +766,10 @@ async def change_mcp_http(request: Request):
         payload = {}
     action = str(payload.get("action") or "status").lower()
     if action == "start":
-        return start_http_mcp()
+        # Starting takes seconds; on this thread it would block every other local request.
+        return await _to_thread(start_http_mcp)
     if action == "stop":
-        return stop_http_mcp()
+        return await _to_thread(stop_http_mcp)
     if action == "status":
         from .mcp_http_control import status
         return status()
@@ -841,12 +844,14 @@ from .core_module_registry import EVIDENCE_MODULES, evidence_router_modules  # n
 include_core_routers(app, EVIDENCE_MODULES, evidence_router_modules())
 from .core_module_registry import (  # noqa: E402
     CORE_MODULES, SOURCE_MODULES, DECLARATION_MODULES,
+    CAPTURED_CONTENT_MODULES, captured_content_router_modules,
     source_router_modules, declaration_router_modules, validate_core_manifests,
 )
 validate_core_manifests(CORE_MODULES)
 include_core_routers(app, SOURCE_MODULES, source_router_modules())
 # Explicit local human-reviewed Open Work declarations; no MCP/AI bearer rights.
 include_core_routers(app, DECLARATION_MODULES, declaration_router_modules())
+include_core_routers(app, CAPTURED_CONTENT_MODULES, captured_content_router_modules())
 from .module_registry import ModuleRegistry, parse_disabled_modules  # noqa: E402
 from .module_composition import LEGACY_LOCAL_ROUTERS, local_router_modules  # noqa: E402
 

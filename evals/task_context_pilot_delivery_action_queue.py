@@ -20,6 +20,7 @@ from . import task_context_pilot_history_acceptance as custody
 from . import task_context_pilot_input_lineage as lineage
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 TEMPLATE = 'openworkgraph.task-context-delivery-action-template.v1'
 DECLARATIONS = 'openworkgraph.task-context-delivery-action-declarations.v1'
@@ -213,6 +214,7 @@ def _assignments(original, original_pin, declarations, declaration_pin, as_of):
     return rows, pins
 
 
+@replay.unchanged_sources
 def review(*args, original, original_pin, declarations, declaration_pin, submission_dir,
            as_of, source_data=None, options=None, reconcile=None, confirmed=False):
     require(confirmed is True and ab.pin(original_pin),

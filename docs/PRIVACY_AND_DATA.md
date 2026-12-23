@@ -1,8 +1,8 @@
 # Privacy and data handling
 
-OpenWorkGraph is designed to collect enough workflow evidence for useful process/context analysis without becoming a screen recorder or keylogger.
+OpenWorkGraph is designed to collect enough workflow evidence for useful process/context analysis without being a screen recorder or keylogger by default. Fuller capture, such as screenshots, copied text and meeting transcripts, is off until you turn it on.
 
-This document describes the current v0.114 behavior. It is a technical description of the prototype, not a claim that every future enterprise deployment has the same policy requirements.
+This document describes the current behavior. Where a version is named, that is when the rule was introduced. It is a technical description of the prototype, not a claim that every future enterprise deployment has the same policy requirements.
 
 ## Local-first boundary
 
@@ -110,7 +110,7 @@ Normal operation does not store:
 
 - typed text
 - individual key identities or key order
-- clipboard contents
+- clipboard contents by default (saving copied text is a separate opt-in; see Copied text and meeting transcripts)
 - password-field values
 - selected text
 - screenshots or screen recordings by default (full screen capture is a separate opt-in; see Screenshots)
@@ -119,6 +119,15 @@ Normal operation does not store:
 The keyboard sensor reports counts/timing only.
 
 Native accessibility/UI Automation code deliberately avoids value/text patterns that would expose field contents.
+
+## Copied text and meeting transcripts (opt-in)
+
+Both are switches in Privacy, off by default. While copied text is on, a separate process reads each copy. With
+transcripts on, a person can open a meeting window, and only a session they start there uses the microphone. Both
+need an explicit acknowledgement and have their own AI-read switch. The text, app and title are encrypted in their own database, `captured_content.db`, for
+24 hours (copied text) or 7 days (transcripts) by default. It follows pause, never-record lists, history retention and
+Delete recorded activity. It is never part of recorded activity, exports, Gateway sync, logs or OpenWorkGraph backups.
+See [Copied text and meeting transcripts](CAPTURED_CONTENT.md).
 
 ## Experimental browser work-text capture (PR #180, opt-in only)
 
@@ -1139,7 +1148,7 @@ provider masking to rows that carry no profile marker.
 
 ## AI access switch
 
-AI access is the single gate for every MCP read. On a genuinely new install it defaults **off**. Redacted is the initial detail level if access is enabled; explicit user choices are remembered, and every local MCP tool call checks the master gate live. Since v0.118 the person's choice is remembered across restarts (stored as `ai_access.json` in the local auth directory with owner-only permissions). **Turn AI access off every time OpenWorkGraph starts** (Privacy tab, Advanced view) restores the earlier per-run behavior. An absent state file uses the new-install default; a corrupt or unreadable state file fails closed with access off. Saved-history access is a separate grant: it may expire within 24 hours, or remain active until explicitly revoked when the user selects that option. Turning off AI access revokes saved-history access as well. An AI app can open one question in your browser that turns on both and keeps 90 days of history; only your yes on that page changes anything (see [The first-day briefing](WORK_BRIEFING.md)). How long history is kept and what AI apps may read of it can only be changed from the dashboard or that page, not with the local API key.
+AI access is the single gate for every MCP read. On a genuinely new install it defaults **off**. Redacted is the initial detail level if access is enabled; explicit user choices are remembered, and every local MCP tool call checks the master gate live. Since v0.118 the person's choice is remembered across restarts (stored as `ai_access.json` in the local auth directory with owner-only permissions). **Turn AI access off every time OpenWorkGraph starts** (Privacy tab, Advanced view) restores the earlier per-run behavior. An absent state file uses the new-install default; a corrupt or unreadable state file fails closed with access off. Saved-history access is a separate grant: it may expire within 24 hours, or remain active until explicitly revoked when the user selects that option. Turning off AI access revokes saved-history access as well. An AI app can open one question in your browser that turns on both and keeps 90 days of history; only your yes on that page changes anything (see [The first-day briefing](WORK_BRIEFING.md)). How long history is kept and what AI apps may read of it can only be changed from the dashboard or that page, not with the local API key. The same holds for switching AI apps to Full detail, which can only be done in the dashboard.
 
 ## MCP trust boundary
 

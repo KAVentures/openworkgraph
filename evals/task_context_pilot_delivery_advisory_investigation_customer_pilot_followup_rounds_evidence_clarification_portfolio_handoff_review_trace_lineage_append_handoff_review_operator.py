@@ -21,6 +21,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_analysis as analysis
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_review as review
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-append-analysis-review-package.v1'
 PIN = 'advisory_customer_pilot_clarification_append_analysis_review_package_sha256'
@@ -96,6 +97,7 @@ def _html(context, response, validated, roster):
     return raw
 
 
+@replay.unchanged_sources
 def _material(args, analysis_root, analysis_package_pin, extras=()):
     require(matrix.pin(analysis_package_pin) and len(args) == 12,
             'Independent exact original retained analysis package bindings required')

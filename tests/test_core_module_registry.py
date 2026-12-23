@@ -90,7 +90,7 @@ def test_source_and_declaration_slices_preserve_combined_route_order_and_invento
     expected.update(route for module in DECLARATION_MODULES for route in module.routes)
     assert route_counts(app.routes) == framework + expected
     validate_core_manifests(CORE_MODULES)
-    assert len(CORE_MODULES) == 22
+    assert len(CORE_MODULES) == 23
 
 
 def test_core_declarations_preserve_recovery_and_connector_callback_routes():
@@ -122,7 +122,7 @@ def test_evidence_and_discovery_routers_preserve_order_and_mandatory_lifecycle()
     include_core_routers(app, DISCOVERY_MODULES, discovery_router_modules())
     expected.update(route for module in DISCOVERY_MODULES for route in module.routes)
     assert route_counts(app.routes) == framework + expected
-    assert len({route for module in CORE_MODULES for route in module.routes}) == 326
+    assert len({route for module in CORE_MODULES for route in module.routes}) == 336
 
 
 def test_ai_context_install_is_idempotent_and_preserves_explicit_auth_fence():

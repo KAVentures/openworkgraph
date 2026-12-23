@@ -14,6 +14,7 @@ from . import task_context_pilot_delivery_advisory_investigation_plan_lineage_pr
 from . import task_context_pilot_delivery_advisory_investigation_evidence_patch_operator as evidence_revision
 from . import task_context_pilot_delivery_advisory_investigation_acceptance_patch_operator as acceptance_revision
 from . import task_context_pilot_delivery_advisory_investigation_lineage_stage_update as update
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-investigation-lineage-stage-update-bundle.v1'
 PIN = 'advisory_investigation_lineage_stage_update_bundle_sha256'
@@ -106,6 +107,7 @@ def _revision(args, kind, patch_path, patch_pin, replacement, bundle, expected, 
     return value, source, files
 
 
+@replay.unchanged_sources
 def _values(args, report_path, report_pin, kind, patch_path, patch_pin, replacement,
             revision_bundle, revision_pin, target=None):
     require(isinstance(args, (tuple, list)) and len(args) == 6 and ab.pin(report_pin) and ab.pin(revision_pin),
@@ -194,6 +196,7 @@ def export(*args, confirmed=False):
     return _bundle(args[:-2], args[-2], args[-1], False, confirmed)
 
 
+@replay.unchanged_sources
 def verify(*args, confirmed=False):
     return _bundle(args[:-2], args[-2], args[-1], True, confirmed)
 

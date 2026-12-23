@@ -144,7 +144,7 @@ def test_what_is_unknown_or_unreadable_means_ask_first():
     assert "without showing them first" in jobs[0]["freedom"]["what_it_means"]
 
 
-def test_the_local_key_alone_cannot_change_history_settings():
+def test_the_local_key_alone_cannot_widen_what_ai_apps_see():
     # The guard itself, because sending a request would start the app that other tests still add to.
     from starlette.requests import Request
 
@@ -160,7 +160,7 @@ def test_the_local_key_alone_cannot_change_history_settings():
             "server": ("127.0.0.1", 8787), "headers": [(b"host", b"127.0.0.1:8787"),
                                                        (b"authorization", authorization.encode())]}), reached))
 
-    for method, path in (("PUT", "/v1/history-policy"), ("POST", "/v1/history/ai-access")):
+    for method, path in (("PUT", "/v1/history-policy"), ("POST", "/v1/history/ai-access"), ("POST", "/v1/ai-context")):
         assert ask(method, path).status_code == 401
         assert ask(method, path, f"Bearer {ensure_api_token()}").status_code == 403
         assert ask(method, path, f"OWG-Session {create_dashboard_session()}") == "reached"

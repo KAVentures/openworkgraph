@@ -29,7 +29,7 @@ New local installations start with AI access OFF until the person turns it on (a
 
 Connected clients also expose a static `openworkgraph://index` MCP resource. It is the small navigation/front-door document: it tells the AI which existing tool to use for continuity, current changes, history, canonical evidence, reviewed knowledge, agent runs and automation questions, while restating the evidence/authorization rules. It contains no user work evidence and does not expand access.
 
-New dashboard-generated MCP configurations, the Claude MCP bundle and the on-demand local HTTP MCP bridge use this 28-tool compact surface:
+New dashboard-generated MCP configurations, the Claude MCP bundle and the on-demand local HTTP MCP bridge use this 29-tool compact surface:
 
 ```text
 get_current_work_context
@@ -60,6 +60,7 @@ read_evidence_file
 get_opted_in_work_text
 list_process_analyses
 run_process_analysis
+get_captured_content
 ```
 
 The smaller menu reduces overlapping tool definitions without deleting underlying capabilities:
@@ -343,7 +344,7 @@ MCP does not automatically:
 - require OpenWorkGraph cloud storage;
 - give an AI unrestricted access to every employee;
 - make inferred task labels ground truth;
-- expose clipboard contents or typed text;
+- expose typed text, or copied text unless the user turned on the separate `get_captured_content` permission;
 - bypass endpoint/company sharing policy;
 - turn observed repetition into permission or policy.
 
@@ -365,7 +366,7 @@ Configure your MCP client to launch that command. The adapter only exposes what 
 ### Compact transport composition and optional ownership
 
 The compact stdio and loopback HTTP launchers share one first-party
-composition root (`mcp_server/compact_composition.py`). The 28-tool default
+composition root (`mcp_server/compact_composition.py`). The 29-tool default
 menu includes `list_process_analyses` and `run_process_analysis`, which reach the shared
 process analyses without listing each one. The legacy launchers are unchanged. The dependency-free catalog
 in `shared/compact_mcp_catalog.py` records three optional groups:
@@ -401,8 +402,8 @@ historical process tools. The other fixed profiles are:
 | monitoring | 12 | Signal preview and process trends |
 | case-review | 11 | Authorized case review |
 
-With sharing off, the default has 28 tools; the starter profile
-adds only eight tools (36 total without other experimental groups).
+With sharing off, the default has 29 tools; the starter profile
+adds only eight tools (37 total without other experimental groups).
 `openworkgraph://index` links to `openworkgraph://process-tool-index`, which
 lists the actual advertised tools and available operator profile choices.
 Unadvertised tools are not registered or callable; switching profiles needs

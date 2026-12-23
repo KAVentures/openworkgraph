@@ -89,6 +89,48 @@ def test_integrations_are_removed_before_the_runtime_and_data(tmp_path):
     assert "has been removed" in result.stdout
 
 
+FAKE_STORE = r"""
+import os, sys
+with open(os.environ["OWG_TEST_CALLS"], "a", encoding="utf-8") as calls:
+    calls.write("%s %s\n" % (sys.argv[1], os.path.basename(os.environ["WORKFLOW_OBSERVER_DATA"])))
+"""
+
+
+def _with_saved_content(install: Path) -> None:
+    (install / "server").mkdir()
+    (install / "server" / "__init__.py").write_text("", encoding="utf-8")
+    (install / "server" / "captured_content.py").write_text(FAKE_STORE, encoding="utf-8")
+    (install / "data" / "live").mkdir()
+    (install / "data" / "live" / "captured_content.db").write_bytes(b"sealed")
+
+
+@needs_shell
+def test_the_key_for_saved_content_is_removed_from_the_system(tmp_path):
+    if _port_busy():
+        pytest.skip("port 8787 is in use on this machine")
+    install, env = _install(tmp_path)
+    _with_saved_content(install)
+    result = _uninstall(env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines()[len(CLIENTS):] == ["forget live"]
+    assert not install.exists()
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="needs bash")
+def test_the_mac_uninstaller_removes_the_key_for_saved_content_too(tmp_path):
+    if _port_busy():
+        pytest.skip("port 8787 is in use on this machine")
+    install, env = _install(tmp_path)
+    _with_saved_content(install)
+    env.update({"HOME": str(tmp_path), "OWG_UNINSTALL_INSTALL_DIR": str(install),
+                "OWG_APPLICATIONS_DIR": str(tmp_path / "Apps"), "OWG_SYSTEM_APPLICATIONS_DIR": str(tmp_path / "Sys")})
+    result = subprocess.run(["bash", str(INSTALLERS / "uninstall.sh"), "--yes"], env=env, capture_output=True,
+                            text=True, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "calls.txt").read_text(encoding="utf-8").splitlines()[-1] == "forget live"
+    assert not install.exists()
+
+
 @needs_shell
 def test_a_failed_integration_removal_keeps_the_runtime_and_data(tmp_path):
     if _port_busy():

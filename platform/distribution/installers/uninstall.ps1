@@ -80,12 +80,29 @@ if (Test-Path -LiteralPath $Connect) {
             throw "Could not remove the $ClientId integration; the runtime and data were preserved."
         }
     }
+    # Saved clipboard text and transcripts may have a key in Windows Credential Manager, outside the data folder.
+    foreach ($Mode in @("live", "demo")) {
+        $Saved = Join-Path $InstallDir "data\$Mode"
+        if (Test-Path -LiteralPath (Join-Path $Saved "captured_content.db")) {
+            $env:WORKFLOW_OBSERVER_DATA = $Saved
+            $env:WORKFLOW_OBSERVER_AUTH_DIR = Join-Path $InstallDir "data\auth"
+            Push-Location (Split-Path -Parent $Connect)
+            & $Python -m server.captured_content forget
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "The saved-content key could not be removed from Credential Manager. It opens nothing once the data is gone."
+            }
+            Pop-Location
+        }
+    }
 }
 
 if ($Shortcut) {
     Remove-Item -LiteralPath $Shortcut -Force -ErrorAction SilentlyContinue
 }
 Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
+if ($env:LOCALAPPDATA) {  # downloaded speech models
+    Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA "openworkgraph-meeting") -Recurse -Force -ErrorAction SilentlyContinue
+}
 Remove-Item -LiteralPath $LogDir -Recurse -Force -ErrorAction SilentlyContinue
 
 # Report what is really gone: a running recorder, browser or AI app can hold
