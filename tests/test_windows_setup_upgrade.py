@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -463,3 +464,10 @@ def test_auto_codex_repair_refuses_ambiguous_command(home, tmp_path):
     assert not result["repaired"]
     assert any(e["client"] == "codex" and e["kind"] == "mcp" for e in result["errors"])
     assert path.read_text() == original
+
+
+def test_wmi_values_are_stored_as_text_before_string_functions_use_them():
+    """Inno Setup rejects a Variant passed to a String parameter, so Setup would not build."""
+    code = UPGRADE_CODE.read_text(encoding="utf-8")
+    assert "ExePath := Item.ExecutablePath;" in code
+    assert not re.search(r"\b(?:Lowercase|Uppercase|Pos|Copy|Length)\([^)]*\bItem\.", code)

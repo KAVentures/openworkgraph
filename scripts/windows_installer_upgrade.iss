@@ -34,7 +34,9 @@ begin
       Item := Items.ItemIndex(I);
       if not VarIsNull(Item.ExecutablePath) then
       begin
-        ExePath := Lowercase(Item.ExecutablePath);
+        // Lowercase takes a String; passing the Variant itself does not compile.
+        ExePath := Item.ExecutablePath;
+        ExePath := Lowercase(ExePath);
         if Pos(Prefix, ExePath) = 1 then
         begin
           Result := Result + 1;
