@@ -3,17 +3,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_bootstrap_installers_are_pinned_to_repo_release_version():
-    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    mac = (ROOT / "platform" / "distribution" / "installers" / "install.sh").read_text(encoding="utf-8")
-    windows = (ROOT / "platform" / "distribution" / "installers" / "install.ps1").read_text(encoding="utf-8")
-
-    assert f'RELEASE_VERSION="{version}"' in mac
-    assert f'$ReleaseVersion = "{version}"' in windows
-    assert f"/releases/download/v${{RELEASE_VERSION}}/OpenWorkGraph-macOS.zip" in mac
-    assert "/releases/download/v$ReleaseVersion/OpenWorkGraph-Windows.zip" in windows
-    assert "/releases/latest/download/OpenWorkGraph-" not in mac
-    assert "/releases/latest/download/OpenWorkGraph-" not in windows
+def test_bootstrap_installers_fetch_the_release_they_are_published_with():
+    # Each main build becomes the latest release while VERSION stays the same, so a version tag would be months old.
+    folder = ROOT / "platform" / "distribution" / "installers"
+    for script, package in (("install.sh", "OpenWorkGraph-macOS.zip"), ("install.ps1", "OpenWorkGraph-Windows.zip")):
+        text = (folder / script).read_text(encoding="utf-8")
+        assert f"/releases/latest/download/{package}" in text
+        assert "/releases/download/" not in text
 
 
 def test_macos_bootstrap_delegates_to_existing_release_launcher():
