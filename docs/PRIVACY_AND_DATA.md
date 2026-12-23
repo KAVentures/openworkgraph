@@ -1,8 +1,8 @@
 # Privacy and data handling
 
-OpenWorkGraph is designed to collect enough workflow evidence for useful process/context analysis without becoming a screen recorder or keylogger.
+OpenWorkGraph is designed to collect enough workflow evidence for useful process/context analysis without being a screen recorder or keylogger by default. Fuller capture, such as screenshots, copied text and meeting transcripts, is off until you turn it on.
 
-This document describes the current v0.114 behavior. It is a technical description of the prototype, not a claim that every future enterprise deployment has the same policy requirements.
+This document describes the current behavior. Where a version is named, that is when the rule was introduced. It is a technical description of the prototype, not a claim that every future enterprise deployment has the same policy requirements.
 
 ## Local-first boundary
 
