@@ -58,4 +58,10 @@ def window_overview(rows: list[dict[str, Any]], *, complete: bool) -> dict[str, 
     }
 
 
-__all__ = ["MAX_READS", "ROWS_PER_READ", "window_overview"]
+def long_enough(titles: list[dict[str, Any]], seconds: int = 120) -> tuple[list[dict[str, Any]], int]:
+    """The titles that took some time, and how many brief ones were left for the day's timeline to name."""
+    kept = [item for item in titles if item["seconds"] >= seconds or item.get("by_ai_agent")]
+    return kept, len(titles) - len(kept)
+
+
+__all__ = ["MAX_READS", "ROWS_PER_READ", "long_enough", "window_overview"]

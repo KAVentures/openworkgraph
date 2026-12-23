@@ -27,6 +27,11 @@ for path in (_LOCAL_DATA, _GATEWAY_DATA, _AUTH_DATA, _SCRATCH):
 # runs do not accumulate data under /tmp. pytest's own tmp_path is unaffected.
 # Set OWG_KEEP_TEST_ROOT=1 to keep the directory for debugging.
 os.environ["TMPDIR"] = str(_SCRATCH)
+
+# Replies show times on the computer's own clock. Pin it, so the expected times hold on every computer.
+os.environ["TZ"] = "UTC"
+if hasattr(time, "tzset"):
+    time.tzset()
 tempfile.tempdir = None
 if os.environ.get("OWG_KEEP_TEST_ROOT") != "1":
     atexit.register(shutil.rmtree, _TEST_ROOT, ignore_errors=True)

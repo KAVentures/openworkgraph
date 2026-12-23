@@ -17,8 +17,10 @@ from .continuity import (
 )
 from .trace_folding import VISIT, fold_visits
 from gateway.name_check import TIME_WORDS, ascii_part, name_check, named_words
+from .day_timeline import day_timeline
 from .goal_period import EMPTY_PERIOD_HINT, day_words, days_covered, period_hint
-from .trace_overview import MAX_READS, ROWS_PER_READ, window_overview
+from .local_time import bound, on_local_clock
+from .trace_overview import MAX_READS, ROWS_PER_READ, long_enough, window_overview
 
 
 mcp = MCPServer("OpenWorkGraph")
@@ -394,7 +396,8 @@ def _merged_page(params: dict[str, Any], wanted: int) -> dict[str, Any]:
     return {**page, "rows": rows}
 
 
-def _window_overview(first_page: dict[str, Any], **filters: Any) -> dict[str, Any] | None:
+def _whole_period(first_page: dict[str, Any], **filters: Any) -> tuple[list[dict[str, Any]], bool]:
+    """Every row of the period, and whether that really is all of it."""
     page, rows = first_page, list(first_page.get("rows") or [])
     for _ in range(MAX_READS):
         if not page.get("has_more") or not page.get("next_cursor"):
@@ -402,8 +405,7 @@ def _window_overview(first_page: dict[str, Any], **filters: Any) -> dict[str, An
         page = secure_runtime.secure_get("/v1/workflow-trace", _trace_params(
             **{**filters, "limit": ROWS_PER_READ, "cursor": page["next_cursor"]}))
         rows += list(page.get("rows") or [])
-    rows = [row for row in rows if isinstance(row, dict)]
-    return window_overview(rows, complete=not page.get("has_more"))
+    return [row for row in rows if isinstance(row, dict)], not page.get("has_more")
 
 
 def _saved_history_is_off() -> bool:
@@ -1037,7 +1039,7 @@ def get_current_work_context(
     # Check before preparation/audit and again afterward: either can take
     # time and must not extend the validity of earlier endpoint responses.
     require_unchanged_overview_history(history_fence, secure_runtime.secure_get)
-    protected = core._finish(name, overview)
+    protected = core._finish(name, on_local_clock(overview))
     require_unchanged_overview_history(history_fence, secure_runtime.secure_get)
     return protected
 
@@ -1076,6 +1078,7 @@ def get_goal_context(
     name = "get_goal_context"
     core._begin(name)
     since, until = day_words(since, until)
+    since, until = bound(since), bound(until, end=True)
     from gateway.goal_context import _capture_gaps, _goal_terms, build_goal_context
     bounded = _bounded(event_limit, maximum=500)
     # A local goal must not silently inspect the OLDEST 400 events of a
@@ -1143,7 +1146,7 @@ def get_goal_context(
         result = {"name_check": check, **result}
     if not since and not until and (hint := period_hint(goal)):
         result = {"named_period": hint, **result}
-    return core._finish(name, result)
+    return core._finish(name, on_local_clock(result))
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
@@ -1183,6 +1186,8 @@ def search_work(
     if selected == "semantic" and scope not in {"current", "today", "week", "all"}:
         raise ToolError("scope must be current, today, week, or all")
     if selected == "evidence":
+        since, until = day_words(since, until)
+        since, until = bound(since), bound(until, end=True)
         params = _trace_params(query=query or None, app_name=app_name, session_id=session_id, cursor=cursor,
                                limit=limit, scope=scope, since=since, until=until)
         if detail == "rich":
@@ -1208,7 +1213,7 @@ def search_work(
         elif not (cursor or app_name or session_id) and (
                 check := _query_name_check(result, query, _searched(scope, since, until))):
             output = {"name_check": check, **output}
-        return core._finish(name, output)
+        return core._finish(name, on_local_clock(output))
     if selected == "semantic":
         if since or until:
             raise ToolError("Date filtering is available for layer=evidence")
@@ -1240,7 +1245,7 @@ def get_workflow_trace(
     since: str | None = None,
     until: str | None = None,
     cursor: str | None = None,
-    limit: int = 25,
+    limit: int | None = None,
     scope: str = "current",
     query: str | None = None,
     app_name: str | None = None,
@@ -1255,7 +1260,9 @@ def get_workflow_trace(
     a ``window_visit``. Set detail='rich' for every full authorized row.
     Follow next_cursor until has_more is false when a whole period is requested.
     For one day, send it as both since and until, in the words of the question: 'Monday', 'yesterday' or
-    '9 December'. OpenWorkGraph works out the date, so do not do that yourself. ``period_overview``
+    '9 December'. OpenWorkGraph works out the date, so do not do that yourself. Times are the person's local
+    time: send '2026-12-16T15:00' without Z. For a day the reply is ``day_timeline``, the day in order; send
+    limit=25 to get its single rows as well. ``period_overview``
     adds up time per window title for the whole period, beyond this page, and
     ``days_covered`` names the weekdays, so check them against the question. If the current recording
     has no match and no since is given, shared saved history is searched instead,
@@ -1268,6 +1275,10 @@ def get_workflow_trace(
     name = "get_workflow_trace"
     core._begin(name)
     since, until = day_words(since, until)
+    covered = days_covered(since, until)
+    since, until = bound(since), bound(until, end=True)
+    summary_is_enough = limit is None
+    limit = 25 if limit is None else limit
     filters = {"until": until, "limit": limit, "query": query, "app_name": app_name, "session_id": session_id}
 
     def read(**where: Any) -> dict[str, Any]:
@@ -1289,17 +1300,28 @@ def get_workflow_trace(
     if hint:
         output = {"scope_hint": hint, **output}
     elif query is None and not cursor:
-        overview = _window_overview(result, since=since, scope=scope, **filters)
+        everything, complete = _whole_period(result, since=since, scope=scope, **filters)
+        overview = window_overview(everything, complete=complete)
         if overview:
             output = {"period_overview": overview, **output}
+        timeline = day_timeline(everything, complete=complete) if overview and since and until else None
+        if timeline and selected == "compact":
+            output = {"day_timeline": timeline, **output}
+            if summary_is_enough:
+                # The same rows again, one by one, bury the answer. They stay one call away.
+                output.update({"rows": [], "returned": 0, "has_more": False, "next_cursor": None,
+                               "rows_left_out": "day_timeline covers them. Send limit=25 to read them one by one."})
+                overview["titles"], brief = long_enough(overview["titles"])
+                overview["titles_not_shown"] += brief
     if query and not (cursor or app_name or session_id) and (
             check := _query_name_check(result, query, _searched(searched_scope, since, until))):
         output = {"name_check": check, **output}
-    if covered := days_covered(since, until):
+    if covered:
         hint = {} if result.get("rows") or cursor else {"empty_period_hint": EMPTY_PERIOD_HINT}
         output = {"days_covered": covered, **hint, **output}
     if selected == "compact":
-        output["page_budget"] = _page_budget(result, output)
+        if "rows_left_out" not in output:
+            output["page_budget"] = _page_budget(result, output)
         if query is None:
             from gateway.goal_context import _capture_gaps
             output["capture_gaps"] = _capture_gaps([r for r in result.get("rows") or [] if isinstance(r, dict)])
@@ -1309,7 +1331,7 @@ def get_workflow_trace(
         from server.local_reference_lookup import expand_resource_references
         output = expand_resource_references(output)
     output["detail"] = selected
-    return core._finish(name, output)
+    return core._finish(name, on_local_clock(output))
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
