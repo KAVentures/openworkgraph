@@ -17,7 +17,8 @@ function resetFollowupPlan(){followupPlan=null;$('followupPlan').replaceChildren
 function resetSelection(){resetFollowupPlan();selected.clear();$('confirm').checked=false;controls();}
 function closeQueue(){$('dueHours').value='';$('followupPackets').replaceChildren();active=null;page=null;resetSelection();$('deleteConfirm').checked=false;$('exportConfirm').checked=false;$('queuePanel').hidden=true;$('items').replaceChildren();$('queueSummary').replaceChildren();}
 function clear(){closeQueue();$('queues').replaceChildren();$('work').hidden=true;$('identity').textContent='Administrator session changed. Return to administration.';}
-async function api(path,body){if(!valid()){clear();throw Error('Session changed');}const r=await fetch(path,{method:body===undefined?'GET':'POST',cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});if(!valid()){clear();throw Error('Session changed');}if(r.status===401||r.status===403){clear();throw Error('Session expired or owner access required');}if(!r.ok){const d=await r.json().catch(()=>({}));if(r.status===404||r.status===409)closeQueue();throw Error((typeof d.detail==='string'?d.detail:'Request failed')+' — refresh queues before continuing.');}const d=await r.json();if(!valid()){clear();throw Error('Session changed');}return d;}
+async function request(path,body){if(!valid()){clear();throw Error('Session changed');}const r=await fetch(path,{method:body===undefined?'GET':'POST',cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});if(!valid()){clear();throw Error('Session changed');}if(r.status===401||r.status===403){clear();throw Error('Session expired or owner access required');}if(!r.ok){const d=await r.json().catch(()=>({}));if(r.status===404||r.status===409)closeQueue();throw Error((typeof d.detail==='string'?d.detail:'Request failed')+' — refresh queues before continuing.');}return r;}
+async function api(path,body){const d=await (await request(path,body)).json();if(!valid()){clear();throw Error('Session changed');}return d;}
 async function action(fn){if(busy)return;busy=true;const items=[...$('work').querySelectorAll('input,select')].map(n=>[n,n.disabled]);for(const [n] of items)n.disabled=true;controls();try{await fn();}catch(e){$('status').textContent=e.message;}finally{for(const [n,d] of items)n.disabled=d;busy=false;controls();}}
 function summary(q){return table([['Queue',q.queue_id],['Revision',q.revision],['Conformance SHA-256',q.conformance_sha256],['Linkage SHA-256',q.review_sha256],['Expiry',new Date(q.expires_at*1000).toLocaleString()],['Exceptions',q.exception_count],...Object.entries(q.states)]);}
 async function load(){closeQueue();const r=await api(base);const rows=[];for(const q of r.queues){const a=el('article');a.append(el('h3',q.queue_id),summary(q),btn('Open queue',async()=>{active=q;$('filter').value='all';await loadPage(0,false);}));rows.push(a);}$('queues').replaceChildren(...(rows.length?rows:[el('p','No active queues. Create one from an exact reviewed conformance result.')]));$('status').textContent=r.retention_cleanup_ok?'Active grant-bound queues loaded.':'Retention cleanup reported an error; invalid grants remain inaccessible.';}
@@ -42,11 +43,13 @@ async function loadFollowups(){
   if(r.queue.revision!==active.revision)throw Error('Queue revision changed — refresh queues.');
   const summary=await api(packetPath()+'/worklist');
   if(summary.queue_revision!==r.queue.revision)throw Error('Queue revision changed — refresh queues.');
-  const consent=approval('I approve downloading this queue’s follow-up worklist with opaque item IDs.');
+  const consent=approval('I approve downloading this queue’s follow-up worklist with opaque item IDs, rule IDs, evidence outcomes and review dispositions.');
   const download=btn('Download follow-up worklist',async()=>{
     if(!consent.input.checked||active.queue_id!==summary.queue_id)throw Error('Review the current worklist first.');
-    const report=await api(packetPath()+'/worklist-export',{expected_queue_revision:summary.queue_revision,confirm_followup_export:true});
-    const url=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:'application/json'}));
+    // Keep the server's bytes: export_sha256 covers numbers a browser rewrites.
+    const report=await (await request(packetPath()+'/worklist-export',{expected_queue_revision:summary.queue_revision,confirm_followup_export:true})).blob();
+    if(!valid()){clear();throw Error('Session changed');}
+    const url=URL.createObjectURL(report);
     try{const link=el('a');link.href=url;link.download='owg-followup-worklist.json';link.click();}finally{URL.revokeObjectURL(url);}
     consent.input.checked=false;download.disabled=true;
   });

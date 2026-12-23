@@ -8,6 +8,7 @@ evidence remains the source of truth; support-counted structural summaries are
 only indexes over explicitly selected executions.
 """
 
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from datetime import datetime
 import hashlib
@@ -17,8 +18,9 @@ from typing import Any, Iterable
 
 from . import analytics
 from shared.agent_workflow_map import build_agent_workflow_map
+from shared.exception_hint import looks_exceptional
 from shared.local_proposal_source import require_clean_proposal_source
-from .procedural_memory import derive_executions, load_recent_evidence, _surface_key
+from .procedural_memory import derive_executions, load_recent_evidence, newest_stored_row, _surface_key
 from .execution_foreground_coverage import build_foreground_coverage
 from .work_profile import _canonical_surface
 from .repeated_passages import MEANING, repeated_passages
@@ -80,7 +82,8 @@ def _parse_execution_ids(value: str | Iterable[str] | None) -> list[str]:
     return result
 
 
-def _load(*, limit: int, since: str | None, until: str | None, exact_window: bool = False) -> list[dict[str, Any]]:
+def _load(*, limit: int, since: str | None, until: str | None, exact_window: bool = False,
+          stored_through: int | None = None) -> list[dict[str, Any]]:
     bounded = max(1, min(int(limit), MAX_SOURCE_EVENTS))
     for name, value in (("since", since), ("until", until)):
         if value and _ts(value) is None:
@@ -88,7 +91,7 @@ def _load(*, limit: int, since: str | None, until: str | None, exact_window: boo
     if since and until and _ts(since) >= _ts(until):
         raise WorkflowEvidenceError("until must be after since")
     if exact_window:
-        return load_recent_evidence(limit=bounded, since=since, until=until, exact_window=True)
+        return load_recent_evidence(limit=bounded, since=since, until=until, exact_window=True, stored_through=stored_through)
     return load_recent_evidence(limit=bounded, since=since, until=until)
 
 
@@ -411,7 +414,6 @@ def _rank_clipboard_evidence(
     projected_runs: list[dict[str, Any]],
 ) -> None:
     """Only directional, scoped cross-app clipboard pairs contribute to rank."""
-    from bisect import bisect_left, bisect_right
     by_session: dict[str, list[tuple[float, dict[str, Any]]]] = defaultdict(list)
     for event in raw_events:
         marker = _clipboard_marker(event)
@@ -799,6 +801,16 @@ def _canonical_event_projection(event: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _exceptions_cut(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """Point at the exception-like events beyond the excerpt; the end of a long run is where they tend to be."""
+    found = [event for event in events if looks_exceptional(event)]
+    if not found:
+        return {}
+    return {"exception_like_events_not_returned": len(found),
+            "exception_like_events_not_returned_first": [
+                {"event_id": event.get("event_id"), "observed_at": event.get("observed_at")} for event in found[:10]]}
+
+
 def _evidence_excerpt(
     selected: list[dict[str, Any]],
     per_run_events: dict[str, list[dict[str, Any]]],
@@ -831,6 +843,7 @@ def _evidence_excerpt(
             "observed_event_count": len(events),
             "returned_event_count": len(projected),
             "events_truncated": len(events) > len(projected),
+            **_exceptions_cut(events[cap:]),
             "events": projected,
         })
     return rows
@@ -877,7 +890,14 @@ def build_workflow_evidence(
     exclude_execution_ids: str | Iterable[str] | None = None,
     _raw_events: list[dict[str, Any]] | None = None,
     require_clean_source: bool = False,
+    stored_through: int | None = None,
 ) -> dict[str, Any]:
+    """Build the bundle. A proposal source (``require_clean_source``) is also fixed to the rows stored so far.
+
+    A time bound cannot fix it: a window is stored when it ends but dated when it began, so rows keep arriving
+    for a past period. ``provenance.stored_through`` names the last row, and the review reads up to it again.
+    Rows deleted or changed since then still change the bundle.
+    """
     ids = _parse_execution_ids(execution_ids)
     # Incremental retrieval: runs the client already received are skipped in a family selection.
     excluded = frozenset(_parse_execution_ids(exclude_execution_ids))
@@ -886,7 +906,8 @@ def build_workflow_evidence(
     if _raw_events is not None:
         raw = _raw_events
     elif require_clean_source:
-        raw = _load(limit=source_event_limit, since=since, until=until, exact_window=True)
+        stored_through = newest_stored_row() if stored_through is None else int(stored_through)
+        raw = _load(limit=source_event_limit, since=since, until=until, exact_window=True, stored_through=stored_through)
     else:
         raw = _load(limit=source_event_limit, since=since, until=until)
     if require_clean_source:
@@ -994,6 +1015,7 @@ def build_workflow_evidence(
             "source_event_limit": max(1, min(int(source_event_limit), MAX_SOURCE_EVENTS)),
             "source_limit_reached": len(raw) >= max(1, min(int(source_event_limit), MAX_SOURCE_EVENTS)),
             "requested_window": {"since": since, "until": until},
+            **({"stored_through": stored_through} if require_clean_source and _raw_events is None else {}),
             "coverage_note": "A reached source limit may omit earlier events or partial runs; narrow the dates and inspect the canonical trace before claiming completeness.",
             "selected_execution_ids": [str(execution.get("execution_id") or "") for execution in selected],
             "canonical_drilldown_tool": "get_workflow_trace",
@@ -1179,6 +1201,38 @@ def _flag_possible_interleaving(clusters: list[dict[str, Any]], runs: list[dict[
         row["interleaving_flag_is_hint_not_proof"] = True
 
 
+def _describe_executions(raw: list[dict[str, Any]], executions: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """What the owner saw during each run: apps in order, the longest-shown titles, and the duration.
+
+    For choosing runs in the local dashboard only. These are the same stored values the run's own
+    evidence export returns; they are untrusted observed data and do not say what the task was.
+    """
+    timed = sorted(((when, event) for event in raw if (when := _ts(event.get("observed_at"))) is not None),
+                   key=lambda item: item[0])
+    times = [when for when, _ in timed]
+    described = {}
+    for execution in executions:
+        start, end = _ts(execution.get("started_at")), _ts(execution.get("ended_at"))
+        if start is None or end is None:
+            continue
+        apps: list[str] = []
+        titles: dict[str, float] = {}
+        for _, event in timed[bisect_left(times, start - 0.001):bisect_right(times, end + 0.001)]:
+            if not _event_matches_execution(event, execution):
+                continue
+            app = _surface_for_event(event)
+            if app not in apps:
+                apps.append(app)
+            title = " ".join(str(event.get("window_title") or "").split())[:100]
+            if title:
+                titles[title] = titles.get(title, 0.0) + max(0.0, float(event.get("duration_seconds") or 0.0))
+        described[str(execution.get("execution_id"))] = {
+            "apps": apps[:6], "titles": sorted(titles, key=lambda title: -titles[title])[:3],
+            "duration_seconds": round(end - start),
+        }
+    return described
+
+
 def list_workflow_evidence_candidates(
     *,
     since: str | None = None,
@@ -1197,9 +1251,14 @@ def list_workflow_evidence_candidates(
     include_transition_maps: bool = False,
     label_topics: bool = False,
     semantic_links: bool = False,
+    describe_executions: bool = False,
     _raw_events: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """``label_topics`` is the user's opt-in to let linking read captured titles/labels."""
+    """``label_topics`` is the user's opt-in to let linking read captured titles/labels.
+
+    ``describe_executions`` is for the owner choosing runs in the local dashboard: it names each
+    listed run and, with ``min_runs=1``, also lists work observed only once.
+    """
     raw = _load(limit=source_event_limit, since=since, until=until) if _raw_events is None else _raw_events
     if rank_by_navigation:
         from .context_layers import candidate_tasks
@@ -1225,6 +1284,7 @@ def list_workflow_evidence_candidates(
         if key:
             grouped[key].append(execution)
     threshold = max(2, min(int(min_runs), MAX_RUNS))
+    family_threshold = 1 if describe_executions and int(min_runs) <= 1 else threshold
     if rank_by_navigation:
         projected_runs = _candidate_runs(
             raw, executions, partition_host_switches=partition_host_switches,
@@ -1288,7 +1348,7 @@ def list_workflow_evidence_candidates(
         if min_cluster_quality > 0 or require_multi_surface or require_nonzero_duration:
             members = [member for member in members
                        if member.get("execution_id") in qualifying_ids]
-        if len(members) < threshold:
+        if len(members) < family_threshold:
             continue
         if navigation_summary_only:
             # Compact MCP uses only family_key/execution_count. Do not compute
@@ -1332,6 +1392,11 @@ def list_workflow_evidence_candidates(
         })
     items.sort(key=lambda item: (-int(item["execution_count"]), str(item["family_key"])))
     bounded = max(1, min(int(limit), 100))
+    if describe_executions and not navigation_summary_only:
+        listed = {row["execution_id"]: row for item in items[:bounded] for row in item["executions"]}
+        for execution_id, seen in _describe_executions(
+                raw, [run for run in executions if run.get("execution_id") in listed]).items():
+            listed[execution_id]["observed"] = seen
     return {
         "format": FORMAT,
         "families": items[:bounded],
@@ -1366,7 +1431,7 @@ def list_workflow_evidence_candidates(
         "total": len(candidate_clusters),
         "families_returned": len(items[:bounded]),
         "families_total": len(items),
-        "minimum_runs": threshold,
+        "minimum_runs": family_threshold,
         "source_event_rows_considered": len(raw),
         "source_limit_reached": len(raw) >= max(1, min(int(source_event_limit), MAX_SOURCE_EVENTS)),
         # Compare with a cluster's distinct_contributors: 1 of 1 and 1 of 6 mean different things.

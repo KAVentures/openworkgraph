@@ -263,7 +263,7 @@ class Reader:
                 # submitted statement after uncertain transport failure.
                 require(response.status_code == 200, "snowflake_http_or_statement_failure")
                 raw = bytearray()
-                for part in response.iter_bytes(chunk_size=65536):
+                for part in response.iter_bytes():
                     raw.extend(part)
                     require(len(raw) <= rest.MAX_PAGE_BYTES and self.bytes + len(raw) <= rest.MAX_TOTAL_BYTES
                             and time.monotonic() <= self.deadline, "provider_response_budget_exceeded")

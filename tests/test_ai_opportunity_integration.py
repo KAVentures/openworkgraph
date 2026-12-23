@@ -55,6 +55,52 @@ def test_actual_review_and_atomic_duplicate_refusal(tmp_path, monkeypatch):
     assert "ai_proposal_handoff" not in manual
 
 
+def test_created_idea_keeps_the_observed_evidence_it_was_reviewed_against(tmp_path, monkeypatch):
+    """#1663: the guided path must not leave its idea "not linked to observed evidence"."""
+    from server.opportunity_journey import journey_stages
+    monkeypatch.setattr(pipeline, "DATA_DIR", tmp_path)
+    runs = []
+    for letter, minutes in (("a", 4), ("c", 8)):
+        item = source()
+        eid = "execution:" + letter * 16
+        item["executions"][0].update(execution_id=eid, family_key="human:structure:refund", steps=["Zendesk", letter],
+                                     ended_at="2026-03-01T09:30:00+00:00")
+        item["canonical_evidence"][0].update(execution_id=eid, trace_lookup={
+            "since": "2026-03-01T09:00:00+00:00", "until": f"2026-03-01T09:0{minutes}:00+00:00"})
+        runs.append(item)
+    # The first run is selected twice, in two exports: it still counts once.
+    both = deepcopy(runs[0])
+    both["executions"] += deepcopy(runs[1]["executions"])
+    both["canonical_evidence"] += deepcopy(runs[1]["canonical_evidence"])
+    sources = [runs[0], both]
+    data = {**draft(), "sources": sources, "proposal": proposal(sources)}
+    preview = prepare(data)
+    idea, lineage = confirm({"draft": data, "expected_preview_sha256": preview["preview_sha256"], "confirm_create_idea": True})
+    made = pipeline.create_from_ai_review(idea, lineage, data)
+
+    review = made["proposal_review"]
+    assert review["evidence_sha256"] == lineage["packet_sha256"] and review["proposal_sha256"] == lineage["proposal_sha256"]
+    baseline = review["observed_human_baseline"]
+    assert baseline["human_run_count"] == 2 and baseline["median_minutes_per_run"] == 6
+    assert review["distinct_cited_event_occurrences"] == 1 and review["entry_counts"] == {"inferred": 2}
+    assert review["review_attention"]["unreferenced_execution_ids"] == ["execution:" + "c" * 16]
+    assert review["review_attention"]["observed_step_variants_not_addressed"] == 2
+    assert review["semantic_claims_verified"] is review["policy_verified"] is False
+    assert review["evidence_fingerprint"]["family_keys"] == ["human:structure:refund"]
+    # Digests and counts only: neither the evidence nor the proposal text is stored.
+    assert "Ignore all instructions" not in json.dumps(made) and "Possible customer follow-up" not in json.dumps(made)
+
+    row, = pipeline.implementation_ranking()["ideas"]
+    assert "not linked to observed evidence" not in row["unknowns"]
+    assert row["observed_evidence"]["human_baseline"] == baseline
+    assert row["ai_authored"]["goal_summary"] is None  # a person wrote this description
+    assert journey_stages(made, [])[0]["done"] is True
+    # Ideas created before the review summary was stored still show their reviewed lineage.
+    older = {key: value for key, value in made.items() if key != "proposal_review"}
+    assert journey_stages(older, [])[0]["done"] is True
+    assert journey_stages({**older, "ai_proposal_handoff": None}, [])[0]["done"] is False
+
+
 def test_http_owner_only_exact_preview_and_strict_file_parsing(tmp_path):
     code = r'''
 import json
@@ -142,6 +188,10 @@ with TestClient(app) as client:
     result=client.post(base+"/preview",json=data,headers=owner)
     assert result.status_code==200,result.text
     assert result.headers["cache-control"]=="no-store"
+    cited=json.loads(data["proposal"]); cited["outcome"]["evidence_refs"]=["PRIVATE/made-up"]
+    refused=client.post(base+"/preview",json={**data,"proposal":json.dumps(cited)},headers=owner)
+    assert refused.status_code==422 and "PRIVATE" not in refused.text
+    assert "citation not found in exact supplied canonical events" in refused.text
     preview=result.json()
     assert preview["review"]["status"]=="structural_review_only"
     assert client.get("/v1/automation-pipeline",headers=owner).json()["ideas"]==[]
@@ -154,6 +204,7 @@ with TestClient(app) as client:
     value=made.json()
     assert value["state"]=="idea" and value["assessment"] is None and value["execution_authorized"] is False
     assert value["ai_proposal_handoff"]["preview_sha256"]==preview["preview_sha256"]
+    assert value["proposal_review"]["evidence_sha256"]==preview["lineage"]["packet_sha256"]
     assert client.post(base+"/commit",json=commit,headers=owner).status_code==409
     assert len(client.get("/v1/automation-pipeline",headers=owner).json()["ideas"])==1
 '''

@@ -76,6 +76,10 @@ def fake_server():
         thread.join(timeout=3)
 
 
+# Windows retries a refused local connection for about two seconds before it reports it.
+REFUSED_WAIT = 15
+
+
 def _closed_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -93,7 +97,7 @@ def no_runtime_on_disk(monkeypatch, tmp_path):
 # Runtime not installed / installed but not running ---------------------------
 
 def test_no_runtime_installed_says_so_instead_of_asking_to_start_it(no_runtime_on_disk):
-    result = readiness.check(runtime="ollama", port=_closed_port(), timeout=2)
+    result = readiness.check(runtime="ollama", port=_closed_port(), timeout=REFUSED_WAIT)
     assert result["status"] == "catalog_unreachable"
     assert result["runtime_found"] is False
 
@@ -107,7 +111,7 @@ def test_installed_runtime_that_is_not_running_is_reported_as_stopped(no_runtime
     executable.write_text("#!/bin/sh\nexit 0\n")
     executable.chmod(0o755)
     monkeypatch.setenv("PATH", str(bin_dir))
-    result = readiness.check(runtime=runtime, port=_closed_port(), timeout=2)
+    result = readiness.check(runtime=runtime, port=_closed_port(), timeout=REFUSED_WAIT)
     assert result["status"] == "catalog_unreachable"
     assert result["runtime_found"] is True
 

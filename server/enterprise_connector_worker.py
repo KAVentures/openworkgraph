@@ -121,13 +121,16 @@ class Worker:
     def _api(self,client,path,payload):
         if path not in ("inspect","readiness","claim","complete"):
             raise WorkerError("invalid_gateway_worker_operation")
+        deadline=time.monotonic()+60
         try:
             with client.stream("POST",self.gateway+"/v1/connector-worker/"+path,
                                json=payload,headers={"Authorization":"Bearer "+self.token}) as response:
                 if response.status_code!=200:
                     raise WorkerError("gateway_refused_"+str(response.status_code))
                 data=bytearray()
-                for chunk in response.iter_bytes(chunk_size=16384):
+                for chunk in response.iter_bytes():
+                    if time.monotonic()>deadline:
+                        raise WorkerError("gateway_reply_time_budget_exceeded")
                     data.extend(chunk)
                     if len(data)>65536:
                         raise WorkerError("gateway_reply_budget_exceeded")
@@ -157,6 +160,14 @@ class Worker:
         except Exception:
             return None,"local_profile_unavailable"
         return p,None
+
+    def _nothing_committed(self,before):
+        """True only when the local feed proves the failed run saved nothing and left nothing unfinished."""
+        try:
+            p=next((x for x in rest.inventory()["profiles"] if x["profile_id"]==self.profile_id),None)
+        except Exception:
+            return False
+        return p is not None and p["checkpoint"]==before and p["status"] not in ("running","interrupted")
 
     def _verify_job(self,job):
         if not isinstance(job,dict) or (job.get("organization_id"),job.get("job_id"),job.get("profile_id"),
@@ -240,11 +251,13 @@ class Worker:
                                  "checkpoint":result["checkpoint"]}
                     except rest.FeedError as exc:
                         current,current_error=self._local()
-                        if current_error or current["checkpoint"]!=before:
+                        if current_error and self._nothing_committed(before):
+                            receipt={**base,"outcome":"blocked","code":current_error}
+                        elif current_error or current["checkpoint"]!=before:
                             receipt={**base,"outcome":"blocked","code":"local_run_uncertain"}
                         elif exc.code=="no_new_checkpoint_window":
                             receipt={**base,"outcome":"skipped","code":"no_new_window"}
-                        elif exc.code in ("provider_rate_limited","provider_retry_cooldown"):
+                        elif exc.retry_after or exc.code in ("provider_rate_limited","provider_retry_cooldown"):
                             remaining=max(0,int(current["retry_not_before"]-time.time())+1)
                             receipt={**base,"outcome":"failed","code":"rate_limited",
                                      "retry_after_seconds":min(86400,max(remaining,int(exc.retry_after)))}

@@ -8,7 +8,7 @@ from evals import task_context_pilot_delivery_advisory_investigation_lineage_rev
 from evals import task_context_pilot_delivery_advisory_investigation_lineage_revision_author as author
 from evals import task_context_pilot_delivery_advisory_investigation_lineage_scope as scope
 from test_task_context_pilot_delivery_advisory_investigation_lineage_revision_author import scenario
-from test_task_context_pilot_delivery_advisory_investigation_lineage_scope import evidence, review, stage, pair
+from test_task_context_pilot_delivery_advisory_investigation_lineage_scope import PRIVATE, evidence, review, stage, pair
 
 
 def signed(value, field):
@@ -30,7 +30,7 @@ def fixture(acceptance=False):
     intent['scope_sha256'] = previous_pin
     ip = author.digest(intent)
     _, authored = author.project(previous_pin, base, intent, ip, material)
-    frozen = session.preflight(original, previous_pin, intent, ip, authored, authored[author.PIN], '/private/session')
+    frozen = session.preflight(original, previous_pin, intent, ip, authored, authored[author.PIN], PRIVATE + 'session')
     rp = Path(frozen['layout']['revision'])
     updated_evidence, updated_acceptance = (evidence_pin, 'd' * 64) if acceptance else ('c' * 64, None)
     declaration_pin = 'e' * 64
@@ -96,7 +96,7 @@ def test_mismatched_cross_stage_custody_refused(which):
         values[4]['edited_task_count'] += 1
         values[4], values[5] = signed(values[4], author.PIN)
     elif which in ('frozen', 'root'):
-        values[6]['layout']['revision' if which == 'frozen' else 'authored'] = '/private/other'
+        values[6]['layout']['revision' if which == 'frozen' else 'authored'] = PRIVATE + 'other'
         values[6], values[7] = signed(values[6], session.PREFLIGHT_PIN)
     elif which.startswith('revision_'):
         key = {'revision_patch': 'patch_bytes_sha256', 'revision_base': 'previous_declaration_sha256',
@@ -111,7 +111,7 @@ def test_mismatched_cross_stage_custody_refused(which):
         values[10][key] = 2 if which in ('update_earlier', 'gain_on_evidence') else '8' * 64
         values[10], values[11] = signed(values[10], session.UPDATE_PIN)
     else:
-        if which == 'adopted_path': values[12]['progress_report']['path'] = '/private/other'
+        if which == 'adopted_path': values[12]['progress_report']['path'] = PRIVATE + 'other'
         elif which == 'adopted_source': values[12]['source_arguments'].append('other')
         elif which == 'adopted_earlier': values[12]['stages'][0]['evidence'] = evidence('different')
         else: values[12]['stages'][-1]['evidence']['artifact_index_sha256'] = '8' * 64
@@ -120,7 +120,7 @@ def test_mismatched_cross_stage_custody_refused(which):
         session.complete(*values)
 
 
-@pytest.mark.parametrize('root', ['/', 'relative', '/private/../other', '/private//session'])
+@pytest.mark.parametrize('root', [Path(PRIVATE).anchor, 'relative', PRIVATE + '../other', PRIVATE + '/session'])
 def test_invalid_session_root_refused(root):
     values = fixture()
     with pytest.raises(ValueError):
@@ -141,12 +141,12 @@ def test_prediction_binds_complete_retained_session(acceptance):
     pred = session.prediction(values[9], values[10]['current_lineage_progress_sha256'],
                               values[10]['current_evidence_sha256'], values[10]['current_acceptance_sha256'],
                               values[13], 0, int(acceptance))
-    values[6] = session.preflight(*values[:6], '/private/session', pred)
+    values[6] = session.preflight(*values[:6], PRIVATE + 'session', pred)
     values[7] = values[6][session.PREFLIGHT_PIN]
     result = session.complete(*values)
     assert result['session_preflight_sha256'] == values[7]
     wrong = {**pred, 'adopted_scope_sha256': '8' * 64}
-    values[6] = session.preflight(*values[:6], '/private/session', wrong)
+    values[6] = session.preflight(*values[:6], PRIVATE + 'session', wrong)
     values[7] = values[6][session.PREFLIGHT_PIN]
     with pytest.raises(ValueError, match='read-only prediction'):
         session.complete(*values)
@@ -160,4 +160,4 @@ def test_invalid_evidence_prediction_refused(field, value):
                               values[10]['current_evidence_sha256'], None, values[13], 0, 0)
     pred[field] = value
     with pytest.raises(ValueError):
-        session.preflight(*values[:6], '/private/session', pred)
+        session.preflight(*values[:6], PRIVATE + 'session', pred)

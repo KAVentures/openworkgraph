@@ -227,7 +227,7 @@ class Reader:
                 require(response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
                         == "application/json", "workday_unexpected_content_type")
                 raw = bytearray()
-                for part in response.iter_bytes(chunk_size=65536):
+                for part in response.iter_bytes():
                     raw.extend(part)
                     require(len(raw) <= rest.MAX_PAGE_BYTES and self.bytes + len(raw) <= rest.MAX_TOTAL_BYTES
                             and time.monotonic() <= self.deadline, "provider_response_budget_exceeded")

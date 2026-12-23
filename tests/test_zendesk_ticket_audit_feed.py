@@ -166,3 +166,11 @@ def test_pagination_reconstructs_requests_and_counts_all_pages():
     result=rest.run(p["profile_id"],p["revision"],confirm_reads=True,confirm_retention=True,client_factory=factory)
     assert paths==["1","2","1","2"]
     assert result["events_added"]==101
+
+
+def test_refused_access_token_is_forgotten_for_the_next_read(monkeypatch):
+    p = zd.create(config()); dropped = []
+    monkeypatch.setattr(zd.oauth, "discard_access", lambda *args: dropped.append(args))
+    with pytest.raises(rest.FeedError, match="zendesk_selected_source_unavailable"):
+        run(p, [], change=lambda *_: httpx.Response(401, json={}))
+    assert dropped == [(CONN, TOKEN)]

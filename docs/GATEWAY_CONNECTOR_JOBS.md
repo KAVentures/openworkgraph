@@ -97,6 +97,11 @@ archive it securely on the host after reconciliation and restart with the
 current approved token; do not silently discard it. Rotating a worker
 credential requires the job to be paused and keeps it paused.
 
+Each job shows **What to do** next, derived from its pause reason, a fresh worker report or the last
+receipt. If the local credential is replaced during a read and the local checkpoint proves nothing was
+saved, the worker reports `local_profile_unavailable` instead of an uncertain run. A source record that
+changed after it was retained is reported as `source_failed`; the exact error is on the worker's computer.
+
 Rate limits record bounded cooldowns; administrative resume does not waive
 a known cooldown. Five consecutive reported failures pause the job.
 A changed local profile needs a newly approved job/profile assignment;

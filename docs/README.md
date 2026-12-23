@@ -5,7 +5,7 @@ The repository root is intentionally small: [README](../README.md) explains the 
 Everything more detailed belongs here. Start with the guide that matches your
 goal; specialized contracts remain linked below rather than duplicated or moved.
 
-## Start here: ten primary references
+## Start here: eleven primary references
 
 | Goal | Start with |
 | --- | --- |
@@ -14,6 +14,7 @@ goal; specialized contracts remain linked below rather than duplicated or moved.
 | Configure collection, retention and sharing | [Privacy and data](PRIVACY_AND_DATA.md) |
 | Connect an AI and interpret its evidence | [AI guide](ai/guide.md) |
 | Understand MCP surfaces and access | [MCP architecture](MCP_ARCHITECTURE.md) |
+| Turn recorded work into a reviewed AI skill | [First workflow](AI_IMPLEMENTATION_FIRST_WORKFLOW.md) |
 | Analyze an imported process event log | [Event-log workspace](EVENT_LOG_WORKSPACE.md) |
 | Reconstruct and review work | [Workflow Explorer](WORKFLOW_EXPLORER.md) |
 | Deploy and manage an organization | [Self-hosting](SELF_HOSTING.md) |
@@ -83,6 +84,7 @@ Sweden-specific deployment/compliance material is under [compliance/sweden/](com
 - [Gateway hardening](GATEWAY_HARDENING.md)
 - [Integrations](INTEGRATIONS.md)
 - [Enterprise policy signing](ENTERPRISE_POLICY_SIGNING.md)
+- [Enterprise preservation audit](ENTERPRISE_PRESERVATION_AUDIT.md)
 - [Signed releases](SIGNED_RELEASES.md)
 
 The fleet/deployment artifacts themselves live under [../platform/enterprise/](../platform/enterprise/README.md).

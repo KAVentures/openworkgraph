@@ -42,7 +42,7 @@
       root.value=s.service_root;auth.value=s.auth_type;env.value=s.credential_env;overlap.value=String(s.overlap_hours);initial.value=String(s.initial_days);amounts.checked=s.include_amounts;
       const r=s.last_run;
       const rows=[['Checkpoint',s.checkpoint||'none yet'],['Event log',s.log_id||'created on the first read']];
-      if(r)rows.push(['Last read',r.started_at+' · '+r.outcome+(r.outcome==='failed'?' · '+r.error+' (checkpoint unchanged)':'')],
+      if(r)rows.push(['Last read',r.started_at+' · '+r.outcome+(r.outcome==='failed'?' · '+r.error+' (checkpoint unchanged)'+(r.message?' · '+r.message:''):'')],
         ['Window',r.window_since+' → '+r.window_until],
         ...(r.outcome==='succeeded'?[['Documents',Object.entries(r.documents).map(([k,v])=>k.replace(/_/g,' ')+' '+v).join(', ')],
           ['Events',r.events_added+' added, '+r.duplicates_skipped+' already in the log'],['Retries',String(r.retries)],

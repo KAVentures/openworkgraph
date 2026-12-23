@@ -5,13 +5,13 @@ import pytest
 
 from evals import task_context_pilot_delivery_advisory_investigation_lineage_scope as scope
 from evals import task_context_pilot_delivery_advisory_investigation_lineage_scope_extension as extension
-from test_task_context_pilot_delivery_advisory_investigation_lineage_scope import original, pair, stage
+from test_task_context_pilot_delivery_advisory_investigation_lineage_scope import PRIVATE, original, pair, stage
 
 
 def material():
     old = original()
-    plan = extension.plan_entry('/private/new-spec', '1' * 64, '/private/new-plan', '2' * 64)
-    amendment = extension.amendment_entry('/private/new-declaration', '3' * 64, '/private/new-amendment', '4' * 64)
+    plan = extension.plan_entry(PRIVATE + 'new-spec', '1' * 64, PRIVATE + 'new-plan', '2' * 64)
+    amendment = extension.amendment_entry(PRIVATE + 'new-declaration', '3' * 64, PRIVATE + 'new-amendment', '4' * 64)
     return old, old[scope.PIN], plan, amendment, pair('new-lineage'), pair('new-progress')
 
 

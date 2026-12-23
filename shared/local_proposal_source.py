@@ -64,6 +64,7 @@ def sqlite_proposal_instant_us(value: Any) -> int | None:
 
 def proposal_source_sql(
     *, since: str | None, until: str | None, limit: int, agent_only: bool = False,
+    stored_through: int | None = None,
 ) -> tuple[str, tuple[Any, ...]]:
     """Select an exact bounded observation window before applying the row cap.
 
@@ -92,6 +93,9 @@ def proposal_source_sql(
         clauses.append("julianday(observed_at) <= julianday(?) + 1.0/86400")
         clauses.append("owg_proposal_instant_us(observed_at) < ?")
         params.extend((end, sqlite_proposal_instant_us(end)))
+    if stored_through is not None:
+        clauses.append("id <= ?")
+        params.append(stored_through)
     return ("SELECT * FROM events WHERE " + " AND ".join(clauses)
             + " ORDER BY owg_proposal_instant_us(observed_at) DESC, event_id DESC LIMIT ?",
             tuple(params + [limit]))

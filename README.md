@@ -57,6 +57,17 @@ A cloud/hosted agent must not install OWG in its provider sandbox. Remote agents
 
 See **[AGENTS.md](AGENTS.md)** for the bootstrap contract.
 
+## From recorded work to an AI skill
+
+OWG supplies the evidence; the AI you already use does the interpreting; you decide.
+
+1. **Record** normal work, then open the dashboard and choose **Turn recorded work into an AI skill**.
+2. **Pick a few real examples** and let OWG prepare them. It shows coverage gaps instead of filling them in.
+3. **Ask your own AI** (Claude, ChatGPT or another) to propose a workflow, using the one file OWG prepares.
+4. **Review the proposal** against the original evidence, then keep it as an idea or prepare a skill to try in shadow mode.
+
+Nothing is uploaded, approved or run for you. Details: **[First workflow](docs/AI_IMPLEMENTATION_FIRST_WORKFLOW.md)** and **[tracking it to an outcome](docs/PIPELINE_JOURNEY_GUIDE.md)**.
+
 ## Install
 
 ### macOS
@@ -159,7 +170,7 @@ Local AI clients normally connect over MCP stdio:
 AI client -> MCP stdio -> authenticated local OWG API -> local SQLite
 ```
 
-New installations default to **Redacted** AI context. The user can turn AI access off, configure reset-on-restart behavior, or explicitly switch permitted context detail.
+New installations start with AI access **off**. When you turn it on, AI apps get **Redacted** context unless you switch to Full. You can turn access off again at any time, or have it reset on every restart.
 
 Useful AI entry points include:
 

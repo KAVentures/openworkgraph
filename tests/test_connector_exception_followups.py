@@ -256,7 +256,11 @@ def test_worklist_requires_separate_consent_and_omits_case_identifiers(prepared)
     assert result["counts"]["suggested_unplanned"] == 0
     assert not result["source_actions_executed"]
     assert item["linked_case_id"] not in json.dumps(result)
-    assert result["items"] == [{"item_id": item["item_id"], "requested_action": "inspect_source_coverage",
+    assert 0 <= followups.jobs.clock() - result["observed_at"] < 60
+    # What the packet export already names, so a downloaded worklist can be sorted by rule and outcome.
+    assert result["items"] == [{"item_id": item["item_id"], "rule_id": item["rule_id"],
+                                "evidence_outcome": item["status"], "disposition": "source_gap_suspected",
+                                "item_revision": item["revision"], "requested_action": "inspect_source_coverage",
                                 "state": "requested", "due_at": None, "stale": False, "overdue": False}]
     with pytest.raises(JobError):
         followups.worklist("another", queue_id)

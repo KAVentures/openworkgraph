@@ -5,6 +5,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -318,8 +320,16 @@ def test_api_and_export_routes_apply_redaction_after_computation():
     source = (ROOT / "server" / "main.py").read_text(encoding="utf-8")
     assert "return redact_for_display(result)" in source
     assert 'redact_for_display({"events": search_events' in source
-    assert "return redact_for_display(candidate_tasks" in source
     assert "payload = redact_for_display(build_export_payload" in source
+
+
+@pytest.mark.parametrize("newest", [None, 1])
+def test_candidate_tasks_are_redacted_after_they_are_computed(monkeypatch, newest):
+    from server import main
+    raw = {"tasks": [{"label": "Reply to person@example.com", "last_seen": "2026-01-02T00:00:00Z"}], "patterns": [], "inference": {}}
+    monkeypatch.setattr(main, "candidate_tasks", lambda **_: raw)
+    shown = json.dumps(main.get_candidate_tasks(newest=newest))
+    assert "Reply to" in shown and "person@example.com" not in shown
 
 
 def test_macos_release_uses_single_embedded_launcher_and_ditto():
