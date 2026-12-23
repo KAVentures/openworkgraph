@@ -5,6 +5,9 @@ first pass over **immutable Git objects**, not proof of functional equivalence.
 It is intended for integration operators with an existing complete local clone,
 including the original predecessor commits and the candidate under review.
 
+The completed review of behavior and tests is in the
+[enterprise preservation audit](ENTERPRISE_PRESERVATION_AUDIT.md).
+
 ## Prepare the inventory
 
 Pin the exact candidate commit and, for each original PR, its original head

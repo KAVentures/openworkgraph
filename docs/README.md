@@ -84,6 +84,7 @@ Sweden-specific deployment/compliance material is under [compliance/sweden/](com
 - [Gateway hardening](GATEWAY_HARDENING.md)
 - [Integrations](INTEGRATIONS.md)
 - [Enterprise policy signing](ENTERPRISE_POLICY_SIGNING.md)
+- [Enterprise preservation audit](ENTERPRISE_PRESERVATION_AUDIT.md)
 - [Signed releases](SIGNED_RELEASES.md)
 
 The fleet/deployment artifacts themselves live under [../platform/enterprise/](../platform/enterprise/README.md).
