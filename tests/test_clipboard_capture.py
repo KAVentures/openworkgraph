@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import os
 import queue
-import re
 import shutil
 import socket
 import subprocess
@@ -280,23 +279,35 @@ def desktop(monkeypatch):
         process.wait()
 
 
+def next_token(clipboard, before):
+    """X11 announces a copy a moment after the program that made it says it is done."""
+    deadline = time.monotonic() + 10
+    while (token := clipboard.token()) == before:
+        assert time.monotonic() < deadline, "the copy was never announced"
+        time.sleep(0.01)
+    return token
+
+
 @real_x11
 def test_real_clipboard_marks_are_read_before_any_text(desktop):
     clipboard = systems.X11Clipboard()
     first = clipboard.token()
     desktop.copy("green room åäö")
-    token = clipboard.token()
-    assert token != first and clipboard.token() == token
+    token = next_token(clipboard, first)
+    assert clipboard.token() == token
     assert watch.read_copy(clipboard, token, lambda: True) == ("ready", "green room åäö")
     assert desktop.copy("hunter2", "x-kde-passwordManagerHint") == ["TARGETS", "UTF8_STRING"]
-    assert clipboard.token() != token
-    assert watch.read_copy(clipboard, clipboard.token(), lambda: True) == ("marked_private", "")
+    token = next_token(clipboard, token)
+    assert watch.read_copy(clipboard, token, lambda: True) == ("marked_private", "")
     assert desktop.copy("a file", "text/uri-list") == ["TARGETS"]  # the marked text was never asked for
-    assert watch.read_copy(clipboard, clipboard.token(), lambda: True) == ("not_text", "")
+    token = next_token(clipboard, token)
+    assert watch.read_copy(clipboard, token, lambda: True) == ("not_text", "")
     assert desktop.copy("x" * 210_000) == ["TARGETS"]
-    assert watch.read_copy(clipboard, clipboard.token(), lambda: True) == ("too_long", "")
+    token = next_token(clipboard, token)
+    assert watch.read_copy(clipboard, token, lambda: True) == ("too_long", "")
     desktop.copy("no answer", silent=True)
-    assert watch.read_copy(clipboard, clipboard.token(), lambda: True) == ("unreadable_flags", "")
+    token = next_token(clipboard, token)
+    assert watch.read_copy(clipboard, token, lambda: True) == ("unreadable_flags", "")
     assert desktop.copy("end") == ["TARGETS"]
 
 
