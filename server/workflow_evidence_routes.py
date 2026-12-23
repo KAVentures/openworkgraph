@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StrictBool
 
+from . import learning_access
 from .main import ROOT
 from .process_mining_csv import MAX_BYTES as MAX_PROCESS_CSV_BYTES, ProcessMiningCSVError, mine_csv_events
 from .process_agent_starter import MAX_REQUEST_BYTES as MAX_STARTER_BYTES, AgentStarterError, build_agent_starter
@@ -864,13 +865,70 @@ def get_work_briefing(since: str | None = None, until: str | None = None) -> dic
             drafts.append(job)
     setup = []
     if str(retention_for_kind("human").get("mode") or "ephemeral") == "ephemeral":
-        setup.append("OpenWorkGraph keeps only the current recording, so it cannot learn over days. The person can choose "
-                     "how long to keep history in the History tab.")
+        setup.append("OpenWorkGraph keeps only the current recording, so it cannot learn over days.")
     if active_ai_history_access().get("mode") != "all_saved":
-        setup.append("AI apps may not read all saved history, so they get a briefing from only part of it. The person can "
-                     "allow it under AI access to saved history in the History tab.")
+        setup.append("AI apps may not read all saved history, so they get a briefing from only part of it.")
     return {**result, "jobs": drafts, "already_reviewed": reviewed,
-            "setup": {"complete": not setup, "the_person_can_change": setup}}
+            "setup": {"complete": not setup, "the_person_can_change": setup,
+                      **({"next": "Tell the person, and call ask_to_learn_how_i_work to show them one question."}
+                         if setup else {})}}
+
+
+class LearningAsk(BaseModel):
+    client: str = Field(default="", max_length=80, pattern=r"^[a-zA-Z0-9_.-]*$")
+
+
+class LearningCode(BaseModel):
+    code: str = Field(max_length=200)
+
+
+class LearningAnswer(LearningCode):
+    allow: StrictBool
+
+
+@router.post("/v1/learning-access/ask")
+def ask_for_learning_access(request: LearningAsk, http: Request) -> dict[str, Any]:
+    """Opens the question in the person's browser. The caller never learns the code that answers it."""
+    return learning_access.ask(str(http.base_url), request.client)
+
+
+@router.post("/v1/learning-access/open")
+def open_learning_access(http: Request) -> dict[str, Any]:
+    """The same question from the dashboard, where the person is already signed in."""
+    scheme, _, session = str(http.headers.get("authorization") or "").partition(" ")
+    if scheme.lower() != "owg-session" or not dashboard_session_valid(session.strip()):
+        raise HTTPException(status_code=403, detail="Open this question from the OpenWorkGraph dashboard.")
+    return {"needed": bool(learning_access.changes()), "url": learning_access.new_question(str(http.base_url))}
+
+
+@router.get("/learning-access", include_in_schema=False)
+def learning_access_page() -> Response:
+    return FileResponse(ROOT / "dashboard" / "learning_access.html", media_type="text/html", headers={
+        "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; "
+                                   "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
+
+
+@router.get("/learning-access.js", include_in_schema=False)
+def learning_access_script() -> Response:
+    return FileResponse(ROOT / "dashboard" / "learning_access.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/learning-access/question", include_in_schema=False)
+def read_learning_question(request: LearningCode) -> dict[str, Any]:
+    found = learning_access.question(request.code)
+    if found is None:
+        raise HTTPException(status_code=410, detail="This question has expired.")
+    return found
+
+
+@router.post("/learning-access/answer", include_in_schema=False)
+def answer_learning_question(request: LearningAnswer) -> dict[str, Any]:
+    if not learning_access.answer(request.code, request.allow):
+        raise HTTPException(status_code=410, detail="This question has expired.")
+    return {"status": "saved"}
 
 
 @router.post("/v1/workflow-knowledge/rule")

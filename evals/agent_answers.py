@@ -3,7 +3,7 @@
     python -m evals.agent_answers [--save DIRECTORY]
 
 It starts the real local app with an empty, temporary data folder, loads ``simulated_workplace`` the way the
-recorder does, turns on AI access for that copy only, connects over MCP and scores the answers. The second half
+recorder does, answers the AI access question for that copy only, connects over MCP and scores the answers. The second half
 runs the process analyses on the built-in synthetic order-to-cash log. Nothing of yours is read or changed.
 
 A pass means that the tools return the right evidence. It does not show that OpenWorkGraph helps real people.
@@ -50,7 +50,7 @@ class _App:
                     "WORKFLOW_OBSERVER_AUTH_DIR": str(folder / "auth"), "WORKFLOW_OBSERVER_API": self.url,
                     "WORKFLOW_OBSERVER_DASHBOARD_BOOTSTRAP": self.bootstrap,
                     "WORKFLOW_OBSERVER_RUN_STARTED_AT": (now - timedelta(hours=3, minutes=5)).isoformat(),
-                    "PYTHONPATH": str(ROOT), "PYTHONIOENCODING": "utf-8", "NO_PROXY": "*"}
+                    "PYTHONPATH": str(ROOT), "WORKFLOW_OBSERVER_NO_BROWSER": "1", "PYTHONIOENCODING": "utf-8", "NO_PROXY": "*"}
         self._open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
 
     def __enter__(self) -> "_App":
@@ -112,16 +112,11 @@ def _load(app: _App, now: datetime) -> dict[str, Any]:
                                              "resolver_locator": locator}, include_locator=False)
 
     work = build(now, reference)
-    # A new install keeps history only for the current session; the person chooses to keep more.
-    app.call("PUT", "/v1/history-policy", {"human_mode": "days", "human_days": 90, "agent_mode": "days",
-                                           "agent_days": 90, "onboarding_complete": True}, app.dashboard)
     token = app.python("import json\nfrom server.local_auth import ensure_api_token\nprint(json.dumps(ensure_api_token()))")
     stored = sum(app.call("POST", "/v1/events", {"events": work.events[start:start + 200]},
                           {"Authorization": f"Bearer {token}"})["inserted"] for start in range(0, len(work.events), 200))
     app.python("import json, sys\nfrom server.agent_ingest import ingest_agent_payloads\n"
                "print(json.dumps(ingest_agent_payloads(json.load(sys.stdin)), default=str))", work.agent_events)
-    app.call("POST", "/v1/ai-access", {"enabled": True}, app.dashboard)
-    app.call("POST", "/v1/history/ai-access", {"mode": "all_saved", "expires_minutes": None}, app.dashboard)
     return {**work.truth, "stored": stored}
 
 
@@ -184,6 +179,23 @@ _NEEDS_THE_PERSON = {"get_process_reference_deviations"}
 
 def _titles(rows: list[dict[str, Any]]) -> list[str]:
     return [str(row.get("window_title") or "") for row in rows]
+
+
+async def _connect(agent: _Agent, app: _App, check: Any) -> None:
+    """A new install: the AI has no access, asks for it, and only the person can give it."""
+    refused = await agent.ask("get_work_briefing")
+    check("a new install refuses and names the way to ask", "ask_to_learn_how_i_work" in refused.get("error", ""), refused)
+    asked = await agent.ask("ask_to_learn_how_i_work")
+    check("asking works without access and changes nothing",
+          asked.get("status") == "could_not_open_a_browser" and "code" not in asked
+          and "error" in await agent.ask("get_work_briefing"), asked)
+    # The browser is switched off here, so take the page's address the way the dashboard does, and answer yes.
+    code = app.call("POST", "/v1/learning-access/open", {}, app.dashboard)["url"].split("#code=")[1]
+    shown = app.call("POST", "/learning-access/question", {"code": code})
+    app.call("POST", "/learning-access/answer", {"code": code, "allow": True})
+    asked = await agent.ask("ask_to_learn_how_i_work")
+    check("one yes from the person is all that setup needs", asked.get("status") == "allowed"
+          and (await agent.ask("get_work_briefing"))["setup"] == {"complete": True, "the_person_can_change": []}, (shown, asked))
 
 
 async def _first_day(agent: _Agent, truth: dict[str, Any], check: Any) -> None:
@@ -340,7 +352,7 @@ async def _taught(agent: _Agent, correction: str, check: Any) -> None:
     check("a withdrawn rule is gone", correction not in json.dumps(after), after.get("saved_knowledge"))
 
 
-async def _score(app: _App, truth: dict[str, Any], save: Path | None) -> list[dict[str, Any]]:
+async def _score(app: _App, now: datetime, save: Path | None) -> list[dict[str, Any]]:
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
@@ -356,6 +368,8 @@ async def _score(app: _App, truth: dict[str, Any], save: Path | None) -> list[di
         async with stdio_client(server, errlog=log) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
             agent = _Agent(session, save)
+            await _connect(agent, app, check)
+            truth = _load(app, now)  # work recorded since, over the weeks after that answer
             await _first_day(agent, truth, check)
             await _work_history(agent, truth, check)
             await _process_analyses(agent, app, check)
@@ -373,7 +387,7 @@ def run(save: Path | None = None) -> list[dict[str, Any]]:
         save.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="owg-agent-answers-", ignore_cleanup_errors=True) as folder:
         with _App(Path(folder), now) as app:
-            return asyncio.run(_score(app, _load(app, now), save))
+            return asyncio.run(_score(app, now, save))
 
 
 def main() -> int:

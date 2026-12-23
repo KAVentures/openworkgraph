@@ -376,7 +376,7 @@ MANIFESTS = (
         (),
         ("dashboard/saved_knowledge.js",),
         ("docs/REMEMBERED_RULES.md", "docs/WORK_BRIEFING.md"),
-        ("tests/test_remembered_rules.py", "tests/test_work_briefing.py"),
+        ("tests/test_remembered_rules.py", "tests/test_work_briefing.py", "tests/test_learning_access.py"),
         dashboard_card_id="owgSavedKnowledge", dashboard_panel_id="panel-connect",
         dashboard_script_url="/saved-knowledge.js",
         dashboard_only=True,

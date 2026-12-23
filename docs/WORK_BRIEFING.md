@@ -23,10 +23,19 @@ the draft back.
 
 ## What it needs
 
-1. Recording is on, and history is kept for more than the current session (**History** tab).
-2. AI access is on, and AI apps may read saved history (**History** tab).
+Recording must be on, and you say yes to one question: **Let your AI learn how you work?** Your AI, or the setup command,
+opens it in your browser with `ask_to_learn_how_i_work`. You can also choose **Let my AI learn how I work** on the
+**Connect AI** page. The page lists exactly what a yes changes:
 
-These stay your choice. The briefing's `setup` says which one is missing.
+- keep 90 days of history, if you did not choose how long yourself or chose only the current session. It never shortens
+  what you keep;
+- turn on AI access, at the detail level you use now (redacted unless you changed it);
+- let AI apps read all saved history until you turn that off.
+
+A no changes nothing, and AI apps cannot open the question again for a week. The same holds after you turn AI access off.
+
+An AI app can open the page but not answer it through OpenWorkGraph: the page has a one-time code that the app never
+receives, valid for 10 minutes. This cannot stop a program that already controls your computer or browser as you.
 
 ## Limits
 

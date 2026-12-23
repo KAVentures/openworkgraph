@@ -410,7 +410,7 @@ Regenerate: `python -m server.module_registry --write`.
 - Local startup disable: not yet supported
 - Requires enabled modules: none declared
 - Documentation: [docs/REMEMBERED_RULES.md](../docs/REMEMBERED_RULES.md), [docs/WORK_BRIEFING.md](../docs/WORK_BRIEFING.md)
-- Tests: [tests/test_remembered_rules.py](../tests/test_remembered_rules.py), [tests/test_work_briefing.py](../tests/test_work_briefing.py)
+- Tests: [tests/test_remembered_rules.py](../tests/test_remembered_rules.py), [tests/test_work_briefing.py](../tests/test_work_briefing.py), [tests/test_learning_access.py](../tests/test_learning_access.py)
 - MCP tools: none owned in this slice
 
 ## Reviewed open work dependencies dashboard

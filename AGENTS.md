@@ -57,7 +57,7 @@ The bootstrap itself will, when needed:
 3. start an existing stopped OWG installation;
 4. register MCP for the selected known client without hand-editing its config;
 5. check macOS capture permissions;
-6. verify AI access (new installs start OFF; ask the person to turn it on, never turn it on yourself);
+6. check AI access (new installs start OFF): one yes/no question opens in the person's browser; tell them what it asks and wait. Never answer it or turn access on yourself;
 7. run a bounded authenticated OpenWorkGraph context probe.
 
 Do not rerun those steps manually. Read the JSON result.
@@ -104,7 +104,7 @@ It uses delegated OIDC and only exposes evidence the signed-in person is allowed
 
 ## Learning from the person
 
-The first time you help the person, call `get_work_briefing`. It drafts their recurring jobs from recorded work: usual steps, checks before something is sent, and open questions. Treat a draft as a working assumption and never as permission. If its `setup` lists something, tell the person; do not change those settings for them. See `docs/WORK_BRIEFING.md`.
+The first time you help the person, call `get_work_briefing`. It drafts their recurring jobs from recorded work: usual steps, checks before something is sent, and open questions. Treat a draft as a working assumption and never as permission. If AI access is off or its `setup` lists something, tell the person and call `ask_to_learn_how_i_work`: it opens one yes/no question in their browser. Never answer it, click it or change those settings for them. People mostly use OpenWorkGraph through you, so say what matters in the chat instead of sending them to the dashboard. See `docs/WORK_BRIEFING.md`.
 
 `get_goal_context` and `get_current_work_context` return `saved_knowledge`: rules and procedures the person confirmed. Follow the ones that apply. When the person corrects you or says how they always want something done, show the exact wording and offer to keep it with `remember_rule`. Save it only after they agree. See `docs/REMEMBERED_RULES.md`.
 

@@ -34,6 +34,21 @@ def matching_draft(get: Any, goal: str) -> dict[str, Any] | None:
     return {**jobs[-ranked[0][2]], "how_to_use": _HOW_TO_USE}
 
 
+_ANSWERS = {
+    "allowed": "Nothing is missing. Go on with get_work_briefing.",
+    "question_opened": ("A page with one question is open in the person's browser. Tell them, and ask them to say when they "
+                        "have answered. Then call this again to see the result. Do not answer it for them."),
+    "waiting_for_the_person": "The page is already open in their browser. Ask them to answer it there; do not answer it for them.",
+    "could_not_open_a_browser": ("No browser could be opened. Ask the person to open OpenWorkGraph and choose "
+                                 "Let my AI learn how I work on the Connect AI page."),
+    "answered_recently": ("The person answered this within the last week, and part of it is off by their choice. Do not press "
+                          "them; go on without it. If they want it, it is on the Connect AI page in OpenWorkGraph."),
+    "app_switched_off": "The person switched OpenWorkGraph off for this app. Only they can turn it on, on the Connect AI page.",
+    "history_settings_damaged": ("The history settings could not be read. Ask the person to choose how long to keep history "
+                                 "on the History page in OpenWorkGraph first."),
+}
+
+
 def register_work_briefing(mcp: Any, runtime_module: Any) -> None:
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True,
                                           openWorldHint=False))
@@ -52,6 +67,20 @@ def register_work_briefing(mcp: Any, runtime_module: Any) -> None:
                                    *(item["title"] for item in result["already_reviewed"]))
         return runtime_module.core._finish(name, {
             **result, "how_to_use": _HOW_TO_USE, **({"saved_knowledge": saved} if saved else {})})
+
+    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True,
+                                          openWorldHint=False))
+    def ask_to_learn_how_i_work() -> dict[str, Any]:
+        """Ask the person, once, whether you may learn how they work. Works while AI access is OFF.
+
+        Opens one yes/no question in their own browser: keep 90 days of history on their computer and let their AI apps
+        read it. Say in your message that it will open and why, then call this. Call it when OpenWorkGraph says AI access
+        is OFF or the briefing's setup lists something. Only the person may answer; never click or submit it yourself.
+        Returns the state, not the person's work. Call it again after they answered.
+        """
+        # No access check: this reads nothing, and is how an app without access asks for it.
+        found = runtime_module.secure_post("/v1/learning-access/ask", {"client": runtime_module._client_id() or ""})
+        return {**found, "what_to_do": _ANSWERS.get(found.get("status"), "Ask the person to open OpenWorkGraph.")}
 
 
 __all__ = ["matching_draft", "register_work_briefing"]

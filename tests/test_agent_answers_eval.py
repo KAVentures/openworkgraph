@@ -9,7 +9,7 @@ from evals.simulated_workplace import PRIVATE_EMAIL, UNFINISHED, build
 
 def test_the_answers_match_the_planted_facts():
     results = agent_answers.run()
-    assert len(results) >= 38
+    assert len(results) >= 41
     assert [item for item in results if not item["passed"]] == []
 
 

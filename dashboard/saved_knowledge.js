@@ -85,6 +85,15 @@
         ?'Drafts from your recorded work. AI apps with access use them as assumptions until you answer.'
         :'No new drafts. A job appears here after it was seen a few times on different days.','muted'),...items,
         ...found.setup.the_person_can_change.map(text=>el('p',text,'muted')));
+      if(!found.setup.complete||!(await request('/v1/ai-access')).enabled){
+        const b=el('button','Let my AI learn how I work');b.type='button';
+        b.onclick=async()=>{
+          const page=window.open('about:blank'); // before waiting, or the browser blocks it
+          try{const asked=await post('/v1/learning-access/open',{});if(page)page.location.replace(asked.url);else location.assign(asked.url);}
+          catch(error){page?.close();status.textContent=error.message;}
+        };
+        drafts.append(b);
+      }
     };
     let latest=0;
     const reload=async message=>{

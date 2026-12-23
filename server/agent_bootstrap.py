@@ -247,6 +247,12 @@ out = {
     "resets_on_restart": bool(resets_on_restart()),
     "probe": {"ok": False, "reason": "ai_access_off"},
 }
+if not out["enabled"]:
+    try:
+        from mcp_server import secure_runtime
+        out["question"] = secure_runtime.secure_post("/v1/learning-access/ask", {"client": secure_runtime._client_id() or ""})
+    except Exception:
+        pass
 if out["enabled"]:
     try:
         from mcp_server import secure_runtime
@@ -342,7 +348,19 @@ def _recording_action() -> dict[str, Any]:
     }
 
 
-def _ai_access_action() -> dict[str, Any]:
+def _ai_access_action(question: dict[str, Any] | None = None) -> dict[str, Any]:
+    status = str((question or {}).get("status") or "")
+    if status in {"question_opened", "waiting_for_the_person"}:
+        return {
+            "kind": "ai_access",
+            "question": status,
+            "instruction": (
+                "One question is open in the person's browser: may their AI apps learn how they work? A yes keeps 90 days "
+                "of history on this computer and turns on AI access, including saved history. Tell them, and wait for "
+                "their answer. Do not answer it for them. Then rerun the same bootstrap command. If they say no, setup "
+                "is complete without AI access."
+            ),
+        }
     return {
         "kind": "ai_access",
         "instruction": (
@@ -478,7 +496,7 @@ def run(
     if permission_action:
         user_actions.append(permission_action)
     if access.get("enabled") is False:
-        user_actions.append(_ai_access_action())
+        user_actions.append(_ai_access_action(access.get("question")))
     restart = _restart_action(connection)
     if restart:
         user_actions.append(restart)

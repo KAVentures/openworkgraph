@@ -123,6 +123,10 @@
     {
       "name": "get_work_briefing",
       "description": "Learn how this person works on first contact: recurring jobs drafted from recorded work, with usual steps, checks and open questions."
+    },
+    {
+      "name": "ask_to_learn_how_i_work",
+      "description": "Open one yes/no question in the person's browser: may their AI apps learn how they work? Only the person can answer it."
     }
   ],
   "compatibility": {

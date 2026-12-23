@@ -24,6 +24,7 @@ EXPECTED_COMPACT_TOOLS = {
     "forget_workflow_knowledge",
     "remember_rule",
     "get_work_briefing",
+    "ask_to_learn_how_i_work",
     "get_task_context",
     "how_did_similar_runs_go",
     "get_agent_runs",
