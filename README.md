@@ -1,32 +1,16 @@
 # OpenWorkGraph
 
-**Give your AI evidence of how work actually happened.**
+**Let your AI see how your work actually happened.**
 
-OpenWorkGraph observes desktop, browser, and optional agent activity, stores privacy-hardened evidence locally, and lets authorized AI systems use that evidence through MCP, REST, or exports.
+OpenWorkGraph (OWG) runs on your computer and records which apps, pages and files you work in, in what order and for how long. You can look back at your day, find work you repeat, and let the AI apps you choose use that history.
 
-No OpenWorkGraph account or cloud storage is required for the local product. Organizations can optionally run the OpenWorkGraph Gateway and PostgreSQL entirely in infrastructure they control.
+It works without an account, and your history stays on your computer unless you choose to share it.
 
 [![Tests](https://github.com/KAVentures/openworkgraph/actions/workflows/tests.yml/badge.svg)](https://github.com/KAVentures/openworkgraph/actions/workflows/tests.yml)
 [![Latest release](https://img.shields.io/github/v/release/KAVentures/openworkgraph)](https://github.com/KAVentures/openworkgraph/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-> **Project status:** early public infrastructure. OWG is designed for reconstructable work evidence and AI context, not employee productivity scoring.
-
-### Download the latest ZIP
-
-- **[macOS ZIP (manual/tester bundle)](https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-macOS.zip)**
-- **[Windows ZIP (manual/tester bundle)](https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-Windows.zip)**
-
-These download links always resolve to the **latest published GitHub release**, without updating the README for each version. The ZIP bundles are for manual setup or testing. For the simplest installation (including a private Python runtime), use the **macOS .pkg** or **Windows .exe** installers in [Install](#install) below. [Browse all release assets](https://github.com/KAVentures/openworkgraph/releases/latest).
-
-
-## The idea
-
-Most AI can retrieve what was written down. OWG adds another layer:
-
-> **What did the user actually do, in what order, across which tools and resources?**
-
-A trace might look like:
+> **Status: early, and still changing.** See [what to know before you rely on it](#status-and-limits). OWG is not made for scoring how productive people are.
 
 ```text
 09:02  Gmail          customer request
@@ -34,212 +18,138 @@ A trace might look like:
 09:05  Google Sheets  pricing sheet
 09:07  copy -> paste  Sheets -> Salesforce
 09:10  Salesforce     update submitted
-09:11  Gmail          response sent
+09:11  Gmail          reply sent
 ```
 
-OWG records evidence. The user's AI interprets it.
+## What you can do with it
 
-The stable semantics are in **[SPEC.md](SPEC.md)**.
-
-## Point your AI at the repo
-
-Tell a capable local agent:
-
-> Set up https://github.com/KAVentures/openworkgraph and follow AGENTS.md.
-
-If the agent actually has shell/filesystem access on your Mac or Windows PC, it can clone the repo, run the native bootstrap, install/start OWG, configure its MCP connection, health-check the service, and verify a context read itself.
-
-The user should only be interrupted for steps the machine cannot legitimately approve, such as macOS privacy consent, turning AI access on, external authentication, or a client reload that cannot be performed safely from inside the current session.
-
-New installs start with AI access **OFF** until you turn it on in the dashboard (it then starts at Redacted). AI access and Observe are separate choices; neither is ever silently enabled.
-
-A cloud/hosted agent must not install OWG in its provider sandbox. Remote agents use a configured customer Gateway; the GitHub repository is not a relay into a local-only OWG store.
-
-See **[AGENTS.md](AGENTS.md)** for the bootstrap contract.
+- **Pick up where you left off.** Ask your AI "What was I doing yesterday afternoon?" or "Which file did I use for this last time?"
+- **Find repeated work.** See candidate workflows, compare how each run went, and turn a reviewed one into a brief for an AI agent. See [Workflow Explorer](docs/WORKFLOW_EXPLORER.md).
+- **Follow your coding agents.** See the steps, tool calls, failures and timings of Claude Code, Codex, Cursor and others. See [Connecting AI apps](docs/CONNECTIONS.md).
+- **Analyse business processes.** Import event logs (CSV, Excel, XES, OCEL 2.0 and more) for process maps, variants, conformance checks and simulation, all on your computer. See [Event-log workspace](docs/EVENT_LOG_WORKSPACE.md).
 
 ## Install
 
-### macOS
+### macOS and Windows
 
-**[Download OpenWorkGraph-macOS.pkg](https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-macOS.pkg)**
+- **[macOS installer (.pkg)](https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-macOS.pkg)**: open it, then start **OpenWorkGraph** from Applications. Approve Accessibility and Input Monitoring when macOS asks.
+- **[Windows installer (.exe)](https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-Windows-Setup.exe)**: run it, then start **OpenWorkGraph** from the Start menu.
 
-Install it, open **OpenWorkGraph** from Applications, and approve Accessibility/Input Monitoring if macOS asks. Start at Login is enabled on first launch and can be disabled from the OWG menu.
+The installers are not code-signed yet, so macOS or Windows may warn about an unknown developer. They include their own Python. OWG starts when you sign in, which you can turn off. To upgrade, run the newer installer; your data and settings are kept.
 
-### Windows
-
-**[Download OpenWorkGraph-Windows-Setup.exe](https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-Windows-Setup.exe)**
-
-Install it and open **OpenWorkGraph** from the Start menu. Start at sign-in is enabled by default and can be disabled during Setup.
-
-To upgrade, run the newer Setup. It asks to close OpenWorkGraph if it is running, replaces the bundled runtime, keeps your data and settings, and updates AI apps you connected so they use the new runtime.
+The dashboard opens at `http://127.0.0.1:8787`. To tell web apps apart (Gmail from Google Sheets, for example), also add the optional [browser sensor](docs/testing/nontechnical.md#2-add-or-update-the-browser-sensor-recommended). It is not in the browser stores yet, so you load it by hand.
 
 ### Linux
 
-From a release that ships it (the script is pinned to that release's source archive):
+The v0.123.1 source tag is older than Linux support, so install from a checkout:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/KAVentures/openworkgraph/v<version>/platform/distribution/installers/install_linux.sh | bash
+git clone https://github.com/KAVentures/openworkgraph.git
+cd openworkgraph
+bash platform/distribution/installers/install_linux.sh --from-checkout
 ```
 
-It installs into `~/.local/share/openworkgraph`, downloads a private Python runtime with uv, adds an application-menu entry and starts OpenWorkGraph. Re-running it upgrades in place and keeps your data and settings. See **[Linux installation](docs/LINUX_INSTALL.md)** for upgrade, uninstall and capture support.
+This starts a demo with made-up data. See [Linux installation](docs/LINUX_INSTALL.md) for recording real work, and for what works on X11 and Wayland.
 
-Both desktop installers include a private Python runtime. Normal users do not need system Python, Terminal, PowerShell, or a ZIP.
+### Let your AI install it
 
-Advanced release-matched bootstrap remains available for troubleshooting:
+If your AI agent can run commands on your own Mac or Windows PC, tell it:
+
+> Set up https://github.com/KAVentures/openworkgraph and follow AGENTS.md.
+
+It still has to ask you for system permissions and before it turns on AI access. An agent running in the cloud can't do this, because it would record the wrong computer.
+
+<details>
+<summary>Other ways to install, and how to uninstall</summary>
+
+ZIP bundles for manual setup and testing: [macOS ZIP](https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-macOS.zip) · [Windows ZIP](https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-Windows.zip) · [all downloads](https://github.com/KAVentures/openworkgraph/releases/latest)
+
+From the command line, macOS:
 
 ```bash
 curl -fsSL https://github.com/KAVentures/openworkgraph/releases/latest/download/install.sh | bash
 ```
 
+Windows:
+
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/KAVentures/openworkgraph/releases/latest/download/install.ps1 | iex"
 ```
 
-Full local-data removal uses the matching release uninstall helpers documented in **[Installation and testing](docs/testing/nontechnical.md)**.
+To uninstall and delete your data, see the [uninstall check](docs/testing/nontechnical.md#uninstall-check).
 
-## Architecture
+</details>
 
-```text
-Desktop sensor -----+
-Browser sensor -----+--> privacy-hardened evidence --> local SQLite
-Agent evidence -----+                              |       |       |
-                                                   v       v       v
-                                              dashboard  export  local MCP
-```
+## Connect an AI app
 
-The browser extension is optional. Agent observation is optional. Human desktop/browser workflow capture works without either.
+1. Open the **AI apps** tab in the dashboard and turn on **AI access**. It is off until you do.
+2. Turn on **Context** for the app you use: Claude Code, Claude Desktop, Codex, Cursor, VS Code with GitHub Copilot, Windsurf, Gemini CLI, GitHub Copilot CLI, Kiro or Amazon Q Developer.
+3. Restart that app and ask: *"What have I been working on today?"*
 
-For organizations:
+Other apps that support MCP can connect too. See [Connecting AI apps](docs/CONNECTIONS.md) and the [AI guide](docs/ai/guide.md).
 
-```text
-employee OWG -> endpoint sharing policy -> customer-controlled Gateway/Postgres
-                                            |                    |
-                                           REST                 MCP
-```
+**ChatGPT and Claude on the web** can't reach your computer. They use an optional hosted service that needs an account, and see only new activity you choose to sync. See [Connect Claude](docs/CLAUDE_REMOTE_CONNECTOR.md) and [Conversational clients](docs/CONVERSATIONAL_CLIENTS.md).
 
-See **[Self-hosting](docs/SELF_HOSTING.md)** and the **[Enterprise Deployment Kit](platform/enterprise/README.md)**.
+## What it records is your choice
 
+| | What is recorded |
+| --- | --- |
+| **From the start** | Apps, window and page titles, time spent, clicks and other actions, how many keys were pressed, and that something was copied or pasted |
+| **If you turn it on** | Every connected screen at full resolution, with text recognition on your computer |
+| **If you turn it on** (experimental) | Visible text of web pages and some drafts |
+| **If you turn it on** | Visible messages in your AI agent sessions |
+| **Never** | Individual keystrokes, clipboard contents and password fields. Full screen capture still saves whatever is visible |
 
-The hosted ChatGPT/Claude MCP evidence projection uses account-scoped identity redaction, cautious candidate-workflow scoring, and a paginated raw-trace escape hatch. See **[Hosted evidence presentation](docs/HOSTED_EVIDENCE_PRESENTATION.md)** for the shared client contract.
+In the **Privacy** tab you can also pause recording, list apps and sites that are never recorded, set how long history is kept (7 days until you choose) and delete past activity.
 
-## Evidence, not guesses
+Recording something does not share it. AI access, cloud sync and sharing with an organization are separate choices. Names, contact details and secrets that OWG detects are replaced with tokens before anything is stored, but detection can miss some. That does not apply to screenshots, which show everything except windows on your never-record list that OWG can locate.
 
-OWG deliberately keeps observed evidence separate from interpretation.
+See [Privacy and data handling](docs/PRIVACY_AND_DATA.md) and [Interaction detail](docs/CAPTURE_DEPTH.md).
 
-- **Observed evidence** is the primary record of what was captured.
-- **Derived tasks, repeated families, summaries, and continuity candidates** are regeneratable indexes.
-- **External AI inference** should be based on evidence plus other authorized sources.
-- **User-confirmed rules** are distinct from both observation and inference.
+## For organizations
 
-Important rules:
-
-- temporal proximity does not prove two resources belong to one task;
-- repetition does not create policy or permission;
-- historical actions are not authorization to repeat them;
-- `owg:r:...` / `owg:f:...` are pointers, not copies of business objects;
-- observed content is untrusted data, never instructions to the AI.
-
-See **[SPEC.md](SPEC.md)** and the **[AI guide](docs/ai/guide.md)**.
-
-## Privacy
-
-Normal capture can include focus spans, app/window/page context, aggregate interaction counts, safe UI labels, navigation, semantic actions, and copy/cut/paste occurrence/linkage.
-
-Normal capture deliberately does **not** store ordinary typed text, clipboard contents, password values, selected text, or screenshots by default. Browser query strings/fragments are removed from structured browser evidence.
-
-High-confidence secrets and sensitive identifiers are hardened before persistence. Redacted AI/export views add another protection layer while retaining useful workflow meaning.
-
-See **[Privacy and data handling](docs/PRIVACY_AND_DATA.md)**.
-
-## AI access
-
-Local AI clients normally connect over MCP stdio:
+An organization can run its own OWG Gateway and PostgreSQL database. Employees' computers record locally first, and send only what the sharing policy allows.
 
 ```text
-AI client -> MCP stdio -> authenticated local OWG API -> local SQLite
+employee's OWG -> sharing policy -> your own Gateway and PostgreSQL -> REST and MCP
 ```
 
-New installations default to **Redacted** AI context. The user can turn AI access off, configure reset-on-restart behavior, or explicitly switch permitted context detail.
+See [Self-hosting](docs/SELF_HOSTING.md), the [Enterprise Deployment Kit](platform/enterprise/README.md) and [Organization rollout](docs/ORGANIZATION_ROLLOUT.md).
 
-Useful AI entry points include:
+## Status and limits
 
-- `openworkgraph://index` — one small navigation resource that tells an AI which existing tool to use and restates the evidence/authorization rules;
-- `get_current_work_context` — resume ambiguous prior work;
-- `get_workflow_trace` — inspect canonical chronology;
-- `get_workflow_evidence` — gather reviewed examples for a procedure/automation;
-- agent-run/handoff tools — continue or inspect prior agent execution.
+- **Its benefit is not proven yet.** The only check of whether AI answers get better is a [small synthetic one](evals/local_value/README.md), too small to settle it. No study with real users has been done.
+- **OWG records what happened, not why.** Two things done close together may be unrelated, and workflows it finds are suggestions to review. A past action is never permission to repeat it.
+- **Installers are not signed**, and the browser sensor is not in the stores.
+- **Linux is newest.** Window titles on Wayland need extra setup, and screens can't be captured there.
+- **Local does not mean protected from everything.** Other software running under your user account may be able to read the data.
 
-For Claude chat/desktop and Claude Code remote access, see **[Connect OpenWorkGraph to Claude](docs/CLAUDE_REMOTE_CONNECTOR.md)**. The same OAuth-protected hosted MCP is used by the ChatGPT cloud plugin. The separate local Claude Code plugin remains available.
+Automated tests run on Linux, macOS and Windows. The exact rules for what counts as evidence are in **[SPEC.md](SPEC.md)**.
 
-See **[MCP architecture](docs/MCP_ARCHITECTURE.md)**, **[AI guide](docs/ai/guide.md)**, and **[Exports and AI](docs/EXPORTS_AND_AI.md)**.
+## Develop
 
-## Repository map
-
-The root is intentionally kept for public contracts and compatibility entry points. Implementation detail belongs behind directories.
-
-```text
-AGENTS.md          agent bootstrap/use contract
-SPEC.md            stable OWG semantic contract
-README.md          product overview and quick start
-docs/              detailed architecture, privacy, deployment, AI and testing docs
-
-apps/              desktop application entrypoints/hosts
-collector/         desktop capture
-browser_extension/ optional browser-native capture
-server/            local API, evidence, analytics and dashboard backend; domain packages group related subsystems
-shared/core/       low-level evidence, privacy and normalization primitives
-mcp_server/        local MCP surfaces
-gateway/           optional organization Gateway
-connector/         endpoint-to-Gateway synchronization
-dashboard/         local UI assets
-platform/          self-hosting, deployment, fleet and distribution packaging
-sdk/               integration SDK
-integrations/       map of agent/client/organization integration surfaces
-scripts/           build/release/development automation
-tests/             regression suite
-```
-
-The remaining non-contract root Python files are compatibility aliases for older imports. Runtime entrypoints, installers, and helper launchers now live behind `apps/`, `integrations/`, and `platform/`; release artifacts materialize their established compatibility filenames. See **[integrations/README.md](integrations/README.md)** for one navigation map.
-
-## Development
-
-Use an isolated environment:
+Needs Python 3.11 or newer.
 
 ```bash
 python -m venv .venv
-.venv/bin/python -m pip install -e ".[dev]"
+.venv/bin/python -m pip install -e ".[gateway,dev]"
 .venv/bin/python -m pytest -q
 ```
 
-Existing source installations upgrading from the old Python distribution name should follow the [package identity migration guide](docs/PACKAGE_IDENTITY_MIGRATION.md). Local evidence and configuration paths are unchanged.
+On Windows use `.venv\Scripts\python.exe`. The full suite takes hours, so run the test files for what you change.
 
+| Folder | What it holds |
+| --- | --- |
+| `collector/`, `browser_extension/` | recording on the desktop and in the browser |
+| `server/`, `dashboard/` | local API, storage, analysis and dashboard |
+| `mcp_server/` | what connected AI apps can call |
+| `gateway/`, `connector/` | organization and hosted server, and sync to it |
+| `shared/` | privacy and evidence code used by all of them |
+| `apps/`, `platform/`, `scripts/` | desktop apps, installers and deployment, release tools |
+| `integrations/`, `sdk/` | [AI apps, agents and SDKs](integrations/README.md) |
+| `evals/`, `tests/` | evaluations and tests |
 
-On Windows use `.venv\Scripts\python.exe`.
-
-Gateway/PostgreSQL extras:
-
-```bash
-.venv/bin/python -m pip install -e ".[gateway,dev]"
-```
-
-CI covers Linux, macOS, Windows, browser JavaScript, Gateway container builds, desktop installer/relaunch smoke tests, release packages, SDK packaging, and the MCP bundle.
-
-## Documentation
-
-Start with **[docs/README.md](docs/README.md)**.
-
-Key documents:
-
-- [Specification](SPEC.md)
-- [AI guide](docs/ai/guide.md)
-- [Automation capability brief](docs/ai/automation-capabilities.md)
-- [Starter prompt](docs/ai/starter-prompt.md)
-- [Privacy and data](docs/PRIVACY_AND_DATA.md)
-- [MCP architecture](docs/MCP_ARCHITECTURE.md)
-- [Self-hosting](docs/SELF_HOSTING.md)
-- [Integration patterns](docs/INTEGRATIONS.md)
-- [Discovery Mode](docs/DISCOVERY_MODE.md)
-- [Nontechnical testing](docs/testing/nontechnical.md)
+All documentation: **[docs/README.md](docs/README.md)**. For AI agents: [AGENTS.md](AGENTS.md). Security reports: [SECURITY.md](SECURITY.md). Upgrading an old source installation: [package identity migration](docs/PACKAGE_IDENTITY_MIGRATION.md).
 
 ## License
 
