@@ -6,6 +6,7 @@ A bundle is a private context artifact, not a deployment or export approval.
 from copy import deepcopy
 
 from . import task_context_pilot_delivery_advisory_evidence_projection as evidence
+from . import task_context_pilot_replay as replay
 
 PLAN = 'openworkgraph.delivery-advisory-evidence-bundle-plan.v1'
 FORMAT = 'openworkgraph.delivery-advisory-evidence-bundle.v1'
@@ -186,6 +187,7 @@ def _receipt(source, report_pin, bundle_pin, value, states, pages):
     return result
 
 
+@replay.unchanged_sources
 def _material(source, report_pin, bundle_pin, value, states, pages):
     receipt = _receipt(source, report_pin, bundle_pin, value, states, pages)
     files = {name: raw for _, name, _, raw in pages}

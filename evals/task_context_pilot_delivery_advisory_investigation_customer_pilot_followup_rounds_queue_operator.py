@@ -14,12 +14,14 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_queue as queue
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_query as query
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 require = matrix.require
 canonical = matrix.canonical
 digest = matrix.digest
 
 
+@replay.unchanged_sources
 def _material(base, round_index, round_index_pin, rounds_pin, extras=(), *, include_context=False):
     raw, index = source._read_canonical(round_index, round_index_pin, roundsop.INDEX_LIMIT)
     initial_args, bindings = roundsop._index(index, round_index_pin, base[2])

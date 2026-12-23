@@ -13,6 +13,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot as pilot
 from . import task_context_pilot_delivery_advisory_customer_pilot_assessment as assess
 from . import task_context_pilot_delivery_advisory_customer_pilot_custody as custody
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-local-report.v1'
 PIN = 'advisory_customer_pilot_local_report_sha256'
@@ -32,6 +33,7 @@ def _optional(path, expected, limit):
     return (None, None) if path is None else _read(path, expected, limit)
 
 
+@replay.unchanged_sources
 def _material(spec_path, spec_pin, observations_path=None, observations_pin=None,
               declaration_path=None, declaration_pin=None, additional=()):
     paths = [Path(p) for p in (spec_path, observations_path, declaration_path, *additional) if p is not None]

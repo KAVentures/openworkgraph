@@ -9,12 +9,14 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_package_inspect_operator as inspector
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_exchange as exchange
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 require = matrix.require
 canonical = matrix.canonical
 digest = matrix.digest
 
 
+@replay.unchanged_sources
 def _material(index_path, index_pin, expected, review_args, selection_path, selection_pin, extras=()):
     raw, selection = source._read_canonical(selection_path, selection_pin, exchange.MAX_BYTES)
     value, reviewed, review_pin = views._material(index_path, index_pin, expected,

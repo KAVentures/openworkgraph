@@ -12,6 +12,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup as fo
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_review as review
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_assignment as assignment
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-followup-assignment-package.v1'
 PIN = 'advisory_customer_pilot_followup_assignment_package_sha256'
@@ -60,6 +61,7 @@ def patch_retain(*args, target, expected, verify=False, confirmed=False):
     return receipt
 
 
+@replay.unchanged_sources
 def _material(index_path, index_pin, expected, review_args, patch_path, patch_pin, target=None):
     raw, patch = source._read_canonical(patch_path, patch_pin, assignment.MAX_BYTES)
     extras = [patch_path] + ([target] if target is not None else [])

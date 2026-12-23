@@ -18,6 +18,7 @@ from . import task_context_pilot_source_cohort as source
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
 from . import task_context_pilot_review_assembly as assembly
+from . import task_context_pilot_replay as replay
 
 SPEC = 'openworkgraph.task-context-handoff-spec.v1'
 PLAN = 'openworkgraph.task-context-handoff-plan.v1'
@@ -219,6 +220,7 @@ def _member_state(member_decision, rows):
     return 'independent_implementation_review_required'
 
 
+@replay.unchanged_sources
 def review(roots, frozen_suite, suite_pin, plan, plan_pin, inputs, suite_review_pin,
            declarations, declaration_pin, evidence_dir, as_of, *, source_data=None,
            options=None, reconcile=None, confirmed=False):

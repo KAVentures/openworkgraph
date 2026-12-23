@@ -1268,7 +1268,7 @@ def _run_locked(config_path: Path) -> None:
     if foreground:
         print(f"Window titles: ON ({foreground['method']})" if foreground["available"]
               else f"Window titles: UNAVAILABLE ({foreground['message']})")
-    print("Typed text, ordinary key identities, and clipboard contents are never stored. Ctrl+C stops collection.")
+    print("Typed text and ordinary key identities are never stored. Copied text is saved only while that is on in Privacy. Ctrl+C stops collection.")
 
     def idle_seconds(now_mono: float) -> tuple[float | None, str]:
         value = system_idle_seconds()

@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
+import json
 import os
 import platform
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 import webbrowser
 from datetime import datetime, timedelta, timezone
@@ -27,6 +32,7 @@ from server.local_auth import (
     write_browser_pairing_bundle,
 )
 
+from collector.clipboard.supervise import ClipboardSupervisor
 from shared.settings_path import SETTINGS_ENV, settings_path
 
 # The same settings file the server, browser routes and recorder use.
@@ -84,10 +90,20 @@ def stop_process(p: subprocess.Popen | None) -> None:
         p.kill()
 
 
+def stop_like_ctrl_c() -> None:
+    """End on terminate and hang-up as on Ctrl+C, so no server or recorder is left running alone."""
+    def interrupt(_signal, _frame):
+        raise KeyboardInterrupt
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), interrupt)
+
+
 def supervise_runtime(
     api: subprocess.Popen,
     collector: subprocess.Popen | None = None,
     *,
+    clipboard: ClipboardSupervisor | None = None,
     poll_interval: float = 0.25,
 ) -> None:
     """Keep the parent alive only while the runtime children are healthy.
@@ -112,6 +128,8 @@ def supervise_runtime(
                     f"OpenWorkGraph collector exited unexpectedly (code {collector_code})."
                 )
             return
+        if clipboard is not None:
+            clipboard.tick()
         time.sleep(max(0.05, float(poll_interval)))
 
 
@@ -150,6 +168,58 @@ def dashboard_url(env: dict[str, str]) -> str:
     return f"{DASHBOARD}/#bootstrap={env['WORKFLOW_OBSERVER_DASHBOARD_BOOTSTRAP']}"
 
 
+def open_dashboard(url: str) -> None:
+    """Open the dashboard and show its link: on Linux an opener can fail after reporting success."""
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
+    print(f"\nIf the dashboard did not open, open this private link on this computer:\n{url}")
+
+
+def _post_local(path: str, payload: dict[str, str], headers: dict[str, str] | None = None) -> dict:
+    request = urllib.request.Request(
+        f"{DASHBOARD}{path}", data=json.dumps(payload).encode("utf-8"), method="POST",
+        headers={"Content-Type": "application/json", **(headers or {})},
+    )
+    # Never through a proxy: this carries a local credential.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(request, timeout=5) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def running_dashboard_url(auth_dir: Path) -> str | None:
+    """A signed-in dashboard link for this installation when it is already running, else None.
+
+    The program on the port must first prove it knows this installation's secret, so the
+    reopen credential is never sent to an unrelated local service.
+    """
+    try:
+        nonce = secrets.token_urlsafe(24)
+        expected = hmac.new(
+            ensure_browser_secret(directory=auth_dir).encode("utf-8"),
+            f"openworkgraph-server-proof:{nonce}".encode("utf-8"), hashlib.sha256,
+        ).hexdigest()
+        proof = str(_post_local("/v1/browser-challenge", {"nonce": nonce}).get("proof") or "")
+        if not hmac.compare_digest(proof, expected):
+            return None
+        token = ensure_dashboard_reopen_token(directory=auth_dir)
+        session = str(_post_local(
+            "/v1/dashboard-session/reopen", {}, {"Authorization": f"Bearer {token}"}).get("session") or "")
+    except Exception:
+        return None
+    return f"{DASHBOARD}/#session={urllib.parse.quote(session)}" if session else None
+
+
+def running_mode() -> str:
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"{DASHBOARD}/health", timeout=5) as response:
+            return str(json.loads(response.read().decode("utf-8")).get("mode") or "")
+    except Exception:
+        return ""
+
+
 def reset_demo_data(env: dict[str, str]) -> None:
     """Make every demo launch deterministic without touching live observations or auth."""
     data_dir = Path(env["WORKFLOW_OBSERVER_DATA"])
@@ -172,6 +242,23 @@ def main() -> None:
     parser.add_argument("--no-open-dashboard", action="store_true")
     args = parser.parse_args()
     ensure_config()
+    # Before anything is reset: a second start must not touch the data of the running one.
+    if port_is_open(API_HOST, API_PORT):
+        url = running_dashboard_url(ROOT / "data" / "auth")
+        if url is None:
+            raise SystemExit(
+                "Local port 8787 is already in use. OpenWorkGraph will not start capture or send evidence "
+                "to an unknown localhost service. Close the process using port 8787 and launch again."
+            )
+        mode = running_mode()
+        if mode and mode != args.mode:
+            raise SystemExit(
+                f"OpenWorkGraph is already running in {mode} mode. Quit it first to start {args.mode} mode."
+            )
+        print("OpenWorkGraph is already running.")
+        if not args.no_open_dashboard:
+            open_dashboard(url)
+        return
     env = mode_environment(args.mode)
     if args.mode == "demo":
         reset_demo_data(env)
@@ -183,7 +270,10 @@ def main() -> None:
     print("Evidence is captured and stored locally first. It leaves this computer only through an explicit export/AI connection or an explicitly enrolled organization Gateway.")
     print("Raw rich evidence is canonical; inferred tasks and process labels are regeneratable hints rather than ground truth.")
     print("Ordinary human workflows are the core product. AI-agent observation is optional additional evidence, not a requirement for capture.")
-    print("Keyboard activity is counted for effort/timing, but key identities and typed text are never stored. Click/scroll interactions are enabled; screenshots are OFF by default.")
+    if system == "Linux":
+        print("Linux: windows, titles and time are recorded. Clicks and key counts in desktop apps are not. Screenshots are OFF by default.")
+    else:
+        print("Keyboard activity is counted for effort/timing, but key identities and typed text are never stored. Click/scroll interactions are enabled; screenshots are OFF by default.")
     print("Local API access is capability-protected; the browser sensor authenticates the OpenWorkGraph server before sending browser evidence.")
     print("Local AI clients use MCP over stdio. HTTP MCP is OFF by default and starts only when explicitly requested for a client that needs it.")
     if system == "Windows":
@@ -196,12 +286,7 @@ def main() -> None:
         print("DEMO mode uses a separate synthetic-data database, resets on each demo launch, and never synchronizes to an organization Gateway.")
         print("The primary demo is three repeated human-only workflows; a separate human+agent example follows afterward.")
 
-    if port_is_open(API_HOST, API_PORT):
-        raise RuntimeError(
-            "Local port 8787 is already in use. OpenWorkGraph will not start capture or send evidence "
-            "to an unknown localhost service. Close the process using port 8787 and launch again."
-        )
-
+    stop_like_ctrl_c()
     # The enterprise runner installs only additive Gateway controls, then serves
     # the established hardened local app target below. This preserves the local
     # security boundary instead of replacing it with a parallel application.
@@ -210,7 +295,7 @@ def main() -> None:
         "--host", API_HOST, "--port", str(API_PORT)
     ], cwd=ROOT, env=env)
 
-    collector = None
+    collector = clipboard = None
     try:
         if not wait_for_api(api):
             raise RuntimeError(f"The authenticated local dashboard ({SECURE_API_APP}) could not start on port 8787.")
@@ -219,8 +304,8 @@ def main() -> None:
         if args.mode == "demo":
             subprocess.check_call([sys.executable, "apps/desktop/demo_data.py"], cwd=ROOT, env=env)
             if not args.no_open_dashboard:
-                webbrowser.open(opened_dashboard)
-            print("\nDemo is open in your browser.")
+                open_dashboard(opened_dashboard)
+            print("\nThe demo is running.")
             print("Start with the repeated Gmail → Salesforce → Sheets → Salesforce → Gmail human workflow.")
             print("It demonstrates ordinary human capture, timing, browser object correlation and copy/paste linkage without an AI agent.")
             print("A separate synthetic coding-agent handoff later in the timeline demonstrates optional agent telemetry.")
@@ -230,7 +315,7 @@ def main() -> None:
             supervise_runtime(api)
         else:
             if not args.no_open_dashboard:
-                webbrowser.open(opened_dashboard)
+                open_dashboard(opened_dashboard)
             print("\nLIVE observation has started.")
             print("The dashboard shows THIS RUN only and begins at 0 on every launch.")
             print("Unchanged focus is summarized as a span rather than stored as repeated polling rows.")
@@ -244,10 +329,14 @@ def main() -> None:
             collector = subprocess.Popen([
                 sys.executable, "-m", "collector.secure_main", "--config", str(CONFIG)
             ], cwd=ROOT, env=collector_env)
-            supervise_runtime(api, collector)
+            # Starts and stops with "Save text I copy" in Privacy, which is off until someone turns it on.
+            clipboard = ClipboardSupervisor(Path(env["WORKFLOW_OBSERVER_DATA"]), root=ROOT, env=collector_env)
+            supervise_runtime(api, collector, clipboard=clipboard)
     except KeyboardInterrupt:
         print("\nStopping OpenWorkGraph…")
     finally:
+        if clipboard is not None:
+            clipboard.stop()
         stop_process(collector)
         stop_process(api)
         print("Stopped. Local live/demo data remain separated in data/.\n")

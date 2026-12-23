@@ -69,7 +69,7 @@ fi
 find "$RUNTIME_ROOT" -maxdepth 1 -type l -delete
 
 pushd "$PAYLOAD" >/dev/null
-uv pip install --python "$PYTHON" --system --break-system-packages --link-mode copy .
+uv pip install --python "$PYTHON" --system --break-system-packages --link-mode copy ".[desktop]"
 "$PYTHON" - <<'PY'
 import fastapi, mcp
 import server.secure_app, collector.main
@@ -97,6 +97,7 @@ cat > "$CONTENTS/Info.plist" <<EOF
   <key>LSUIElement</key><true/>
   <key>NSAccessibilityUsageDescription</key><string>OpenWorkGraph needs Accessibility permission for foreground window names. It does not read typed text or passwords.</string>
   <key>NSInputMonitoringUsageDescription</key><string>OpenWorkGraph counts keyboard interactions without recording keys or typed text. You can decline this permission.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Only while you transcribe a meeting that you start yourself. Speech becomes text on this Mac and the sound is never saved.</string>
   <key>NSHumanReadableCopyright</key><string>Copyright 2026 Koyar Afrasyab (Kinvectum)</string>
 </dict>
 </plist>
@@ -380,20 +381,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshStartAtLoginMenu()
     }
 
+    private func showDashboardNotReady() {
+        let alert = NSAlert()
+        alert.messageText = "OpenWorkGraph dashboard is not ready"
+        alert.informativeText = "Restart OpenWorkGraph from the menu and try again."
+        alert.runModal()
+    }
+
     @objc private func openDashboard() {
         let tokenURL = installRoot
             .appendingPathComponent("data", isDirectory: true)
             .appendingPathComponent("auth", isDirectory: true)
-            .appendingPathComponent(".api_token")
+            .appendingPathComponent(".dashboard_reopen_token")
         guard
             let tokenRaw = try? String(contentsOf: tokenURL, encoding: .utf8),
             !tokenRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             let endpoint = URL(string: "http://127.0.0.1:8787/v1/dashboard-session/reopen")
         else {
-            let alert = NSAlert()
-            alert.messageText = "OpenWorkGraph dashboard is not ready"
-            alert.informativeText = "Restart OpenWorkGraph from the menu and try again."
-            alert.runModal()
+            showDashboardNotReady()
             return
         }
 
@@ -413,7 +418,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 !session.isEmpty,
                 let encoded = session.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
                 let url = URL(string: "http://127.0.0.1:8787/#session=\(encoded)")
-            else { return }
+            else {
+                DispatchQueue.main.async { self.showDashboardNotReady() }
+                return
+            }
             DispatchQueue.main.async {
                 NSWorkspace.shared.open(url)
             }

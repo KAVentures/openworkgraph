@@ -375,7 +375,7 @@ def test_agent_recovered_failures_are_not_reported_as_failed_runs(monkeypatch):
     monkeypatch.setattr(
         procedural_memory,
         "derive_executions",
-        lambda _raw: [
+        lambda _raw, **_kwargs: [
             {
                 "execution_id": "execution:aaaaaaaaaaaaaaaa",
                 "actor_kind": "agent",

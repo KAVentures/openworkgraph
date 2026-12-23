@@ -16,6 +16,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_batch_validate as validator
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_question_review as review
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 NOTE_SPEC = 'openworkgraph.delivery-advisory-customer-pilot-rounds-evidence-question-reason-index.v1'
 INDEX_LIMIT = 4 * 1024 * 1024
@@ -188,6 +189,7 @@ def amendment_retain(args, intake_pin, declaration_path, declaration_pin, change
     return receipt
 
 
+@replay.unchanged_sources
 def _material(args, intake_pin, declaration_path, declaration_pin, index_path, index_pin, extras=(), *, include_batch=False):
     raw, declared = source._read_canonical(declaration_path, declaration_pin, review.MAX_BYTES)
     index_raw, index = source._read_canonical(index_path, index_pin, INDEX_LIMIT)

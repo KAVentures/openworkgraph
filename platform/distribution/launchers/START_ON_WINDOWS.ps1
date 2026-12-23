@@ -247,7 +247,7 @@ try {
         $ReinstallArgs = @("--reinstall-package", "openworkgraph")
     }
     Write-Host "Checking OpenWorkGraph dependencies ..."
-    & $UvBin pip install --python $Python @ReinstallArgs -e . --disable-pip-version-check
+    & $UvBin pip install --python $Python @ReinstallArgs -e ".[desktop]" --disable-pip-version-check
     if ($LASTEXITCODE -ne 0) {
         Fail "Dependency installation failed."
     }

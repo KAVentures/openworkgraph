@@ -10,6 +10,7 @@ from pathlib import Path
 from . import checkpoint_evidence_citation_attachment as attachment
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_analysis_review_operator as claim_review
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_normalized_context_integrity_operator as integrity
+from . import task_context_pilot_replay as replay
 
 normalized = integrity.normalized
 single = integrity.single
@@ -93,6 +94,7 @@ def project(files, expected, integrity_pin, roster, roster_pin, raw, raw_pin, ma
     return _build(value, rows, predicates, checked, expected, roster, roster_pin, raw, raw_pin, maximum)
 
 
+@replay.unchanged_sources
 def _material(root, expected, integrity_pin, retained_integrity, roster_path, roster_pin, *,
               confirmed=False, extras=()):
     require(confirmed is True and matrix.pin(integrity_pin),

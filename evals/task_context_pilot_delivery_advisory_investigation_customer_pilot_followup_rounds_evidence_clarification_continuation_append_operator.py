@@ -19,6 +19,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation as continuation
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_append as append
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-continuation-append-package.v1'
 PIN = 'advisory_customer_pilot_clarification_continuation_append_package_sha256'
@@ -44,6 +45,7 @@ def _combined_index(previous, bindings):
     return result
 
 
+@replay.unchanged_sources
 def _material(args, bindings, extras=()):
     index_path, index_pin, previous_pin, spec_path, spec_pin, continuation_pin = args
     raw, previous_index = source._read_canonical(index_path, index_pin, coverageop.MAX_INDEX_BYTES)

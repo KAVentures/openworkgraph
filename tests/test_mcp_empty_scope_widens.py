@@ -105,3 +105,18 @@ def test_compact_rows_leave_out_only_zero_counters(owg):
     assert row["click_count"] == 3 and row["duration_seconds"] == 60
     assert not {"keypress_count", "foreground_seconds"} & set(row)
     assert compact.get_workflow_trace(query="kestrel", detail="rich")["rows"][0]["keypress_count"] == 0
+
+
+def test_a_run_that_has_recorded_nothing_yet_still_searches_shared_history(owg):
+    owg["rows"] = OLD  # OWG was just started
+    result = compact.get_goal_context("Kestrel incident timeline")
+    assert _ids(result) == ["old-0", "old-1"] and result["scope_used"] == "all"
+    owg["grant"] = {"mode": "off"}
+    result = compact.get_goal_context("Kestrel incident timeline")
+    assert _ids(result) == [] and result["status"] == "no_recorded_evidence"
+    assert "has not shared saved history" in result["scope_hint"] and "Kestrel" not in str(result["examples"])
+
+
+def test_words_about_syncing_are_only_for_the_hosted_service(owg):
+    owg["rows"] = []
+    assert "synced" not in str(compact.get_goal_context("Kestrel incident timeline"))

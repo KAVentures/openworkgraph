@@ -10,6 +10,7 @@ EXPECTED_COMPACT_TOOLS = {
     "get_goal_context",
     "get_record_graph",
     "get_opted_in_work_text",
+    "get_captured_content",
     "get_context_pulse",
     "list_history",
     "search_work",

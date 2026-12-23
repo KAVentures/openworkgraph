@@ -171,6 +171,8 @@ def test_linux_install_launch_upgrade_uninstall(tmp_path):
     assert health["version"] == VERSION
     assert (install_dir / "START_ON_LINUX.sh").is_file()
     assert (install_dir / "uninstall_linux.sh").is_file()
+    # Speech recognition for meetings is part of the app.
+    subprocess.run([str(install_dir / ".venv" / "bin" / "python"), "-c", "import faster_whisper, tkinter"], check=True)
     assert (install_dir / ".venv" / "bin" / "python").is_file()
     assert (install_dir / "data" / "demo").is_dir()
     assert f'"{install_dir}/START_ON_LINUX.sh"' in entry.read_text(encoding="utf-8")

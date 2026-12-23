@@ -26,6 +26,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_collation as collation
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_append as audit
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 SPEC = 'openworkgraph.delivery-advisory-customer-pilot-clarification-lineage-decision-append-source.v1'
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-lineage-decision-append-package.v1'
@@ -158,6 +159,7 @@ def _assemble(kind, origin_pin, source_pin, decision_result, result_pin, status,
     return files, receipt
 
 
+@replay.unchanged_sources
 def _material(args, current, latest, source_path, source_pin, append_maximum, maximum, extras=()):
     source_path = Path(source_path)
     raw, spec = reviewop._read(source_path, source_pin, MAX_SPEC_BYTES)

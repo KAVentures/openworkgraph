@@ -12,6 +12,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_supplement_response as response
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_supplement_client as client
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 LIMITS = {client.SUPPLEMENT: supplement.MAX_BYTES, client.TEMPLATE: response.MAX_BYTES,
           client.PROMPT: client.MAX_BYTES, client.RECEIPT: client.MAX_RECEIPT_BYTES}
@@ -35,6 +36,7 @@ def _repeat(packet_path, supplement_path, retained):
             'Original retained packet or supplement changed during inspection')
 
 
+@replay.unchanged_sources
 def _material(packet_path, packet_pin, supplement_path, supplement_pin, maximum, target=None):
     retained = _read(packet_path, packet_pin, supplement_path, supplement_pin,
                      [target] if target is not None else [])

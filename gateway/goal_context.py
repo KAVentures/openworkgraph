@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from shared.exception_hint import looks_exceptional as _looks_exceptional
 from shared.work_text_context import cut_at_word
+
+from .name_check import name_check, named_words
 
 _STOP = frozenset({
     "about", "after", "again", "already", "also", "before", "could", "create",
@@ -410,6 +413,7 @@ def build_goal_context(
     return result
 
 
+VISIBLE_HISTORY = "the synced history you can see (some names are hidden)"
 CHARS_PER_TOKEN_ESTIMATE = 4
 MAX_SEEN_EVENT_IDS = 2000
 
@@ -483,11 +487,14 @@ def gateway_goal_context(
     db: Any, *, organization_id: str, actor_id: str, goal: str,
     max_examples: int = 4, since: str | None = None, until: str | None = None,
     seen_event_ids: list[str] | None = None,
+    visible: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Actor-scoped, bounded recall inside one permitted observation window.
 
     Keyword lookups select candidates; query-free neighborhoods preserve
     nearby actions without claiming that temporal adjacency is task identity.
+    ``visible`` returns rows as the caller may see them; ``name_check`` uses nothing else, so that it cannot
+    reveal that a hidden name was recorded.
     """
     from .query import workflow_trace
     from .lifecycle import get_retention_policy
@@ -571,7 +578,9 @@ def gateway_goal_context(
 
     # Search older work by useful goal words. These are deliberately bounded
     # lexical probes, NOT a vector search or semantic guarantee.
-    probes = sorted(app_hints) + sorted(terms - set(app_hints), key=lambda x: (-len(x), x))
+    names, each = named_words(goal)
+    probes = sorted(app_hints) + sorted(terms - set(app_hints), key=lambda x: (x not in names, -len(x), x))
+    searched_names = {name for name in names if name in probes[:4]}
     for term in probes[:4]:
         if not nonempty():
             break
@@ -659,6 +668,16 @@ def gateway_goal_context(
             drilldown["since"] = max(start, lower).isoformat()
         if end is not None and upper is not None:
             drilldown["until"] = min(end, upper).isoformat()
+
+    if visible is not None and names:
+        shown = [(row, str(row.get("window_title") or ""), json.dumps(row, ensure_ascii=False, default=str).casefold())
+                 for row in visible(list(rows_by_id.values()))]
+        check = name_check({
+            name: ([(row, title) for row, title, text in shown if name in text]
+                   if name in searched_names or not recent_tail_capped else None) for name in names
+        }, searched=VISIBLE_HISTORY, each=each)
+        if check:
+            result = {"name_check": check, **result}
 
     coverage = result["coverage"]
     coverage.update({

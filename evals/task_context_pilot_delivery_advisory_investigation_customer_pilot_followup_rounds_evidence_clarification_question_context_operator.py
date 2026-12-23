@@ -15,12 +15,14 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_review_operator as reviewop
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_question_context as context
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 require = matrix.require
 canonical = matrix.canonical
 digest = matrix.digest
 
 
+@replay.unchanged_sources
 def _material(path, pin, extras=()):
     path, session_raw, descriptor, args, intake_pin = session._load(path, pin)
     question_args, question_pin, packet_pin, supplement_spec, supplement_spec_pin, supplement_path, supplement_pin, response_path, response_pin = args

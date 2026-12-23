@@ -76,6 +76,14 @@ if [ -f "$CONNECT" ]; then
       exit 1
     fi
   done
+  # Saved clipboard text and transcripts may have a key in the Mac keychain, outside the data folder.
+  for mode in live demo; do
+    if [ -f "$INSTALL_DIR/data/$mode/captured_content.db" ]; then
+      (cd "$INSTALL_DIR" && WORKFLOW_OBSERVER_DATA="$INSTALL_DIR/data/$mode" \
+        WORKFLOW_OBSERVER_AUTH_DIR="$INSTALL_DIR/data/auth" "$PYTHON" -m server.captured_content forget) ||
+        echo "The saved-content key could not be removed from the keychain. It opens nothing once the data is gone." >&2
+    fi
+  done
 fi
 
 # Remove only OWG-owned app bundles, not a different app someone put at the
@@ -111,6 +119,7 @@ for dir in "$USER_APPLICATIONS" "$SYSTEM_APPLICATIONS"; do
 done
 
 rm -rf "$INSTALL_DIR"
+rm -rf "$HOME/Library/Application Support/openworkgraph-meeting"  # downloaded speech models
 rm -f "$LOG_FILE"
 echo "OpenWorkGraph integrations, runtime and local data removed."
 echo "Remove the optional OpenWorkGraph browser extension from your browser's extensions page."

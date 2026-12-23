@@ -23,6 +23,7 @@ from . import task_context_pilot_delivery_advisory_investigation_manual_evidence
 from . import task_context_pilot_delivery_advisory_investigation_worklist_client_operator as clientop
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_operator as handoffop
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 PREFIX = gap.PREFIX + '-batch-fulfillment'
 FORMAT = PREFIX + '.v1'
@@ -267,6 +268,7 @@ def project(plan, plan_pin, full, full_pin, prior, ordinals, maximum):
     return files, result
 
 
+@replay.unchanged_sources
 def _material(gap_args, plan_path, plan_pin, query_args, full_path, full_pin,
               ordinals, maximum, *, confirmed=False, extras=()):
     require(confirmed is True, 'Explicit local bounded batch gap fulfillment confirmation required')

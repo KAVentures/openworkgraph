@@ -271,6 +271,20 @@ DECLARATION_MODULES = (
         ("POST", "/v1/open-work/declarations/human-outcomes/bound-provider-event"),
     )),
 )
+CAPTURED_CONTENT_MODULES = (
+    CoreRouterManifest("captured-content", "server.captured_content_routes", (
+        ("GET", "/v1/captured-content/policy"),
+        ("POST", "/v1/captured-content/policy"),
+        ("POST", "/v1/captured-content"),
+        ("GET", "/v1/captured-content/meeting"),
+        ("POST", "/v1/captured-content/meeting/model"),
+        ("POST", "/v1/captured-content/meeting/open"),
+        ("GET", "/v1/captured-content"),
+        ("GET", "/v1/captured-content/ai"),
+        ("DELETE", "/v1/captured-content"),
+        ("DELETE", "/v1/captured-content/{item_id}"),
+    )),
+)
 EVIDENCE_MODULES = (
     CoreRouterManifest("workflow-evidence", "server.workflow_evidence_routes", (
         ("GET", "/process-mining.js"),
@@ -394,6 +408,7 @@ AI_CONTEXT_MODULES = (
     )),
 )
 CORE_MODULES = (AGENT_MODULES + EVIDENCE_MODULES + SOURCE_MODULES + DECLARATION_MODULES
+                + CAPTURED_CONTENT_MODULES
                 + DISCOVERY_MODULES + AI_CONTEXT_MODULES)
 
 
@@ -485,6 +500,11 @@ def source_router_modules():
 def declaration_router_modules():
     from . import open_work_declaration_routes
     yield "open-work-declarations", open_work_declaration_routes.router
+
+
+def captured_content_router_modules():
+    from . import captured_content_routes
+    yield "captured-content", captured_content_routes.router
 
 
 def evidence_router_modules():

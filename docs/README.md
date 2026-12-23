@@ -70,6 +70,8 @@ does not claim every feature or every documentation file is already owned.
 ## Privacy and data
 
 - [Privacy and data handling](PRIVACY_AND_DATA.md)
+- [Copied text and meeting transcripts](CAPTURED_CONTENT.md)
+- [Meeting transcription](MEETING_TRANSCRIPTION.md)
 - [Data lifecycle](DATA_LIFECYCLE.md)
 - [Owner/person redaction](OWNER_REDACTION.md)
 - [Declared policy](DECLARED_POLICY.md)

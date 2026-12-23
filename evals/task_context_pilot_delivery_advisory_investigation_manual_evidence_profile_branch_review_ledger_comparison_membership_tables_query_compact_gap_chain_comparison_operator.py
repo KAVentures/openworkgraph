@@ -11,6 +11,7 @@ from itertools import combinations
 from pathlib import Path
 
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_chain_verification_operator as chain
+from . import task_context_pilot_replay as replay
 
 single = chain.single
 batch = chain.batch
@@ -329,6 +330,7 @@ def _bindings(branches, prior_bindings, maximum, extras):
     return roots, paths
 
 
+@replay.unchanged_sources
 def _material(branches, prior_bindings, maximum, *, confirmed=False, extras=()):
     """Return independently replayed comparison, exact loaded inputs and custody recheck."""
     require(confirmed is True, 'Explicit local private chain comparison required')

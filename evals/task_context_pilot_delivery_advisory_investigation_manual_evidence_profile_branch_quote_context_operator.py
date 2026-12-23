@@ -30,6 +30,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
 from . import task_context_pilot_batch as storage
 from . import task_context_pilot_workspace as ws
+from . import task_context_pilot_replay as replay
 
 PREFIX = inspection.PREFIX + '-packet'
 FORMAT = PREFIX + '-receipt.v1'
@@ -517,6 +518,7 @@ def _read_report(path, expected, maximum, checker, key, format_name):
     return path, raw, value
 
 
+@replay.unchanged_sources
 def _material(args, result_path, result_pin, context_bytes, maximum, extras=()):
     require(isinstance(args, (tuple, list)) and len(args) == 5 and matrix.pin(result_pin),
             'Complete exact retained inspection result bindings required')

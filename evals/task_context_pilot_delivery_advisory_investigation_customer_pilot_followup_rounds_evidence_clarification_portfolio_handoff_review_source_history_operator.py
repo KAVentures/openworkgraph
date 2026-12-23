@@ -20,6 +20,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_review as review
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 SPEC = 'openworkgraph.delivery-advisory-customer-pilot-clarification-source-history-observations.v1'
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-source-history-reproduction.v1'
@@ -160,6 +161,7 @@ def _repeat(index_path, index_raw, paths):
                 'Original retained observation input changed during inspection')
 
 
+@replay.unchanged_sources
 def _material(args, current, selection_path, selection_pin, package_root, package_pin,
               maximum, index_path, index_pin, extras=(), *, include_observations=False):
     index_path = Path(index_path)

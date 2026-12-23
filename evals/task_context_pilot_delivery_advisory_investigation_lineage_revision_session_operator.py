@@ -27,6 +27,7 @@ from . import task_context_pilot_delivery_advisory_investigation_plan_lineage_pr
 from . import task_context_pilot_delivery_advisory_investigation_plan_lineage_progress_operator as retained
 from . import task_context_pilot_delivery_advisory_investigation_evidence_patch_operator as evidence
 from . import task_context_pilot_delivery_advisory_investigation_acceptance_patch_operator as acceptance
+from . import task_context_pilot_replay as replay
 
 require = ab.require
 canonical = session.canonical
@@ -103,6 +104,7 @@ def _predict(scope_path, scope_pin, intent_path, intent_pin, root, previous, int
                               change['local_acceptance_lost_count'], change['local_acceptance_newly_declared_count'])
 
 
+@replay.unchanged_sources
 def _inputs(scope_path, scope_pin, intent_path, intent_pin, root):
     root = Path(root)
     require(ab.pin(scope_pin) and ab.pin(intent_pin), 'Independent scope and intent digests required')
@@ -154,6 +156,7 @@ def _receipt(module, directory, field):
     return value
 
 
+@replay.unchanged_sources
 def _complete(scope_path, scope_pin, intent_path, intent_pin, root, inputs, frozen_pin, verify):
     previous, intent, authored, frozen = inputs
     require(frozen[session.PREFLIGHT_PIN] == frozen_pin, 'Original revision session preflight changed')
@@ -240,6 +243,7 @@ def run(scope_path, scope_pin, intent_path, intent_pin, root, frozen_pin, *, con
     return receipt
 
 
+@replay.unchanged_sources
 def verify(scope_path, scope_pin, intent_path, intent_pin, root, frozen_pin, expected, *, confirmed=False):
     require(confirmed is True and ab.pin(frozen_pin) and ab.pin(expected),
             'Independent retained session preflight and receipt digests required')

@@ -13,6 +13,7 @@ from . import task_context_pilot_delivery_advisory_investigation_release_handoff
 from . import task_context_pilot_delivery_advisory_investigation_release_decision as decision
 from . import task_context_pilot_delivery_advisory_investigation_release_plan_operator as cli
 from . import task_context_pilot_delivery_advisory_investigation_release_followup_coverage as coverage
+from . import task_context_pilot_replay as replay
 
 require = ab.require
 canonical = coverage.canonical
@@ -41,6 +42,7 @@ def _scope(plan_source, evidence_source, acceptance_source, target):
     return operator._retained_stages(plan_source, evidence_source, acceptance_source, target)
 
 
+@replay.unchanged_sources
 def _material(plan_source, evidence_source, acceptance_source, target=None):
     verified_stages = _scope(plan_source, evidence_source, acceptance_source, target)
     plan_args, plan_path, plan_pin = plan_source
