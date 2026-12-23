@@ -118,3 +118,14 @@ def raw_main_app(monkeypatch):
                         [m for m in main.app.user_middleware if not foreign(m)])
     monkeypatch.setattr(main.app, "middleware_stack", None)
     return main.app
+
+
+def pytest_make_parametrize_id(config, val, argname):
+    """Name a very long parameter by its size.
+
+    pytest puts the test's name in an environment variable, which Windows limits
+    to 32,767 characters, so a test of an oversized input could not start there.
+    """
+    if isinstance(val, (str, bytes)) and len(val) > 1000:
+        return f"{argname}-of-{len(val)}"
+    return None
