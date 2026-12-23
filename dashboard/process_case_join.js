@@ -1,10 +1,10 @@
 /* Explicit local preparation of source-of-truth case-key imports; no I/O except selected file reads. */
 (() => {
   'use strict';
-  const miningContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-mining-v1'):window.owgProcessMining;
-  const csvMapping=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-csv-mapping-v1'):window.owgProcessCSVMapping;
+  const miningContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-case-join','process-mining-v1'):window.owgProcessMining;
+  const csvMapping=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-case-join','process-csv-mapping-v1'):window.owgProcessCSVMapping;
 
   let section,picker,sourceHost,status,review,prepare,use,analyze,lookupButton,lookupHost;
   let sources=[],prepared=null,generation=0,lookupVisible=false;

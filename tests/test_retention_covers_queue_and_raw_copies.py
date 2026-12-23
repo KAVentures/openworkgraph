@@ -108,3 +108,44 @@ before = (current.stat().st_ino, rotated.stat().st_ino)
 assert cleanup_expired_history()["cleanups"] == []
 assert (current.stat().st_ino, rotated.stat().st_ino) == before
 ''')
+
+
+def test_recovered_unreadable_row_keeps_its_original_retention_age(tmp_path):
+    """The outbox salvage must not restart the retention clock."""
+    import sqlite3
+    from datetime import datetime, timezone
+
+    from collector.outbox import EventOutbox
+
+    path = tmp_path / "collector_outbox.db"
+    outbox = EventOutbox(path)
+    for index in range(400):
+        outbox.enqueue({"event_id": f"evt_{index:04d}", "observed_at": "2026-03-01T09:00:00+00:00",
+                        "duration_seconds": 1, "app": "Editor", "title": f"Draft {index} " + "x" * 300})
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute("UPDATE pending_events SET payload_json='{bad json', "
+                     "created_at='2024-01-02 03:04:05', blocked_reason='unreadable_local_payload' "
+                     "WHERE event_id='evt_0399'")
+        conn.commit()
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        conn.close()
+    data = bytearray(path.read_bytes())
+    data[40960:60000] = b"\xab" * (60000 - 40960)
+    path.write_bytes(bytes(data))
+
+    outbox = EventOutbox(path)
+    cutoff = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    def retained():
+        conn = sqlite3.connect(path)
+        try:
+            return conn.execute("SELECT COUNT(*) FROM pending_events WHERE event_id='evt_0399'").fetchone()[0]
+        finally:
+            conn.close()
+
+    assert outbox.recovered and retained() == 1
+    assert outbox.prune_expired({"human": cutoff}) == 0
+    assert retained() == 1
+    assert outbox.prune_expired({"human": cutoff, "agent": cutoff}) == 1
+    assert retained() == 0

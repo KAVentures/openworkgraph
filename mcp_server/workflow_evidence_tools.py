@@ -6,6 +6,13 @@ import json
 from typing import Any
 from mcp.types import ToolAnnotations
 
+from .local_proposal import (
+    decode_local_proposal, local_replay_parameters, project_local_proposal,
+    validate_local_replay_selection,
+)
+from shared.local_proposal_limits import check_proposal_object_size
+from shared.time_utils import normalize_optional_timestamp
+
 
 
 _GUIDE = """# Drafting skills from OpenWorkGraph evidence
@@ -57,7 +64,7 @@ Use OpenWorkGraph when the user's request depends on previous or observed work, 
 
 When the user needs status or review evidence for a business record they previously observed in OWG, use get_record_graph with an exact opaque owg:r: resource reference. GitHub PR merge, Jira issue closure and Stripe invoice/refund processor state are distinct, potentially stale source facts, not proof of customer success; do not guess references, ask for credentials, or call it on ordinary coding requests.
 
-When the user asks to draft a skill/procedure/automation from observed work, use get_workflow_evidence. It is the dedicated evidence bundle for that task. Prefer explicit execution_ids when the user selected examples; otherwise a family_key is only a derived grouping. Do not treat find_repeated_workflows, playbooks, dominant sequences, or support counts as policy, permission, or semantic ground truth. OpenWorkGraph supplies evidence; you and the user author the skill. Read get_workflow_knowledge for previously reviewed rules. After showing the complete procedure and obtaining explicit user confirmation, use save_workflow_knowledge to retain portable reviewed context; never silently promote a draft or observed chat into policy. Prefer outcome-oriented use of current authorized tools/connectors over mechanically replaying UI clicks, ask for missing business rules, and never invent clipboard values or infer authorization from repetition.
+When the user asks to draft a skill/procedure/automation from observed work, use get_workflow_evidence. It is the dedicated evidence bundle for that task. Prefer explicit execution_ids when the user selected examples; otherwise a family_key is only a derived grouping. Do not treat find_repeated_workflows, playbooks, dominant sequences, or support counts as policy, permission, or semantic ground truth. OpenWorkGraph supplies evidence; you and the user author the skill. Read get_workflow_knowledge for previously reviewed rules. If the workflow ID is not known, use its optional query and summary_only discovery mode for a bounded literal shortlist, then retrieve the relevant exact ID and recheck revision and digest. A missing match is not proof of absence. After showing the complete procedure and obtaining explicit user confirmation, use save_workflow_knowledge to retain portable reviewed context; never silently promote a draft or observed chat into policy. Prefer outcome-oriented use of current authorized tools/connectors over mechanically replaying UI clicks, ask for missing business rules, and never invent clipboard values or infer authorization from repetition.
 
 When the user asks an already-authorized agent to **perform** a workflow, use `get_workflow_evidence` and its `agent_workflow_map` as compact context. Inspect canonical executions for uncertain steps, combine the proposed map with independently verified user rules, then use the agent's existing authorized tools to carry out the requested task and verify the outcome in its live system of record. A map does not itself authorize execution. Do not ask the person to manually export a map if this tool is already available. Explain missing observation coverage rather than silently treating the map as complete.
 """
@@ -114,14 +121,16 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
         include_proposal_request: bool = False,
         proposal_json: str = "",
         evidence_sha256: str = "",
+        source_event_limit: int = 25_000,
     ) -> dict[str, Any]:
         """Get the evidence bundle to draft a skill/procedure from observed work.
 
         For a structured proposal: pass explicit execution_ids with
         include_proposal_request=true, write the proposal in the returned format
-        citing exact execution_id/event_ref pairs, then call again with the same
-        selection arguments plus proposal_json and evidence_sha256. The review
-        checks schema and citation membership only, never claims or authority.
+        citing exact execution_id/event_ref pairs, then call again using
+        proposal_request.review_parameters plus proposal_json and evidence_sha256.
+        The pin covers the MCP-protected evidence, not the pre-projection copy.
+        The review checks schema and citation membership only, never claims or authority.
 
         USE THIS TOOL when the user wants an AI skill, reusable procedure,
         automation specification, or better agent workflow based on what OWG
@@ -144,58 +153,139 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
         case_reference_coverage lists runs with no exact record reference: their
         case link is unknown, so record it as an unknown rather than guessing one.
         """
-        runtime_module.authorize_tool("get_workflow_evidence")
+        wants_proposal = bool(include_proposal_request or proposal_json or evidence_sha256)
+        initial_visibility = None
+        if wants_proposal:
+            initial_visibility = runtime_module.authorize_tool(
+                "get_workflow_evidence", proposal_visibility=True,
+            )
+            if initial_visibility is None:
+                raise ValueError("Proposal privacy check unavailable; prepare again")
+            if evidence_sha256 and not proposal_json:
+                raise ValueError("Proposal review requires proposal_json with its evidence pin")
+        else:
+            runtime_module.authorize_tool("get_workflow_evidence")
         params: dict[str, Any] = {
             "family_key": str(family_key or "").strip(),
             "execution_ids": str(execution_ids or "").strip(),
             "max_runs": max(1, min(int(max_runs), 25)),
             "max_events_per_run": max(1, min(int(max_events_per_run), 160)),
-            "source_event_limit": 25_000,
+            "source_event_limit": max(1, min(int(source_event_limit), 100_000)),
             "include_canonical_evidence": True,
         }
-        if omit_derived_indexes is True:
-            params["omit_derived_indexes"] = True
-        if str(exclude_execution_ids or "").strip():
-            params["exclude_execution_ids"] = str(exclude_execution_ids).strip()
+        authored = None
+        if wants_proposal:
+            if omit_derived_indexes or str(exclude_execution_ids or "").strip():
+                raise ValueError("Proposal requests require the complete explicit evidence bundle")
+            if not params["execution_ids"].strip(" ,\t\r\n"):
+                raise ValueError("Proposal requests and reviews need explicit execution_ids")
+            if len(params["execution_ids"]) > 5000 or len(params["family_key"]) > 5000:
+                raise ValueError("Proposal selector exceeds replay budget")
+            if not 1 <= max_runs <= 25 or not 1 <= max_events_per_run <= 160 or not 1 <= source_event_limit <= 100_000:
+                raise ValueError("Proposal retrieval limits are out of range")
+            # Explicit execution selection supersedes family selection. Do not
+            # retain arbitrary family text in the trusted replay descriptor.
+            params["family_key"] = ""
+            try:
+                if any(len(value) > 128 for value in (since, until) if value is not None):
+                    raise ValueError("timestamp exceeds limit")
+                since = normalize_optional_timestamp(since)
+                until = normalize_optional_timestamp(until)
+                if since and until and since >= until:
+                    raise ValueError("invalid window ordering")
+                if proposal_json:
+                    authored = decode_local_proposal(proposal_json, evidence_sha256)
+            except (ValueError, TypeError, RecursionError, OverflowError):
+                raise ValueError("Proposal review refused: invalid window or input") from None
+        else:
+            if omit_derived_indexes is True:
+                params["omit_derived_indexes"] = True
+            if str(exclude_execution_ids or "").strip():
+                params["exclude_execution_ids"] = str(exclude_execution_ids).strip()
         if since not in (None, ""):
             params["since"] = since
         if until not in (None, ""):
             params["until"] = until
-        wants_proposal = bool(include_proposal_request or proposal_json)
-        if wants_proposal and not params["execution_ids"]:
-            raise ValueError("Proposal requests and reviews need explicit execution_ids")
-        result = runtime_module.secure_get("/v1/workflow-evidence", params)
-        proposal_request = None
         if wants_proposal:
+            result, evidence_detail, visibility_marker, effective_params = runtime_module.secure_get_proposal(
+                "/v1/workflow-evidence", params,
+            )
+            if initial_visibility != (evidence_detail, visibility_marker):
+                raise ValueError("AI context policy changed during proposal read; prepare again.")
             from shared import external_ai_proposal
-            if proposal_json:
-                if len(proposal_json) > 1_000_000:
-                    raise ValueError("proposal_json exceeds 1 MB")
-                try:
-                    return external_ai_proposal.review(result, evidence_sha256, json.loads(proposal_json))
-                except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
-                    raise ValueError(f"Proposal review refused: {exc}") from None
-            proposal_request = external_ai_proposal.prepare(result)
-        result["mcp_tool_semantics"] = {
-            "this_tool_is_for": "evidence_for_external_ai_skill_or_procedure_drafting",
-            "skill_created_by_openworkgraph": False,
-            "family_key_is_ground_truth": False,
-            "candidate_cluster_is_ground_truth": False,
-            "canonical_evidence_overrides_derived_indexes": True,
-            "canonical_trace_tool": "get_workflow_trace",
-            "evidence_is_pre_privacy_capture": False,
-            "stored_evidence_is_privacy_hardened": True,
-            "connected_ai_should_author_and_review_with_user": True,
-        }
-        if proposal_request is not None:
-            result["proposal_request"] = proposal_request
+            try:
+                validate_local_replay_selection(result, effective_params)
+                visible = project_local_proposal(
+                    result, protect=runtime_module.core.protect_observed_payload,
+                    detail=evidence_detail,
+                )
+                validate_local_replay_selection(visible, effective_params)
+                # The exact effective retrieval controls are material even
+                # when a changed budget happens to return identical rows.
+                replay = local_replay_parameters(visible, effective_params)
+                visible["local_mcp_replay_parameters"] = replay
+                # Bound the protected representation before the shared
+                # reviewer serializes and hashes the entire object.
+                check_proposal_object_size(visible)
+                if authored is not None:
+                    response = external_ai_proposal.review(visible, evidence_sha256, authored)
+                else:
+                    request = external_ai_proposal.prepare(visible)
+                    # Selected IDs have been checked against the exact
+                    # protected occurrence inventory, not caller text.
+                    request["review_parameters"] = dict(replay)
+                    request["evidence_pin_kind"] = "local_mcp_protected_bundle_v1"
+                    request["evidence_pin_excludes"] = ["proposal_request", "mcp_tool_semantics"]
+                    response = {**visible, "proposal_request": request}
+            except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
+                raise ValueError("Proposal review refused: " + str(exc)) from None
+            result = response
+        else:
+            result = runtime_module.secure_get("/v1/workflow-evidence", params)
+        if authored is None:
+            result["mcp_tool_semantics"] = {
+                "this_tool_is_for": "evidence_for_external_ai_skill_or_procedure_drafting",
+                "skill_created_by_openworkgraph": False,
+                "family_key_is_ground_truth": False,
+                "candidate_cluster_is_ground_truth": False,
+                "canonical_evidence_overrides_derived_indexes": True,
+                "canonical_trace_tool": "get_workflow_trace",
+                "evidence_is_pre_privacy_capture": False,
+                "stored_evidence_is_privacy_hardened": True,
+                "connected_ai_should_author_and_review_with_user": True,
+            }
+        if wants_proposal:
+            # The final model-facing object includes trusted schema, replay
+            # controls and semantics, which may expand a bounded source.
+            try:
+                check_proposal_object_size(result)
+            except (ValueError, TypeError, RecursionError, OverflowError) as exc:
+                raise ValueError("Proposal review refused: " + str(exc)) from None
+            # Reauthorize only after the final response passes validation.
+            # This remains a best-effort check, not an atomic delivery lock.
+            runtime_module.authorize_proposal_release(
+                "get_workflow_evidence", evidence_detail, visibility_marker, effective_params,
+            )
+            # Preserve the trusted schema and guidance outside the observed
+            # data filter, and audit exactly the result being returned.
+            runtime_module.core._audit_tool("get_workflow_evidence", result)
+            return result
         return runtime_module.core._finish("get_workflow_evidence", result)
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
     def get_workflow_knowledge(workflow_id: str = "", limit: int = 50, include_changes: bool = False,
-                               include_freshness: bool = False) -> dict[str, Any]:
+                               include_freshness: bool = False, query: str = "", summary_only: bool = False,
+                               after: str | None = None, scan_limit: int = 100) -> dict[str, Any]:
         """Read portable user-reviewed procedures and decision rules before asking again.
 
+        If you do not know the workflow ID, supply a literal query or set
+        summary_only=true to receive metadata for matching saved workflows
+        within one bounded catalog page (scan_limit 1–100). Continue with the
+        returned next_after and the same query, even when a page has zero matches.
+        Optionally use next_scan_limit_hint for the next scan_limit to avoid
+        repeated reads when a shortlist was truncated.
+        No semantic ranking or atomic catalog snapshot; incomplete scans are explicit. Retrieve the relevant exact workflow ID without
+        discovery arguments and check its revision and digest before reuse.
         Knowledge is explicitly supplied, not captured evidence or execution
         permission. Check unresolved questions and evidence dates before reuse.
         With a workflow_id, include_changes=true adds field-level diffs between
@@ -204,6 +294,15 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
         cited evidence, within the history the AI may currently read.
         """
         runtime_module.authorize_tool("get_workflow_knowledge")
+        if query or summary_only or after is not None:
+            if include_changes or include_freshness:
+                raise ValueError("Revision changes and freshness require an exact workflow read, not discovery")
+            from . import knowledge_discovery_page
+
+            cursor = "" if after is None else after
+            params, terms = knowledge_discovery_page.request_args(workflow_id, limit, query, summary_only, cursor, scan_limit)
+            result = knowledge_discovery_page.discover(runtime_module.secure_get("/v1/workflow-knowledge", params), terms, limit, cursor, scan_limit)
+            return runtime_module.core._finish_reviewed_knowledge("get_workflow_knowledge", result)
         params: dict[str, Any] = {"workflow_id": workflow_id, "limit": limit}
         if include_changes:
             params["include_changes"] = "true"

@@ -1,10 +1,10 @@
 /* Local event-log workspace: import CSV/XES/OCEL logs, analyse, compare with a reference model, export. */
 (() => {
   'use strict';
-  const graphContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-graph-v1'):window.owgProcessGraph;
-  const catalogContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-catalog-v1'):window.owgProcessCatalog;
+  const graphContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','process-graph-v1'):window.owgProcessGraph;
+  const catalogContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','process-catalog-v1'):window.owgProcessCatalog;
   const MODEL_FORMAT='openworkgraph.reference-model.v1';
   const state={logs:[],logId:'',caseType:'',generation:0,refresh:0,follows:[],attr:{},caseActivity:'',objectTypes:[]};
   // The global case filter: follower rules plus an optional case-attribute value and/or numeric range.
@@ -217,26 +217,26 @@
   const section=(title)=>{const box=el('div');box.style.marginTop='12px';box.appendChild(el('h3',title));return box;};
   // Case-filter, signal, prediction, domain-pack, object-centric, conformance, analysis-builder, time-analysis, cohort-comparison and organization sections live in companion scripts. They receive
   // only these workspace helpers, through versioned contracts.
-  const signalsContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-signals-v1'):window.owgEventLogSignals;
-  const predictionsContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-predictions-v1'):window.owgEventLogPredictions;
-  const domainPacksContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-domain-packs-v1'):window.owgEventLogDomainPacks;
-  const objectReviewContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-object-review-v1'):window.owgEventLogObjectReview;
-  const conformanceContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-conformance-v1'):window.owgEventLogConformance;
-  const analysisContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-analysis-v1'):window.owgEventLogAnalysis;
-  const temporalContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-temporal-v1'):window.owgEventLogTemporal;
-  const comparisonContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-comparison-v1'):window.owgEventLogComparison;
-  const organizationContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-organization-v1'):window.owgEventLogOrganization;
-  const caseFilterContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-case-filter-v1'):window.owgEventLogCaseFilter;
+  const signalsContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-signals-v1'):window.owgEventLogSignals;
+  const predictionsContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-predictions-v1'):window.owgEventLogPredictions;
+  const domainPacksContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-domain-packs-v1'):window.owgEventLogDomainPacks;
+  const objectReviewContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-object-review-v1'):window.owgEventLogObjectReview;
+  const conformanceContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-conformance-v1'):window.owgEventLogConformance;
+  const analysisContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-analysis-v1'):window.owgEventLogAnalysis;
+  const temporalContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-temporal-v1'):window.owgEventLogTemporal;
+  const comparisonContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-comparison-v1'):window.owgEventLogComparison;
+  const organizationContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-organization-v1'):window.owgEventLogOrganization;
+  const caseFilterContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-case-filter-v1'):window.owgEventLogCaseFilter;
   function companion(contract,title){
     const found=contract();
     if(found)return found.bind({MORE_FILTER_KEYS,activityLabelLookup,analyse,api,attributeChangeSummary,button,caseInspector,download,downloadBlob,duration,el,exportButtons,field,filterOn,flatteningSummary,followSpec,followText,getJSON,globalCohort,graphContract,input,intersectStartPeriod,logPath,monitoringRows,packReportRows,pct,refreshLogs,section,select,setOptions,show,simCalendar,state,status,table,toCSV});

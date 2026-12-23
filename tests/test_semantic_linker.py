@@ -88,6 +88,7 @@ def test_configuration_requires_acknowledgement_and_safe_endpoint(tmp_path, monk
     with pytest.raises(linker.SemanticLinkerError, match="AI access is off"):
         linker.configured_completion()
     monkeypatch.setattr(ai_access, "ai_access_snapshot", lambda: (True, 2))
+    monkeypatch.delenv("OWG_MODEL_KEY", raising=False)
     with pytest.raises(linker.SemanticLinkerError, match="not set"):
         linker.configured_completion()
 

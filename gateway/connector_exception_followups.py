@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import Field,StrictBool,StrictInt,model_validator
 from shared.connector_event_snapshot import Strict,DIGEST,digest
 from .connector_jobs import JobError
-from .connector_exception_triage import ID
+from .connector_exception_triage import ID, MAX_ITEMS as MAX_QUEUE_ITEMS
 
 FORMAT="openworkgraph.exception-followup.v1"
 PACKET=r"^cfp_[a-f0-9]{32}$"
@@ -37,6 +37,7 @@ class Item(Strict):
 
 
 class Preview(Strict):
+    due_hours: StrictInt | None = Field(default=None, ge=1, le=168)
     expected_queue_revision:StrictInt=Field(ge=1)
     items:list[Item]=Field(min_length=1,max_length=MAX_ITEMS)
 
@@ -58,6 +59,11 @@ class Change(Strict):
     expected_packet_revision:StrictInt=Field(ge=1)
     state:Literal["in_progress","completed_unverified","cancelled"]
     confirm_human_status:StrictBool
+
+
+class WorklistExport(Strict):
+    expected_queue_revision: StrictInt = Field(ge=1)
+    confirm_followup_export: StrictBool
 
 
 class Export(Strict):
@@ -127,7 +133,17 @@ class Followups:
               "conformance_sha256":d["conformance_sha256"],"review_sha256":d["review_sha256"],
               "expires_at":d["expires_at"],"items":selected,
               "execution_authorized":False,"source_remediation_verified":False}
+        # Sign the interval so review time does not change the digest.
+        if spec.due_hours is not None:
+            self._deadline(d, spec.due_hours, self.jobs.clock())
+            plan["due_hours"] = spec.due_hours
         return {**plan,"plan_sha256":digest(plan)}
+
+    @staticmethod
+    def _deadline(queue, hours, now):
+        due_at = now + hours * 3600
+        require(due_at < queue["expires_at"], "followup_due_after_publication_expiry", 422)
+        return due_at
 
     def inventory(self,org,queue):
         with self.jobs._tx(org) as c:
@@ -135,6 +151,77 @@ class Followups:
             result={"queue":self.queues._public(c,org,d),
                     "packets":[self._public(c,org,d,p) for p in self._packets(d)],
                     "max_packets":MAX_PACKETS,"execution_authorized":False}
+            # Compute overdue status on read only. Keep it out of stored and exported evidence.
+            now = self.jobs.clock()
+            for packet in result["packets"]:
+                if "due_at" in packet:
+                    packet["overdue"] = (packet["item_pins_current"]
+                                         and packet["state"] in ("requested", "in_progress")
+                                         and packet["due_at"] < now)
+            self.queues.reviewed._fresh(d["expires_at"])
+            return result
+
+    def worklist(self, org, queue, spec=None, principal=None):
+        """Return aggregate counts unless the owner explicitly approves an export."""
+        if spec is not None:
+            require(spec.confirm_followup_export and principal, "explicit_followup_export_required", 403)
+        with self.jobs._tx(org) as c:
+            d = self.queues._require(c, org, queue)
+            if spec is not None:
+                require(d["revision"] == spec.expected_queue_revision, "exception_queue_revision_changed")
+            now = self.jobs.clock()
+            rows = self.queues.q(c, """SELECT item_id, state, revision, definition
+                FROM connector_exception_items WHERE organization_id=? AND queue_id=?
+                ORDER BY item_id LIMIT ?""", org, queue, MAX_QUEUE_ITEMS + 1).fetchall()
+            require(len(rows) == d["exception_count"] <= MAX_QUEUE_ITEMS, "exception_queue_integrity_failure")
+            live = {}
+            for item_id, state, revision, raw in rows:
+                item = json.loads(raw)
+                require((item["item_id"], item["state"], item["revision"]) == (item_id, state, revision),
+                        "exception_item_integrity_failure")
+                live[item_id] = (revision, state, item.get("disposition"))
+            # Reuse the bounded item scan for all packet checks. A change to any
+            # pin invalidates the entire packet, including its unchanged items.
+            latest = {}
+            for packet in self._packets(d):
+                current = all(live.get(pin["item_id"]) == (pin["revision"], pin["state"], pin["disposition"])
+                              for pin in packet["items"])
+                for pin in packet["items"]:
+                    require(pin["item_id"] in live and pin["requested_action"] in ACTION.values()
+                            and packet["state"] in STATES, "followup_packet_integrity_failure")
+                    # New requests are prepended, including replacements for stale requests.
+                    latest.setdefault(pin["item_id"], (packet, pin, current))
+            counts = dict.fromkeys((*STATES, "stale", "overdue", "suggested_unplanned"), 0)
+            items = []
+            for item_id, (_, state, disposition) in live.items():
+                if item_id in latest:
+                    packet, pin, current = latest[item_id]
+                    status = packet["state"]
+                    action = pin["requested_action"]
+                    due = packet.get("due_at")
+                    stale = not current
+                else:
+                    action = ACTION.get(disposition)
+                    if state not in ("reviewed", "deferred") or not action:
+                        continue
+                    status, due, stale = "suggested_unplanned", None, False
+                overdue = not stale and status in ("requested", "in_progress") and due is not None and due < now
+                counts[status] += 1
+                counts["stale"] += int(stale)
+                counts["overdue"] += int(overdue)
+                if spec is not None:
+                    items.append({"item_id": item_id, "state": status, "requested_action": action,
+                                  "due_at": due, "stale": stale, "overdue": overdue})
+            result = {"format": "openworkgraph.exception-followup-worklist.v1", "queue_id": queue,
+                      "queue_revision": d["revision"], "counts": counts, "source_actions_executed": False,
+                      "actual_process_compliance_verified": False}
+            if spec is not None:
+                items.sort(key=lambda i: (not i["overdue"], i["due_at"] is None, i["due_at"] or 0, i["item_id"]))
+                result["items"] = items
+                result["export_sha256"] = digest(result)
+                self.queues._audit(c, org, d, principal, "followup_worklist_exported",
+                                   {"queue_revision": d["revision"], "items": len(items),
+                                    "export_sha256": result["export_sha256"]})
             self.queues.reviewed._fresh(d["expires_at"])
             return result
 
@@ -163,6 +250,8 @@ class Followups:
             require(len(packets)<MAX_PACKETS,"followup_packet_limit")
             packet={**plan,"packet_id":"cfp_"+secrets.token_hex(16),"revision":1,
                     "state":"requested","created_at":self.jobs.clock(),"history":[]}
+            if spec.due_hours is not None:
+                packet["due_at"] = self._deadline(d, spec.due_hours, packet["created_at"])
             d["followup_packets"]=[packet,*packets]
             self._store(c,org,d,principal,"followup_requested",{
                 "packet_id":packet["packet_id"],"plan_sha256":plan["plan_sha256"],"items":len(plan["items"])})

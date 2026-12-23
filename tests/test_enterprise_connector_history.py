@@ -155,9 +155,19 @@ def test_changed_event_payload_rolls_back_without_overwriting_old_event():
 
 
 def test_lease_fences_normal_ingestion_and_expired_reconciliation():
+    from server import enterprise_connector_operations as operations
+
+    def summary():
+        report = operations.inventory()
+        assert not report["provider_reads_performed"]
+        row = next(r for r in report["profiles"] if r["target_id"] == p["profile_id"])
+        assert spec["request_id"] not in str(row)
+        return row
+
     p,window=completed()
     spec=approve(p,window)
     active,_=history._start(p["profile_id"],history.Execute.model_validate(spec),rest._now())
+    assert "historical_window_in_progress" in summary()["review_flags"]
     with pytest.raises(rest.FeedError,match="historical_run_requires"):
         run(p,lambda _:pytest.fail("active historical lease must block routine ingestion"))
     reconcile={"revision":p["revision"],"request_id":spec["request_id"],
@@ -172,12 +182,20 @@ def test_lease_fences_normal_ingestion_and_expired_reconciliation():
         finally:
             c.close()
     assert public(p)["historical_active"]["lease_expired"]
+    expired = summary()
+    assert "historical_intent_requires_reconciliation" in expired["review_flags"]
+    assert "historical_window_in_progress" not in expired["review_flags"]
     with pytest.raises(rest.FeedError,match="historical_run_requires"):
         run(p,lambda _:pytest.fail("expired historical intent must still fence routine ingestion"))
     result=history.reconcile(p["profile_id"],reconcile)
     assert result["receipt"]["outcome"]=="uncertain"
     assert result["receipt"]["checkpoint_after"]==p["checkpoint"]
     assert public(p)["historical_active"] is None
+    reviewed = summary()
+    assert "historical_last_outcome_requires_review" in reviewed["review_flags"]
+    assert reviewed["counts"]["latest_historical_outcome"] == "uncertain"
+    assert reviewed["counts"]["historical_receipts_observed"] == 1
+    assert not reviewed["counts"]["historical_intent_active"]
     assert run(p,lambda _:page([]))["checkpoint"]!=p["checkpoint"]
 
 

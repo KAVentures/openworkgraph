@@ -132,8 +132,14 @@ def test_production_secure_app_adds_agent_router_without_replacing_existing_secu
         "local_capability_guard",
     ):
         assert marker in secure
-    assert "from .agent_routes import router as _agent_router" in secure
-    assert "app.include_router(_agent_router)" in secure
+    from server.core_module_registry import AGENT_MODULES, agent_router_modules, route_counts
+
+    assert "include_core_routers(app, AGENT_MODULES, agent_router_modules())" in secure
+    manifest, = (m for m in AGENT_MODULES if m.source == "server.agent_routes")
+    assert manifest.key == "agent-ingestion"
+    router = dict(agent_router_modules())[manifest.key]
+    assert ("POST", "/agent-ingest/v1/events") in manifest.routes
+    assert route_counts(router.routes)[("POST", "/agent-ingest/v1/events")] == 1
 
 
 def test_agent_write_credential_is_distinct_from_broader_api_credential():

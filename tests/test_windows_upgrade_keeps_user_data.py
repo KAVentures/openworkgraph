@@ -39,6 +39,7 @@ needs_shell = pytest.mark.skipif(SHELL is None, reason="PowerShell is required t
 # stop with exit code 8 after the first file, leaving a half-copied folder.
 FAKE_ROBOCOPY = r'''
 import os, shutil, sys
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 args = sys.argv[1:]
@@ -69,7 +70,7 @@ def mirror(s, d):
         if entry.is_dir():
             if entry.name not in xd:
                 mirror(entry, d / entry.name)
-        elif entry.name not in xf:
+        elif not any(fnmatchcase(entry.name, pattern) for pattern in xf):
             if fail and copied:
                 raise Failed()
             target = d / entry.name
@@ -83,7 +84,7 @@ def mirror(s, d):
         if entry.is_dir():
             if entry.name not in xd:
                 shutil.rmtree(entry)
-        elif entry.name not in xf:
+        elif not any(fnmatchcase(entry.name, pattern) for pattern in xf):
             entry.unlink()
 
 try:
@@ -177,6 +178,9 @@ def _release(tmp_path: Path, version: str) -> Path:
 
 
 USER_STATE = {
+    "config.json.last-good": b'{"excluded_apps":["Private"]}',
+    ".config.json.lock": b"lock",
+    ".config-save.tmp": b"pending settings",
     "data/workflow_observer.db": b"evidence database",
     "data/history_policy.json": b'{"keep_days": 30}',
     "data/collector_outbox.db": b"events not yet stored",

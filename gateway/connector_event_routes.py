@@ -265,7 +265,21 @@ def build_connector_event_routes(state,jobs,admin):
 
 
     from .connector_exception_followups import Followups, Preview as FollowupPreview, Create as FollowupCreate, Change as FollowupChange, Export as FollowupExport
+    from .connector_exception_followups import WorklistExport
     followups=Followups(queues)
+
+    @router.get(base+"/{organization_id}/exception-queues/{queue_id}/followups/worklist")
+    async def followup_worklist(organization_id:str,queue_id:str,authorization:str|None=Header(default=None)):
+        owner(authorization)
+        return await reply(followups.worklist, organization_id, queue_id)
+
+    @router.post(base+"/{organization_id}/exception-queues/{queue_id}/followups/worklist-export")
+    async def export_followup_worklist(organization_id:str,queue_id:str,request:Request,authorization:str|None=Header(default=None)):
+        principal = owner(authorization, True)
+        result = await reply(followups.worklist, organization_id, queue_id,
+                             await parse(request, WorklistExport), principal)
+        result.headers["Content-Disposition"] = 'attachment; filename="owg-followup-worklist.json"'
+        return result
 
     @router.get(base+"/{organization_id}/exception-queues/{queue_id}/followups")
     async def followup_inventory(organization_id:str,queue_id:str,authorization:str|None=Header(default=None)):

@@ -74,6 +74,9 @@ def local_router_modules() -> Iterator[ModuleType]:
     from . import offline_work_routes
     yield offline_work_routes
 
+    from . import human_agent_scorecard_routes
+    yield human_agent_scorecard_routes
+
     from . import process_pdd_routes
     yield process_pdd_routes
 

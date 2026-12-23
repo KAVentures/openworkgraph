@@ -1061,8 +1061,11 @@ def _canonical_exclusion_reasons(
     return reasons
 
 
-def rows(query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
+def rows(query: str, params: tuple[Any, ...] = (), *, exact_observation_time: bool = False) -> list[dict[str, Any]]:
     with connect() as conn:
+        if exact_observation_time:
+            from shared.local_proposal_source import sqlite_proposal_instant_us
+            conn.create_function("owg_proposal_instant_us", 1, sqlite_proposal_instant_us, deterministic=True)
         derived = bool(_DERIVED_READ.search(query))
         if derived:
             # Fetch the derivative and its source under the same snapshot,

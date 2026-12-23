@@ -14,7 +14,10 @@ import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
 from server.local_auth import ensure_api_token
+from shared.local_proposal_limits import ProposalResponseTooLarge, append_response_chunk
+from shared.local_proposal_json import decode_strict_json_object
 from . import main as core
+from . import task_knowledge_companion, task_case_companion
 
 API_URL = os.getenv("WORKFLOW_OBSERVER_API", "http://127.0.0.1:8787").rstrip("/")
 _TASK_CONTEXT_PROVENANCE_KEY = "_openworkgraph_task_context_provenance"
@@ -168,6 +171,79 @@ def secure_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any
         ) from exc
 
 
+def _secure_get_response(
+    path: str, params: dict[str, Any] | None = None, *, proposal_visibility: bool = False,
+) -> httpx.Response:
+    headers = _headers()
+    if proposal_visibility:
+        headers["X-OpenWorkGraph-Proposal-Visibility"] = "check"
+        headers["Accept-Encoding"] = "identity"
+    try:
+        with httpx.Client(timeout=15, headers=headers) as client:
+            if proposal_visibility:
+                with client.stream("GET", f"{API_URL}{path}", params=params) as streamed:
+                    streamed.raise_for_status()
+                    body = bytearray()
+                    for chunk in streamed.iter_bytes(chunk_size=64 * 1024):
+                        append_response_chunk(body, chunk)
+                    # iter_bytes returns decoded bytes. Do not retain wire
+                    # encoding/length headers on the reconstructed response.
+                    response = httpx.Response(
+                        streamed.status_code, content=bytes(body), request=streamed.request,
+                        headers={k: v for k, v in streamed.headers.items()
+                                 if k.lower() not in {"content-encoding", "content-length", "transfer-encoding"}},
+                    )
+            else:
+                response = client.get(f"{API_URL}{path}", params=params)
+                response.raise_for_status()
+            _record_detail(response)
+            return response
+    except httpx.TimeoutException as exc:
+        # Do not reflect arbitrary query text, URLs, credentials or titles.
+        # The endpoint alone is enough to explain this recoverable failure.
+        raise ToolError(
+            "OpenWorkGraph local evidence lookup exceeded 15 seconds "
+            f"({path}). Narrow the date range or requested evidence window "
+            "and retry. No absence of work was established."
+        ) from exc
+
+
+def secure_get_proposal(
+    path: str, params: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], str, str, dict[str, Any]]:
+    """Read exact response metadata and the query actually sent to the API."""
+    overview = _OVERVIEW_STATE.get()
+    if overview is not None:
+        _overview_rejected(overview)
+    if path not in {"/v1/workflow-evidence", "/v1/ai-access"}:
+        raise ValueError("Unsupported proposal visibility endpoint")
+    try:
+        response = _secure_get_response(path, params, proposal_visibility=True)
+    except ProposalResponseTooLarge:
+        raise ToolError("Local proposal response exceeds byte budget; narrow the evidence selection.") from None
+    except httpx.HTTPStatusError as exc:
+        # Never pass the request URL (which may contain evidence selectors)
+        # or an untrusted response body through a model-facing error.
+        if exc.response.status_code == 409:
+            raise ToolError("AI context policy changed during proposal read; prepare again.") from None
+        if exc.response.status_code == 413:
+            raise ToolError("Local proposal response exceeds byte budget; narrow the evidence selection.") from None
+        raise ToolError("Local proposal evidence request refused; check access or narrow the selection.") from None
+    except httpx.RequestError:
+        # Connection, protocol and decoding exceptions may contain a private
+        # endpoint URL or selector. Keep those details outside model output.
+        raise ToolError("Local proposal transport failed; check the local service and retry.") from None
+    level = response.headers.get("X-OpenWorkGraph-Detail-Level", "")
+    marker = response.headers.get("X-OpenWorkGraph-Proposal-Visibility", "")
+    if level not in {"redacted", "full"} or not re.fullmatch(r"[a-f0-9]{64}", marker):
+        raise ToolError("Local proposal privacy check unavailable; update the local OWG service and retry.")
+    try:
+        payload = decode_strict_json_object(response.content)
+    except (ValueError, TypeError, RecursionError, OverflowError):
+        raise ToolError("Local proposal response was not a valid JSON object; retry.") from None
+    return payload, level, marker, dict(params or {})
+
+
 def secure_post(path: str, payload: dict[str, Any]) -> dict[str, Any]:
     try:
         with httpx.Client(timeout=15, headers=_headers(), verify=_tls_context()) as client:
@@ -223,7 +299,44 @@ def _snapshot_sha256(value: dict[str, Any]) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _finish_task_context(tool_name: str, source_result: dict[str, Any]) -> dict[str, Any]:
+def validate_task_knowledge(refs):
+    try:
+        return task_knowledge_companion.validate(refs)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def read_task_knowledge(refs):
+    try:
+        return task_knowledge_companion.read(refs, secure_get)
+    except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
+        raise ToolError("Selected reviewed knowledge could not be retrieved at the exact references. Reload the shortlist or select fewer records.") from exc
+
+
+def validate_task_case(ref):
+    try:
+        selected = task_case_companion.validate(ref)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    if selected:
+        from server.open_work_mcp_settings import experimental_tools_enabled
+        if not experimental_tools_enabled():
+            raise ToolError("Open Work experimental tools are switched off.")
+    return selected
+
+
+def read_task_case(ref):
+    selected = validate_task_case(ref)
+    try:
+        result = task_case_companion.read(selected, secure_get)
+    except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
+        raise ToolError("Selected case observations could not be retrieved at the exact reference.") from exc
+    validate_task_case(selected)
+    return result
+
+
+def _finish_task_context(tool_name: str, source_result: dict[str, Any], *, knowledge: dict[str, Any] | None = None,
+                         case: dict[str, Any] | None = None) -> dict[str, Any]:
     """Protect task context, fingerprint both representations, then audit exactly what is returned.
 
     The source fingerprint identifies the exact local `/v1/task-context` response
@@ -233,6 +346,12 @@ def _finish_task_context(tool_name: str, source_result: dict[str, Any]) -> dict[
     """
     source_sha256 = _snapshot_sha256(source_result)
     protected = core.protect_observed_payload(source_result)
+    if knowledge is not None:
+        # Keep reviewed content under its own existing trust boundary. The original
+        # task API fingerprint still covers only source_result, never this sidecar.
+        protected["reviewed_knowledge_companion"] = core.protect_reviewed_knowledge_payload(knowledge)
+    if case is not None:
+        protected["observed_case_companion"] = core.protect_observed_payload(case)
     detail = detail_level()
     if detail:
         protected["detail_level"] = detail
@@ -260,19 +379,30 @@ def _client_id() -> str:
     return os.getenv("OWG_MCP_CLIENT", "").strip()
 
 
-def authorize_tool(tool_name: str) -> None:
+def authorize_tool(tool_name: str, *, proposal_visibility: bool = False) -> tuple[str, str] | None:
     _DETAIL_LEVELS.set(())
     client = _client_id()
+    marker = None
     try:
-        state = secure_get("/v1/ai-access", {"client": client} if client else None)
+        params = {"client": client} if client else None
+        if proposal_visibility:
+            state, level, revision, _ = secure_get_proposal("/v1/ai-access", params)
+            marker = (level, revision)
+        else:
+            state = secure_get("/v1/ai-access", params)
     except Exception as exc:
         raise ToolError(
             "OpenWorkGraph could not reach or authenticate its local AI-access check. "
             "This is different from AI access being switched OFF. Make sure the local "
             "OpenWorkGraph service is running and healthy, then retry."
         ) from exc
-    if state.get("enabled"):
-        return
+    if proposal_visibility:
+        # A malformed or outdated access response must not be interpreted
+        # as consent (e.g. the strings "false" or "off" are truthy).
+        if state.get("enabled") is True:
+            return marker
+    elif state.get("enabled"):
+        return marker
     try:
         secure_post("/v1/mcp-activity", {"tool": tool_name, "status": "denied", "rows": 0, "bytes": 0, "client": client})
     except Exception:
@@ -288,6 +418,12 @@ def authorize_tool(tool_name: str) -> None:
             "To allow the app that was switched off, turn it on in the OpenWorkGraph dashboard (Connect tab)."
         )
     raise ToolError("OpenWorkGraph AI access is OFF. Enable AI access in the local dashboard for this run.")
+
+
+def authorize_proposal_release(tool_name: str, level: str, marker: str, effective_params: dict[str, Any]) -> None:
+    current = authorize_tool(tool_name, proposal_visibility=True)
+    if current != (level, marker):
+        raise ToolError("AI context policy changed during proposal read; prepare again.")
 
 
 def audit_tool(tool_name: str, result: dict[str, Any]) -> None:
@@ -339,6 +475,8 @@ def get_task_context(
     section_limit: int = 3,
     max_steps_per_run: int = 16,
     max_evidence_refs_per_item: int = 2,
+    knowledge_refs: list[dict[str, Any]] | None = None,
+    case_record_ref: str | None = None,
 ) -> dict[str, Any]:
     """Return one read-only organizational context bundle for a task.
 
@@ -352,9 +490,18 @@ def get_task_context(
     The returned MCP copy preserves the normal prompt-injection protection and
     adds source/protected snapshot fingerprints. These fingerprints establish
     representation provenance only; they do not attest model consumption or use.
+    Optional knowledge_refs selects up to three exact reviewed workflow ID,
+    revision and content_sha256 references from get_workflow_knowledge. This
+    adds separately labeled context, not policy or verified applicability.
+    Optional case_record_ref selects one exact previously observed owg:r:
+    record for separate retained case observations when experimental Open Work
+    tools are enabled. No provider refresh or outcome verification is performed;
+    use the existing optional verification tool separately if appropriate.
     """
     name = "get_task_context"
     core._begin(name)
+    refs = validate_task_knowledge(knowledge_refs)
+    case_ref = validate_task_case(case_record_ref)
     result = secure_get("/v1/task-context", {
         "family_key": family_key,
         "task_family": task_family,
@@ -367,6 +514,13 @@ def get_task_context(
         "max_steps_per_run": min(max(1, int(max_steps_per_run)), 24),
         "max_evidence_refs_per_item": min(max(0, int(max_evidence_refs_per_item)), 4),
     })
+    if case_ref:
+        knowledge = read_task_knowledge(refs) if refs else None
+        case = read_task_case(case_ref)
+        return _finish_task_context(name, result, knowledge=knowledge, case=case)
+    if refs:
+        companion = read_task_knowledge(refs)
+        return _finish_task_context(name, result, knowledge=companion)
     return _finish_task_context(name, result)
 
 

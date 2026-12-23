@@ -1,0 +1,12 @@
+{"time":"10:02:00","enabled":false,"input":83,"output":1,"milliseconds":586,"cost_usd":null,"answer":"UNKNOWN"}
+{"time":"10:02:00","enabled":true,"input":313,"output":34,"milliseconds":3436,"cost_usd":null,"answer":"| title | event_id |\n|-------|----------|\n| Editor review branch | evt-recent-002 |\n\nevent_id: evt-recent-002"}
+{"time":"10:09:00","enabled":true,"input":313,"output":11,"milliseconds":2359,"cost_usd":null,"answer":"Acme pricing sheet | evt-price-001"}
+{"time":"10:09:00","enabled":false,"input":83,"output":1,"milliseconds":738,"cost_usd":null,"answer":"UNKNOWN"}
+{"time":"10:06:00","enabled":false,"input":83,"output":1,"milliseconds":708,"cost_usd":null,"answer":"UNKNOWN"}
+{"time":"10:06:00","enabled":true,"input":313,"output":48,"milliseconds":3807,"cost_usd":null,"answer":"| title | event_id |\n|-------|----------|\n| Jira open migration issue | evt-recent-001 |\n| Editor review branch | evt-recent-002 |\n| Procurement review: navigate | evt-"}
+{"time":"10:05:10","enabled":true,"input":313,"output":12,"milliseconds":2465,"cost_usd":null,"answer":"Jira issue alpha | evt-unrelated-001"}
+{"time":"10:05:10","enabled":false,"input":83,"output":1,"milliseconds":511,"cost_usd":null,"answer":"UNKNOWN"}
+{"time":"10:01:00","enabled":false,"input":83,"output":1,"milliseconds":513,"cost_usd":null,"answer":"UNKNOWN"}
+{"time":"10:01:00","enabled":true,"input":313,"output":36,"milliseconds":3358,"cost_usd":null,"answer":"| title | event_id |\n|-------|----------|\n| Jira open migration issue | evt-recent-001 |\n\nevent_id: evt-recent-001"}
+{"time":"10:05:00","enabled":true,"input":313,"output":12,"milliseconds":2231,"cost_usd":null,"answer":"Jira issue alpha | evt-unrelated-001"}
+{"time":"10:05:00","enabled":false,"input":83,"output":1,"milliseconds":525,"cost_usd":null,"answer":"UNKNOWN"}
