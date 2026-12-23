@@ -45,7 +45,8 @@ _SQLITE_MAGIC = b"SQLite format 3\x00"
 _DUCKDB_MAGIC = b"DUCK"
 # Clipboard text and transcripts are kept for a short time on purpose. A backup would keep them for
 # good, and would bring them back after they were deleted.
-_SKIP_NAMES = {".DS_Store", "captured_content.db", "captured_content_policy.json"}
+_SKIP_NAMES = {".DS_Store", "captured_content.db", "captured_content_policy.json",
+               "captured_content_status.json"}
 _SKIP_SUFFIXES = ("-wal", "-shm", "-journal", ".wal", ".tmp", ".lock")
 _SCRYPT = {"n": 2 ** 15, "r": 8, "p": 1}
 MAX_FILES = 20_000

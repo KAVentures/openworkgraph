@@ -141,8 +141,8 @@ def test_ending_the_launcher_also_ends_what_it_started(tmp_path):
         "from apps.desktop import start\n"
         "start.stop_like_ctrl_c()\n"
         "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
-        "print(child.pid, flush=True)\n"
-        "try:\n    time.sleep(60)\n"
+        "try:\n    print(child.pid, flush=True)\n"
+        "    time.sleep(60)\n"
         "except KeyboardInterrupt:\n    pass\n"
         "finally:\n    start.stop_process(child)\n")
     launcher = subprocess.Popen([sys.executable, "-c", script], cwd=ROOT, stdout=subprocess.PIPE, text=True)

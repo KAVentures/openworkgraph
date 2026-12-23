@@ -22,7 +22,7 @@ class Client:
     def __init__(self, url: str, auth_dir: Path) -> None:
         parts = urlsplit(url)
         if parts.scheme != "http" or parts.hostname not in {"127.0.0.1", "localhost", "::1"}:
-            raise ValueError("The add-on only sends to OpenWorkGraph on this computer")
+            raise ValueError("Copied text only goes to OpenWorkGraph on this computer")
         self._url = f"http://{parts.netloc}"
         try:
             self._token = (Path(auth_dir) / ".api_token").read_text(encoding="ascii").strip()
@@ -49,7 +49,7 @@ class Client:
     def policy(self) -> dict[str, Any]:
         status, reply = self._call("/v1/captured-content/policy")
         if status != 200 or not isinstance(reply, dict):
-            raise ServerGone("OpenWorkGraph refused the add-on. Check --auth-dir.")
+            raise ServerGone("OpenWorkGraph refused the sign-in. Check --auth-dir.")
         return reply
 
     def save(self, item: dict[str, Any]) -> str:

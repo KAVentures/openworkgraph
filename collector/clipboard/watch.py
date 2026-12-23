@@ -17,7 +17,7 @@ MESSAGES = {
     "changed": "skipped: replaced by a newer copy",
     "other_device": "skipped: copied on another device",
     "window_unknown": ("skipped: the app or window title is unknown, so your never-record list cannot be checked "
-                       "(on a Mac, allow Accessibility for the program you start the add-on from)"),
+                       "(on a Mac, allow Accessibility for OpenWorkGraph)"),
     "window_changed": "skipped: you switched windows at the same moment",
 }
 
@@ -72,7 +72,7 @@ def run(clipboard: Clipboard, client: Any, window: Callable[[], Any], *, report:
         if checked is None or clock() - checked >= POLICY_SECONDS:
             active = allowed()
             if policy.get("clipboard", {}).get("enabled") is not True:
-                return "Saving copied text is off. Turn it on in Privacy, then start the add-on again."
+                return "Saving copied text is off. You can turn it on in Privacy."
             if active and paused is not False:
                 # What was copied before now, or during a pause, is never read.
                 seen, before = clipboard.token(), window()

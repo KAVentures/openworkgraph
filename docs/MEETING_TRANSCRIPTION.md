@@ -1,24 +1,14 @@
 # Meeting transcription
 
-A separate add-on that turns speech into text on your computer and saves the text in OpenWorkGraph's
-encrypted store. It is off until you turn transcripts on, and it listens only between the moment you
-press **Start transcribing** and the moment it stops.
-
-It is a separate program with its own requirements. OpenWorkGraph never starts or imports it, and the
-installers do not contain it. For now you need a copy of the source code and Python 3.11 or later.
+Turns speech into text on your computer and saves the text in OpenWorkGraph's encrypted store. It is off until you
+turn transcripts on in Privacy, and it listens only between the moment you press **Start transcribing** and the moment
+it stops.
 
 ## Set up
 
-From the source folder:
-
-```bash
-python -m venv .venv-meeting
-.venv-meeting/bin/pip install -r addons/meeting/requirements.txt    # Windows: .venv-meeting\Scripts\pip
-.venv-meeting/bin/python -m addons.meeting model small              # or: model swedish
-```
-
-The last command shows the model's size, source, license and checksums, and asks before it downloads.
-A file with the wrong size or checksum is deleted.
+1. In OpenWorkGraph, open **Privacy**, turn on **Save meeting transcripts** and choose how long to keep them.
+2. Choose a speech model and press **Download speech model**. This is needed once. After that it works without internet.
+   A file with the wrong size or checksum is deleted.
 
 | Model | Download | Use it for |
 | --- | --- | --- |
@@ -26,21 +16,21 @@ A file with the wrong size or checksum is deleted.
 | `swedish` | 489 MB | Swedish only. From the National Library of Sweden (KBLab) |
 | `base` | 148 MB | Slow computers. Clearly less accurate, especially outside English |
 
-On Linux you may also need `python3-tk` and `libportaudio2` from your package manager. On macOS, the
-system asks once whether your terminal may use the microphone.
+On Linux you may also need `libportaudio2` from your package manager. On macOS, the system asks once whether
+OpenWorkGraph may use the microphone.
 
 ## Use it
 
-1. In OpenWorkGraph, open **Privacy**, turn on transcripts and choose how long to keep them.
-2. Run `.venv-meeting/bin/python -m addons.meeting`. Add `--language sv` or another code if everyone
-   speaks one language. Name the right one: with the wrong language the model tends to translate.
+1. In **Privacy**, press **Open meeting window**.
+2. Name the meeting if you like.
 3. Tell everyone taking part. Tick the box that says so. It must be ticked again for each session.
 4. Press **Start transcribing**. A red bar with the elapsed time and a **Stop** button stays on top of
    other windows.
 5. Press **Stop**. The last words are transcribed after the microphone has closed.
 
-`--minutes 60` sets another time limit (the default is 120, the most is 240). `--microphone NAME`
-chooses an input device.
+A session ends after two hours at most. It uses the system's default microphone. `python -m collector.meeting --help`
+lists choices for the language, microphone and time limit. Name the right language: with the wrong one the model tends
+to translate.
 
 ### It also stops by itself
 
@@ -62,9 +52,9 @@ deletes all of them.
 - **Text:** in notes of at most 4,000 characters, about once a minute, with start time, end time and the
   meeting name if you gave one. OpenWorkGraph encrypts them, masks some private details, and turns down
   a note that seems to hold a password or key. See [Captured content](CAPTURED_CONTENT.md).
-- **Not stored:** who said what. The add-on does not recognize voices or judge feelings.
+- **Not stored:** who said what. It does not recognize voices or judge feelings.
 
-While transcribing, the add-on talks only to OpenWorkGraph on `127.0.0.1`. Only the `model` command uses
+While transcribing, the meeting window talks only to OpenWorkGraph on `127.0.0.1`. Only the model download uses
 the internet. AI apps can read transcripts only if you turn that on separately.
 
 ## Telling people, and the law
@@ -108,7 +98,7 @@ once, sit far from the microphone and use names the model does not know. Treat t
 a record of what was said.
 
 One minute each of silence, white, pink and brown noise, mains hum, a tone and keyboard-like clicks gave no
-text from any of the three models. Speech recognition can still invent words. The add-on removes silence before
+text from any of the three models. Speech recognition can still invent words. OpenWorkGraph removes silence before
 the model and drops parts the model is unsure of, which lowers that risk but does not remove it.
 
 If the computer cannot keep up, the oldest waiting sound is dropped and the window says how much.

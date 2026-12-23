@@ -22,7 +22,7 @@ $robocopyArgs = @(
     "/NJH",
     "/NJS",
     "/NP",
-    "/XD", "logs", ".git", ".github", ".venv", ".runtime", ".pytest_cache", "__pycache__", "data", "dist", "tests", "evals", "addons", "scripts",
+    "/XD", "logs", ".git", ".github", ".venv", ".runtime", ".pytest_cache", "__pycache__", "data", "dist", "tests", "evals", "scripts",
     "/XF", "config.json", "config.json.last-good", ".config.json.lock", ".config-*.tmp", ".git", ".env", ".env.*"
 )
 & robocopy @robocopyArgs | Out-Host

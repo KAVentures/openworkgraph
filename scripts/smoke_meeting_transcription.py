@@ -1,7 +1,7 @@
 """Real window, sound system, model and OpenWorkGraph server, with recorded speech instead of a microphone.
 
 Linux only. Needs a PulseAudio server whose null sinks "mic" and "speaker" are the default source's
-origin and the default sink, a display, and the add-on's own requirements. The caller starts them:
+origin and the default sink, a display, and the "desktop" extra. The caller starts them:
 
     pactl load-module module-null-sink sink_name=mic
     pactl load-module module-null-sink sink_name=speaker
@@ -20,11 +20,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from addons.meeting import models
-from addons.meeting.audio import ComputerSound, Microphone
-from addons.meeting.client import Client
-from addons.meeting.engine import Engine
-from addons.meeting.window import Window
+from collector.meeting import models
+from collector.meeting.audio import ComputerSound, Microphone
+from collector.meeting.client import Client
+from collector.meeting.engine import Engine
+from collector.meeting.window import Window
 
 
 def main() -> int:

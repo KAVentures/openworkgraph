@@ -64,6 +64,7 @@ install_finder_launcher() {
   <key>CFBundleName</key><string>OpenWorkGraph</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSUIElement</key><false/>
+  <key>NSMicrophoneUsageDescription</key><string>Only while you transcribe a meeting that you start yourself. Speech becomes text on this Mac and the sound is never saved.</string>
 </dict>
 </plist>
 PLIST

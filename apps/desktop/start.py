@@ -32,6 +32,7 @@ from server.local_auth import (
     write_browser_pairing_bundle,
 )
 
+from collector.clipboard.supervise import ClipboardSupervisor
 from shared.settings_path import SETTINGS_ENV, settings_path
 
 # The same settings file the server, browser routes and recorder use.
@@ -102,6 +103,7 @@ def supervise_runtime(
     api: subprocess.Popen,
     collector: subprocess.Popen | None = None,
     *,
+    clipboard: ClipboardSupervisor | None = None,
     poll_interval: float = 0.25,
 ) -> None:
     """Keep the parent alive only while the runtime children are healthy.
@@ -126,6 +128,8 @@ def supervise_runtime(
                     f"OpenWorkGraph collector exited unexpectedly (code {collector_code})."
                 )
             return
+        if clipboard is not None:
+            clipboard.tick()
         time.sleep(max(0.05, float(poll_interval)))
 
 
@@ -291,7 +295,7 @@ def main() -> None:
         "--host", API_HOST, "--port", str(API_PORT)
     ], cwd=ROOT, env=env)
 
-    collector = None
+    collector = clipboard = None
     try:
         if not wait_for_api(api):
             raise RuntimeError(f"The authenticated local dashboard ({SECURE_API_APP}) could not start on port 8787.")
@@ -325,10 +329,14 @@ def main() -> None:
             collector = subprocess.Popen([
                 sys.executable, "-m", "collector.secure_main", "--config", str(CONFIG)
             ], cwd=ROOT, env=collector_env)
-            supervise_runtime(api, collector)
+            # Starts and stops with "Save text I copy" in Privacy, which is off until someone turns it on.
+            clipboard = ClipboardSupervisor(Path(env["WORKFLOW_OBSERVER_DATA"]), root=ROOT, env=collector_env)
+            supervise_runtime(api, collector, clipboard=clipboard)
     except KeyboardInterrupt:
         print("\nStopping OpenWorkGraph…")
     finally:
+        if clipboard is not None:
+            clipboard.stop()
         stop_process(collector)
         stop_process(api)
         print("Stopped. Local live/demo data remain separated in data/.\n")

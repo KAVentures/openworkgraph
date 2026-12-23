@@ -75,6 +75,7 @@ if [ -f "$ENTRY" ]; then
 fi
 
 rm -rf "$INSTALL_DIR"
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/openworkgraph-meeting"  # downloaded speech models
 # Only remove the log we own. Preserve unrelated files at the state location.
 if [[ "$STATE_DIR" == /* && "$(realpath -m -- "$STATE_DIR")" == "$STATE_DIR" && -d "$STATE_DIR" ]]; then
   rm -f -- "$STATE_DIR/setup.log"

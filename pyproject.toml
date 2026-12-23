@@ -29,6 +29,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Only the apps people install use these. The hosted services install the base set or "gateway".
+desktop = [
+  "faster-whisper>=1.2.1,<2",
+  "sounddevice>=0.5.3,<1",
+]
 dev = ["pytest>=8,<9"]
 gateway = [
   "psycopg[binary]>=3.2,<4",
@@ -45,8 +50,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
-# Optional programs a person starts separately; never part of the base install.
-exclude = ["addons*"]
 
 [tool.setuptools.package-data]
 # Bundled name lists for contextual AI-context redaction (US Census 1990: public

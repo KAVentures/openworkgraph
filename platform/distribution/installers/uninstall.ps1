@@ -100,6 +100,9 @@ if ($Shortcut) {
     Remove-Item -LiteralPath $Shortcut -Force -ErrorAction SilentlyContinue
 }
 Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
+if ($env:LOCALAPPDATA) {  # downloaded speech models
+    Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA "openworkgraph-meeting") -Recurse -Force -ErrorAction SilentlyContinue
+}
 Remove-Item -LiteralPath $LogDir -Recurse -Force -ErrorAction SilentlyContinue
 
 # Report what is really gone: a running recorder, browser or AI app can hold

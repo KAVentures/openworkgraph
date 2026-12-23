@@ -309,9 +309,13 @@
 
       <div class="card" id="pvCaptured">
         <h2>Copied text and meeting transcripts</h2>
-        <div class="muted">Off by default. OpenWorkGraph does not read your clipboard or microphone. Each needs a separate add-on that you start yourself, and the switch here only allows it to save. What it saves is encrypted, stays on this computer, is never sent to an organization or put in exports and backups, and stops when recording is paused. Apps and words under Never record are skipped, and text that looks like a password or key is refused, but filters can miss private information.</div>
+        <div class="muted">Off by default. OpenWorkGraph reads your clipboard only while the first switch is on, and listens only during a meeting you start yourself. What it saves is encrypted, stays on this computer, is never sent to an organization or put in exports and backups, and stops when recording is paused. Apps and words under Never record are skipped, and text that looks like a password or key is refused, but filters can miss private information.</div>
         ${capturedRows('clipboard', 'Save text I copy', 'Saves the text of each copy, with the app and window title. Copies marked private by a password manager are skipped before their text is read. Images and files are not saved.')}
-        ${capturedRows('transcript', 'Save meeting transcripts', 'Saves written text from meetings you choose to transcribe with the meeting add-on, not sound. Tell everyone in the meeting first.')}
+        ${capturedRows('transcript', 'Save meeting transcripts', 'Saves written text from meetings you choose to transcribe, not sound. Speech becomes text on this computer. Tell everyone in the meeting first.')}
+        <div class="pv-row pv-sub" id="pvMeeting" style="display:none">
+          <div><h3>Transcribe a meeting</h3><div class="muted" id="pvMeetingState" role="status" aria-live="polite"></div></div>
+          <div class="pv-control"><select id="pvMeetingModel" aria-label="Speech model"></select><button type="button" id="pvMeetingGo">Open meeting window</button></div>
+        </div>
         <div class="muted" id="pvCapturedKey" role="status" aria-live="polite"></div>
         <div style="margin-top:10px"><button type="button" class="secondary" id="pvCapturedShow">Show what is saved</button></div>
         <div id="pvCapturedItems" role="region" aria-label="Saved copied text and transcripts"></div>
@@ -1704,7 +1708,7 @@
         keep.value = hours;
       }
       const count = row.querySelector('[data-captured-count]');
-      if (count) count.textContent = chosen?.enabled ? `On. ${Number(state.counts?.[kind] || 0)} saved. Nothing is saved until the add-on is running.` : '';
+      if (count) count.textContent = chosen?.enabled ? [`On. ${Number(state.counts?.[kind] || 0)} saved.`, kind === 'clipboard' && state.clipboard_status?.detail].filter(Boolean).join(' ') : '';
     });
     const key = $('#pvCapturedKey');
     if (key) key.textContent = state && state.key_storage !== 'none' ? state.key_protection : '';
@@ -1712,11 +1716,50 @@
     if (show) show.disabled = !state || !Object.keys(CAPTURED).some(kind => state.counts?.[kind]);
   }
 
+  let meetingTimer = 0;
+  async function refreshMeeting() {
+    clearTimeout(meetingTimer);
+    const row = $('#pvMeeting');
+    if (!row) return;
+    const on = !!privacy.captured?.transcript?.enabled;
+    row.style.display = on ? '' : 'none';
+    if (!on) return;
+    try { privacy.meeting = await api('/v1/captured-content/meeting'); }
+    catch (error) { $('#pvMeetingState').textContent = error.message || 'Could not check speech recognition.'; return; }
+    renderMeeting();
+    if ((privacy.meeting.download?.running || privacy.meeting.window_open) && row.offsetParent) meetingTimer = setTimeout(refreshMeeting, 2000);
+  }
+
+  function renderMeeting() {
+    const {models, download, missing, window_open: open, problem} = privacy.meeting;
+    const pick = $('#pvMeetingModel'), go = $('#pvMeetingGo'), before = pick.value;
+    pick.replaceChildren(...models.map(model => new Option(`${model.label}${model.installed ? '' : ` (${model.megabytes} MB download)`}`, model.name)));
+    pick.value = before || (models.find(model => model.installed) || models[0]).name;
+    const model = models.find(item => item.name === pick.value);
+    go.textContent = model.installed ? 'Open meeting window' : 'Download speech model';
+    pick.disabled = go.disabled = !!missing || !!download?.running || open;
+    $('#pvMeetingState').textContent = missing
+      || (download?.running ? `Downloading: ${Math.round(download.done / 1e6)} of ${model.megabytes} MB. You can leave this page.` : '')
+      || (open ? 'The meeting window is open. Recording starts and stops there.' : '')
+      || download?.error || problem
+      || (model.installed ? 'Opens a small window where you confirm that everyone has been told, then start and stop.'
+        : `Needs a speech model once, ${model.megabytes} MB from ${model.source}. After that it works without internet.`);
+  }
+
+  async function meetingGo() {
+    const model = privacy.meeting.models.find(item => item.name === $('#pvMeetingModel').value);
+    $('#pvMeetingGo').disabled = true;
+    try { await api('/v1/captured-content/meeting/' + (model.installed ? 'open' : 'model'), send('POST', {name: model.name})); }
+    catch (error) { toast(error.message || 'That did not work.'); }
+    refreshMeeting();
+  }
+
   async function saveCaptured(kind, change) {
     try { privacy.captured = await api('/v1/captured-content/policy', send('POST', {[kind]: change})); toast('Saved.'); }
     catch (error) { toast(error.message || 'Could not change this setting.'); }
     $('#pvCapturedItems')?.replaceChildren();
     renderCaptured();
+    refreshMeeting();
   }
 
   async function showCaptured() {
@@ -1773,6 +1816,8 @@
       };
     });
     panel.querySelector('#pvCapturedShow').onclick = showCaptured;
+    panel.querySelector('#pvMeetingGo').onclick = meetingGo;
+    panel.querySelector('#pvMeetingModel').onchange = renderMeeting;
   }
 
   let privacyLoading = false;
@@ -1789,6 +1834,7 @@
       ]);
       Object.assign(privacy, {capture, policy, access, history: history?.access || null, detail, browser, lists, workText, screen, captured});
       renderPrivacy();
+      refreshMeeting();
       renderHero();
     } finally { privacyLoading = false; }
   }

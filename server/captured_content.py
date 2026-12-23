@@ -1,7 +1,7 @@
 """Opt-in captured content: clipboard text and meeting transcripts, encrypted and kept apart.
 
-Optional add-ons that run as their own programs send text here. Nothing in this module reads a
-clipboard or a microphone, and nothing here writes to the event store, outbox, Gateway or exports.
+The clipboard and meeting processes send text here. Nothing in this module reads a clipboard or a
+microphone, and nothing here writes to the event store, outbox, Gateway or exports.
 Text, app and title are encrypted with AES-256-GCM; only the kind and the times are readable.
 """
 from __future__ import annotations
@@ -138,8 +138,8 @@ def recording() -> bool:
 def policy_reply() -> dict[str, Any]:
     storage = key_storage()
     protection = {
-        "keychain": "The key is in your system's credential store.",
-        "file": ("The key is in a file only your user account can read. That protects a copied database, but not "
+        "keychain": "The encryption key is in your system's credential store.",
+        "file": ("The encryption key is in a file only your user account can read. That protects a copied database, but not "
                  "against someone or something that can read all your files."),
         "locked": LOCKED,
         "none": "No key yet. It is made when you turn on saving.",
@@ -147,7 +147,17 @@ def policy_reply() -> dict[str, Any]:
     return {**get_policy(), "acknowledgements": dict(ACKNOWLEDGEMENTS), "limits": dict(MAX_CHARS),
             "max_retention_hours": MAX_HOURS, "recording": recording(), "counts": counts(),
             "key_storage": storage, "key_protection": protection,
-            "needs_separate_add_on": True, "shared_with_gateway": False}
+            "clipboard_status": _clipboard_status(), "shared_with_gateway": False}
+
+
+def _clipboard_status() -> dict[str, str]:
+    """How the clipboard process is doing, as it or the launcher last wrote. Never holds content."""
+    from collector.clipboard.supervise import STATUS_NAME
+    try:
+        found = json.loads((DATA_DIR / STATUS_NAME).read_text(encoding="utf-8"))
+        return {"state": str(found["state"]), "detail": str(found["detail"])[:300]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"state": "stopped", "detail": ""}
 
 
 # --- the key --------------------------------------------------------------------------------------------------

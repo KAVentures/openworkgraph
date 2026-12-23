@@ -1,3 +1,0 @@
-# Only for the meeting add-on. Install in its own virtual environment.
-faster-whisper>=1.2.1,<2
-sounddevice>=0.5.3,<1

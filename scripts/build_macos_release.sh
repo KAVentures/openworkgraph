@@ -27,7 +27,6 @@ rsync -a \
   --exclude 'dist/' \
   --exclude 'tests/' \
   --exclude 'evals/' \
-  --exclude '/addons/' \
   --exclude 'scripts/' \
   --exclude 'config.json' --exclude 'config.json.last-good' --exclude '.config.json.lock' --exclude '.config-*.tmp' \
   "$ROOT/" "$STAGE/"

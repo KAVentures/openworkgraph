@@ -40,7 +40,6 @@ jobs:
           test -x dist/OpenWorkGraph.app/Contents/MacOS/OpenWorkGraph
           PAYLOAD="$PWD/dist/OpenWorkGraph.app/Contents/Resources/openworkgraph"
           test ! -d "$PAYLOAD/evals"
-          test ! -d "$PAYLOAD/addons"
           PYTHON_RELATIVE="$(tr -d '\r\n' < "$PAYLOAD/EMBEDDED_PYTHON.txt")"
           test -n "$PYTHON_RELATIVE"
           test -x "$PAYLOAD/$PYTHON_RELATIVE"
@@ -165,7 +164,6 @@ jobs:
           $EvalDir = Join-Path "dist/OpenWorkGraph-Windows-v$Version/.openworkgraph-src" "evals"
           if (Test-Path $EvalDir) { throw "Evaluation files unexpectedly bundled in Windows runtime" }
           $Payload = "dist/OpenWorkGraph-Windows-v$Version/.openworkgraph-src"
-          if (Test-Path (Join-Path $Payload "addons")) { throw "Optional add-ons unexpectedly bundled in Windows runtime" }
           $PrivacyUi = Get-Content (Join-Path $Payload "dashboard/basic_mode.js") -Raw
           foreach ($Control in @("pvWorkTextSwitch", "pvWorkTextAiSwitch", "pvWorkTextCloudSwitch")) {
             if (-not $PrivacyUi.Contains($Control)) { throw "Packaged Privacy control missing: $Control" }

@@ -60,7 +60,7 @@ function Invoke-AppMirror([string]$From, [string]$To) {
         "/NJH",
         "/NJS",
         "/NP",
-        "/XD", ".git", ".github", ".venv", ".runtime", ".pytest_cache", "__pycache__", "data", "dist", "logs", "addons",
+        "/XD", ".git", ".github", ".venv", ".runtime", ".pytest_cache", "__pycache__", "data", "dist", "logs",
         "/XF", "config.json", "config.json.last-good", ".config.json.lock", ".config-*.tmp"
     )
     & robocopy @robocopyArgs | Out-Host
@@ -247,7 +247,7 @@ try {
         $ReinstallArgs = @("--reinstall-package", "openworkgraph")
     }
     Write-Host "Checking OpenWorkGraph dependencies ..."
-    & $UvBin pip install --python $Python @ReinstallArgs -e . --disable-pip-version-check
+    & $UvBin pip install --python $Python @ReinstallArgs -e ".[desktop]" --disable-pip-version-check
     if ($LASTEXITCODE -ne 0) {
         Fail "Dependency installation failed."
     }

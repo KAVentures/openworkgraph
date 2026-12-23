@@ -22,7 +22,7 @@ command -v swiftc >/dev/null 2>&1 || {
 rm -rf "$APP"
 mkdir -p "$MACOS" "$PAYLOAD"
 
-rsync -a   --exclude '.git' --exclude '.env' --exclude '.env.*' --exclude 'logs/'   --exclude '.github/'   --exclude '.venv/'   --exclude '.runtime/'   --exclude '.pytest_cache/'   --exclude '__pycache__/'   --exclude 'data/'   --exclude 'dist/'   --exclude 'tests/'   --exclude 'evals/' --exclude '/addons/'   --exclude 'config.json' --exclude 'config.json.last-good' --exclude '.config.json.lock' --exclude '.config-*.tmp'   "$ROOT/" "$PAYLOAD/"
+rsync -a   --exclude '.git' --exclude '.env' --exclude '.env.*' --exclude 'logs/'   --exclude '.github/'   --exclude '.venv/'   --exclude '.runtime/'   --exclude '.pytest_cache/'   --exclude '__pycache__/'   --exclude 'data/'   --exclude 'dist/'   --exclude 'tests/'   --exclude 'evals/'   --exclude 'config.json' --exclude 'config.json.last-good' --exclude '.config.json.lock' --exclude '.config-*.tmp'   "$ROOT/" "$PAYLOAD/"
 
 # Materialize the same historical payload-root compatibility surface as the
 # tester ZIP builders.
@@ -69,7 +69,7 @@ fi
 find "$RUNTIME_ROOT" -maxdepth 1 -type l -delete
 
 pushd "$PAYLOAD" >/dev/null
-uv pip install --python "$PYTHON" --system --break-system-packages --link-mode copy .
+uv pip install --python "$PYTHON" --system --break-system-packages --link-mode copy ".[desktop]"
 "$PYTHON" - <<'PY'
 import fastapi, mcp
 import server.secure_app, collector.main
@@ -97,6 +97,7 @@ cat > "$CONTENTS/Info.plist" <<EOF
   <key>LSUIElement</key><true/>
   <key>NSAccessibilityUsageDescription</key><string>OpenWorkGraph needs Accessibility permission for foreground window names. It does not read typed text or passwords.</string>
   <key>NSInputMonitoringUsageDescription</key><string>OpenWorkGraph counts keyboard interactions without recording keys or typed text. You can decline this permission.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Only while you transcribe a meeting that you start yourself. Speech becomes text on this Mac and the sound is never saved.</string>
   <key>NSHumanReadableCopyright</key><string>Copyright 2026 Koyar Afrasyab (Kinvectum)</string>
 </dict>
 </plist>

@@ -1,4 +1,4 @@
-"""The clipboard add-on: marks before content, only while allowed, and never part of the base product.
+"""Saving copied text: marks before content, and only while allowed.
 
 X11 is tested with a real X server and a real clipboard owner. The macOS and Windows classes are tested
 with stand-ins for the system clipboard.
@@ -21,8 +21,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from addons.clipboard import systems, watch
-from addons.clipboard.client import Client, ServerGone
+from collector.clipboard import systems, watch
+from collector.clipboard.client import Client, ServerGone
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTES = SimpleNamespace(app="Notes", title="Launch plan")
@@ -224,15 +224,6 @@ def test_wayland_is_refused_plainly(monkeypatch):
         systems.open_clipboard()
 
 
-def test_the_base_product_never_imports_or_starts_an_addon():
-    for folder in ("server", "collector", "connector", "mcp_server", "shared", "gateway", "apps", "platform",
-                   "integrations"):
-        for path in (ROOT / folder).rglob("*"):
-            if path.suffix in {".py", ".sh", ".ps1", ".bat", ".command", ".swift", ".js", ".toml"}:
-                source = path.read_text(encoding="utf-8", errors="replace")
-                assert not re.search(r"(from|import)\s+addons\b|addons[./\\]clipboard|-m\s+addons", source), path
-
-
 # --- real X11 ------------------------------------------------------------------------------------------------
 
 real_x11 = pytest.mark.skipif(sys.platform != "linux" or not shutil.which("Xvfb"), reason="needs Xvfb")
@@ -311,7 +302,7 @@ def test_real_clipboard_marks_are_read_before_any_text(desktop):
 
 @real_x11
 @pytest.mark.skipif(not shutil.which("xdotool"), reason="needs xdotool to read the active window")
-def test_the_real_addon_with_the_real_server(desktop, tmp_path):
+def test_the_real_process_with_the_real_server(desktop, tmp_path):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -322,7 +313,7 @@ def test_the_real_addon_with_the_real_server(desktop, tmp_path):
             f"uvicorn.run(app, port={port}, log_level='info')")
     server = subprocess.Popen([sys.executable, "-c", code], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT)
-    addon = None
+    reader = None
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def call(path, body=None):
@@ -337,10 +328,10 @@ def test_the_real_addon_with_the_real_server(desktop, tmp_path):
         output.until("Uvicorn running", 60)
         call("/v1/captured-content/policy", {"clipboard": {"enabled": True, "acknowledged": True}})
         desktop.copy("copied before the start")
-        addon = subprocess.Popen([sys.executable, "-m", "addons.clipboard"], cwd=ROOT, env=env, text=True,
+        reader = subprocess.Popen([sys.executable, "-m", "collector.clipboard"], cwd=ROOT, env=env, text=True,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        said = Lines(addon)
-        said.until("Watching")
+        said = Lines(reader)
+        said.until("Watching for")
         assert desktop.copy("the zebracorn meeting is in the green room") == []  # nothing from before the start
         said.until("Copy 1 saved")
         desktop.copy("zebracorn-password", "x-kde-passwordManagerHint")
@@ -351,19 +342,19 @@ def test_the_real_addon_with_the_real_server(desktop, tmp_path):
         assert item["text"] == "the zebracorn meeting is in the green room"
         assert item["source_title"] == "Launch plan" and item["source_app"]
         call("/v1/captured-content/policy", {"clipboard": {"enabled": False}})
-        said.until("add-on stopped: Saving copied text is off")
-        assert addon.wait(10) == 0
+        said.until("reader has stopped: Saving copied text is off")
+        assert reader.wait(10) == 0
         assert "zebracorn" not in " ".join(said.all + output.all)
         assert not any(b"zebracorn" in path.read_bytes() for path in tmp_path.rglob("*") if path.is_file())
         call("/v1/captured-content/policy", {"clipboard": {"enabled": True, "acknowledged": True}})
-        addon = subprocess.Popen([sys.executable, "-m", "addons.clipboard"], cwd=ROOT, env=env, text=True,
+        reader = subprocess.Popen([sys.executable, "-m", "collector.clipboard"], cwd=ROOT, env=env, text=True,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        said = Lines(addon)
-        said.until("Watching")
+        said = Lines(reader)
+        said.until("Watching for")
         server.kill()
-        said.until("add-on stopped: OpenWorkGraph is not running")
+        said.until("reader has stopped: OpenWorkGraph is not running")
     finally:
-        for process in (server, addon):
+        for process in (server, reader):
             if process is not None:
                 process.kill()
                 process.wait()

@@ -1,6 +1,7 @@
 """The one window: consent before a session, and the visible indicator during it."""
 from __future__ import annotations
 
+import threading
 import time
 import tkinter as tk
 from tkinter import ttk
@@ -10,6 +11,8 @@ from .client import NOTICE, Refused, Unavailable
 from .session import Session, Stop
 
 TICK_MS = 250
+ASK_SECONDS = 2.0
+GONE_ANSWERS = 10  # long enough to read why a session ended, or for OpenWorkGraph to restart
 AGREED = "Everyone taking part has been told that this is transcribed, and agrees where that is needed."
 
 
@@ -55,6 +58,27 @@ class Window:
         self._before.pack()
         ttk.Label(root, textvariable=self.status, wraplength=380, padding=(16, 6)).pack(anchor="w")
         self._refresh()
+        self._app_gone = threading.Event()
+        threading.Thread(target=self._follow_app, daemon=True).start()
+        self._close_with_app()
+
+    def _follow_app(self) -> None:
+        """Notice when OpenWorkGraph has quit, however that happened. Asked here so the window never waits."""
+        unanswered = 0
+        while unanswered < GONE_ANSWERS:
+            time.sleep(ASK_SECONDS)
+            try:
+                self._client.policy()
+                unanswered = 0
+            except Exception:
+                unanswered += 1
+        self._app_gone.set()
+
+    def _close_with_app(self) -> None:
+        if self._app_gone.is_set():
+            self.close()
+        else:
+            self._closing = self.root.after(1000, self._close_with_app)
 
     def _refresh(self) -> None:
         busy = self.session is not None and not self.session.finished
@@ -128,4 +152,5 @@ class Window:
         if self.session is not None and not self.session.finished:
             self.session.stop(Stop.INDICATOR)
             self.root.after_cancel(self._next)
+        self.root.after_cancel(self._closing)
         self.root.destroy()

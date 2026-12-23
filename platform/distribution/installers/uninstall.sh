@@ -119,6 +119,7 @@ for dir in "$USER_APPLICATIONS" "$SYSTEM_APPLICATIONS"; do
 done
 
 rm -rf "$INSTALL_DIR"
+rm -rf "$HOME/Library/Application Support/openworkgraph-meeting"  # downloaded speech models
 rm -f "$LOG_FILE"
 echo "OpenWorkGraph integrations, runtime and local data removed."
 echo "Remove the optional OpenWorkGraph browser extension from your browser's extensions page."

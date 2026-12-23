@@ -1,5 +1,5 @@
-"""python -m addons.meeting            open the transcription window
-python -m addons.meeting model      show and download a speech model
+"""python -m collector.meeting            open the transcription window
+python -m collector.meeting model      show and download a speech model
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def get_model(name: str, *, yes: bool) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m addons.meeting", description=__doc__,
+    parser = argparse.ArgumentParser(prog="python -m collector.meeting", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", choices=list(models.MODELS), help="the default is the first one installed")
     parser.add_argument("--language", help="the language spoken, for example sv or en; "
@@ -54,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"--minutes must be 1 to {MAX_MINUTES}")
     name = args.model or next(filter(models.installed, models.MODELS), "small")
     if (model := models.installed(name)) is None:
-        parser.error(f"The {name} speech model is not installed. Run: python -m addons.meeting model {name}")
+        parser.error(f"The {name} speech model is not installed. Run: python -m collector.meeting model {name}")
     only = models.MODELS[name].language
     if only and args.language not in {None, only}:
         parser.error(f"The {name} speech model is only for the language {only}. Add --model small")

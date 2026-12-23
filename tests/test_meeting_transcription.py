@@ -1,4 +1,4 @@
-"""The meeting add-on without a microphone, a model or a window. docs/MEETING_TRANSCRIPTION.md says what
+"""Meeting transcription without a microphone, a model or a window. docs/MEETING_TRANSCRIPTION.md says what
 was tested with real sound and a real model."""
 from __future__ import annotations
 
@@ -15,13 +15,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from addons.meeting import __main__ as cli
-from addons.meeting import models
-from addons.meeting import session as sessions
-from addons.meeting.audio import RATE, Buffer, ComputerSound
-from addons.meeting.client import Client, NotSaved, Refused, Unavailable
-from addons.meeting.engine import Chunker, Piece, keep
-from addons.meeting.session import Session, Stop
+from collector.meeting import __main__ as cli
+from collector.meeting import models
+from collector.meeting import session as sessions
+from collector.meeting.audio import RATE, Buffer, ComputerSound
+from collector.meeting.client import Client, NotSaved, Refused, Unavailable
+from collector.meeting.engine import Chunker, Piece, keep
+from collector.meeting.session import Session, Stop
 
 ROOT = Path(__file__).resolve().parents[1]
 PAUSE = b"\1\0" * RATE  # one second of sound
@@ -350,7 +350,7 @@ def test_the_window_never_opens_without_a_model_or_openworkgraph(monkeypatch, tm
     monkeypatch.setenv("WORKFLOW_OBSERVER_AUTH_DIR", str(tmp_path))
     with pytest.raises(SystemExit):
         cli.main([])
-    assert "python -m addons.meeting model small" in capsys.readouterr().err
+    assert "python -m collector.meeting model small" in capsys.readouterr().err
     opener = _model(monkeypatch, tmp_path)
     models.download("small", opener=opener)
     with pytest.raises(SystemExit):
@@ -375,14 +375,8 @@ def test_nothing_is_downloaded_without_a_yes(monkeypatch, tmp_path, capsys):
 
 # --- kept apart from OpenWorkGraph itself ---------------------------------------------------------------------
 
-def test_nothing_in_openworkgraph_imports_the_add_on():
-    users = [path for folder in ("server", "collector", "mcp_server", "gateway", "connector", "shared")
-             for path in (ROOT / folder).rglob("*.py") if "addons.meeting" in path.read_text(encoding="utf-8")]
-    assert users == []
-
-
-def test_importing_the_add_on_loads_no_audio_or_model_library():
-    code = ("import sys, addons.meeting.__main__, addons.meeting.session; "
-            "print([m for m in ('sounddevice', 'faster_whisper', 'tkinter', 'server', 'collector') if m in sys.modules])")
+def test_importing_the_window_loads_no_audio_or_model_library():
+    code = ("import sys, collector.meeting.__main__, collector.meeting.session; "
+            "print([m for m in ('sounddevice', 'faster_whisper', 'tkinter', 'server') if m in sys.modules])")
     result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
     assert result.stdout.strip() == "[]"

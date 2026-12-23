@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 DEFAULT_SERVER = "http://127.0.0.1:8787"
 MAX_CHARS = 4000
-NOTICE = "OpenWorkGraph is not running, or this add-on cannot sign in to it."
+NOTICE = "OpenWorkGraph is not running, or this window cannot sign in to it."
 
 
 class Unavailable(Exception):

@@ -74,8 +74,7 @@ echo "Preparing OpenWorkGraph in $INSTALL_DIR…"
 # Preserve the local runtime, environment, configuration and captured data.
 # rsync is not installed on every distribution, so fall back to tar with the
 # same exclusions and remove files that the new version no longer ships.
-# addons/ holds optional clipboard and meeting programs that the person starts separately.
-EXCLUDES=(.owg-linux-install .git .venv .runtime .pytest_cache __pycache__ data addons config.json .deps-stamp)
+EXCLUDES=(.owg-linux-install .git .venv .runtime .pytest_cache __pycache__ data config.json .deps-stamp)
 if [ "$SOURCE_DIR" != "$INSTALL_DIR" ]; then
   if command -v rsync >/dev/null 2>&1; then
     RSYNC_ARGS=()
@@ -159,7 +158,11 @@ if [ -f shared/package_identity.py ]; then
 fi
 if [ ! -f .deps-stamp ] || [ "$(cat .deps-stamp)" != "$STAMP" ]; then
   echo "Installing OpenWorkGraph dependencies…"
-  "$UV_BIN" pip install --python .venv/bin/python "${REINSTALL[@]}" -e .
+  "$UV_BIN" pip install --python .venv/bin/python "${REINSTALL[@]}" -e ".[desktop]" || {
+    # Speech recognition has no build for some systems. Everything else works without it.
+    echo "Installing without meeting transcription, which is not available for this system."
+    "$UV_BIN" pip install --python .venv/bin/python "${REINSTALL[@]}" -e .
+  }
   printf '%s\n' "$STAMP" > .deps-stamp
 fi
 

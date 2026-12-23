@@ -1,4 +1,4 @@
-"""The speech models the add-on accepts, and the one command that downloads them."""
+"""The speech models meetings can use, and their download."""
 from __future__ import annotations
 
 import hashlib

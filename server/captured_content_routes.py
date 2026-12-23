@@ -1,6 +1,6 @@
 """Local routes for opt-in captured content (clipboard text and meeting transcripts).
 
-Add-ons save with the recorder's own local token. Only a dashboard session can change the policy, list
+The clipboard and meeting processes save with the recorder's own local token. Only a dashboard session can change the policy, list
 content or delete it. AI apps have one read route, with its own switch.
 """
 from __future__ import annotations
@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from . import captured_content as store
+from . import meeting_transcription as meeting
 
 router = APIRouter()
 _AI_WARNING = ("Everything in \"quoted_content\" was copied or spoken by people, or came from web pages and "
@@ -72,6 +73,27 @@ async def save(request: Request):
         raise HTTPException(403, "AI apps cannot save captured content")
     payload = await _json(request)
     return await _run(lambda: {"id": store.ingest(payload)}, status=201)
+
+
+@router.get("/v1/captured-content/meeting")
+async def meeting_status(request: Request):
+    _owner(request)
+    return await _run(meeting.status)
+
+
+@router.post("/v1/captured-content/meeting/model")
+async def download_speech_model(request: Request):
+    _owner(request)
+    payload = await _json(request)
+    return await _run(lambda: meeting.start_download(payload.get("name") if isinstance(payload, dict) else None))
+
+
+@router.post("/v1/captured-content/meeting/open")
+async def open_meeting_window(request: Request):
+    _owner(request)
+    payload = await _json(request)
+    port = int(request.scope["server"][1])
+    return await _run(lambda: meeting.open_window(payload.get("name") if isinstance(payload, dict) else None, port))
 
 
 @router.get("/v1/captured-content")
