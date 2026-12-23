@@ -212,7 +212,7 @@ per window title for the whole requested period, not only that page. `covers_who
 holds more than about 2,000 recorded rows.
 
 When a trace call has `since`, the local reply starts with `days_covered`, which names the weekdays: "Saturday
-2026-12-12 (UTC)". An AI app that worked out "Monday" as the wrong date can see it. When nothing matched, `empty_period_hint` lists the dates of the last seven days.
+2026-12-12 (UTC)". An AI app that worked out "Monday" as the wrong date can see it. When nothing matched, `empty_period_hint` says to send the day in words.
 
 When the current recording has no match and no `since` was given, `get_workflow_trace` and `get_goal_context` search
 the saved history the person shares with AI apps, and `scope_hint` says so. If saved history is not shared, nothing
@@ -221,6 +221,9 @@ older is read, and the hint says that earlier work may exist but cannot be seen.
 Goal search matches words, so a question about a time ("which file was I in yesterday?") often matches nothing. When
 the goal names a day or week in English and no dates were given, `named_period` holds the `get_workflow_trace` call for
 that period. It is a suggestion: nothing from that period is read until the AI app makes the call.
+
+Locally, `since` and `until` also take the day in words, such as "Monday", "yesterday" or "last week", because small
+models often work out the wrong date. "Monday" means the most recent Monday before today.
 
 A plain date is accepted for `since` and `until`, locally and on the hosted Gateway. As `until` it includes that whole
 day. Days are UTC, like the times in the results.

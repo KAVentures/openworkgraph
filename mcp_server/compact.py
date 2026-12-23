@@ -16,7 +16,7 @@ from .continuity import (
     build_continuity_context, continuity_agent_window, observed_resource_refs, supplement_reference_tail, _ts,
 )
 from .trace_folding import VISIT, fold_visits
-from .goal_period import days_covered, empty_period_hint, period_hint
+from .goal_period import EMPTY_PERIOD_HINT, day_words, days_covered, period_hint
 from .trace_overview import MAX_READS, ROWS_PER_READ, window_overview
 
 
@@ -1036,6 +1036,7 @@ def get_goal_context(
         raise ToolError("scope must be current or all")
     name = "get_goal_context"
     core._begin(name)
+    since, until = day_words(since, until)
     from gateway.goal_context import _capture_gaps, _goal_terms, build_goal_context
     bounded = _bounded(event_limit, maximum=500)
     # A local goal must not silently inspect the OLDEST 400 events of a
@@ -1200,7 +1201,8 @@ def get_workflow_trace(
     small model-context budget: consecutive rows about one window are merged into
     a ``window_visit``. Set detail='rich' for every full authorized row.
     Follow next_cursor until has_more is false when a whole period is requested.
-    For one day, send that date as both since and until. ``period_overview``
+    For one day, send it as both since and until, in the words of the question: 'Monday', 'yesterday' or
+    '9 December'. OpenWorkGraph works out the date, so do not do that yourself. ``period_overview``
     adds up time per window title for the whole period, beyond this page, and
     ``days_covered`` names the weekdays, so check them against the question. If the current recording
     has no match and no since is given, shared saved history is searched instead,
@@ -1211,6 +1213,7 @@ def get_workflow_trace(
         raise ToolError("detail must be compact or rich")
     name = "get_workflow_trace"
     core._begin(name)
+    since, until = day_words(since, until)
     filters = {"until": until, "limit": limit, "query": query, "app_name": app_name, "session_id": session_id}
 
     def read(**where: Any) -> dict[str, Any]:
@@ -1236,7 +1239,7 @@ def get_workflow_trace(
         if overview:
             output = {"period_overview": overview, **output}
     if covered := days_covered(since, until):
-        hint = {} if result.get("rows") or cursor else {"empty_period_hint": empty_period_hint()}
+        hint = {} if result.get("rows") or cursor else {"empty_period_hint": EMPTY_PERIOD_HINT}
         output = {"days_covered": covered, **hint, **output}
     if selected == "compact":
         output["page_budget"] = _page_budget(result, output)
