@@ -60,3 +60,18 @@ def test_from_proposal_route_requires_dashboard_and_accepts_large_body(monkeypat
         assert ok.status_code == 200, ok.text
         assert ok.json()["source"]["kind"] == "external_ai_proposal"
         assert client.post(url, json={**body, "evidence_sha256": "0" * 64}, headers=h).status_code == 422
+
+
+def test_saved_mcp_tool_result_is_accepted_and_a_wrong_file_says_what_to_choose():
+    """A proposal written over MCP is pinned to the MCP result, not to a later dashboard export."""
+    b = evidence()
+    # The tool adds these two keys after computing the pin (evidence_pin_excludes).
+    saved = {**b, "proposal_request": {"evidence_sha256": digest(b)}, "mcp_tool_semantics": {"x": True}}
+    body = {"title": "Over MCP", "evidence": saved, "evidence_sha256": digest(b), "proposal": proposal(b)}
+    idea = pipeline.create_from_proposal(body)
+    assert idea["proposal_review"]["evidence_sha256"] == digest(b)
+
+    # Any other difference still fails the pin, and the refusal says which file is needed.
+    for other in ({**saved, "detail_level": "full"}, {**b, "detail_level": "full"}, {**b, "mcp_tool_semantics": {}}):
+        with pytest.raises(pipeline.PipelineError, match="saved get_workflow_evidence result"):
+            pipeline.create_from_proposal({**body, "evidence": other})

@@ -754,7 +754,7 @@
       revisesLine.hidden=false;proposalSection.open=true;proposalTitle.value=idea.title;proposalTitle.focus();
     };
     proposalSection.append(el('summary','Add from an AI proposal'),revisesLine,field('Idea',proposalTitle),
-      field('Evidence export (WORKFLOW_EVIDENCE.json)',proposalEvidence),field('AI proposal (JSON)',proposalFile),proposalAdd,proposalStatus);
+      field('Evidence the AI read (exported WORKFLOW_EVIDENCE.json, or its saved get_workflow_evidence result)',proposalEvidence),field('AI proposal (JSON)',proposalFile),proposalAdd,proposalStatus);
     const readJson=async(control,label)=>{
       const file=control.files&&control.files[0];if(!file)throw new Error('Choose the '+label+'.');
       if(file.size>16*1024*1024)throw new Error('The '+label+' is larger than 16 MiB.');
@@ -1959,7 +1959,8 @@
         box2.append(el('div','Proposal '+String(r.proposal_sha256||'').slice(0,16)+' · evidence '+String(r.evidence_sha256||'').slice(0,16),'muted'));
         if(idea.supersedes)box2.append(el('div','Revises an earlier idea from proposal '+String(idea.supersedes.proposal_sha256||'').slice(0,16)+'.','muted'));
         if(idea.superseded_by)box2.append(el('div','A newer proposal revises this idea. This decision is unchanged; review the newer idea before relying on either.'));
-        else{
+        // That form reads the sectioned proposal only; ideas from the handoff above use another format.
+        else if(!idea.ai_proposal_handoff){
           const revise=button('Add a revised proposal for this idea','secondary');revise.id='owgPipelineProposalRevise';
           revise.onclick=()=>setProposalRevises(idea);box2.append(revise);
         }

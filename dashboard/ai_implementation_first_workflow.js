@@ -43,17 +43,17 @@ export function mountFirstWorkflow(host,{getState,actions,download}){
   const heading=el('h4'),description=el('p'),status=el('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const area=el('div'),choices={};
   const add=(id,label,handler)=>{const n=el('button',label);n.type='button';n.onclick=()=>{if(!n.disabled&&!getState().busy)handler();};choices[id]=n;area.append(n);};
-  for(const [id,label,action] of [['select','Open observed-work selector','select'],['import','Go to original evidence import','import'],['restore','Open local checkpoint controls','restore'],['prepare','Prepare selected evidence now','prepare'],['proposal','Go to returned proposal import','proposal'],['title','Go to opportunity title','title'],['review','Run individual structural review','review'],['reviewed','Go to reviewed proposal actions','reviewed']])add(id,label,()=>actions[action]());
+  for(const [id,label,action] of [['select','Open observed-work selector','select'],['import','Go to original evidence import','import'],['restore','Open local checkpoint controls','restore'],['prepare','Prepare selected evidence now','prepare'],['proposal','Go to returned proposal import','proposal'],['title','Go to opportunity title','title'],['review','Run individual structural review','review'],['reviewed','Go to reviewed proposal actions','reviewed'],['stage','Go to shadow skill draft','stage']])add(id,label,()=>actions[action]());
   const save=mode=>{try{const file=authoringFile(getState().packet,mode);download(file.name,'text/plain;charset=utf-8',file.text);status.textContent='Authoring file prepared locally. Inspect it before any external sharing.';}catch(e){status.textContent=e.message;}};
   add('original','Download single-file original AI handoff',()=>save('original'));add('compact','Download single-file compact AI handoff',()=>save('compact'));
   const visible={select:['select','import','restore'],prepare:['prepare','select','import'],author:['proposal'],title:['title'],review:['review'],reviewed:['reviewed'],created:[]};
   let lastStep=null,lastPin=null;
   function refresh(){
     const s=getState(),step=nextStep(s),[label,copy]=STEPS[step];heading.textContent=label;
-    description.textContent=copy+(step==='created'?' Saved idea: '+s.createdIdea+'.':'');
+    description.textContent=copy+(step==='created'?' Saved idea: '+s.createdIdea+'.'+(s.canStage?' You can also start a shadow skill draft from the same reviewed proposal.':''):'');
     const pin=s.packet?.packet_sha256??null;if(step!==lastStep||pin!==lastPin){status.textContent='';lastStep=step;lastPin=pin;}
     for(const [id,n] of Object.entries(choices)){
-      const available=visible[step].includes(id)||(id==='original'&&!!s.packet)||(id==='compact'&&!!s.packet?.compact_download);
+      const available=visible[step].includes(id)||(id==='stage'&&step==='created'&&!!s.canStage)||(id==='original'&&!!s.packet)||(id==='compact'&&!!s.packet?.compact_download);
       // Explicit display prevents dashboard button styling from overriding the hidden attribute.
       n.hidden=!available;n.disabled=s.busy||!available;
       if(available)n.style.removeProperty('display');else n.style.display='none';

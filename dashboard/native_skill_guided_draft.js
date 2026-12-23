@@ -27,7 +27,15 @@ export function readDraft(raw,options){
   return out;
 }
 export function serializeDraft(d,options){const raw=JSON.stringify(d,null,2);readDraft(raw,options);return raw;}
-export function draftChecklist(d){return [...Object.keys(LIMITS).filter(k=>!d[k].trim()).map(k=>LABELS[k]),...Object.entries(d.tool_mappings).filter(([,v])=>!v.trim()).map(([k])=>'Tool mapping: '+k)];}
+/* The published Agent Skills naming rules, so a client accepts the exported package. The server checks them again. */
+export const NAME_RULE='use lowercase letters, digits and single hyphens, starting with a letter, for example refund-triage; not the words claude or anthropic';
+function formatProblems(d){
+  const out=[],name=d.name,description=d.description;
+  if(name.trim()&&(!/^[a-z](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(name)||name.includes('--')||/claude|anthropic/.test(name)))out.push(LABELS.name+' ('+NAME_RULE+')');
+  if(/[<>\n\t]/.test(description))out.push(LABELS.description+' (one line, without < or >)');
+  return out;
+}
+export function draftChecklist(d){return [...formatProblems(d),...Object.keys(LIMITS).filter(k=>!d[k].trim()).map(k=>LABELS[k]),...Object.entries(d.tool_mappings).filter(([,v])=>!v.trim()).map(([k])=>'Tool mapping: '+k)];}
 export function mountGuidedSkillDraft(host,{getState,readProposal,onDraftChange,onBusy}){
   const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
   const button=text=>{const n=el('button',text);n.type='button';return n;};
@@ -41,7 +49,7 @@ export function mountGuidedSkillDraft(host,{getState,readProposal,onDraftChange,
     form.replaceChildren();const choose=el('select');for(const [i,o] of options.entries()){const n=el('option','Option '+i+' — '+o.environment);n.value=String(i);choose.append(n);}choose.value=String(current.option_index);
     const switchOption=button('Switch option and clear all draft fields');switchOption.onclick=()=>{if(getState().busy||Number(choose.value)===current.option_index)return;current=blankDraft(options,Number(choose.value));render();update();};
     const o=options[current.option_index];form.append(field('Choose a proposed execution option',choose),switchOption,el('p','Current option '+current.option_index+' — '+o.environment+' (unverified AI proposal)'),el('p',o.description),el('p','Proposed evaluation: '+o.evaluation));
-    for(const [k,max] of Object.entries(LIMITS)){const n=el(k==='name'||k==='description'?'input':'textarea');n.maxLength=max;n.value=current[k];if(n.tagName==='TEXTAREA')n.rows=3;n.oninput=()=>{if(!getState().busy){current[k]=n.value;update();}};form.append(field(LABELS[k],n));}
+    for(const [k,max] of Object.entries(LIMITS)){const n=el(k==='name'||k==='description'?'input':'textarea');n.maxLength=max;n.value=current[k];if(n.tagName==='TEXTAREA')n.rows=3;n.oninput=()=>{if(!getState().busy){current[k]=n.value;update();}};form.append(field(LABELS[k],n));if(k==='name')form.append(el('small','Name rule: '+NAME_RULE+'.'));}
     form.append(el('h4','Required tool mappings (not permission grants)'));if(!o.tools.length)form.append(el('p','No tools declared for this option.'));
     for(const t of o.tools){const n=el('input');n.maxLength=300;n.value=current.tool_mappings[t];n.oninput=()=>{if(!getState().busy){current.tool_mappings[t]=n.value;update();}};form.append(field('Map tool: '+t,n));}
     refresh();

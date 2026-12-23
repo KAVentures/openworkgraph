@@ -200,6 +200,8 @@ def journey_stages(idea: dict, projects: list[dict]) -> list[dict]:
     business value, and stages are not gates: the reviewer decides what to do next.
     """
     review, shadow = idea.get('proposal_review'), idea.get('shadow_evaluation')
+    # Ideas from the reviewed AI handoff keep that lineage even when no review summary was stored.
+    review = review or idea.get('ai_proposal_handoff')
     evidence = bool(review or idea.get('process_reference'))
     reported = [r for p in projects for r in p['reported_specifications']]
     exported = sum(p['source_check_exports']['count'] for p in projects)
