@@ -419,8 +419,11 @@ def _searched(scope: str, since: str | None, until: str | None) -> str:
     return f"{where} for the dates asked for" if since or until else where
 
 
-def _goal_name_check(goal: str, scope: str, since: str | None, until: str | None) -> dict[str, Any] | None:
-    """Look each named thing up by itself. What the current recording lacks is checked in shared history too."""
+def _goal_name_check(goal: str, scope: str, since: str | None, until: str | None,
+                     read: dict[tuple[str, str], dict[str, Any]]) -> dict[str, Any] | None:
+    """Look each named thing up by itself. What the current recording lacks is checked in shared history too.
+
+    ``read`` holds the keyword pages goal search has already read, by scope and word."""
     words, each = named_words(goal)
     check = None
     for where in (scope, "all") if scope == "current" and not since and not until else (scope,):
@@ -428,7 +431,7 @@ def _goal_name_check(goal: str, scope: str, since: str | None, until: str | None
         for word in words:
             matches[word] = None
             if part := ascii_part(word):
-                page = secure_runtime.secure_get("/v1/workflow-trace", _trace_params(
+                page = read.get((where, part)) or secure_runtime.secure_get("/v1/workflow-trace", _trace_params(
                     query=part, limit=500, scope=where, since=since, until=until, order="newest"))
                 matches[word] = None if page.get("has_more") else _titled(page)
         check = name_check(matches, searched=_searched(where, since, until), each=each)
@@ -1077,6 +1080,8 @@ def get_goal_context(
     specific = sorted((word for word in terms if len(word) >= 4 and word not in TIME_WORDS),
                       key=lambda word: (-len(word), word))[:2]
 
+    read: dict[tuple[str, str], dict[str, Any]] = {}
+
     def search(selected_scope: str) -> tuple[dict[str, Any], int]:
         window = {"scope": selected_scope, "since": since, "until": until, "order": "newest"}
         evidence: list[dict[str, Any]] = []
@@ -1085,6 +1090,8 @@ def get_goal_context(
         for term in (None, *specific):
             page = secure_runtime.secure_get("/v1/workflow-trace", _trace_params(
                 query=term, limit=bounded, **window))
+            if term:
+                read[selected_scope, term] = page
             incomplete = incomplete or bool(page.get("has_more"))
             for row in list(page.get("rows") or []):
                 if not isinstance(row, dict):
@@ -1121,7 +1128,7 @@ def get_goal_context(
     result["history_access_not_bypassed"] = True
     result["event_limit"] = _bounded(event_limit, maximum=500)
     result["privacy"] = "local_secure_trace_AI_projection"
-    if check := _goal_name_check(goal, scope, since, until):
+    if check := _goal_name_check(goal, scope, since, until, read):
         result = {"name_check": check, **result}
     if not since and not until and (hint := period_hint(goal)):
         result = {"named_period": hint, **result}
