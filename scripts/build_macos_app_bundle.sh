@@ -380,20 +380,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshStartAtLoginMenu()
     }
 
+    private func showDashboardNotReady() {
+        let alert = NSAlert()
+        alert.messageText = "OpenWorkGraph dashboard is not ready"
+        alert.informativeText = "Restart OpenWorkGraph from the menu and try again."
+        alert.runModal()
+    }
+
     @objc private func openDashboard() {
         let tokenURL = installRoot
             .appendingPathComponent("data", isDirectory: true)
             .appendingPathComponent("auth", isDirectory: true)
-            .appendingPathComponent(".api_token")
+            .appendingPathComponent(".dashboard_reopen_token")
         guard
             let tokenRaw = try? String(contentsOf: tokenURL, encoding: .utf8),
             !tokenRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             let endpoint = URL(string: "http://127.0.0.1:8787/v1/dashboard-session/reopen")
         else {
-            let alert = NSAlert()
-            alert.messageText = "OpenWorkGraph dashboard is not ready"
-            alert.informativeText = "Restart OpenWorkGraph from the menu and try again."
-            alert.runModal()
+            showDashboardNotReady()
             return
         }
 
@@ -413,7 +417,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 !session.isEmpty,
                 let encoded = session.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
                 let url = URL(string: "http://127.0.0.1:8787/#session=\(encoded)")
-            else { return }
+            else {
+                DispatchQueue.main.async { self.showDashboardNotReady() }
+                return
+            }
             DispatchQueue.main.async {
                 NSWorkspace.shared.open(url)
             }

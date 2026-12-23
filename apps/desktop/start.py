@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
+import json
 import os
 import platform
 import secrets
@@ -9,6 +12,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 import webbrowser
 from datetime import datetime, timedelta, timezone
@@ -150,6 +154,60 @@ def dashboard_url(env: dict[str, str]) -> str:
     return f"{DASHBOARD}/#bootstrap={env['WORKFLOW_OBSERVER_DASHBOARD_BOOTSTRAP']}"
 
 
+def open_dashboard(url: str) -> bool:
+    """Open the dashboard, or print its link when no browser could be started."""
+    try:
+        opened = webbrowser.open(url)
+    except Exception:
+        opened = False
+    if not opened:
+        print(f"\nNo browser could be opened. Open this link on this computer; it works once:\n{url}")
+    return opened
+
+
+def _post_local(path: str, payload: dict[str, str], headers: dict[str, str] | None = None) -> dict:
+    request = urllib.request.Request(
+        f"{DASHBOARD}{path}", data=json.dumps(payload).encode("utf-8"), method="POST",
+        headers={"Content-Type": "application/json", **(headers or {})},
+    )
+    # Never through a proxy: this carries a local credential.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(request, timeout=5) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def running_dashboard_url(auth_dir: Path) -> str | None:
+    """A signed-in dashboard link for this installation when it is already running, else None.
+
+    The program on the port must first prove it knows this installation's secret, so the
+    reopen credential is never sent to an unrelated local service.
+    """
+    try:
+        nonce = secrets.token_urlsafe(24)
+        expected = hmac.new(
+            ensure_browser_secret(directory=auth_dir).encode("utf-8"),
+            f"openworkgraph-server-proof:{nonce}".encode("utf-8"), hashlib.sha256,
+        ).hexdigest()
+        proof = str(_post_local("/v1/browser-challenge", {"nonce": nonce}).get("proof") or "")
+        if not hmac.compare_digest(proof, expected):
+            return None
+        token = ensure_dashboard_reopen_token(directory=auth_dir)
+        session = str(_post_local(
+            "/v1/dashboard-session/reopen", {}, {"Authorization": f"Bearer {token}"}).get("session") or "")
+    except Exception:
+        return None
+    return f"{DASHBOARD}/#session={urllib.parse.quote(session)}" if session else None
+
+
+def running_mode() -> str:
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"{DASHBOARD}/health", timeout=5) as response:
+            return str(json.loads(response.read().decode("utf-8")).get("mode") or "")
+    except Exception:
+        return ""
+
+
 def reset_demo_data(env: dict[str, str]) -> None:
     """Make every demo launch deterministic without touching live observations or auth."""
     data_dir = Path(env["WORKFLOW_OBSERVER_DATA"])
@@ -172,6 +230,23 @@ def main() -> None:
     parser.add_argument("--no-open-dashboard", action="store_true")
     args = parser.parse_args()
     ensure_config()
+    # Before anything is reset: a second start must not touch the data of the running one.
+    if port_is_open(API_HOST, API_PORT):
+        url = running_dashboard_url(ROOT / "data" / "auth")
+        if url is None:
+            raise SystemExit(
+                "Local port 8787 is already in use. OpenWorkGraph will not start capture or send evidence "
+                "to an unknown localhost service. Close the process using port 8787 and launch again."
+            )
+        mode = running_mode()
+        if mode and mode != args.mode:
+            raise SystemExit(
+                f"OpenWorkGraph is already running in {mode} mode. Quit it first to start {args.mode} mode."
+            )
+        print("OpenWorkGraph is already running.")
+        if not args.no_open_dashboard:
+            open_dashboard(url)
+        return
     env = mode_environment(args.mode)
     if args.mode == "demo":
         reset_demo_data(env)
@@ -196,12 +271,6 @@ def main() -> None:
         print("DEMO mode uses a separate synthetic-data database, resets on each demo launch, and never synchronizes to an organization Gateway.")
         print("The primary demo is three repeated human-only workflows; a separate human+agent example follows afterward.")
 
-    if port_is_open(API_HOST, API_PORT):
-        raise RuntimeError(
-            "Local port 8787 is already in use. OpenWorkGraph will not start capture or send evidence "
-            "to an unknown localhost service. Close the process using port 8787 and launch again."
-        )
-
     # The enterprise runner installs only additive Gateway controls, then serves
     # the established hardened local app target below. This preserves the local
     # security boundary instead of replacing it with a parallel application.
@@ -219,8 +288,8 @@ def main() -> None:
         if args.mode == "demo":
             subprocess.check_call([sys.executable, "apps/desktop/demo_data.py"], cwd=ROOT, env=env)
             if not args.no_open_dashboard:
-                webbrowser.open(opened_dashboard)
-            print("\nDemo is open in your browser.")
+                open_dashboard(opened_dashboard)
+            print("\nThe demo is running.")
             print("Start with the repeated Gmail → Salesforce → Sheets → Salesforce → Gmail human workflow.")
             print("It demonstrates ordinary human capture, timing, browser object correlation and copy/paste linkage without an AI agent.")
             print("A separate synthetic coding-agent handoff later in the timeline demonstrates optional agent telemetry.")
@@ -230,7 +299,7 @@ def main() -> None:
             supervise_runtime(api)
         else:
             if not args.no_open_dashboard:
-                webbrowser.open(opened_dashboard)
+                open_dashboard(opened_dashboard)
             print("\nLIVE observation has started.")
             print("The dashboard shows THIS RUN only and begins at 0 on every launch.")
             print("Unchanged focus is summarized as a span rather than stored as repeated polling rows.")

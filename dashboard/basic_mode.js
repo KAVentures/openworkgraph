@@ -1755,7 +1755,7 @@
     banner.id = 'owgAuthBanner';
     banner.className = 'auth-banner';
     banner.setAttribute('role', 'alert');
-    banner.innerHTML = '<strong>This dashboard page is from an earlier start of OpenWorkGraph.</strong> For your security it can\'t load data. Open the dashboard again from the OpenWorkGraph launcher (or run START_OPENWORKGRAPH), then close this tab.';
+    banner.innerHTML = '<strong>This page is not signed in, or is from an earlier start of OpenWorkGraph.</strong> For your security it can\'t load data. Open the dashboard from the OpenWorkGraph app or menu entry, then close this tab. That does not restart a running OpenWorkGraph.';
     const shell = $('.shell');
     if (shell) shell.insertBefore(banner, shell.firstChild);
   }

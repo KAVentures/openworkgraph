@@ -37,7 +37,7 @@ It works without an account, and your history stays on your computer unless you 
 
 The installers are not code-signed yet, so macOS or Windows may warn about an unknown developer. They include their own Python. OWG starts when you sign in, which you can turn off. To upgrade, run the newer installer; your data and settings are kept.
 
-The dashboard opens at `http://127.0.0.1:8787`. To tell web apps apart (Gmail from Google Sheets, for example), also add the optional [browser sensor](docs/testing/nontechnical.md#2-add-or-update-the-browser-sensor-recommended). It is not in the browser stores yet, so you load it by hand.
+The dashboard opens in your browser. If you close it, open it again from OpenWorkGraph rather than from a bookmark: the address alone (`http://127.0.0.1:8787`) is not signed in. To tell web apps apart (Gmail from Google Sheets, for example), also add the optional [browser sensor](docs/testing/nontechnical.md#2-add-or-update-the-browser-sensor-recommended). It is not in the browser stores yet, so you load it by hand.
 
 ### Linux
 
