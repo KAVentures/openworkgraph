@@ -64,7 +64,7 @@ def test_reordered_rounds_remain_explicit(snapshots, tmp_path):
     common, first, second = snapshots
     before = retain_timeline(common, [timeline.snapshot_entry('first', *first),
                                      timeline.snapshot_entry('second', *second)],
-                             tmp_path, 'before')
+                             tmp_path, 'retained-before')
     value = ws.load_json(second[2])
     value['packets'][0]['rounds'].reverse()
     index = tmp_path / 'reordered-status-index.json'
@@ -73,7 +73,7 @@ def test_reordered_rounds_remain_explicit(snapshots, tmp_path):
                           tmp_path / 'reordered-status')
     _, entries = timeline._index(before[0], before[1], common[-1])
     after = retain_timeline(common, [*entries, timeline.snapshot_entry('reordered', *third)],
-                            tmp_path, 'after')
+                            tmp_path, 'retained-after')
     page = query.read(common, before, after, delta.query(change='moved'), confirmed=True)
     assert len(page['rows']) == 2
     for row in page['rows']:

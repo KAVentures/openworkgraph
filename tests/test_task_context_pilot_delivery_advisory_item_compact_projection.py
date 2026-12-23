@@ -125,10 +125,10 @@ def test_row_array_measurement_is_exact_and_not_a_token_estimate(corpus):
 
 
 def test_exact_byte_budget_and_empty_population(corpus):
-    value = compact.query(items.query('round_item', max_rows=100, max_bytes=4096))
+    value = compact.query(items.query('round_item', max_rows=100, max_bytes=8192))
     result = page(corpus, value)
     assert 0 < len(result['rows']) < result['coverage']['matching_groups']
-    assert len(evidence.canonical(result)) <= 4096
+    assert len(evidence.canonical(result)) <= 8192
     groups = collect(corpus, value)
     assert sum(len(row['occurrences']) for row in groups) == 9
     empty = page(corpus, compact.query(items.query('round_item', first_snapshot=1, last_snapshot=1)))
