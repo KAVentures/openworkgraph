@@ -2267,14 +2267,14 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    assert.equal(pagedReviewWrites,0,'combined export and invalidation must not write');
 
    // AI proposal -> idea: the server re-runs the citation review on the uploaded files.
-   const fixture=spawnSync(python,['-c',[
+   const proposalFixture=spawnSync(python,['-c',[
      'import json,sys; sys.path.insert(0,"tests")',
      'from test_external_ai_proposal import evidence, proposal',
      'b=evidence()',
      'b["executions"]=[{"execution_id":r,"family_key":"family:demo","started_at":"2026-01-0%dT09:00:00Z"%(i+1),"ended_at":"2026-01-0%dT09:10:00Z"%(i+1),"steps":["mail","crm"]} for i,r in enumerate(["run-a","run-b"])]',
      'print(json.dumps({"evidence":b,"proposal":proposal(b)}))'].join('\n')],{encoding:'utf8'});
-   assert.equal(fixture.status,0,fixture.stderr);
-   const {evidence:proposalEvidence,proposal:aiProposal}=JSON.parse(fixture.stdout);
+   assert.equal(proposalFixture.status,0,proposalFixture.stderr);
+   const {evidence:proposalEvidence,proposal:aiProposal}=JSON.parse(proposalFixture.stdout);
    const jsonFile=(name,value)=>({name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
    await page.locator('#owgPipelineProposalSection summary').click();
    await page.locator('#owgPipelineProposalTitle').fill('Proposal idea');
