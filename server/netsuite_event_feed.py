@@ -296,7 +296,7 @@ class Reader:
                     raise rest.FeedError("provider_rate_limited", 429, delay)
                 require(response.status_code == 200, "netsuite_http_failure")
                 raw = bytearray()
-                for part in response.iter_bytes(chunk_size=65536):
+                for part in response.iter_bytes():
                     raw.extend(part)
                     require(len(raw) <= rest.MAX_PAGE_BYTES and self.bytes + len(raw) <= rest.MAX_TOTAL_BYTES
                             and time.monotonic() <= self.deadline, "provider_response_budget_exceeded")
