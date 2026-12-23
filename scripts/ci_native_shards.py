@@ -27,6 +27,7 @@ from statistics import mean, median
 
 from scripts.ci_queue_inventory import read_json
 from scripts.ci_test_duration_inventory import plan_shards, read_reports
+from scripts.ci_test_inventory_plugin import MAX_ID
 from scripts.ci_test_sharding import inventory, outcome
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +72,7 @@ def run(shard: int, shards: int, record: Path | None, extra: list[str]) -> int:
                 if collected:
                     print("The complete suite could not be collected", file=sys.stderr)
                     return collected
+                _load(record / "collection.json", "collection")  # refuse an unusable list now, not after every shard
             command[4:4] = record_args(record / f"shard-{shard}.json", f"shard-{shard}")
         return subprocess.run(command, cwd=ROOT, check=False).returncode
 
@@ -79,6 +81,8 @@ def _load(path: Path, mode: str) -> tuple[dict, dict]:
     if not path.is_file():
         raise ValueError(f"{path.name} is missing: that shard did not finish successfully")
     value = read_json(path)
+    if value.get("invalid_metadata"):
+        raise ValueError(f"{path.name}: a test name is longer than {MAX_ID} characters or a result is malformed")
     return value, inventory(value, value.get("inventory_sha256"), mode)
 
 

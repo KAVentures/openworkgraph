@@ -63,6 +63,7 @@ def test_complete_passing_shards_are_accepted(records):
     (lambda r: r.update(tests=report(["tests/test_c.py::test_x"])["tests"]), "never ran"),
     (lambda r: r.update(tests=report([NODES[2], "tests/test_c.py::test_x"])["tests"]), "not in the complete"),
     (lambda r: r.update(deselected_count=1), "incomplete or filtered"),
+    (lambda r: r.update(invalid_metadata=1, tests=[]), "test name is longer than 4096"),
     (lambda r: r["after"].update(repository_databases_absent=False), "database assertion"),
     (lambda r: [r.update(commit_sha="c" * 40), r["before"].update(head="c" * 40), r["after"].update(head="c" * 40)],
      "another commit"),
@@ -131,6 +132,22 @@ def test_real_shards_of_a_repository_verify_and_a_failure_does_not(tmp_path):
     call(*tool, "run", "--shard", "2", "--shards", "2", "--record", str(out), BREAK="1")
     done = call(*tool, "verify", "--shards", "2", "--records", str(out))
     assert done.returncode == 1 and "shard 2 did not pass" in done.stderr
+
+
+def test_a_test_name_the_gate_cannot_record_stops_shard_one_before_it_runs(tmp_path, monkeypatch, capsys):
+    # Otherwise every shard passes, and the gate refuses them all hours later.
+    commands = []
+
+    def fake(command, **_):
+        commands.append(command)
+        target = Path(command[command.index("--owg-ci-record") + 1])
+        target.write_text(json.dumps(repin({**report(NODES, "collection"), "invalid_metadata": 1, "tests": []})))
+        return subprocess.CompletedProcess(command, 0)
+    monkeypatch.setattr(shards, "subprocess", type("fake", (), {
+        "run": staticmethod(fake), "DEVNULL": None, "SubprocessError": subprocess.SubprocessError,
+        "check_output": staticmethod(lambda *_, **__: "a" * 40)}))
+    assert shards.main(["run", "--shard", "1", "--shards", "2", "--record", str(tmp_path)]) == 1
+    assert len(commands) == 1 and "test name is longer" in capsys.readouterr().err
 
 
 def test_workflow_runs_every_shard_the_gate_expects():
