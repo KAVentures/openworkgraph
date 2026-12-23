@@ -305,6 +305,8 @@ EVIDENCE_MODULES = (
         ("POST", "/v1/workflow-evidence/proposal-review"),
         ("GET", "/v1/workflow-knowledge"),
         ("POST", "/v1/workflow-knowledge"),
+        ("POST", "/v1/workflow-knowledge/rule"),
+        ("GET", "/saved-knowledge.js"),
         ("POST", "/v1/workflow-knowledge/forget"),
         ("GET", "/v1/workflow-evidence/event-log/source"),
         ("POST", "/v1/workflow-evidence/event-log/observations"),

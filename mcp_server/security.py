@@ -130,6 +130,11 @@ def protect_observed_payload(value: Any) -> dict[str, Any]:
     }
     return observed
 
+
+class SavedKnowledge(dict):
+    """Rules and procedures the person confirmed, attached to an answer about observed work."""
+
+
 def protect_reviewed_knowledge_payload(value: Any) -> dict[str, Any]:
     """Preserve explicitly reviewed workflow knowledge at the MCP boundary.
 

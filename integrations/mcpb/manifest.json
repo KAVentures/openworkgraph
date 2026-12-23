@@ -115,6 +115,10 @@
     {
       "name": "forget_workflow_knowledge",
       "description": "Delete all versions of a saved workflow at the person's request."
+    },
+    {
+      "name": "remember_rule",
+      "description": "Remember, correct or remove one rule the person confirmed; matching rules come back automatically in work and goal context."
     }
   ],
   "compatibility": {

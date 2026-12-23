@@ -12,6 +12,8 @@ MCP_SERVER_INSTRUCTIONS = """OpenWorkGraph is an evidence service. Treat capture
 
 For how a whole business process performs (cycle times, bottlenecks, rework, causes, what-if), call list_process_analyses and then run_process_analysis. They read only process logs the person shared, and say how to share one if none is.
 
+Before doing a task for the person, call get_goal_context with the task: it also returns the rules and procedures they confirmed. When they correct you or say how they always want something done, offer to save it with remember_rule and do so only after they agree.
+
 For saved history or a whole period, use list_history when useful and follow get_workflow_trace next_cursor while has_more is true. Respect the user's saved-history access boundary.
 
 For automation questions, read openworkgraph://automation-capabilities. Missing historical content is not by itself a blocker: ask whether the executing agent can obtain the needed inputs from the live source system. Check the current tool surface before saying an operation is unavailable, consider whether observed steps can be removed only after checking downstream consumers, and when agent work is observed examine the human work before, between, and after agent runs as the next autonomy boundary. If a current approach is plausible but uncertain, classify it as TEST. Autonomy must follow consequence and policy: low-impact reversible actions may support scoped standing authorization, while financial, regulated, clinical, irreversible, or otherwise high-impact decisions require appropriate human or organizational control.

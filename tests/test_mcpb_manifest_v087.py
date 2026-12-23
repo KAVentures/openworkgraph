@@ -22,6 +22,7 @@ EXPECTED_COMPACT_TOOLS = {
     "get_workflow_knowledge",
     "save_workflow_knowledge",
     "forget_workflow_knowledge",
+    "remember_rule",
     "get_task_context",
     "how_did_similar_runs_go",
     "get_agent_runs",

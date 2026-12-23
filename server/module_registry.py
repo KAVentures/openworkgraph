@@ -372,6 +372,16 @@ MANIFESTS = (
         dashboard_only=True,
     ),
     ModuleManifest(
+        "saved-knowledge", "Rules and procedures saved for AI apps dashboard",
+        (),
+        ("dashboard/saved_knowledge.js",),
+        ("docs/REMEMBERED_RULES.md",),
+        ("tests/test_remembered_rules.py",),
+        dashboard_card_id="owgSavedKnowledge", dashboard_panel_id="panel-connect",
+        dashboard_script_url="/saved-knowledge.js",
+        dashboard_only=True,
+    ),
+    ModuleManifest(
         "open-work-dependencies", "Reviewed open work dependencies dashboard",
         (),
         ("dashboard/open_work_dependencies.js",),

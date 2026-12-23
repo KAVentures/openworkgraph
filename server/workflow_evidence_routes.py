@@ -843,6 +843,22 @@ def save_workflow_knowledge(request: KnowledgeWrite) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+from shared.remembered_rules import RuleWrite, save_rule
+
+
+@router.post("/v1/workflow-knowledge/rule")
+def save_remembered_rule(request: RuleWrite) -> dict[str, Any]:
+    try:
+        return save_rule(_knowledge, "local", request)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/saved-knowledge.js")
+def saved_knowledge_script() -> Response:
+    return FileResponse(ROOT / "dashboard" / "saved_knowledge.js", media_type="application/javascript")
+
+
 class KnowledgeForget(BaseModel):
     workflow_id: str
 

@@ -280,11 +280,40 @@ async def _process_analyses(agent: _Agent, app: _App, check: Any) -> None:
     check("unpaid invoices show up as stuck orders", stuck["stuck_cases"] > 0, stuck["stuck_cases"])
 
 
+async def _teach(agent: _Agent, correction: str, check: Any) -> None:
+    before = await agent.ask("get_goal_context", goal="Post the supplier invoice from Fabrikam")
+    check("nothing is claimed before the person taught anything", "saved_knowledge" not in before)
+    given = {"rule": correction, "topic": "Supplier invoices", "source_client": "evaluation"}
+    refused = await agent.ask("remember_rule", **given)
+    check("a rule is not saved without the person's agreement", "error" in refused, refused)
+    saved = await agent.ask("remember_rule", user_confirmed=True, **given)
+    check("a confirmed correction is saved", saved.get("status") == "saved", saved)
+    await agent.ask("remember_rule", user_confirmed=True, rule="Greet leads by first name.", topic="Sales outreach",
+                    source_client="evaluation")
+
+
+async def _taught(agent: _Agent, correction: str, check: Any) -> None:
+    for name, answer in (("goal", await agent.ask("get_goal_context", goal="Post the supplier invoice from Fabrikam")),
+                         ("current work", await agent.ask("get_current_work_context"))):
+        known = answer.get("saved_knowledge") or {}
+        check(f"a new conversation gets the correction with the {name}",
+              correction in [item["rule"] for item in known.get("rules") or []], known)
+    rules = (await agent.ask("get_goal_context", goal="Post the supplier invoice from Fabrikam"))["saved_knowledge"]
+    check("a rule about something else is only listed by title",
+          len(rules["rules"]) == 1 and [item["title"] for item in rules["other_saved"]] == ["Sales outreach"], rules)
+    mine = rules["rules"][0]
+    await agent.ask("remember_rule", rule="", workflow_id=mine["workflow_id"], replaces_rule=mine["number"],
+                    expected_revision=mine["revision"], source_client="evaluation", user_confirmed=True)
+    after = await agent.ask("get_goal_context", goal="Post the supplier invoice from Fabrikam")
+    check("a withdrawn rule is gone", correction not in json.dumps(after), after.get("saved_knowledge"))
+
+
 async def _score(app: _App, truth: dict[str, Any], save: Path | None) -> list[dict[str, Any]]:
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
     results: list[dict[str, Any]] = []
+    correction = "Check the purchase order number before posting."
 
     def check(name: str, passed: Any, seen: Any = None) -> None:
         results.append({"check": name, "passed": bool(passed), "seen": seen})
@@ -297,6 +326,11 @@ async def _score(app: _App, truth: dict[str, Any], save: Path | None) -> list[di
             agent = _Agent(session, save)
             await _work_history(agent, truth, check)
             await _process_analyses(agent, app, check)
+            await _teach(agent, correction, check)
+        # A new conversation, as another day or another AI app would have it.
+        async with stdio_client(server, errlog=log) as (read, write), ClientSession(read, write) as session:
+            await session.initialize()
+            await _taught(_Agent(session, None), correction, check)
     return results
 
 

@@ -399,6 +399,20 @@ Regenerate: `python -m server.module_registry --write`.
 - Tests: [tests/test_module_registry_usage.py](../tests/test_module_registry_usage.py)
 - MCP tools: none owned in this slice
 
+## Rules and procedures saved for AI apps dashboard
+
+- Key: `saved-knowledge`
+- Routers: existing registrar; dashboard-only inventory
+- Dashboard assets: [dashboard/saved_knowledge.js](../dashboard/saved_knowledge.js)
+- Dashboard script: /saved-knowledge.js
+- Auxiliary static routes: none inventoried
+- Dashboard mount: panel-connect/owgSavedKnowledge
+- Local startup disable: not yet supported
+- Requires enabled modules: none declared
+- Documentation: [docs/REMEMBERED_RULES.md](../docs/REMEMBERED_RULES.md)
+- Tests: [tests/test_remembered_rules.py](../tests/test_remembered_rules.py)
+- MCP tools: none owned in this slice
+
 ## Reviewed open work dependencies dashboard
 
 - Key: `open-work-dependencies`

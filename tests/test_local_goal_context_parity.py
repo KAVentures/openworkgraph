@@ -16,6 +16,8 @@ calls = []
 compact.core._begin = lambda *_: None
 compact.core._finish = lambda _name, result: result
 def secure_get(path, params=None):
+    if path == "/v1/workflow-knowledge":  # rules the person saved, read beside the trace
+        return {"workflows": [], "has_more": False, "next_after": None}
     calls.append((path, params))
     assert path == "/v1/workflow-trace"
     assert params["scope"] in ("current", "all")

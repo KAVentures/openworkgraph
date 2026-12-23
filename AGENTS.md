@@ -102,6 +102,10 @@ The supported remote path is the customer's OpenWorkGraph Gateway per-person MCP
 
 It uses delegated OIDC and only exposes evidence the signed-in person is allowed to read. The GitHub repo by itself is not a public relay from a user's local-only OWG store. If the user has no configured Gateway, say that remote access is not available yet rather than pretending localhost is reachable.
 
+## Learning from the person
+
+`get_goal_context` and `get_current_work_context` return `saved_knowledge`: rules and procedures the person confirmed. Follow the ones that apply. When the person corrects you or says how they always want something done, show the exact wording and offer to keep it with `remember_rule`. Save it only after they agree. See `docs/REMEMBERED_RULES.md`.
+
 ## When to use OpenWorkGraph
 
 Use OpenWorkGraph automatically when the user's request depends on **previous or observed work**, for example:
