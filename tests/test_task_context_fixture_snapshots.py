@@ -1,7 +1,12 @@
 """Snapshotted fixtures: built once per process, yet every test gets its own untouched copy."""
+from types import SimpleNamespace
+
 import pytest
 
+import fixture_snapshots
+
 BUILDS = []
+TARGET = SimpleNamespace(probe=None)
 
 
 @pytest.fixture
@@ -50,3 +55,33 @@ def test_fixtures_with_other_dependencies_are_rebuilt_and_see_restored_files(pat
 
 def test_a_plain_temporary_folder_starts_empty(tmp_path):
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.fixture
+def replayed(tmp_path, monkeypatch):
+    BUILDS.append("replayed")
+    seen = []
+
+    def patched_answer():
+        seen.append(1)
+        return seen
+    monkeypatch.setattr(TARGET, "probe", patched_answer)
+    return tmp_path
+
+
+@pytest.fixture(scope="module", autouse=True)
+def listed():
+    original = fixture_snapshots.REPLAYED_PATCHES
+    fixture_snapshots.REPLAYED_PATCHES = original | {"replayed"}
+    yield
+    fixture_snapshots.REPLAYED_PATCHES = original
+
+
+@pytest.mark.parametrize("run", range(3))
+def test_replayed_patches_start_with_their_original_data(replayed, run):
+    assert TARGET.probe() == [1]
+    assert BUILDS.count("replayed") == 1
+
+
+def test_replayed_patches_end_with_the_test():
+    assert TARGET.probe is None

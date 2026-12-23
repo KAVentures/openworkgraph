@@ -36,7 +36,13 @@ class OutputTargets:
 
 
 def _ancestors(paths):
-    return {parent for path in paths for parent in path.parents}
+    found = set()
+    for path in paths:
+        for parent in path.parents:
+            if parent in found:
+                break  # every higher parent was added with it
+            found.add(parent)
+    return found
 
 
 def disjoint_outputs(paths, protected):
@@ -44,8 +50,8 @@ def disjoint_outputs(paths, protected):
     candidates = []
     for path in paths:
         candidates.extend(path.paths if isinstance(path, OutputTargets) else (path,))
-    left = {Path(path).resolve() for path in candidates}
-    right = {Path(path).resolve() for path in protected}
+    left = {path.resolve() for path in {Path(path) for path in candidates}}
+    right = {path.resolve() for path in {Path(path) for path in protected}}
     require(not (left & right or left & _ancestors(right) or right & _ancestors(left)), MESSAGE)
 
 
