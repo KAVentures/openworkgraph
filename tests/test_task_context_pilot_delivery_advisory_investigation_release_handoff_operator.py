@@ -69,7 +69,7 @@ def returned_review(retained_review, tmp_path):
                        'uncertainty': 'Only selected local facts are available.'}],
     }
     raw = handoff.canonical(value)
-    response = tmp_path / 'response.json'
+    response = tmp_path / 'release-response.json'
     collector.save(response, raw)
     return (*args, target, custody[handoff.PIN], response, sha256(raw).hexdigest())
 

@@ -27,6 +27,8 @@ from pathlib import Path
 import pytest
 from _pytest import fixtures as _fixtures
 
+from evals import task_context_pilot_replay as replay
+
 PREFIXES = ("test_task_context_", "test_advisory_", "test_checkpoint_evidence_")
 REPLAYED_PATCHES = frozenset({"registered_pair"})
 _STORE = "_owg_fixture_snapshots"
@@ -107,6 +109,7 @@ def pytest_fixture_setup(fixturedef, request):
 
     if fixturedef.argname == "tmp_path" and fixturedef.func.__module__ == "_pytest.tmpdir":
         store.restore(None)
+        replay.clear()  # a test may patch what an earlier result was computed with
         test.key = ()
         test.names.add("tmp_path")
         return result(store.live)

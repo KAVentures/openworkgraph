@@ -24,6 +24,7 @@ from . import task_context_pilot_delivery_advisory_workbench as workbench
 from . import task_context_pilot_delivery_continuity_advisory as advisory
 from . import task_context_pilot_gate as gate
 from . import task_context_pilot_workspace as ws
+from . import task_context_pilot_replay as replay
 from . import task_context_pilot_workspace_review as output
 
 SPEC = 'openworkgraph.delivery-advisory-workbench-status-index.v1'
@@ -244,6 +245,7 @@ def _html(report):
             '<p>No original action resolved. No provider delivery verified.</p></main></body></html>\n').encode()
 
 
+@replay.unchanged_sources
 def _values(args, source, source_pin, desk, desk_pin, portfolio_index, portfolio_pin,
             status_index, status_pin, target=None):
     receipt, spec = _read_workbench(args, source, source_pin, desk, desk_pin)

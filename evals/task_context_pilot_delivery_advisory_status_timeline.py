@@ -18,6 +18,7 @@ from . import task_context_pilot_delivery_advisory_status_continuity as continui
 from . import task_context_pilot_delivery_advisory_workbench_status as status
 from . import task_context_pilot_gate as gate
 from . import task_context_pilot_workspace as ws
+from . import task_context_pilot_replay as replay
 from . import task_context_pilot_workspace_review as output
 
 INDEX = 'openworkgraph.delivery-advisory-status-timeline-index.v1'
@@ -331,6 +332,7 @@ def verify_index(common, rows, target, expected, *, confirmed=False):
     return expected
 
 
+@replay.unchanged_sources
 def _verified_values(common, index, index_pin, target=None):
     """Return exact material and the source reports from the same recomputation."""
     raw, rows = _index(index, index_pin, common[-1])

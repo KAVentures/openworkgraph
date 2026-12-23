@@ -14,6 +14,7 @@ from . import task_context_pilot_delivery_review_continuity as continuity
 from . import task_context_pilot_delivery_review_registration as registration
 from . import task_context_pilot_delivery_review_worklist as worklist
 from . import task_context_pilot_workspace as ws
+from . import task_context_pilot_replay as replay
 from . import task_context_pilot_workspace_review as output
 
 FORMAT = 'openworkgraph.task-context-registered-continuity.v1'
@@ -67,6 +68,7 @@ def _resolve(paths, pins):
     return paths, descriptors, index, snapshots, spec, spec_pin, protected
 
 
+@replay.unchanged_sources
 def _compute(paths, pins, target=None):
     paths, descriptors, index, snapshots, spec, spec_pin, protected = _resolve(paths, pins)
     if target is not None:

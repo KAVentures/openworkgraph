@@ -13,6 +13,7 @@ from . import task_context_blinded_review as blind
 from . import task_context_collector as collector
 from . import task_context_economics as econ
 from . import task_context_pilot_gate as gate
+from . import task_context_pilot_replay as replay
 
 PROFILE = 'openworkgraph.task-context-external-profile.v1'
 RECEIPT = 'openworkgraph.task-context-external-attempt.v1'
@@ -109,6 +110,7 @@ def record(plan, plan_pin, profile, profile_pin, root, slot_id, request, status,
 
 def present(path):
     # A dangling symlink is still an unexpected path.
+    replay.note(path)
     return path.exists() or path.is_symlink()
 
 

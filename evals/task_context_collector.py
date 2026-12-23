@@ -10,6 +10,7 @@ import socket
 import time
 
 from . import task_context_ablation as ablation
+from . import task_context_pilot_replay as replay
 
 MAX_REQUEST = 1024 * 1024
 MAX_REPLY = 1024 * 1024
@@ -144,6 +145,7 @@ def verified_attempts(frozen,pin,root):
     rows, interrupted = [], []
     for slot in frozen['slots']:
         sid=slot['slot_id']; dest=root/sid
+        replay.note(dest); replay.note(dest/'receipt.json')
         if not dest.exists():
             continue
         require(dest.is_dir() and not dest.is_symlink(),'Invalid attempt directory')

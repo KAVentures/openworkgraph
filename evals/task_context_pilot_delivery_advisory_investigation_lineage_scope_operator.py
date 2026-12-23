@@ -10,6 +10,7 @@ from pathlib import Path
 from . import task_context_ablation as ab
 from . import task_context_collector as collector
 from . import task_context_pilot_batch as batch
+from . import task_context_pilot_replay as replay
 from . import task_context_pilot_delivery_advisory_investigation_operator as operator
 from . import task_context_pilot_delivery_advisory_investigation_plan_lineage_operator as lineage
 from . import task_context_pilot_delivery_advisory_investigation_plan_lineage_progress as progress
@@ -70,6 +71,7 @@ def compile_scope(value, expected):
     return args, Path(report['path']), report['sha256']
 
 
+@replay.unchanged_sources
 def _verified(value, expected, additional=()):
     args, report_path, report_pin = compile_scope(value, expected)
     protected = [report_path, *(Path(path) for path in additional)]
