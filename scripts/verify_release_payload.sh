@@ -17,7 +17,7 @@ touch "$source_dir/logs/local.log" "$source_dir/data/private.db"
 GITHUB_SHA=$(git rev-parse HEAD) bash "$source_dir/scripts/build_macos_release.sh" --payload-only
 tar -xzf "$source_dir/dist/.openworkgraph-payload.tar.gz" -C "$install"
 cd "$install"
-for name in config.json config.json.last-good .config.json.lock .config-pending.tmp .env .env.local .git logs data tests evals scripts; do
+for name in config.json config.json.last-good .config.json.lock .config-pending.tmp .env .env.local .git logs data tests evals addons scripts; do
   if [[ -e "$name" || -L "$name" ]]; then
     echo "Unexpected payload entry: $name" >&2
     exit 1

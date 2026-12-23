@@ -60,7 +60,7 @@ function Invoke-AppMirror([string]$From, [string]$To) {
         "/NJH",
         "/NJS",
         "/NP",
-        "/XD", ".git", ".github", ".venv", ".runtime", ".pytest_cache", "__pycache__", "data", "dist", "logs",
+        "/XD", ".git", ".github", ".venv", ".runtime", ".pytest_cache", "__pycache__", "data", "dist", "logs", "addons",
         "/XF", "config.json", "config.json.last-good", ".config.json.lock", ".config-*.tmp"
     )
     & robocopy @robocopyArgs | Out-Host
