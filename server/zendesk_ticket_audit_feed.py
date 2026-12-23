@@ -184,9 +184,11 @@ class Reader:
                     except ValueError:
                         delay = 60
                     raise rest.FeedError("provider_rate_limited", 429, delay)
+                if response.status_code == 401:
+                    oauth.discard_access(self.p["config"]["connection_id"], token)
                 require(response.status_code == 200, "zendesk_selected_source_unavailable")
                 raw = bytearray()
-                for part in response.iter_bytes(chunk_size=65536):
+                for part in response.iter_bytes():
                     raw.extend(part)
                     require(len(raw) <= rest.MAX_PAGE_BYTES and self.bytes+len(raw) <= rest.MAX_TOTAL_BYTES
                             and time.monotonic() <= self.deadline, "provider_response_budget_exceeded")

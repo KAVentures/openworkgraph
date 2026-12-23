@@ -359,3 +359,18 @@ with TestClient(app) as c:
     proc=subprocess.run([sys.executable,"-c","import sys;sys.path.insert(0,'tests');"+script],
                         cwd=Path(__file__).resolve().parents[1],env=env,capture_output=True,text=True,timeout=120)
     assert proc.returncode==0,proc.stdout+proc.stderr
+
+
+def test_deleted_thread_parent_is_counted_and_does_not_block_the_feed():
+    p=slack.create(config("channel_activity"))
+    parent=rest._stamp(p["config"]["initial_since"])+timedelta(hours=23,minutes=30)
+    first=run(p,route(lambda _:page([message(p,at=parent)],audit=False)))
+    assert first["events_added"]==1
+    # Slack replaces the parent of a thread with this placeholder. It is inside the overlap of the next window.
+    gone={"type":"message","subtype":"tombstone","hidden":True,"user":"USLACKBOT","text":"This message was deleted.",
+          "ts":slack._decimal_ts(parent),"thread_ts":slack._decimal_ts(parent)}
+    second=run(first,route(lambda _:page([gone,message(p,at=parent+timedelta(hours=2))],audit=False)))
+    assert second["events_added"]==1 and second["checkpoint"]>first["checkpoint"]
+    assert second["last_result"]["source_deletions_in_window"]==1
+    assert second["last_result"]["previously_retained_events_not_removed"] is True
+    assert workspace.list_logs()["logs"][0]["events"]==2
