@@ -96,7 +96,7 @@ export function mountNativeSkillDownload(host,api){
       const url=URL.createObjectURL(new Blob([bytes],{type:'application/zip'})),a=el('a');
       a.href=url;a.download='owg-shadow-skill.zip';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
       lastDownload={bytes:new Uint8Array(bytes),archivePin:pin,packagePin:selected.pin};
-      status.textContent='Exact shadow archive downloaded. Archive SHA-256: '+pin+'. No installation or invocation performed.';
+      status.textContent='Exact shadow archive downloaded. Archive SHA-256: '+pin+'. No installation or invocation performed. To try it in Claude Code, extract the ZIP and copy its folder claude/'+selected.preview.manifest.name+' to .claude/skills/'+selected.preview.manifest.name+' in a separate test project, then start it there with /'+selected.preview.manifest.name+'.';
     }catch(e){status.textContent=e.message;}finally{busy=false;refresh();}
   };
   const details=el('details');details.id='owgNativeSkillDownload';
@@ -105,6 +105,7 @@ export function mountNativeSkillDownload(host,api){
     field('Original skill evidence JSON files',sources),order,field('Original external AI skill proposal JSON',proposal),selection,
     field('Optional reviewed draft JSON file',draftFile),loadDraft,guidedHost,field('Editable human-reviewed skill draft JSON',draft),saveDraft,
     preview,status,rendered,field('I inspected both rendered files and confirm download for isolated shadow testing only',confirmation),download,manualTransfer,libraryTransfer,
+    el('p','The ZIP holds a Claude Code skill in claude/<skill name>/ and plain instructions for ChatGPT in CHATGPT_INSTRUCTIONS.md. In Claude Code the skill runs only when a person starts it with /<skill name>. Do not upload the whole ZIP as a skill: other clients expect the skill folder alone and may refuse the Claude Code setting that keeps it manual.'),
     el('p','Extract and verify the archive using its retained package digest before manual setup in a separately restricted test client. Removing a staged skill does not undo external side effects.'));
   host.append(details,manualHost,libraryHost,bundleHost);refresh();
   import('/implementation_delivery_ui_skill_bundle.js').then(module=>{

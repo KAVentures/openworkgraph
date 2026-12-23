@@ -10,6 +10,9 @@ FORMAT = 'openworkgraph.ai-shadow-skill-package.v1'
 LIMIT = 8 * 1024 * 1024
 HEX = re.compile(r'[a-f0-9]{64}\Z')
 NAME = re.compile(r'[a-z][a-z0-9-]{0,62}[a-z0-9]|[a-z]')
+# Published Agent Skills rules, plus a leading letter; a client refuses a package that breaks them.
+NAME_RULE = ('use lowercase letters, digits and single hyphens, starting with a letter, for example refund-triage; '
+             'not the words claude or anthropic')
 
 
 def require(ok, message):
@@ -45,9 +48,12 @@ def prepare(sources, proposal, spec, *, reviewer=None):
     require(isinstance(spec, dict) and set(spec) == {'name','description','option_index','instructions',
             'tool_mappings','source_verification','test_plan','escalation','rollback','review_note'}, 'Invalid skill draft fields')
     name = spec['name']
-    require(isinstance(name, str) and NAME.fullmatch(name) and '--' not in name, 'Invalid skill name')
+    require(isinstance(name, str) and NAME.fullmatch(name) and '--' not in name
+            and not re.search('claude|anthropic', name), 'Invalid skill name; '+NAME_RULE)
     description = text(spec['description'], 200, 'description')
     require('\n' not in description and '\t' not in description, 'Description must be single line')
+    # Skill clients refuse angle brackets here, so the package would not load.
+    require('<' not in description and '>' not in description, 'Description must not contain < or >')
     index = spec['option_index']
     require(type(index) is int and 0 <= index < len(proposal['execution_options']), 'Select an exact proposed option')
     option = proposal['execution_options'][index]
