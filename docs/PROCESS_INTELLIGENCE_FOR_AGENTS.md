@@ -55,6 +55,12 @@ summary, one analysis' full arguments, or how the owner can share a log. `run_pr
 read-only analysis below by name. Both need AI access, and every call checks the log's sharing level
 exactly as the individual tools do. Case tagging is not available through them.
 
+A log can follow several things, such as orders, items and invoices. Without `case_type`, analyses use the log's
+`default_case_notion`. `get_process_brief` lists what the others cover, because the default can miss whole steps.
+
+Agents see pseudonymous case IDs (for example `CASE_ID_A40E30`) at the default detail level. They can pass one back
+to the case-level tools; it is matched on this computer and the real ID is not revealed.
+
 The individual tools below are also listed once at least one log is shared. Connected apps see them after
 their next restart. If every share is revoked, the tools stay listed but empty until that restart.
 

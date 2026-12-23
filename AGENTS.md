@@ -163,6 +163,7 @@ Set up and test in an isolated environment:
     .venv/bin/python -m pytest -q tests/test_<area>.py
 
 - Run the test files for the area you changed, not the whole suite: it has over 30,000 tests and takes hours in one process. CI runs all of it on every pull request.
+- After changing what AI clients receive, run `python -m evals.agent_answers` (about 30 seconds). It asks the real app about invented work and scores the answers.
 - `python scripts/check_architecture_budget.py` must pass. Add routes with a router instead of replacing existing ones at import.
 - Tests use temporary folders. Never point them, or a server you start, at the person's real data.
 - Find the right document in `docs/README.md` instead of reading all of `docs/`.

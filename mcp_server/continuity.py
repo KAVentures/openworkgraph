@@ -26,6 +26,9 @@ _STOP_TOKENS = {
     "renewal", "pricing", "price", "customer", "account", "contract", "quote",
     "invoice", "issue", "ticket", "project", "review", "update", "request",
     "order", "report", "task", "case",
+    # Linking words join unrelated titles ("Invoice 12 from A", "Invoice 13 from B"). Shorter ones never count.
+    "about", "after", "before", "from", "have", "into", "over", "that", "their", "then", "there", "these",
+    "this", "were", "when", "where", "which", "will", "with", "your",
 }
 _MAX_HINT = 240
 _MAX_RELATION_GAP = 1800

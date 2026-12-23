@@ -13,6 +13,7 @@ import anyio
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import ValidationError
 
 from shared.compact_mcp_catalog import PROCESS_INTELLIGENCE_PROFILES
 
@@ -74,7 +75,8 @@ def register_process_analysis_tools(mcp: Any, runtime_module: Any) -> None:
             "analyses": {tool.name: _summary(tool.description) for tool in analyses.values()
                          if tool.name != "list_process_logs"},
             "next": ("Call run_process_analysis with an analysis name and arguments such as "
-                     "{\"log_id\": \"...\"}." if logs else _HOW_TO_SHARE),
+                     "{\"log_id\": \"...\"}. A log with several case_notions is analysed by default_case_notion "
+                     "unless you pass case_type; get_process_brief says what the others cover." if logs else _HOW_TO_SHARE),
         }
         return runtime_module.core._finish(name, result)
 
@@ -98,8 +100,24 @@ def register_process_analysis_tools(mcp: Any, runtime_module: Any) -> None:
             # Silently ignoring a misspelt filter would answer a different question.
             raise ToolError(f"Unknown arguments: {', '.join(unknown)[:200]}. {tool.name} takes: "
                             f"{', '.join(sorted(known)) or 'no arguments'}.")
-        answer = await catalog.call_tool(tool.name, given)
+        missing = [str(key) for key in tool.input_schema.get("required") or [] if key not in given]
+        if missing:
+            raise ToolError(f"{tool.name} also needs: {', '.join(missing)}. Call list_process_analyses with "
+                            f"analysis=\"{tool.name}\" for what they mean.")
+        try:
+            answer = await catalog.call_tool(tool.name, given)
+        except ToolError as exc:
+            raise ToolError(_plain_error(exc, tool.name)) from None
         return answer.structured_content
+
+
+def _plain_error(exc: ToolError, name: str) -> str:
+    """The reason itself: without the inner server's prefix, or a validation library's report and link."""
+    if isinstance(exc.__cause__, ValidationError):
+        problems = [f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+                    for item in exc.__cause__.errors(include_input=False, include_url=False)[:5]]
+        return f"Invalid arguments for {name}. " + "; ".join(problems)
+    return str(exc).removeprefix(f"Error executing tool {name}: ")
 
 
 def _summary(description: str | None) -> str:

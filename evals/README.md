@@ -107,3 +107,10 @@ Paid AI runs and private trace archives do **not** belong in normal CI or
 distributed app packages. The October 2026 hosted CLI attempts had zero
 completed model turns; see [historical results](hosted_context/results/HISTORY.md).
 OWG is the evidence layer: agent autonomy and permissions are **not** OWG features.
+
+## Do the tools give an agent the right answers?
+
+`python -m evals.agent_answers` (about 30 seconds) starts the real app on a temporary data folder, loads three
+invented work weeks with known answers (`simulated_workplace.py`), connects over MCP and scores what comes back,
+including the process analyses on the synthetic order-to-cash log. `--save DIRECTORY` keeps every answer to read.
+It runs in the test suite. A pass is technical evidence only: it says nothing about value to real people.

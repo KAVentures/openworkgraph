@@ -1186,8 +1186,11 @@ def search_work(
     until: str | None = None,
     seen_event_ids: list[str] | None = None,
     detail: str = "compact",
+    order: str = "newest",
 ) -> dict[str, Any]:
     """Search captured text lexically, using concrete terms, synonyms, and dates.
+
+    Matches come newest first; order='oldest' starts from the earliest. A cursor keeps its own order.
 
     A row matches when every word of the query occurs in it, in any order; put "words in quotes" to keep them
     together. Fewer words find more, and there is no OR: search synonyms one at a time.
@@ -1214,7 +1217,7 @@ def search_work(
         raise ToolError("scope must be current, today, week, or all")
     if selected == "evidence":
         params = _trace_params(query=query or None, app_name=app_name, session_id=session_id, cursor=cursor,
-                               limit=limit, scope=scope, since=since, until=until)
+                               limit=limit, scope=scope, since=since, until=until, order=order)
         if detail == "rich":
             result = secure_runtime.secure_get("/v1/workflow-trace", params)
         else:

@@ -150,6 +150,32 @@ def test_agent_pseudonyms_resolve_locally(monkeypatch):
         sharing.agent_tag_cases(log, {"tag": "dup", "case_ids": ["c4"]})
 
 
+def test_an_agent_can_open_a_case_from_an_earlier_answer(monkeypatch):
+    from server import ai_context
+    log = _log()
+    sharing.set_share(log, "cases")
+    token = ai_context.redact_contextually({"case_id": "c4"})["case_id"]
+    other = ai_context.redact_contextually({"case_id": "c0"})["case_id"]
+    with pytest.raises(workspace.EventLogWorkspaceError):
+        sharing.explain_case(log, token)  # outside an AI request it is only an unknown ID
+    monkeypatch.setattr(ai_context, "ai_request_active", lambda: True)
+    monkeypatch.setattr(ai_context, "effective_detail", lambda: {"detail_level": ai_context.DETAIL_REDACTED})
+    # The pseudonym opens the same case as the ID the person would use.
+    for given in (token, token.lower(), "c4"):
+        assert sharing.explain_case(log, given)["case_id"] == "c4"
+        assert sharing.similar_cases(log, given) == sharing.similar_cases(log, "c4")
+        assert sharing.case_alignment(log, given) == sharing.case_alignment(log, "c4")
+        assert sharing.compare_cases(log, given, other) == sharing.compare_cases(log, "c4", "c0")
+    with pytest.raises(workspace.EventLogWorkspaceError):
+        sharing.explain_case(log, "CASE_ID_000000")
+    monkeypatch.setattr(sharing, "_cases_by_pseudonym", lambda *_: {token.casefold(): ["c4", "c0"]})
+    with pytest.raises(workspace.EventLogWorkspaceError, match="several cases"):
+        sharing.explain_case(log, token)
+    sharing.set_share(log, "aggregates")
+    with pytest.raises(sharing.NotShared):
+        sharing.explain_case(log, token)
+
+
 def test_agents_read_signal_states_without_evaluating():
     from server import event_log_signals as signal_rules
     log = _log()
