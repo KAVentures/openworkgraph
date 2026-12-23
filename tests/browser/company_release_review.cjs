@@ -637,6 +637,10 @@ async function exerciseCompanyRelease(page,root){
       await registrationPanel.getByLabel(/^Select unrecorded candidate exception —/).uncheck();
       assert.equal(await registrationPanel.getByRole('button',{name:'Download exact atomic registration preview',exact:true}).isEnabled(),false);
 
+      const distinctCandidate=crossPanel.getByRole('combobox',{name:'Distinct cross-packet candidate',exact:true});
+      await distinctCandidate.waitFor({state:'visible'});
+      assert.equal(await distinctCandidate.count(),1);
+      assert.equal(await distinctCandidate.locator('option[value="routine"]').count(),1);
       await crossPanel.getByLabel('Distinct cross-packet candidate',{exact:true}).selectOption('routine');
       await crossPanel.getByLabel('I explicitly select this candidate for ordinary editor review.',{exact:true}).check();
       await crossPanel.getByRole('button',{name:'Review exact cross-packet editor selection',exact:true}).click();

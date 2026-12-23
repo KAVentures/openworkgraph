@@ -15,7 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from server import ai_context, capture_exclusions, screen_capture_settings
+# basic_mode_routes registers middleware, which must happen before any test starts the app.
+from server import ai_context, basic_mode_routes, capture_exclusions, screen_capture_settings
 
 DAMAGED = b'{"owner_aliases": ["Alex"], "excluded_apps": ["Payroll"'
 
@@ -156,8 +157,6 @@ class _Request:
 ])
 def test_privacy_routes_report_a_damaged_settings_file(config, route, payload):
     from fastapi import HTTPException
-
-    from server import basic_mode_routes
 
     config.write_bytes(DAMAGED)
     with pytest.raises(HTTPException) as caught:

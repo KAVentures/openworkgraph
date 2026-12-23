@@ -350,10 +350,12 @@ def _apply_contextual(value: Any, redact, field: str = "") -> Any:
     if isinstance(value, tuple):
         return tuple(_apply_contextual(v, redact, field) for v in value)
     if isinstance(value, str):
+        from .privacy_pipeline import is_digest_field
+
         lowered = field.casefold()
         if lowered in _LOCATOR_FIELDS:
             return _redact_locator(value, redact)
-        if lowered not in _SKIP_FIELDS:
+        if lowered not in _SKIP_FIELDS and not is_digest_field(field, value):
             return redact(value)
     return value
 

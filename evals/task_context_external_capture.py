@@ -13,6 +13,7 @@ from . import task_context_blinded_review as blind
 from . import task_context_collector as collector
 from . import task_context_economics as econ
 from . import task_context_pilot_gate as gate
+from . import task_context_pilot_replay as replay
 
 PROFILE = 'openworkgraph.task-context-external-profile.v1'
 RECEIPT = 'openworkgraph.task-context-external-attempt.v1'
@@ -47,7 +48,9 @@ def freeze_profile(plan, plan_pin, spec):
 def validate_profile(plan, plan_pin, profile, profile_pin):
     require(isinstance(profile, dict) and ab.pin(profile_pin)
             and profile == freeze_profile(plan, plan_pin, profile['profile'])
-            and profile['profile_sha256'] == profile_pin, 'External profile changed')
+            and profile['profile_sha256'] == profile_pin
+            and ab.digest({k: v for k, v in profile.items() if k != 'profile_sha256'}) == profile_pin,
+            'External profile changed')
 
 
 def validate_outcome(status, elapsed_ms, raw, fmt, model):
@@ -107,6 +110,7 @@ def record(plan, plan_pin, profile, profile_pin, root, slot_id, request, status,
 
 def present(path):
     # A dangling symlink is still an unexpected path.
+    replay.note(path)
     return path.exists() or path.is_symlink()
 
 
@@ -151,7 +155,9 @@ def inventory(plan, plan_pin, profile, profile_pin, root):
         output = validate_outcome(saved.get('status'), saved.get('elapsed_ms'), response, fmt, model)
         expected = receipt_for(plan, plan_pin, slot, profile, profile_pin, saved['status'],
                                saved['elapsed_ms'], request, response, output)
-        require(saved == expected, 'External attempt receipt changed')
+        require(saved == expected and ab.digest({k: v for k, v in saved.items()
+                                                if k != 'receipt_sha256'}) == expected['receipt_sha256'],
+                'External attempt receipt changed')
         if output is not None:
             require(collector.load(dest / 'output.txt', collector.MAX_REPLY) == output,
                     'External output changed')

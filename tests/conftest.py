@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from fixture_snapshots import pytest_fixture_setup, pytest_runtest_call  # noqa: F401
+
 # Test storage must be selected before test modules import server.db because
 # server.db fixes DATA_DIR/DB_PATH at import time.
 _TEST_ROOT = Path(tempfile.mkdtemp(prefix="owg-test-"))

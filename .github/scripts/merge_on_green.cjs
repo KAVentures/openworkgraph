@@ -71,7 +71,7 @@ const SCOPED_WORKFLOWS = Object.freeze({
   }),
   'procurement-draft-integration': Object.freeze({
     path: '.github/workflows/procurement-draft-integration.yml',
-    blob: '71b7fc1b6d847621b5c56c002810d4fde014a00e',
+    blob: '8a4f498dd2b2315da889917406e7d2adbd66d866',
     applies: pr => pr.draft !== false,
   }),
 });
