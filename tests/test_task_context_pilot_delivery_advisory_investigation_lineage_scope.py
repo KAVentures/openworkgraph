@@ -1,13 +1,17 @@
 """Bounded reusable source scope preserves exact version custody."""
 from copy import deepcopy
+import os
 
 import pytest
 
 from evals import task_context_pilot_delivery_advisory_investigation_lineage_scope as scope
 
+# These paths are never opened, but must be absolute under the rules of the system running the test.
+PRIVATE = 'C:\\private\\' if os.name == 'nt' else '/private/'
+
 
 def pair(name):
-    return scope.pair('/private/' + name, scope.digest(name))
+    return scope.pair(PRIVATE + name, scope.digest(name))
 
 
 def evidence(label):
@@ -27,7 +31,7 @@ def stage(number, observed=None, accepted=None):
 
 
 def original():
-    return scope.create('mixed', ['--descriptor', '/private/descriptor', '--confirm-local'],
+    return scope.create('mixed', ['--descriptor', PRIVATE + 'descriptor', '--confirm-local'],
                         pair('lineage'), pair('progress'),
                         [stage(1, evidence('first'), review('first-review')), stage(2)])
 

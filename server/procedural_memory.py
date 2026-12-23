@@ -985,13 +985,19 @@ def approval_patterns(
     }
 
 
-def load_recent_evidence(*, limit: int = _DEFAULT_EVENTS, since: str | None = None, until: str | None = None, agent_only: bool = False, exact_window: bool = False) -> list[dict[str, Any]]:
+def newest_stored_row() -> int:
+    """The highest event row id so far; ids are never reused, so later arrivals always lie beyond it."""
+    return int(rows("SELECT COALESCE(MAX(id), 0) AS id FROM events")[0]["id"])
+
+
+def load_recent_evidence(*, limit: int = _DEFAULT_EVENTS, since: str | None = None, until: str | None = None, agent_only: bool = False, exact_window: bool = False, stored_through: int | None = None) -> list[dict[str, Any]]:
     from shared.time_utils import normalize_optional_timestamp
     since, until = normalize_optional_timestamp(since), normalize_optional_timestamp(until)
     page_limit = max(1, min(int(limit), _MAX_EVENTS))
     if exact_window and (since or until):
         from shared.local_proposal_source import proposal_source_sql
-        query, params = proposal_source_sql(since=since, until=until, limit=page_limit, agent_only=agent_only)
+        query, params = proposal_source_sql(since=since, until=until, limit=page_limit, agent_only=agent_only,
+                                            stored_through=stored_through)
         raw = rows(query, params, exact_observation_time=True)
         raw.reverse()
         return raw
@@ -1007,6 +1013,9 @@ def load_recent_evidence(*, limit: int = _DEFAULT_EVENTS, since: str | None = No
     if until:
         clauses.append("julianday(observed_at) < julianday(?)")
         params.append(until)
+    if stored_through is not None:
+        clauses.append("id <= ?")
+        params.append(stored_through)
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
     raw = rows("SELECT * FROM events" + where + " ORDER BY julianday(observed_at) DESC, event_id DESC LIMIT ?", tuple(params + [page_limit]))
     raw.reverse()

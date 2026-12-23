@@ -117,6 +117,24 @@ def test_separate_consent_required(consent):
         execute(p,approve(p,window,**{consent:False}),lambda _:pytest.fail("no source read"))
 
 
+def test_schedule_waits_for_historical_intent_without_counting_failures(monkeypatch):
+    p,window=completed()
+    made=scheduler.create("enterprise_rest_feed",p["profile_id"],interval_minutes=60,
+        confirm_scheduled_runs=True,confirm_rest_read_retention=True,
+        expected_rest_profile_revision=p["revision"])
+    history._start(p["profile_id"],history.Execute.model_validate(approve(p,window)),rest._now())
+    monkeypatch.setattr(scheduler,"_recording",lambda:True)
+    at=time.time()+3601
+    # More due runs than the scheduler tolerates as repeated failures.
+    for _ in range(scheduler.MAX_FAILURES+1):
+        assert scheduler.run_due(at)==[{"schedule_id":made["schedule_id"],
+            "outcome":"skipped_historical_reconciliation"}]
+        at+=3601
+    waiting=scheduler.status()["schedules"][0]
+    assert waiting["enabled"] and waiting["consecutive_failures"]==0
+    assert public(p)["checkpoint"]==p["checkpoint"]
+
+
 def test_untraversed_or_preapproval_bounds_rejected():
     p,window=completed()
     start=rest._stamp(window["since"]);end=rest._stamp(window["until"])

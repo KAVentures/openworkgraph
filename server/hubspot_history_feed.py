@@ -243,7 +243,7 @@ class Reader:
                 if response.status_code!=200:
                     raise rest.FeedError("provider_http_failure",502)
                 raw=bytearray()
-                for chunk in response.iter_bytes(chunk_size=65536):
+                for chunk in response.iter_bytes():
                     raw.extend(chunk)
                     if len(raw)>rest.MAX_PAGE_BYTES or self.bytes+len(raw)>rest.MAX_TOTAL_BYTES or time.monotonic()>self.deadline:
                         raise rest.FeedError("provider_response_budget_exceeded")

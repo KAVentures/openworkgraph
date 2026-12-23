@@ -43,7 +43,8 @@ SCRIPT_PATH = Path(__file__).with_name('pilot_evidence_client_workbench.js')
 def _asset():
     raw = SCRIPT_PATH.read_bytes()
     require(0 < len(raw) <= 128 * 1024, 'Invalid offline workbench script size')
-    text = raw.decode('utf-8', errors='strict')
+    # Browsers read line endings as \n before they check the script's CSP hash.
+    text = raw.decode('utf-8', errors='strict').replace('\r\n', '\n')
     require('</script' not in text.lower(), 'Offline script cannot terminate its own element')
     return text
 

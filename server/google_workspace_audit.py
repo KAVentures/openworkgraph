@@ -213,6 +213,23 @@ def project(p,item,since,until):
     return envelope,rows,fallbacks
 
 
+def _quota_delay(response,deadline):
+    """Seconds to wait when Google reports a used-up quota as 403, else 0. The body is bounded and never kept."""
+    raw=bytearray()
+    for chunk in response.iter_bytes():
+        raw.extend(chunk)
+        if len(raw)>65536 or time.monotonic()>deadline:
+            return 0
+    try:
+        errors=rest._strict_json(bytes(raw))["error"]["errors"]
+        reasons={e.get("reason") for e in errors if isinstance(e,dict) and isinstance(e.get("reason"),str)}
+    except (rest.FeedError,KeyError,TypeError):
+        return 0
+    if reasons&{"quotaExceeded","dailyLimitExceeded"}:
+        return 3600
+    return 60 if reasons&{"rateLimitExceeded","userRateLimitExceeded"} else 0
+
+
 def _read_page(client,p,params,deadline):
     identity=rest._check(p)
     if identity!="oauth_connection:"+p["config"]["connection_id"]:
@@ -232,6 +249,12 @@ def _read_page(client,p,params,deadline):
     try:
         with client.stream("GET",url,params=params,headers={"Authorization":"Bearer "+str(token),
                 "Accept":"application/json"},timeout=min(10,remaining)) as response:
+            if response.status_code==401:
+                oauth.discard_access(p["config"]["connection_id"],token)
+            if response.status_code==403:
+                delay=_quota_delay(response,deadline)
+                if delay:
+                    raise rest.FeedError("provider_rate_limited",429,delay)
             if response.status_code in (401,403):
                 raise rest.FeedError("source_access_denied",502)
             if response.status_code==429:
@@ -243,7 +266,7 @@ def _read_page(client,p,params,deadline):
             if response.status_code!=200:
                 raise rest.FeedError("provider_http_failure",502)
             raw=bytearray()
-            for chunk in response.iter_bytes(chunk_size=65536):
+            for chunk in response.iter_bytes():
                 if time.monotonic()>deadline:
                     raise rest.FeedError("read_time_budget_exceeded")
                 raw.extend(chunk)

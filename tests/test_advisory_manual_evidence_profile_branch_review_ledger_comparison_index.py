@@ -54,8 +54,8 @@ def test_exact_snapshot_binding_and_text_free_receipt_for_every_mode(descriptors
     assert receipt['descriptor_does_not_assign_snapshot_ordinal']
     assert receipt['underlying_source_replay_still_required']
     assert all(receipt[key] is False for key in author.FALSE_FIELDS)
-    assert str(tmp_path).encode() in author.canonical(actual)
-    assert str(tmp_path).encode() not in author.canonical(receipt)
+    assert author.canonical(str(tmp_path)).strip()[1:-1] in author.canonical(actual)
+    assert author.canonical(str(tmp_path)).strip()[1:-1] not in author.canonical(receipt)
     # No bound artifact needs to exist to author its binding.
     from pathlib import Path
     assert not any(Path(path).exists() for path, _, _ in comparison._paths(row))
@@ -82,7 +82,7 @@ def test_assemble_reproduces_existing_index_schema_without_new_authority(descrip
     assert [row['snapshot_ordinal'] for row in receipt['snapshots']] == list(range(1, 7))
     assert receipt['descriptor_order_is_supplied_order_not_chronology']
     assert all(receipt[key] is False for key in author.FALSE_FIELDS)
-    assert str(tmp_path).encode() not in author.canonical(receipt)
+    assert author.canonical(str(tmp_path)).strip()[1:-1] not in author.canonical(receipt)
     assert comparison.validate_index(result, comparison.digest(result), report_pin) == original
 
 

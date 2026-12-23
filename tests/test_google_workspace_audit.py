@@ -310,3 +310,27 @@ with TestClient(app) as c:
     proc=subprocess.run([sys.executable,"-c","import sys;sys.path.insert(0,'tests');"+script],
                         cwd=Path(__file__).resolve().parents[1],env=env,capture_output=True,text=True,timeout=120)
     assert proc.returncode==0,proc.stdout+proc.stderr
+
+
+@pytest.mark.parametrize("reason,code,delay", [
+    ("userRateLimitExceeded", "provider_rate_limited", 60), ("quotaExceeded", "provider_rate_limited", 3600),
+    ("forbidden", "source_access_denied", 0)])
+def test_used_up_quota_is_a_cooldown_and_not_a_missing_permission(reason, code, delay):
+    p = google.create(config())
+    body = {"error": {"code": 403, "message": "private detail", "errors": [{"reason": reason}]}}
+    with pytest.raises(rest.FeedError) as error:
+        run(p, lambda _: httpx.Response(403, json=body))
+    assert (error.value.code, error.value.retry_after) == (code, delay)
+    failed = rest.inventory()["profiles"][0]
+    assert failed["checkpoint"] is None and bool(failed["retry_not_before"]) == bool(delay)
+    assert "private detail" not in json.dumps(failed)
+
+
+def test_refused_access_token_is_forgotten_only_on_401(monkeypatch):
+    p = google.create(config())
+    dropped = []
+    monkeypatch.setattr(oauth, "discard_access", lambda connection, token: dropped.append((connection, token)))
+    for status in (403, 401):
+        with pytest.raises(rest.FeedError, match="source_access_denied"):
+            run(p, lambda _: httpx.Response(status, json={}))
+    assert dropped == [(CONNECTION, TOKEN)]

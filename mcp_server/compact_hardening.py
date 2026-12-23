@@ -81,6 +81,9 @@ def _compact_trace_row(item: dict[str, Any]) -> dict[str, Any]:
     if title:
         result["window_title"] = title
 
+    if item.get("source") == "agent" and re.fullmatch(r"[a-z_]{2,20}", str(metadata.get("status") or "")):
+        result["status"] = metadata["status"]  # often the only sign that an agent step failed
+
     pointers = extract_resource_pointers(item)
     if pointers:
         result["resource_pointers"] = pointers

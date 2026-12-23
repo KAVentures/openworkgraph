@@ -39,10 +39,14 @@ automation opportunity pipeline.
    The idea is initially unassessed and has no process-catalog binding,
    execution grant or verified savings.
 
-The existing opportunity store retains only the title, description, manual
-source reference and structural lineage (packet, proposal, review and
-preview digests). Raw evidence files and proposal content are not retained
-by this feature; preserve the originals separately under customer policy.
+The existing opportunity store retains the title, description, manual
+source reference, structural lineage (packet, proposal, review and preview
+digests) and the same `proposal_review` summary as
+[an idea from a sectioned proposal](PROPOSAL_TO_AUTOMATION_IDEA.md): counts,
+execution references that need attention, the observed human run durations and
+the evidence-drift fingerprint. The ranking and journey use it, so the idea
+counts as linked to observed work. Raw evidence files and proposal content are
+not retained by this feature; preserve the originals separately under customer policy.
 The source reference is not live source verification or a verified process
 revision. The structural lineage is not a signature, human identity,
 proof of correct interpretation or proof of authorization.

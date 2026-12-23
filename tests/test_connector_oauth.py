@@ -486,3 +486,15 @@ oauth.access_token(sys.argv[2])
     with pytest.raises(oauth.OAuthError, match='reconnect'):
         oauth.access_token(cid)
     assert oauth.status()['connections'][0]['reauthorization_required']
+
+
+def test_refused_access_token_is_renewed_by_the_next_read(provider):
+    """A provider can end a session before the lifetime assumed here (Salesforce sends none)."""
+    connection = _connect(provider)[2]["connection_id"]
+    assert oauth.access_token(connection) == "AT1"
+    oauth.discard_access(connection, "another-run-already-replaced-it")
+    assert oauth.access_token(connection) == "AT1"
+    calls = len(provider.calls)
+    oauth.discard_access(connection, "AT1")
+    assert len(provider.calls) == calls
+    assert oauth.access_token(connection) == "AT-RT2"

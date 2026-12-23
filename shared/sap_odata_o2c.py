@@ -79,13 +79,34 @@ def _odata_literal(kind: str, moment: datetime) -> str:
     return "datetime'" + moment.strftime("%Y-%m-%dT%H:%M:%S") + "'"
 
 
-def first_url(base: str, entity: EntitySet, since: datetime, *, include_amounts: bool) -> str:
+def _keyset_literal(kind: str, moment: datetime) -> str:
+    """Like ``_odata_literal`` but keeps the milliseconds SAP reported, so equal times stay equal."""
+    literal = _odata_literal(kind, moment)
+    millis = moment.microsecond // 1000
+    if not millis:
+        return literal
+    end = "Z'" if literal.endswith("Z'") else "'"
+    return f"{literal[:-len(end)]}.{millis:03d}{end}"
+
+
+def first_url(base: str, entity: EntitySet, since: datetime, *, include_amounts: bool,
+              after: tuple[datetime, str] | None = None) -> str:
+    """The request for one chunk of at most ``PAGE_SIZE`` documents.
+
+    ``$top`` limits the whole result, not one page: SAP sends no ``__next`` link for the documents beyond it.
+    ``after`` therefore continues behind the last document read, by change time and then document number.
+    A position is used rather than ``$skip`` because a document changed during the read moves to the end of the
+    order, which shifts every later offset and would skip one document."""
     fields = [f for f in entity.select if include_amounts or f not in AMOUNT_FIELDS]
     if entity.expand:
         fields += [f"{entity.expand}/{f}" for f in entity.item_select]
     query = {"$format": "json", "$top": str(PAGE_SIZE), "$inlinecount": "none",
              "$select": ",".join(fields), "$orderby": f"{entity.changed_field},{entity.id_field}",
              "$filter": f"{entity.changed_field} ge {_odata_literal(entity.changed_type, since)}"}
+    if after is not None:
+        moment, number = _keyset_literal(entity.changed_type, after[0]), after[1].replace("'", "''")
+        query["$filter"] = (f"{entity.changed_field} gt {moment} or ({entity.changed_field} eq {moment} "
+                            f"and {entity.id_field} gt '{number}')")
     if entity.expand:
         query["$expand"] = entity.expand
     encoded = "&".join(f"{k}={quote(v, safe=',/()=')}" for k, v in query.items())
@@ -150,7 +171,9 @@ def page(payload: Any, base: str) -> tuple[list[dict[str, Any]], str | None]:
         target, origin = urlsplit(following), urlsplit(base)
         if (target.scheme, target.netloc) != (origin.scheme, origin.netloc):
             raise SapError("the SAP next-page link pointed to a different host")
-    return [r for r in results if isinstance(r, dict)], following
+    if any(not isinstance(r, dict) for r in results):
+        raise SapError("the SAP result list held an entry that is not a document")
+    return results, following
 
 
 def _items(record: dict[str, Any], navigation: str) -> list[dict[str, Any]]:
@@ -269,25 +292,58 @@ def project(records: dict[str, list[dict[str, Any]]], secret: bytes, *, include_
 
 def extract(base: str, fetch: Callable[[str], Any], since: datetime, *, include_amounts: bool = False,
             max_records: int = MAX_RECORDS) -> dict[str, Any]:
-    """Read every entity set changed since ``since``. ``fetch(url)`` returns parsed JSON or raises."""
+    """Read every entity set changed since ``since``. ``fetch(url)`` returns parsed JSON or raises.
+
+    Either every changed document is returned or the read fails: a document without the fields the projection
+    needs means a changed or unreadable schema, not something to leave out while the checkpoint moves on."""
     base = validate_base(base)
     records: dict[str, list[dict[str, Any]]] = {}
     pages = 0
     total = 0
     for entity in ENTITY_SETS:
-        url: str | None = first_url(base, entity, since, include_amounts=include_amounts)
-        records[entity.key] = []
+        start = since
+        if entity.changed_type == "datetime":
+            # A change *date* is midnight in the SAP system's own time zone, so a change made later on the same
+            # day carries a value before ``since``. Start at the earliest date that can hold a change since then.
+            start = (since.astimezone(timezone.utc) - timedelta(hours=14)).replace(
+                hour=0, minute=0, second=0, microsecond=0)
+        after: tuple[datetime, str] | None = None
+        # Keyed by document number: a document changed during the read can be returned twice; keep the later one.
+        found: dict[str, dict[str, Any]] = {}
         entity_pages = 0
-        while url:
-            entity_pages += 1
-            pages += 1
-            if entity_pages > MAX_PAGES:
-                raise SapError("too many result pages; shorten the window")
-            results, url = page(fetch(url), base)
-            records[entity.key].extend(results)
-            total += len(results)
-            if total > max_records:
-                raise SapError(f"more than {max_records} changed documents; shorten the window")
+        while True:
+            url: str | None = first_url(base, entity, start, include_amounts=include_amounts, after=after)
+            chunk, known = 0, len(found)
+            last: dict[str, Any] = {}
+            while url:
+                entity_pages += 1
+                pages += 1
+                if entity_pages > MAX_PAGES:
+                    raise SapError("too many result pages; shorten the window")
+                results, url = page(fetch(url), base)
+                for record in results:
+                    number = record.get(entity.id_field)
+                    if not isinstance(number, str) or not number.strip():
+                        raise SapError(f"a document from {entity.entity} has no {entity.id_field}")
+                    if parse_date(record.get("CreationDate")) is None:
+                        raise SapError(f"a document from {entity.entity} has no readable CreationDate")
+                    items = record.get(entity.expand)
+                    if not isinstance(items, dict) or not isinstance(items.get("results"), list):
+                        raise SapError(f"a document from {entity.entity} came without its {entity.expand} items")
+                    total += number not in found
+                    found[number] = last = record
+                chunk += len(results)
+                if total > max_records:
+                    raise SapError(f"more than {max_records} changed documents; shorten the window")
+            if chunk < PAGE_SIZE:
+                break
+            moment = parse_date(last.get(entity.changed_field))
+            if moment is None:
+                raise SapError(f"a document from {entity.entity} has no readable {entity.changed_field}")
+            if after is not None and len(found) == known:
+                raise SapError("SAP kept returning the same documents, so the read could not be completed")
+            after = (moment, last[entity.id_field])
+        records[entity.key] = list(found.values())
     return {"format": FORMAT, "records": records, "pages": pages,
             "counts": {k: len(v) for k, v in records.items()}}
 

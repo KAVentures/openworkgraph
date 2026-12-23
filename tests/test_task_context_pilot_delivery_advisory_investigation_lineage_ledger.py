@@ -8,7 +8,7 @@ from evals import task_context_pilot_delivery_advisory_investigation_lineage_sco
 from evals import task_context_pilot_delivery_advisory_investigation_lineage_scope_extension as extension
 from evals import task_context_pilot_delivery_advisory_investigation_lineage_revision_session as session
 from test_task_context_pilot_delivery_advisory_investigation_lineage_revision_session import fixture, signed
-from test_task_context_pilot_delivery_advisory_investigation_lineage_scope import pair, review
+from test_task_context_pilot_delivery_advisory_investigation_lineage_scope import PRIVATE, pair, review
 
 
 def snapshot(value, counts):
@@ -47,8 +47,8 @@ def chain():
                   'local_acceptance_newly_declared_count': 1}
     acceptance, apin = signed(acceptance, session.PIN)
     second_step = ledger.transition('acceptance_revision', acceptance, apin, second)
-    plan = extension.plan_entry('/private/spec-next', '1' * 64, '/private/plan-next', '2' * 64)
-    amend = extension.amendment_entry('/private/decl-next', '3' * 64, '/private/amend-next', '4' * 64)
+    plan = extension.plan_entry(PRIVATE + 'spec-next', '1' * 64, PRIVATE + 'plan-next', '2' * 64)
+    amend = extension.amendment_entry(PRIVATE + 'decl-next', '3' * 64, PRIVATE + 'amend-next', '4' * 64)
     current = extension.extend(accepted, accepted[scope.PIN], plan, amend, pair('new-lineage'), pair('new-progress'))
     third = snapshot(current, (2, 0, 0, 0, 0))
     bundle = {'format': ledger.EXTENSION_FORMAT, 'original_scope_sha256': accepted[scope.PIN],
@@ -79,7 +79,7 @@ def test_chain_preserves_history_without_counting_new_version_as_withdrawal():
     assert result['current']['version_count'] == 3
     assert result['current']['local_acceptance_count'] == 0
     assert not result['historical_completeness_verified'] and not result['execution_authorized']
-    assert b'/private/' not in ledger.canonical(result)
+    assert ledger.canonical(PRIVATE).strip()[1:-1] not in ledger.canonical(result)
 
 
 def test_zero_transitions_is_an_explicit_baseline():

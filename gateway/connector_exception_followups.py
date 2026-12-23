@@ -174,12 +174,14 @@ class Followups:
                 FROM connector_exception_items WHERE organization_id=? AND queue_id=?
                 ORDER BY item_id LIMIT ?""", org, queue, MAX_QUEUE_ITEMS + 1).fetchall()
             require(len(rows) == d["exception_count"] <= MAX_QUEUE_ITEMS, "exception_queue_integrity_failure")
-            live = {}
+            live, facts = {}, {}
             for item_id, state, revision, raw in rows:
                 item = json.loads(raw)
                 require((item["item_id"], item["state"], item["revision"]) == (item_id, state, revision),
                         "exception_item_integrity_failure")
                 live[item_id] = (revision, state, item.get("disposition"))
+                facts[item_id] = {"rule_id": item["rule_id"], "evidence_outcome": item["status"],
+                                  "disposition": item.get("disposition"), "item_revision": revision}
             # Reuse the bounded item scan for all packet checks. A change to any
             # pin invalidates the entire packet, including its unchanged items.
             latest = {}
@@ -210,13 +212,14 @@ class Followups:
                 counts["stale"] += int(stale)
                 counts["overdue"] += int(overdue)
                 if spec is not None:
-                    items.append({"item_id": item_id, "state": status, "requested_action": action,
+                    items.append({"item_id": item_id, **facts[item_id], "state": status, "requested_action": action,
                                   "due_at": due, "stale": stale, "overdue": overdue})
             result = {"format": "openworkgraph.exception-followup-worklist.v1", "queue_id": queue,
                       "queue_revision": d["revision"], "counts": counts, "source_actions_executed": False,
                       "actual_process_compliance_verified": False}
             if spec is not None:
                 items.sort(key=lambda i: (not i["overdue"], i["due_at"] is None, i["due_at"] or 0, i["item_id"]))
+                result["observed_at"] = now
                 result["items"] = items
                 result["export_sha256"] = digest(result)
                 self.queues._audit(c, org, d, principal, "followup_worklist_exported",

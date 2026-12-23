@@ -6,13 +6,14 @@ import pytest
 from evals import task_context_pilot_delivery_advisory_investigation_lineage_revision_checkpoint as checkpoint
 from evals import task_context_pilot_delivery_advisory_investigation_lineage_revision_session as session
 from test_task_context_pilot_delivery_advisory_investigation_lineage_revision_session import fixture
+from test_task_context_pilot_delivery_advisory_investigation_lineage_scope import PRIVATE
 
 
 def frozen():
     values = fixture()
     prediction = session.prediction(values[9], values[10]['current_lineage_progress_sha256'],
                                     values[10]['current_evidence_sha256'], None, values[13], 0, 0)
-    value = session.preflight(*values[:6], '/private/session', prediction)
+    value = session.preflight(*values[:6], PRIVATE + 'session', prediction)
     return value, value[session.PREFLIGHT_PIN]
 
 

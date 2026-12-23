@@ -74,6 +74,8 @@ microsecond timestamp, a namespaced message subtype, optional pseudonymous
 user/bot and either the selected channel case or reported thread identity.
 A thread identifier is a grouping of returned records, not evidence that
 the entire thread was retrieved. Hidden mutation notices are refused.
+Slack keeps a `tombstone` placeholder for a deleted message that has replies. It is counted as a source
+deletion in the run result and not recorded; a message retained earlier stays in the event log.
 Raw text, files, attachments, names, email, IP, details and raw responses
 are not retained. The provider may return these transiently; do not enable
 history reads where this is unacceptable under the customer's policies.

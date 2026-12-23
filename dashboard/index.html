@@ -126,6 +126,8 @@
   <section id="owgJourneyGuide" class="card owg-basic-hide" aria-labelledby="owgJourneyTitle">
     <h2 id="owgJourneyTitle">Explore work → review → prepare handoff</h2>
     <p class="muted">A guided route through existing local tools. Each step only opens a workspace. No consent is granted, evidence is approved, provider is contacted, or agent is executed by this guide.</p>
+    <p><button type="button" data-owg-journey="implement">Turn recorded work into an AI skill</button>
+      <span class="muted">Pick real examples, let your own AI propose a skill, then review it.</span></p>
     <div role="group" aria-label="Guided work journey" style="display:flex;gap:8px;flex-wrap:wrap">
       <button type="button" class="secondary" data-owg-journey="privacy">1. Review opt-in settings</button>
       <button type="button" class="secondary" data-owg-journey="discovery">2. Inspect discovery evidence</button>
@@ -134,6 +136,8 @@
       <button type="button" class="secondary" data-owg-journey="handoff">5. Inspect agent connections</button>
     </div>
     <p class="muted" id="owgJourneyStatus" role="status" aria-live="polite">Choose a stage. Availability depends on your locally installed tools and permissions.</p>
+    <details>
+    <summary>Track my review (optional)</summary>
     <fieldset id="owgJourneyReview" style="margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:12px">
       <legend>Personal review progress (this page only)</legend>
       <p class="muted">These are your own acknowledgments, not verified evidence, saved decisions, consent, or execution authorization. Reloading clears them. Open each workspace and inspect it before checking the corresponding item.</p>
@@ -147,6 +151,7 @@
       <button type="button" class="ghost" id="owgJourneyReviewReset" style="margin-top:12px">Clear review progress</button>
       <p class="muted" id="owgJourneyReviewStatus" role="status" aria-live="polite">No steps reviewed. Handoff settings remain independently accessible; this checklist never grants authority.</p>
     </fieldset>
+    </details>
 
   </section>
   <main>
@@ -498,6 +503,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const status=document.getElementById('owgJourneyStatus');
   if(!guide||!status)return;
   const stages={
+    implement:{tab:'evidence',target:'owgAiOpportunityHandoff',label:'AI implementation guide'},
     privacy:{tab:'settings',target:'panel-settings',label:'Privacy settings'},
     discovery:{tab:'evidence',target:'owgEventLogCard',label:'Local event-log discovery'},
     map:{tab:'evidence',target:'owgCatalogEditor',label:'Saved process map and editor'},
@@ -543,8 +549,10 @@ document.addEventListener('DOMContentLoaded', () => {
   renderReview();
   guide.querySelectorAll('[data-owg-journey]').forEach(control=>{
     control.addEventListener('click',()=>{
-      const stage=stages[control.dataset.owgJourney];
+      let stage=stages[control.dataset.owgJourney];
       if(!stage)return;
+      // Basic view hides Settings; its Privacy tab holds the same choices.
+      if(stage===stages.privacy&&document.getElementById('tab-privacy'))stage={...stage,tab:'privacy',target:'panel-privacy'};
       const target=document.getElementById(stage.target);
       const tab=document.getElementById('tab-'+stage.tab);
       if(!target||!tab||typeof window.activateTab!=='function'){
@@ -556,6 +564,7 @@ document.addEventListener('DOMContentLoaded', () => {
         status.textContent=stage.label+' could not be opened. Nothing was changed.';
         return;
       }
+      if(stage===stages.implement)target.open=true;
       const focusTarget=stage.target.startsWith('panel-')?tab:target;
       focusTarget.setAttribute('tabindex','-1');
       focusTarget.focus({preventScroll:true});

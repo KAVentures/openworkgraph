@@ -139,9 +139,11 @@ def choose_append(conn,log_id,staging):
         WHERE o.event_id IS NULL OR n.activity IS DISTINCT FROM o.activity OR n.ts IS DISTINCT FROM o.ts
         OR n.resource IS DISTINCT FROM o.resource OR n.objs IS DISTINCT FROM o.objs
         OR NOT(json_contains(n.attributes,o.attributes) AND json_contains(o.attributes,n.attributes)) LIMIT 1''').fetchone():
-        raise EventLogFormatError('A supplied source event ID conflicts with the saved event payload; no source events were appended')
+        raise EventLogFormatError(SAVED_EVENT_CONFLICT)
     conn.execute('''CREATE OR REPLACE TEMP TABLE keep AS SELECT n.event_id FROM incoming_source n WHERE NOT EXISTS
         (SELECT 1 FROM existing_source o WHERE o.source_namespace=n.source_namespace AND o.source_event_id=n.source_event_id)''')
+
+SAVED_EVENT_CONFLICT='A supplied source event ID conflicts with the saved event payload; no source events were appended'
 
 def copy_append_keys(conn,log_id,staging,prefix):
     conn.execute('''INSERT INTO event_source_namespaces SELECT ?,n.source_namespace,n.case_namespace FROM event_source_namespaces n

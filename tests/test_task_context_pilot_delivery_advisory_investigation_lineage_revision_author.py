@@ -6,6 +6,7 @@ import json
 import pytest
 
 from evals import task_context_pilot_delivery_advisory_investigation_lineage_revision_author as author
+from test_task_context_pilot_delivery_advisory_investigation_lineage_scope import PRIVATE
 from test_task_context_pilot_delivery_advisory_investigation_evidence_patch import source
 from test_task_context_pilot_delivery_advisory_investigation_acceptance_patch import base as review_base
 
@@ -21,7 +22,7 @@ def scenario(review=False):
             ('investigation_evidence_sha256' if review else 'previous_evidence_sha256'): evidence}
     edits = ([{'task_id': 'a', 'state': 'pending', 'review_date': None, 'note': None, 'reason': 'Private reason'}]
              if review else [{'task_id': 'b', 'state': 'evidence_retained_declared', 'blocked_reason': None,
-                             'artifact_edits': [{'artifact_id': 'metric', 'state': 'retained', 'path': '/private/new'}]}])
+                             'artifact_edits': [{'artifact_id': 'metric', 'state': 'retained', 'path': PRIVATE + 'new'}]}])
     intent = {'format': author.FORMAT, 'scope_sha256': SCOPE,
               'kind': 'acceptance_revision' if review else 'evidence_revision', 'investigation_plan_sha256': plan,
               'investigation_evidence_sha256': evidence, 'previous_declaration_sha256': author.digest(declaration),
@@ -39,12 +40,12 @@ def test_evidence_patch_and_index_match_existing_projection():
     patch = json.loads(files['patch.json'])
     index = json.loads(files['replacement-index.json'])
     assert index['patch_sha256'] == author.digest(patch) == receipt['patch_sha256']
-    assert index['artifacts'] == [{'task_id': 'b', 'artifact_id': 'metric', 'path': '/private/new'}]
+    assert index['artifacts'] == [{'task_id': 'b', 'artifact_id': 'metric', 'path': PRIVATE + 'new'}]
     slot = patch['task_edits'][0]['artifact_edits'][0]
     assert slot['bytes_sha256'] == sha256(data[('b', 'metric')]).hexdigest()
     assert slot['byte_count'] == len(data[('b', 'metric')])
     assert not receipt['revision_applied'] and not receipt['complete_evidence_verified']
-    assert b'/private/new' not in files['authoring-receipt.json']
+    assert json.dumps(PRIVATE + 'new')[1:-1].encode() not in files['authoring-receipt.json']
     assert b'new exact bytes' not in files['authoring-receipt.json']
     assert run(base, intent, data) == (files, receipt)
 

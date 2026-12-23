@@ -31,6 +31,9 @@ def source(tmp_path, request, monkeypatch):
     settle()
     yield root, check, calls
     replay.clear()
+    for path in (root, root / 'a.json'):  # Windows does not delete what is read-only
+        if path.exists():
+            path.chmod(0o700)
 
 
 def settle():
@@ -70,12 +73,15 @@ def same_size_and_time(root):
     os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
 
 
+# Windows keeps only the read-only flag of a mode.
 def permissions(root):
+    if os.name == 'nt':
+        return (root / 'a.json').chmod(0o444)
     (root / 'a.json').chmod(0o644 if (root / 'a.json').stat().st_mode & 0o777 != 0o644 else 0o600)
 
 
 def folder_permissions(root):
-    root.chmod(0o711)
+    root.chmod(0o555 if os.name == 'nt' else 0o711)
 
 
 def replaced(root):

@@ -143,7 +143,17 @@ const path=require('node:path');
     const recovered=JSON.parse(await fs.readFile(await recoveryDownload.path(),'utf8')).profiles.find(p=>p.provider==='sql');
     assert.equal(recovered.retained_event_count,2);
     assert.equal(recovered.checkpoint_at,sqlProfile.checkpoint_at);
-
+    // The ordinary one-window control still needs both approvals and commits.
+    const recent=spawnSync(process.env.OWG_BROWSER_PYTHON||'python',['-c',
+      'import sqlite3,sys,time; c=sqlite3.connect(sys.argv[1]); t=int(time.time()*1000000)-60*1000000; c.execute("INSERT INTO events VALUES (?,?,?,?,?)",("recent-private-event","private-case","Pay",t,t)); c.commit(); c.close()',sourcePath],{encoding:'utf8'});
+    assert.equal(recent.status,0,recent.stderr);
+    const runWindow=page.getByRole('button',{name:'Run next window'});
+    await page.getByLabel('Authorize one bounded read-only SQL snapshot from the exact approved source.').check();
+    assert.ok(await runWindow.isDisabled());
+    await page.getByLabel('Authorize retention of the selected mapped events locally.').check();
+    await runWindow.click();
+    await page.locator('#restStatus').filter({hasText:'Window committed: 1 added, 0 duplicates skipped.'}).waitFor();
+    await page.getByRole('heading',{name:'SQL browser fixture'}).waitFor();
 
     await page.getByRole('button',{name:'Remove configuration'}).click();
     await page.locator('#profiles').getByText('No configured REST feeds.').waitFor();
