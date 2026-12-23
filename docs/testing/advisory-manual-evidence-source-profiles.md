@@ -3822,3 +3822,27 @@ to the explicit lower operator-supplied budgets. No selection is
 evidence of semantic support, claim truth, disclosure permission,
 reviewer identity, or approval of an action. This remains a private,
 offline identity workflow. No provider is contacted.
+
+## Batch import and independent evaluation profiles
+
+The common question-package profile also strictly extends to
+returned-analysis-batch, with independently pinned raw response index
+and aggregate budget. Its batch preview/export/verify operations
+retain the original import format. Index preview/export/verify
+requires the retained batch and independent receipt digest as fresh
+controls. Paths in the generated comparison index cannot be printed
+through the wrapper. Create a separate returned-comparison profile
+from the shared question-package parent using the resulting index.
+
+The comparison-review-inspection profile extends into
+reviewed-evaluation-scope after recording the exact retained review
+declaration, inspection, result package and their independent
+bindings. Scope selection requires fresh mode, fixed evaluation
+purpose and exact ordered claim aliases. The eligible roster requires
+fresh private JSON disclosure. No prior review judgment is changed.
+
+Extend to reviewed-evaluation-package with the exact selected
+evaluation scope and then to reviewed-evaluation-import with retained
+evaluation package and independently pinned raw proposal. Each
+operation requires fresh confirmation; no source action, approval,
+distribution or evaluator identity is inferred.
