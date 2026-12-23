@@ -7,7 +7,7 @@ from datetime import datetime
 
 import pytest
 
-from evals.local_value import fresh, holdout
+from evals.local_value import fourth, fresh, holdout
 from evals.local_value.grade import grade, summarize
 from evals.local_value.run import ARMS, drive_call, parse_answer, tool_requests
 from evals.local_value.world import FILES, INSUFFICIENT, NOW, TASKS, build
@@ -21,7 +21,7 @@ def _when(event):
 
 
 def _file(event):
-    return next((name for name in [*FILES, *holdout.FILES, *fresh.FILES] if event["window_title"].startswith(name + " - ")), None)
+    return next((name for name in [*FILES, *holdout.FILES, *fresh.FILES, *fourth.FILES] if event["window_title"].startswith(name + " - ")), None)
 
 
 def _opened(day, since="00:00", until="24:00", world=WORLD):
@@ -87,6 +87,40 @@ def test_holdout_answers_follow_from_its_events():
     assert "Pellworth" not in observed and not [e for e in world.events if _when(e).day == 13]
     assert "Corvane" in observed
     assert not set(FILES) & set(holdout.FILES)
+
+
+def test_fourth_answers_follow_from_its_events():
+    world = fourth.build()
+
+    def opened(day, **window):
+        return [name for _, name, _ in _opened(day, world=world, **window)]
+
+    def after(title, day):
+        return _next_file(title, day, world)
+
+    spent = Counter()
+    for _, name, seconds in _opened(17, world=world):
+        spent[name] += seconds
+    today = list(dict.fromkeys(opened(18)))
+    derived = {
+        "n01": after("Staff meeting December - Zoom", 17), "n02": after("Lumbridge grant officer call - Zoom", 14),
+        "n03": after("Brightwell cleaning review - Zoom", 8), "n04": opened(10, until="13:30")[-1],
+        "n05": opened(15)[0], "n06": opened(16)[-1], "n07": spent.most_common(1)[0][0], "n08": today[2],
+        "n09": [n for n in opened(9, until="12:30") if n.endswith(".xlsx")][-1],
+        "n10": [n for day in range(7, 19) for n in opened(day) if "floor plan" in n][-1],
+        "n11": opened(18)[0],
+        "n12": {n for e in world.events if e["source"] == "agent" and _when(e).day == 15
+                for n in fourth.FILES if n in e["window_title"]}.pop(),
+        "n13": {n for n in opened(11) if n.endswith(".pdf")}.pop(), "n14": opened(7, until="10:16")[-1],
+    }
+    assert today[1] == "Ferrow opening checklist.docx" == opened(18)[-1]
+    assert derived == {t.id: t.answer for t in fourth.TASKS if t.kind == "history"}
+    text = " ".join(f["text"] for f in world.files.values())
+    assert all(t.answer in text for t in fourth.TASKS if t.kind == "source")
+    titles = " ".join(e["window_title"] for e in world.events)
+    assert "Oakmere" in titles and "Penhallow" not in titles
+    assert not {_when(e).day for e in world.events} & {12, 13}
+    assert not set(fourth.FILES) & {*FILES, *holdout.FILES, *fresh.FILES}
 
 
 def test_fresh_answers_follow_from_its_events():
