@@ -90,7 +90,38 @@ ask for. The first set was also used while improving OWG.
 
 ## Results: does a model answer better?
 
-Not finished yet.
+**Somewhat, but this check is too small to prove it.** Second question set, 24 questions, one run each,
+Qwen3-8B (4-bit) on a CPU, finished 2026-12-23. "Before" is main at `058ac1a9d`, "after" is `b82ca6a95`.
+
+| Correct answers | Without OWG | Trace, before | Trace, after | Goal search and trace, before | after |
+| --- | --- | --- | --- | --- | --- |
+| history (12) | 2 | 3 | 5 | 4 | **6** |
+| source (6) | 5 | 4 | 3 | 4 | **6** |
+| unknown (6) | 2 | 3 | 3 | **4** | 2 |
+| All (24) | 9 | 10 | 11 | 12 | **14** |
+| Wrong claims | **4** | 7 | 7 | 5 | 6 |
+| Said it could not tell, though an answer existed | 8 | 7 | 6 | 7 | **4** |
+| No answer | 3 | 0 | 0 | 0 | 0 |
+| Median seconds | **43** | 51 | 78 | 71 | 112 |
+
+- No difference here is statistically reliable. The largest, 14 against 9, has p = 0.23 (exact McNemar test).
+- OWG found more answers about past work, but half of those questions still went unanswered or wrong.
+- **OWG also led to more wrong claims than having no OWG.** With more titles to look at, the model twice tied
+  unrelated work to something that never happened: an invitation given as the file prepared for a meeting, and
+  a fee proposal guessed for an unknown tender.
+- Answers with OWG took longer. The first of the "after" runs shared the CPU with other tests, so the
+  before and after times cannot be compared.
+
+**Wording.** Most "unknown" answers graded wrong do say that nothing was found, without the required word
+`INSUFFICIENT`. Counting those as right gives 11 without OWG, 13 and 14 with the trace, and 14 and 16 with goal
+search. We read them ourselves, knowing which arm each came from, so this is a side note, not the result.
+
+**What went wrong most.** With goal search, in three of the twelve history questions the model turned "Monday",
+"Tuesday" or "Wednesday" into the wrong date, found nothing and gave up. OWG has since been changed to accept such
+words as dates. That is not part of these results, and this set can no longer test it fairly, because its answers
+have been read.
+
+The answers, settings and grades are in `results/answers-holdout-*`.
 
 ## Run it
 
