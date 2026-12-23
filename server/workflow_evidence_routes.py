@@ -844,6 +844,33 @@ def save_workflow_knowledge(request: KnowledgeWrite) -> dict[str, Any]:
 
 
 from shared.remembered_rules import RuleWrite, save_rule
+from .work_briefing import work_briefing
+
+
+@router.get("/v1/workflow-evidence/briefing")
+def get_work_briefing(since: str | None = None, until: str | None = None) -> dict[str, Any]:
+    """Drafts of how the person works. One they reviewed is left out: what they saved replaces it."""
+    from shared.history_policy import active_ai_history_access, retention_for_kind
+    try:
+        result = work_briefing(since=since, until=until)
+    except (TypeError, ValueError, WorkflowEvidenceError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc) or "invalid briefing query") from exc
+    drafts, reviewed = [], []
+    for job in result["jobs"]:
+        saved = _knowledge.list("local", job["draft_id"], 1)["workflows"]
+        if saved:
+            reviewed.append({"workflow_id": job["draft_id"], "title": saved[0]["title"]})
+        else:
+            drafts.append(job)
+    setup = []
+    if str(retention_for_kind("human").get("mode") or "ephemeral") == "ephemeral":
+        setup.append("OpenWorkGraph keeps only the current recording, so it cannot learn over days. The person can choose "
+                     "how long to keep history in the History tab.")
+    if active_ai_history_access().get("mode") != "all_saved":
+        setup.append("AI apps may not read all saved history, so they get a briefing from only part of it. The person can "
+                     "allow it under AI access to saved history in the History tab.")
+    return {**result, "jobs": drafts, "already_reviewed": reviewed,
+            "setup": {"complete": not setup, "the_person_can_change": setup}}
 
 
 @router.post("/v1/workflow-knowledge/rule")

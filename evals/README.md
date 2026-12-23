@@ -110,7 +110,7 @@ OWG is the evidence layer: agent autonomy and permissions are **not** OWG featur
 
 ## Do the tools give an agent the right answers?
 
-`python -m evals.agent_answers` (about 30 seconds) starts the real app on a temporary data folder, loads three
+`python -m evals.agent_answers` (about 40 seconds) starts the real app on a temporary data folder, loads three
 invented work weeks with known answers (`simulated_workplace.py`), connects over MCP and scores what comes back,
-including the process analyses on the synthetic order-to-cash log. `--save DIRECTORY` keeps every answer to read.
+including what an AI nobody taught is told about the person, and the process analyses on the synthetic order-to-cash log. `--save DIRECTORY` keeps every answer to read.
 It runs in the test suite. A pass is technical evidence only: it says nothing about value to real people.

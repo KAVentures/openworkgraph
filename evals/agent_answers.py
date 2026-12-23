@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from evals.simulated_workplace import PRIVATE_EMAIL, PRIVATE_PHONE, UNFINISHED, build
+from evals.simulated_workplace import LEADS, PRIVATE_EMAIL, PRIVATE_PHONE, SUPPLIERS, UNFINISHED, build
 
 ROOT = Path(__file__).resolve().parents[1]
 STARTUP_SECONDS = 90
@@ -186,6 +186,38 @@ def _titles(rows: list[dict[str, Any]]) -> list[str]:
     return [str(row.get("window_title") or "") for row in rows]
 
 
+async def _first_day(agent: _Agent, truth: dict[str, Any], check: Any) -> None:
+    """A newly connected AI that nobody taught anything."""
+    brief = await agent.ask("get_work_briefing")
+    jobs = brief.get("jobs") or []
+    seen = {job["name"]: (job["times_seen"], [step["app"] for step in job["steps"]]) for job in jobs}
+    check("an untaught AI is told exactly the two recurring jobs", len(jobs) == 2, seen or brief)
+    for name, apps in (("invoice", ["Gmail", "sap.example-corp.com", "Microsoft Excel", "sap.example-corp.com", "Gmail"]),
+                       ("lead", ["linkedin.com", "Salesforce", "Gmail"])):
+        planted = truth["workflow_counts"][name]
+        check(f"the {name} job has the right steps in order, seen about the right number of times",
+              any(found == apps and 0.7 * planted <= times <= 1.1 * planted for times, found in seen.values()), (planted, seen))
+    invoice = next((job for job in jobs if "invoice" in job["name"]), {})
+    rules = " ".join(item["rule"] for item in invoice.get("likely_rules") or [])
+    check("the usual check before posting an invoice is noticed",
+          "Before “Post invoice”" in rules and "“Search purchase order”" in rules, invoice.get("likely_rules"))
+    check("posting and replying are marked as changing something, reading is not",
+          [step["step"].split("“")[-1].strip("”") for step in invoice.get("steps") or [] if step.get("changes_something")]
+          == ["Post invoice", "Send reply"], invoice.get("steps"))
+    check("the approval that is only sometimes needed becomes a question",
+          any("Approval question" in text for text in invoice.get("ask_the_person") or []), invoice.get("sometimes"))
+    check("no single supplier or customer is taken for part of a job",
+          not any(name in json.dumps(jobs) for name in (*SUPPLIERS, *LEADS)), jobs)
+    check("the weekly report is known as regular work",
+          [item["title"] for item in brief.get("regular_activities") or []] == ["Weekly cash report"], brief.get("regular_activities"))
+    check("the unfinished proposal is the recent one-off work",
+          [item["title"] for item in brief.get("recent_one_off_work") or []] == [UNFINISHED], brief.get("recent_one_off_work"))
+    draft = (await agent.ask("get_goal_context", goal="Post the supplier invoice from Fabrikam")).get("drafted_procedure") or {}
+    check("the draft comes with a matching task", draft.get("draft_id") and draft.get("draft_id") == invoice.get("draft_id"), draft)
+    other = await agent.ask("get_goal_context", goal="Continue the Contoso pricing proposal")
+    check("another task does not get an unrelated draft", "drafted_procedure" not in other, other.get("drafted_procedure"))
+
+
 async def _work_history(agent: _Agent, truth: dict[str, Any], check: Any) -> None:
     check("every recorded event is stored", truth["stored"] == truth["events"], f"{truth['stored']} of {truth['events']}")
 
@@ -324,6 +356,7 @@ async def _score(app: _App, truth: dict[str, Any], save: Path | None) -> list[di
         async with stdio_client(server, errlog=log) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
             agent = _Agent(session, save)
+            await _first_day(agent, truth, check)
             await _work_history(agent, truth, check)
             await _process_analyses(agent, app, check)
             await _teach(agent, correction, check)

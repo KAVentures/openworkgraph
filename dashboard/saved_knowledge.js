@@ -49,6 +49,26 @@
     },status));
     return box;
   }
+  function draft(job,reload,status){
+    const box=el('section');box.style.margin='14px 0';
+    box.append(el('h4',job.name),el('p',`Seen ${job.times_seen} times on ${job.days_seen} days · usually ${job.typical_minutes} minutes`,'muted'));
+    const steps=el('ol');job.steps.forEach(step=>steps.append(el('li',step.step)));box.append(steps);
+    if(job.likely_rules.length){
+      const more=el('details');more.append(el('summary','What you usually do first'));
+      const list=el('ul');job.likely_rules.forEach(item=>list.append(el('li',`${item.rule} (${item.held_in_runs} of ${item.of_runs} times)`)));
+      more.append(list);box.append(more);
+    }
+    const save=(procedure,rules,message)=>async()=>{
+      await post('/v1/workflow-knowledge',{workflow_id:job.draft_id,title:job.name,procedure,decision_rules:rules,
+        source_client:'OpenWorkGraph dashboard',expected_revision:0,user_confirmed:true});
+      await reload(message);
+    };
+    box.append(button('Yes, this is how I work',`Confirm the draft ${job.name}`,save(
+      job.steps.map((step,index)=>`${index+1}. ${step.step}`).join('\n'),job.likely_rules.map(item=>item.rule),'Confirmed.'),status),' ',
+      button('No',`Reject the draft ${job.name}`,save('The person said this is not how they work. Do not follow the recorded pattern.',[],
+        'Your AI apps will be told this is not how you work.'),status));
+    return box;
+  }
   function install(){
     const panel=document.getElementById('panel-connect');
     if(!panel||document.getElementById('owgSavedKnowledge'))return;
@@ -56,7 +76,16 @@
     card.append(el('h2','What your AI remembers'));
     card.append(el('p','Rules and procedures you confirmed in a chat. Connected AI apps see the ones that fit what you ask, while AI access is on. They stay on this computer until you remove them.','muted'));
     const status=el('p','');status.setAttribute('role','status');
-    const list=el('div');card.append(status,list);
+    const list=el('div'),drafts=el('div');card.append(status,list,drafts);
+    let briefed=false;
+    const brief=async()=>{
+      const found=await request('/v1/workflow-evidence/briefing');briefed=true;
+      const items=found.jobs.map(job=>draft(job,async message=>{await reload(message);await brief();},status));
+      drafts.replaceChildren(el('h3','How you seem to work'),el('p',found.jobs.length
+        ?'Drafts from your recorded work. AI apps with access use them as assumptions until you answer.'
+        :'No new drafts. A job appears here after it was seen a few times on different days.','muted'),...items,
+        ...found.setup.the_person_can_change.map(text=>el('p',text,'muted')));
+    };
     let latest=0;
     const reload=async message=>{
       const turn=++latest;const items=await all();
@@ -67,7 +96,10 @@
     const load=()=>reload().catch(error=>{status.textContent=error.message;});
     const first=document.getElementById('aiAccessPanel');
     if(first)first.after(card);else panel.append(card);
-    document.getElementById('tab-connect')?.addEventListener('click',load);
+    // Reading weeks of work takes a moment, so only when this page is opened, and once.
+    document.getElementById('tab-connect')?.addEventListener('click',()=>{
+      load();if(!briefed)brief().catch(error=>{status.textContent=error.message;});
+    });
     load();
   }
   const build=install;

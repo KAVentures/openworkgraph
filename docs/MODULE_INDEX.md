@@ -409,8 +409,8 @@ Regenerate: `python -m server.module_registry --write`.
 - Dashboard mount: panel-connect/owgSavedKnowledge
 - Local startup disable: not yet supported
 - Requires enabled modules: none declared
-- Documentation: [docs/REMEMBERED_RULES.md](../docs/REMEMBERED_RULES.md)
-- Tests: [tests/test_remembered_rules.py](../tests/test_remembered_rules.py)
+- Documentation: [docs/REMEMBERED_RULES.md](../docs/REMEMBERED_RULES.md), [docs/WORK_BRIEFING.md](../docs/WORK_BRIEFING.md)
+- Tests: [tests/test_remembered_rules.py](../tests/test_remembered_rules.py), [tests/test_work_briefing.py](../tests/test_work_briefing.py)
 - MCP tools: none owned in this slice
 
 ## Reviewed open work dependencies dashboard

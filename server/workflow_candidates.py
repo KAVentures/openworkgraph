@@ -282,6 +282,7 @@ def cluster_runs(
     min_cluster_quality: float = 0.0,
     rank_by_navigation: bool = False,
     include_transition_maps: bool = False,
+    include_runs: bool = False,
 ) -> list[dict[str, Any]]:
     """Cluster exact variants conservatively, then expose core + variations.
 
@@ -418,6 +419,7 @@ def cluster_runs(
             "exact_variant_count": len(variant_rows),
             **({'observed_transition_map': candidate_transition_map(structural_sequences, readable_sequences)}
                if include_transition_maps else {}),
+            **({"_runs": members} if include_runs else {}),
             "coarse_family_keys": sorted({
                 str(run.get("family_key") or "")
                 for run in members

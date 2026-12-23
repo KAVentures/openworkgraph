@@ -119,6 +119,10 @@
     {
       "name": "remember_rule",
       "description": "Remember, correct or remove one rule the person confirmed; matching rules come back automatically in work and goal context."
+    },
+    {
+      "name": "get_work_briefing",
+      "description": "Learn how this person works on first contact: recurring jobs drafted from recorded work, with usual steps, checks and open questions."
     }
   ],
   "compatibility": {

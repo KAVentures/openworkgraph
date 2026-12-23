@@ -104,6 +104,8 @@ It uses delegated OIDC and only exposes evidence the signed-in person is allowed
 
 ## Learning from the person
 
+The first time you help the person, call `get_work_briefing`. It drafts their recurring jobs from recorded work: usual steps, checks before something is sent, and open questions. Treat a draft as a working assumption and never as permission. If its `setup` lists something, tell the person; do not change those settings for them. See `docs/WORK_BRIEFING.md`.
+
 `get_goal_context` and `get_current_work_context` return `saved_knowledge`: rules and procedures the person confirmed. Follow the ones that apply. When the person corrects you or says how they always want something done, show the exact wording and offer to keep it with `remember_rule`. Save it only after they agree. See `docs/REMEMBERED_RULES.md`.
 
 ## When to use OpenWorkGraph

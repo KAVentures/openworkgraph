@@ -300,6 +300,7 @@ EVIDENCE_MODULES = (
         ("GET", "/v1/case-context"),
         ("GET", "/v1/record-graph"),
         ("GET", "/v1/workflow-evidence/families"),
+        ("GET", "/v1/workflow-evidence/briefing"),
         ("GET", "/v1/workflow-evidence"),
         ("GET", "/v1/workflow-evidence/export"),
         ("POST", "/v1/workflow-evidence/proposal-review"),

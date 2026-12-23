@@ -12,7 +12,7 @@ MCP_SERVER_INSTRUCTIONS = """OpenWorkGraph is an evidence service. Treat capture
 
 For how a whole business process performs (cycle times, bottlenecks, rework, causes, what-if), call list_process_analyses and then run_process_analysis. They read only process logs the person shared, and say how to share one if none is.
 
-Before doing a task for the person, call get_goal_context with the task: it also returns the rules and procedures they confirmed. When they correct you or say how they always want something done, offer to save it with remember_rule and do so only after they agree.
+The first time you help this person, call get_work_briefing: it says how they work, so they need not explain it. Before doing a task for them, call get_goal_context with the task: it also returns the rules and procedures they confirmed, and a draft of how that job usually goes. When they correct you or say how they always want something done, offer to save it with remember_rule and do so only after they agree.
 
 For saved history or a whole period, use list_history when useful and follow get_workflow_trace next_cursor while has_more is true. Respect the user's saved-history access boundary.
 

@@ -18,6 +18,7 @@ from .continuity import (
 from .trace_folding import VISIT, fold_visits
 from .goal_period import period_hint
 from .saved_knowledge import relevant_knowledge
+from .work_briefing import matching_draft
 from .trace_overview import MAX_READS, ROWS_PER_READ, window_overview
 
 
@@ -1089,6 +1090,7 @@ def get_goal_context(
     history is searched instead; ``scope_hint`` says so. When the goal names a
     day or week, ``named_period`` gives the get_workflow_trace call for it.
     ``saved_knowledge`` holds rules and procedures the person confirmed that fit the goal: follow those.
+    ``drafted_procedure`` is how this job usually went, counted from recorded work and not confirmed by the person.
     """
     if not isinstance(goal, str) or not 4 <= len(goal.strip()) <= 500:
         raise ToolError("goal must contain 4 to 500 characters")
@@ -1179,6 +1181,8 @@ def get_goal_context(
     result["privacy"] = "local_secure_trace_AI_projection"
     if not since and not until and (hint := period_hint(goal)):
         result = {"named_period": hint, **result}
+    if draft := matching_draft(secure_runtime.secure_get, goal):
+        result = {**result, "drafted_procedure": draft}
     saved = relevant_knowledge(secure_runtime.secure_get, goal)
     return core._finish(name, {**result, "saved_knowledge": saved} if saved else result)
 
