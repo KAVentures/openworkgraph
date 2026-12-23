@@ -17,6 +17,7 @@ from typing import Any, Iterable
 
 from . import analytics
 from shared.agent_workflow_map import build_agent_workflow_map
+from shared.exception_hint import looks_exceptional
 from shared.local_proposal_source import require_clean_proposal_source
 from .procedural_memory import derive_executions, load_recent_evidence, _surface_key
 from .execution_foreground_coverage import build_foreground_coverage
@@ -799,6 +800,16 @@ def _canonical_event_projection(event: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _exceptions_cut(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """Point at the exception-like events beyond the excerpt; the end of a long run is where they tend to be."""
+    found = [event for event in events if looks_exceptional(event)]
+    if not found:
+        return {}
+    return {"exception_like_events_not_returned": len(found),
+            "exception_like_events_not_returned_first": [
+                {"event_id": event.get("event_id"), "observed_at": event.get("observed_at")} for event in found[:10]]}
+
+
 def _evidence_excerpt(
     selected: list[dict[str, Any]],
     per_run_events: dict[str, list[dict[str, Any]]],
@@ -831,6 +842,7 @@ def _evidence_excerpt(
             "observed_event_count": len(events),
             "returned_event_count": len(projected),
             "events_truncated": len(events) > len(projected),
+            **_exceptions_cut(events[cap:]),
             "events": projected,
         })
     return rows

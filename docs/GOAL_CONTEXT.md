@@ -79,6 +79,11 @@ list recovers them at a little over a quarter of the raw payload. Paging with `s
 `more_examples.has_more` is false does not: exceptions that share no words with the goal never match, so only the
 omitted-exception list surfaces them.
 
+`python -m evals.mcp_evidence_quality` measures the tools instead of the ranking function: it starts the service and
+the stdio MCP server on temporary data, stores a synthetic history of several weeks (interleaved cases, rare
+exceptions, equal timestamps, idle gaps) and reports paging losses and repeats, exception and handoff recall, bytes
+against rich rows, and seconds per call.
+
 To measure the same on your own evidence, export trace rows, mark which event ids are relevant to a goal and which
 are exceptions, and run `python -m evals.goal_context_quality --labels labels.json` (a JSON list of
 `{name, goal, rows, relevant, exceptions}`). Labels naming ids that are not in the rows are rejected. The report
@@ -164,6 +169,11 @@ evidence it was chosen from, so an external AI (or a pilot measuring context cos
   to open with `get_workflow_trace` so compacting does not silently drop exceptions. `omitted_exception_like_rows_total`
   counts all of them; when more than 10, `more_omitted_exceptions_via` gives the call that reaches the rest
   (`get_workflow_trace`, no query, `until` the oldest listed time).
+- `exception_search_complete` is false when a source limit was reached, so exceptions outside the considered rows
+  may exist. The local tool then looks through the whole requested window for exception-like rows as well, reports
+  `exception_like_rows_in_window`, and points at `get_workflow_trace(exceptions_only=true)`, which lists them all,
+  paginated. The hint knows failure words in English and Swedish and an agent's recorded status. "Credit hold
+  placed" has neither, so an empty list still does not prove that nothing went wrong.
 
 `get_workflow_trace` pages in the default compact mode carry `page_budget`: compact and rich row bytes, the same
 labelled token estimate, their ratio, and `fields_only_in_rich` (field names only, never values), so an agent can
@@ -183,7 +193,10 @@ returned by one call can be sent back on the next).
 
 `search_work` (evidence layer) adds `completeness`: `all_lexical_matches_in_window`, `partial_more_pages` (with
 `next_cursor`) or `no_lexical_match_in_window`, the total, the searched window, and what a lexical search never
-covers (synonyms, uncaptured work, other dates, source systems). "Complete" means every lexical match in that
+covers (synonyms, uncaptured work, other dates, source systems). In the local tools every word of a query must occur
+in a row, in any order; words in double quotes stay together. `partial_rows_added_while_paging` means a device stored
+rows earlier in the order than the reader had already come; `rows_added_behind_cursor` counts them, and a new read
+without a cursor shows them. "Complete" means every lexical match in that
 window, never that the work is fully known. `match_fields.by_event_id` names the returned fields (never their
 values) that contain a query word, so a client can tell a title hit from an app-name hit; an empty list means the
 match was in a field compact mode does not return. Hosted `search_work` already reports the same per row as

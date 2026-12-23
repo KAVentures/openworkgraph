@@ -12,6 +12,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from shared.exception_hint import looks_exceptional as _looks_exceptional
 from shared.work_text_context import cut_at_word
 
 _STOP = frozenset({
@@ -19,7 +20,7 @@ _STOP = frozenset({
     "doing", "from", "have", "help", "improve", "into", "make", "need", "please",
     "project", "should", "that", "their", "them", "there", "these", "this", "through",
     "using", "want", "what", "when", "where", "which", "with", "work", "working",
-    "would", "your", "automate", "automation", "system", "process", "build",
+    "would", "your", "the", "and", "for", "how", "did", "was", "are", "our", "automate", "automation", "system", "process", "build",
     "och", "att", "det", "den", "med", "för", "som", "kan", "ska", "göra", "skapa",
     "hur", "jag", "min", "mina", "ett", "från", "vill", "hjälp",
 })
@@ -126,6 +127,19 @@ def _score(row: dict[str, Any], terms: set[str]) -> int:
         + 2 * _match(terms, meta.get("operation"))
         + _match(terms, row.get("app"))
     )
+
+
+def goal_names(goal: str) -> set[str]:
+    """Words written with a capital inside a sentence: a customer, a person or an app."""
+    return _terms(" ".join(word for sentence in re.split(r"[.!?]\s+", goal)
+                           for word in re.findall(r"\w[\w-]*", sentence)[1:] if word[0].isupper()))
+
+
+def _own_words_named(row: dict[str, Any], own: set[str]) -> int:
+    meta = _metadata(row)
+    target = meta.get("target") if isinstance(meta.get("target"), dict) else {}
+    return _match(own, " ".join(str(value or "") for value in (
+        row.get("window_title"), row.get("app"), row.get("target_label"), target.get("title"), target.get("label"))))
 
 
 def _representativeness(scored: list[tuple[int, int]], rows: list[dict[str, Any]],
@@ -274,11 +288,12 @@ def build_goal_context(
     )
     latest = max((_iso(row["observed_at"]) for row in rows), default=None)
     earliest = min((_iso(row["observed_at"]) for row in rows), default=None)
-    scored = sorted(
-        ((-_score(row, terms), i) for i, row in enumerate(rows)
-         if terms and _score(row, terms) >= 3),
-        key=lambda item: (item[0], -item[1]),
-    )
+    # A row with more of the goal's own words comes first, and a name counts twice. Score alone counts a web page's title, address and app
+    # hint again and again, so a page about contracts outranked the one document that also names the customer.
+    own, names = _terms(goal), goal_names(goal)
+    scored = [(-score, i) for i, row in enumerate(rows) if terms and (score := _score(row, terms)) >= 3]
+    named = {i: _own_words_named(rows[i], own) + _own_words_named(rows[i], names) for _, i in scored}
+    scored.sort(key=lambda item: (-named[item[1]], item[0], -item[1]))
     # Spread examples over sessions: the best anchor of each session first (in score order), then the rest.
     first_in_session: list[tuple[int, int]] = []
     later: list[tuple[int, int]] = []
@@ -397,18 +412,10 @@ def build_goal_context(
 
 CHARS_PER_TOKEN_ESTIMATE = 4
 MAX_SEEN_EVENT_IDS = 2000
-_EXCEPTION = re.compile(r"\b(error|errors|fail|failed|failure|reject|rejected|exception|cancel|cancelled|canceled|"
-                        r"denied|declined|timeout|timed out|bounce|bounced|undo|revert|reverted)\b", re.I)
-_EXCEPTION_FIELDS = ("event_type", "action", "target_label", "window_title")
 
 
 def _size(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"))
-
-
-def _looks_exceptional(row: dict[str, Any]) -> bool:
-    safe = _safe_event(row)
-    return any(_EXCEPTION.search(str(safe.get(key) or "")) for key in _EXCEPTION_FIELDS)
 
 
 def context_budget(result: dict[str, Any], raw_rows: list[dict[str, Any]], *,
@@ -464,6 +471,8 @@ def context_budget(result: dict[str, Any], raw_rows: list[dict[str, Any]], *,
         "omitted_exception_like_oldest_listed_at": (omitted[:max_omitted_exceptions][-1].get("observed_at")
                                                      if omitted and max_omitted_exceptions else None),
         "more_omitted_exceptions_via": more_exceptions,
+        # Only the considered rows were looked at. Past a reached source limit, an empty list says nothing.
+        "exception_search_complete": not (result.get("coverage") or {}).get("source_limit_reached", False),
         "raw_bytes_measure_minimal_projection": True,
         "exception_detection": "lexical_hint_not_relevance",
         "drilldown_tool": "get_workflow_trace",

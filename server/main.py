@@ -646,9 +646,15 @@ def get_operational_semantic_activity(limit: int = 200, scope: str = "current"):
 
 
 @app.get("/v1/tasks")
-def get_candidate_tasks(limit: int = 25000, scope: str = "current"):
+def get_candidate_tasks(limit: int = 25000, scope: str = "current", newest: int | None = None):
+    """``newest`` returns only that many tasks and patterns, without the per-event context behind them."""
     since = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") if scope == "current" else None
-    return redact_for_display(candidate_tasks(limit=limit, since=since))
+    found = candidate_tasks(limit=limit, since=since)
+    if newest is not None:
+        kept = max(0, min(int(newest), 100))
+        found = {"tasks": found["tasks"][:kept], "patterns": found["patterns"][:kept],
+                 "tasks_total": len(found["tasks"]), "inference": found["inference"]}
+    return redact_for_display(found)
 
 
 @app.get("/v1/operational-sessions/{session_id}")
