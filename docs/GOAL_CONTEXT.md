@@ -211,6 +211,9 @@ The first query-free page of a trace also has `period_overview`: observed second
 per window title for the whole requested period, not only that page. `covers_whole_period` is false when the period
 holds more than about 2,000 recorded rows.
 
+When a trace call has `since`, the local reply starts with `days_covered`, which names the weekdays: "Saturday
+2026-12-12 (UTC)". An AI app that worked out "Monday" as the wrong date can see it, also when nothing was recorded.
+
 When the current recording has no match and no `since` was given, `get_workflow_trace` and `get_goal_context` search
 the saved history the person shares with AI apps, and `scope_hint` says so. If saved history is not shared, nothing
 older is read, and the hint says that earlier work may exist but cannot be seen.

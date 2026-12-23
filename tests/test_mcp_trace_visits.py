@@ -106,7 +106,8 @@ def test_a_page_of_visits_covers_hours_and_paging_loses_nothing(day):
 
 def test_overview_comes_first_and_covers_more_than_the_page(day, monkeypatch):
     page = compact.get_workflow_trace(since="2026-12-17", limit=5)
-    assert next(iter(page)) == "period_overview" and page["has_more"] is True
+    assert list(page)[:2] == ["days_covered", "period_overview"] and page["has_more"] is True
+    assert page["days_covered"] == "from Thursday 2026-12-17 (UTC)"
     overview = page["period_overview"]
     assert overview["covers_whole_period"] is True
     assert overview["titles"][-1]["window_title"] == "File 11.docx - Word" and overview["titles_not_shown"] == 8

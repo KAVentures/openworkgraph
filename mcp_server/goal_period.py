@@ -49,6 +49,25 @@ def named_period(goal: str, today: date | None = None) -> tuple[date, date] | No
     return (monday, today) if re.search(r"\bthis week\b", text) else None
 
 
+def days_covered(since: str | None, until: str | None) -> str | None:
+    """Name the weekdays a trace call asked for, so a wrongly worked out date is noticed."""
+    names = []
+    for value in (since, until):
+        if not value:
+            continue
+        try:
+            moment = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        day = moment.astimezone(UTC).date() if moment.tzinfo else moment.date()
+        names.append(f"{_DAYS[day.weekday()].capitalize()} {day.isoformat()}")
+    if not since:
+        return None
+    if not until:
+        return f"from {names[0]} (UTC)"
+    return f"{names[0]} (UTC)" if names[0] == names[1] else f"{names[0]} to {names[1]} (UTC)"
+
+
 def period_hint(goal: str, today: date | None = None) -> dict[str, object] | None:
     if (period := named_period(goal, today)) is None:
         return None

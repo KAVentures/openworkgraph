@@ -16,7 +16,7 @@ from .continuity import (
     build_continuity_context, continuity_agent_window, observed_resource_refs, supplement_reference_tail, _ts,
 )
 from .trace_folding import VISIT, fold_visits
-from .goal_period import period_hint
+from .goal_period import days_covered, period_hint
 from .trace_overview import MAX_READS, ROWS_PER_READ, window_overview
 
 
@@ -1201,7 +1201,8 @@ def get_workflow_trace(
     a ``window_visit``. Set detail='rich' for every full authorized row.
     Follow next_cursor until has_more is false when a whole period is requested.
     For one day, send that date as both since and until. ``period_overview``
-    adds up time per window title for the whole period, beyond this page. If the current recording
+    adds up time per window title for the whole period, beyond this page, and
+    ``days_covered`` names the weekdays, so check them against the question. If the current recording
     has no match and no since is given, shared saved history is searched instead,
     newest first; ``scope_hint`` says so.
     """
@@ -1234,6 +1235,8 @@ def get_workflow_trace(
         overview = _window_overview(result, since=since, scope=scope, **filters)
         if overview:
             output = {"period_overview": overview, **output}
+    if covered := days_covered(since, until):
+        output = {"days_covered": covered, **output}
     if selected == "compact":
         output["page_budget"] = _page_budget(result, output)
         if query is None:
