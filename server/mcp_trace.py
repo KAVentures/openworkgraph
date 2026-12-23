@@ -4,12 +4,15 @@ import base64
 import json
 import os
 import re
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from typing import Any
 
 from shared.evidence import RAW_RICH_EVIDENCE_CONTRACT, rich_evidence_row
+from shared.exception_hint import STEMS, looks_exceptional
 from .db import connect
 
+_SEARCHED = ("COALESCE(app,'')", "COALESCE(window_title,'')", "event_type", "metadata_json")
 _REDACTED_TOKEN_RE = re.compile(r"^(?:PERSON|EMAIL|PHONE|PERSONNUMMER|ID)_[0-9A-F]{4,}$", re.I)
 
 
@@ -27,14 +30,30 @@ def _decode_cursor(value: str) -> dict[str, Any]:
         return {}
 
 
+def _query_words(query: str | None) -> list[str]:
+    """Each word must occur somewhere in the row; words inside double quotes stay together."""
+    raw = str(query or "").strip().replace("\u201c", '"').replace("\u201d", '"')
+    found = [(quoted or bare).strip() for quoted, bare in re.findall(r'"([^"]+)"|([^\s"]+)', raw)]
+    words = [word for word in found if word] or ([raw] if raw else [])
+    return words[:11] + [" ".join(words[11:])] if len(words) > 12 else words  # bounded, but nothing is ignored
+
+
+def _any_field_like(texts: Iterable[str]) -> tuple[str, list[str]]:
+    """Plain text: a searched % or _ is that character, not a wildcard."""
+    likes = ["%" + re.sub(r"([\\%_])", r"\\\1", text) + "%" for text in texts]
+    clause = " OR ".join(f"{field} LIKE ? ESCAPE '\\'" for _ in likes for field in _SEARCHED)
+    return f"({clause})", [like for like in likes for _ in _SEARCHED]
+
+
 def _filter_clauses(
     *,
     snapshot_until: str,
     since: str | None,
     until: str | None,
-    query: str | None,
+    words: list[str],
     app_name: str | None,
     session_id: str | None,
+    exceptions_only: bool = False,
 ) -> tuple[list[str], list[Any]]:
     clauses = ["julianday(observed_at) <= julianday(?)"]
     params: list[Any] = [snapshot_until]
@@ -50,10 +69,14 @@ def _filter_clauses(
     if session_id:
         clauses.append("session_id = ?")
         params.append(session_id)
-    if query:
-        like = f"%{query}%"
-        clauses.append("(COALESCE(app,'') LIKE ? OR COALESCE(window_title,'') LIKE ? OR event_type LIKE ? OR metadata_json LIKE ?)")
-        params.extend([like, like, like, like])
+    for texts in ([word] for word in words):
+        clause, likes = _any_field_like(texts)
+        clauses.append(clause)
+        params.extend(likes)
+    if exceptions_only:  # candidates only; the caller still checks each row
+        clause, likes = _any_field_like(STEMS)
+        clauses.append(clause)
+        params.extend(likes)
     return clauses, params
 
 
@@ -96,6 +119,8 @@ def workflow_trace(
     app_name: str | None = None,
     session_id: str | None = None,
     order: str = "oldest",
+    exceptions_only: bool = False,
+    with_exceptions: int = 0,
 ) -> dict[str, Any]:
     """Return a stable page of canonical rich local evidence.
 
@@ -107,6 +132,14 @@ def workflow_trace(
     In Redacted AI mode, stable pseudonyms such as ``PERSON_ABC123`` are also
     valid queries. They are matched against the redacted representation locally;
     the real identity is never returned to or supplied by the caller.
+
+    A device may store older rows while a caller is paging. Those still ahead
+    of the caller are returned; ``rows_added_behind_cursor`` counts the ones the
+    caller has already passed, so an unbroken run of pages is never mistaken
+    for the whole window. ``exceptions_only`` keeps rows that
+    ``shared.exception_hint`` marks: words and recorded status, not judgement.
+    ``with_exceptions`` adds up to that many of those rows from the whole window
+    to a first page that does not reach the end of it.
     """
     page_limit = max(1, min(int(limit), 500))
     if order not in {"oldest", "newest"}:
@@ -125,6 +158,9 @@ def workflow_trace(
             after_id = int(state.get("after_id") or 0)
         except Exception:
             after_id = 0
+        exceptions_only = bool(state.get("exceptions_only"))
+        rows_read = state.get("rows_read")  # absent in a cursor from before this was recorded
+        rows_read = rows_read if isinstance(rows_read, int) else None
         effective_scope = str(state.get("scope") or "current")
         # Cursor records its direction. An old cursor remains oldest-first.
         effective_order = str(state.get("order") or "oldest")
@@ -139,6 +175,7 @@ def workflow_trace(
         effective_session = session_id
         after_at = None
         after_id = 0
+        rows_read = 0
         effective_scope = scope if scope in {"current", "all"} else "current"
         effective_order = order
         if effective_scope == "current" and not effective_since:
@@ -156,17 +193,28 @@ def workflow_trace(
     newest = effective_order == "newest"
     direction = "DESC" if newest else "ASC"
     comparison = "<" if newest else ">"
-    token_query = _redacted_token_query(effective_query)
+    words = _query_words(effective_query)
+    tokens = [word for word in words if _redacted_token_query(word)]
+    token_query = bool(tokens)
     clauses, params = _filter_clauses(
         snapshot_until=snapshot_until,
         since=effective_since,
         until=effective_until,
-        query=None if token_query else effective_query,
+        words=[word for word in words if word not in tokens],
         app_name=effective_app,
         session_id=effective_session,
+        exceptions_only=exceptions_only,
     )
 
-    if token_query:
+    def passed(row: Any) -> bool:
+        """Whether the caller's cursor is already at or past this row."""
+        at, row_id = str(row["observed_at"]), int(row["id"])
+        if at != after_at:
+            return at > after_at if newest else at < after_at
+        return row_id >= after_id if newest else row_id <= after_id
+
+    up_to_cursor = 0
+    if token_query or exceptions_only:
         # Pseudonyms are presentation-time values, so SQL cannot match them.
         # Scan only the already-filtered frozen snapshot, redact each candidate
         # locally, then paginate the matching canonical rows by (time,id).
@@ -175,15 +223,12 @@ def workflow_trace(
                 f"SELECT * FROM events WHERE {' AND '.join(clauses)} ORDER BY observed_at {direction}, id {direction}",
                 tuple(params),
             ).fetchall()
-        matches = [row for row in candidates if _matches_redacted_token(row, str(effective_query))]
+        matches = [row for row in candidates if all(_matches_redacted_token(row, token) for token in tokens)
+                   and (not exceptions_only or looks_exceptional(rich_evidence_row(dict(row), include_identity=False)))]
         total = len(matches)
         if after_at:
-            matches = [
-                row for row in matches
-                if (str(row["observed_at"]) < after_at if newest else str(row["observed_at"]) > after_at)
-                or (str(row["observed_at"]) == after_at
-                    and (int(row["id"]) < after_id if newest else int(row["id"]) > after_id))
-            ]
+            matches = [row for row in matches if not passed(row)]
+            up_to_cursor = total - len(matches)
         has_more = len(matches) > page_limit
         visible = matches[:page_limit]
     else:
@@ -198,6 +243,10 @@ def workflow_trace(
                 f"SELECT COUNT(*) FROM events WHERE {' AND '.join(count_clauses)}",
                 tuple(count_params),
             ).fetchone()[0])
+            if after_at:
+                up_to_cursor = total - int(conn.execute(
+                    f"SELECT COUNT(*) FROM events WHERE {' AND '.join(clauses)}", tuple(params),
+                ).fetchone()[0])
             db_rows = conn.execute(
                 f"SELECT * FROM events WHERE {' AND '.join(clauses)} ORDER BY observed_at {direction}, id {direction} LIMIT ?",
                 tuple(params + [page_limit + 1]),
@@ -220,6 +269,8 @@ def workflow_trace(
             "order": effective_order,
             "after_at": last.get("observed_at"),
             "after_id": last.get("id"),
+            **({} if rows_read is None else {"rows_read": rows_read + len(rows)}),
+            **({"exceptions_only": True} if exceptions_only else {}),
         })
 
     return {
@@ -228,12 +279,16 @@ def workflow_trace(
         "total": total,
         "has_more": has_more,
         "next_cursor": next_cursor,
+        # Never below zero: rows already read may since have been deleted.
+        "rows_added_behind_cursor": 0 if rows_read is None else max(0, up_to_cursor - rows_read),
         "snapshot_until": snapshot_until,
         "scope": effective_scope,
         "order": effective_order,
         "since": effective_since,
         "until": effective_until,
         "query_applied": bool(effective_query),
+        "query_words": words,
+        "exceptions_only": exceptions_only,
         "query_mode": "redacted_token" if token_query else ("stored_evidence" if effective_query else None),
         "app_filter": effective_app,
         "session_id": effective_session,
@@ -241,6 +296,11 @@ def workflow_trace(
         "evidence_contract": dict(RAW_RICH_EVIDENCE_CONTRACT),
         "derived_task_inference_authoritative": False,
         **_interaction_candidates(rows),
+        **({"exceptions": {key: value for key, value in workflow_trace(
+            since=effective_since, until=snapshot_until, limit=with_exceptions, scope=effective_scope,
+            query=effective_query, app_name=effective_app, session_id=effective_session, order=effective_order,
+            exceptions_only=True).items() if key in ("rows", "total", "has_more")}}
+           if with_exceptions > 0 and has_more and not state else {}),
     }
 
 

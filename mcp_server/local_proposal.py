@@ -3,10 +3,31 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from mcp.server.mcpserver.exceptions import ToolError
+
 from shared import external_ai_proposal
 from shared.local_proposal_identity import proposal_evidence_identity
 from shared.local_proposal_json import decode_strict_json_object
+from shared.local_proposal_limits import ProposalResponseTooLarge
 from shared.time_utils import normalize_optional_timestamp
+
+_CHANGED = ("the protected evidence is no longer what the proposal was written from. Either review_parameters were not "
+            "all passed back unchanged, or evidence was deleted, expired, revoked or masked since. Prepare again")
+
+
+class ProposalRefused(ToolError, ValueError):
+    """A refusal whose reason the MCP client may read; other exceptions reach it only as "Error executing tool"."""
+
+
+def refused(exc: Exception) -> ProposalRefused:
+    """Name the failed check. Our checks raise plain ValueErrors with fixed texts; other errors may quote evidence."""
+    reason = str(exc) if type(exc) in (ValueError, ProposalResponseTooLarge) else ""
+    if reason == "Evidence pin mismatch":
+        reason += ": " + _CHANGED
+    if not 0 < len(reason) <= 400:
+        reason = "the evidence could not be checked; prepare again"
+    return ProposalRefused("Proposal review refused: " + reason)
+
 
 MAX_PROPOSAL_BYTES = 1_000_000
 
@@ -74,6 +95,8 @@ def validate_local_replay_selection(bundle: dict[str, Any], effective_params: di
         raise ValueError("Proposal source does not match the authorized evidence window")
     if type(provenance["source_event_limit"]) is not int or provenance["source_event_limit"] != effective_params["source_event_limit"]:
         raise ValueError("Proposal source does not match the requested source budget")
+    if "stored_through" in effective_params and provenance.get("stored_through") != effective_params["stored_through"]:
+        raise ValueError("Proposal source does not end at the prepared evidence row")
     if [run["execution_id"] for run in bundle["canonical_evidence"]] != expected:
         raise ValueError("Proposal source does not match the ordered canonical executions")
     if any(len(run["events"]) > effective_params["max_events_per_run"]
@@ -90,4 +113,5 @@ def local_replay_parameters(bundle: dict[str, Any], effective_params: dict[str, 
         "source_event_limit": effective_params["source_event_limit"],
         "max_runs": effective_params["max_runs"],
         "max_events_per_run": effective_params["max_events_per_run"],
+        **({"stored_through": effective_params["stored_through"]} if "stored_through" in effective_params else {}),
     }
