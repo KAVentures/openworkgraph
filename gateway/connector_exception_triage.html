@@ -43,7 +43,7 @@ async function loadFollowups(){
   if(r.queue.revision!==active.revision)throw Error('Queue revision changed — refresh queues.');
   const summary=await api(packetPath()+'/worklist');
   if(summary.queue_revision!==r.queue.revision)throw Error('Queue revision changed — refresh queues.');
-  const consent=approval('I approve downloading this queue’s follow-up worklist with opaque item IDs.');
+  const consent=approval('I approve downloading this queue’s follow-up worklist with opaque item IDs, rule IDs, evidence outcomes and review dispositions.');
   const download=btn('Download follow-up worklist',async()=>{
     if(!consent.input.checked||active.queue_id!==summary.queue_id)throw Error('Review the current worklist first.');
     // Keep the server's bytes: export_sha256 covers numbers a browser rewrites.

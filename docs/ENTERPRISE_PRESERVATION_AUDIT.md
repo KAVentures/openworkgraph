@@ -19,10 +19,9 @@ The old import test needed a workflow variable to pass files between two scripts
 ## Deliberate replacements to know about
 
 - **Expired routine lease (#1573, #1604).** A new run used to replace it. Now an operator must reconcile it (#1621).
-- **Follow-ups (#1629).** Reviewed packets (#1630) with deadlines and a worklist (#1808) replace per-item plans. These parts of the #1629 contract did not carry over:
+- **Follow-ups (#1629).** Reviewed packets (#1630) with deadlines and a worklist (#1808) replace per-item plans, and the reviewed packet lifecycle is kept: each step is recorded, and the same results are reachable with separate requests. The worklist export again names rule ID, evidence outcome, disposition, item revision and observation time. These parts of the #1629 contract did not carry over:
   - A request must be in progress before it can be reported complete.
   - One transaction cannot mix different transitions for different items.
-  - The worklist omits rule ID, evidence outcome, disposition, item revision and observation time. The packet export has the first four.
   - Routes and action codes have new names.
 - **Unattached quality data (#1610, #1613).** An empty `quality_review` still fails, now as `quality_report_integrity_failure`. Imports with a valid report became possible in #1617.
 - **HubSpot row budget (#1585).** Versions outside the window count against a separate scan budget.
@@ -84,7 +83,7 @@ The old import test needed a workflow variable to pass files between two scripts
 | #1624 | Quality and import integration | Modules above | Tests above | As above |
 | #1625 | Evidence journey, exact report bytes, browser import | Quality page and case review page | `test_enterprise_evidence_journey.py`, `connector_crosswalks.cjs` | Bytes and browser import restored |
 | #1627 | Conformance, temporal and triage integration | Modules above | Tests above | As above |
-| #1629 | Per-item follow-ups, exact worklist bytes | `gateway/connector_exception_followups.py` | `test_connector_exception_followups.py`, `connector_crosswalks.cjs` | Replaced by #1630 and #1808; bytes restored |
+| #1629 | Per-item follow-ups, exact worklist bytes | `gateway/connector_exception_followups.py` | `test_connector_exception_followups.py`, `connector_crosswalks.cjs` | Replaced by #1630 and #1808; bytes and worklist fields restored |
 | #1630 | Follow-up packets | `gateway/connector_exception_followups.py` | `test_connector_exception_followups.py` | Extended by #1808 |
 | #1631 | Follow-up reassessment | `gateway/connector_followup_reassessment.py` | `test_connector_followup_reassessment.py` | Present |
 | #1633 | Guided reassessment | `gateway/connector_guided_reassessment.py` | `test_connector_guided_reassessment.py` | Present |

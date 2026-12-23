@@ -436,3 +436,46 @@ def test_error_after_the_window_was_committed_is_not_reported_as_a_failed_read(s
     result = module.run(fetch=FakeSap(), sleep=lambda s: None, now=T0 + timedelta(days=10))
     assert result["outcome"] == "succeeded" and result["checkpoint"] == (T0 + timedelta(days=10)).isoformat()
     assert counts(workspace, result["log_id"]) == result["events_added"] == module.status()["last_run"]["events_added"]
+
+
+@pytest.mark.parametrize("fault", ["trickle", "cut"])
+def test_a_slow_or_cut_sap_response_cannot_hold_or_pass_for_a_read(monkeypatch, fault):
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from server import sap_o2c_sync as module
+
+    requests, stop = [], threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Length", "5000")
+            self.end_headers()
+            try:
+                self.wfile.write(b"{}")
+                self.wfile.flush()
+                while fault == "trickle" and not stop.wait(0.05):
+                    self.wfile.write(b" ")
+                    self.wfile.flush()
+            except OSError:
+                pass
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(module, "MAX_RESPONSE_SECONDS", 0.5)
+    try:
+        call = module._with_retries(module._http_fetch("Bearer synthetic"), lambda _: None, {"retries": 0})
+        started = time.monotonic()
+        with pytest.raises(ValueError, match="too slowly" if fault == "trickle" else "could not be reached"):
+            call(f"http://127.0.0.1:{server.server_port}/x")
+        assert time.monotonic() - started < 10
+        assert len(requests) == (1 if fault == "trickle" else module.MAX_ATTEMPTS)
+    finally:
+        stop.set()
+        server.shutdown()
+        server.server_close()

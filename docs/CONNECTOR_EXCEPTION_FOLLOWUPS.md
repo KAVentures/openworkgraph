@@ -24,7 +24,7 @@ Preview and creation accept the same optional integer `due_hours`. The plan dige
 
 The owner can review item counts with `GET /worklist`. Each item contributes its newest request, or a suggested action if it has no request and its disposition is actionable. Stale and overdue counts overlap with the status totals. Items in stale packets cannot be overdue.
 
-To download a worklist, approve disclosure separately and use `POST /worklist-export` with the reviewed `expected_queue_revision` and `confirm_followup_export` set to true. A changed queue requires a fresh review. The JSON file sorts overdue items first, then by deadline and opaque item ID. It includes a digest, fixed action codes and status flags. It omits linked case IDs, source rows and notes. Treat the item IDs as sensitive metadata. Deleting a queue cannot recall downloaded files.
+To download a worklist, approve disclosure separately and use `POST /worklist-export` with the reviewed `expected_queue_revision` and `confirm_followup_export` set to true. A changed queue requires a fresh review. The JSON file sorts overdue items first, then by deadline and opaque item ID. Each item names its rule ID, evidence outcome, review disposition and item revision, as the packet export does. The file includes the time it was observed, a digest, fixed action codes and status flags. It omits linked case IDs, source rows and notes. Treat the item IDs as sensitive metadata. Deleting a queue cannot recall downloaded files.
 
 ## Verification
 

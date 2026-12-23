@@ -45,6 +45,7 @@ MAX_INITIAL_DAYS = 366
 MAX_RESPONSE_BYTES = 20 * 1024 * 1024
 MAX_ATTEMPTS = 4
 MAX_RETRY_AFTER = 60
+MAX_RESPONSE_SECONDS = 120
 _LOCK = threading.RLock()
 CLOCK_TOLERANCE = timedelta(seconds=5)  # whole-second Date headers and ordinary time-sync drift
 _ENV_NAME = "OWG_SAP_"
@@ -261,7 +262,14 @@ def _http_fetch(authorization: str) -> Callable[[str, bool], Any]:
         request = urllib.request.Request(url, headers={"Authorization": authorization,
                                                        "Accept": "application/xml" if raw else "application/json"})
         with opener.open(request, timeout=30) as response:
-            body = response.read(MAX_RESPONSE_BYTES + 1)
+            # The socket timeout restarts with every byte, so a trickling server needs a limit of its own.
+            deadline, body = time.monotonic() + MAX_RESPONSE_SECONDS, bytearray()
+            while len(body) <= MAX_RESPONSE_BYTES and (chunk := response.read1(65536)):
+                body += chunk
+                if time.monotonic() > deadline:
+                    raise sap.SapError("SAP sent a response too slowly; nothing was added")
+            if response.length and len(body) <= MAX_RESPONSE_BYTES:
+                raise ConnectionError("SAP closed the connection early")  # retried like any lost connection
             try:
                 served = parsedate_to_datetime(response.headers.get("Date") or "")
                 fetch.served_at = min(served, fetch.served_at or served)
@@ -269,7 +277,7 @@ def _http_fetch(authorization: str) -> Callable[[str, bool], Any]:
                 pass
         if len(body) > MAX_RESPONSE_BYTES:
             raise sap.SapError("an SAP response was larger than the supported limit")
-        return body if raw else json.loads(body)
+        return bytes(body) if raw else json.loads(bytes(body))
     fetch.served_at = None
     return fetch
 
@@ -299,6 +307,8 @@ def _with_retries(fetch: Callable[[str, bool], Any], sleep: Callable[[float], No
                     sleep(min(2 ** attempt, 30))
                     continue
                 raise SyncError("SAP could not be reached", "unreachable", 502) from None
+            except sap.SapError:
+                raise  # already says what was wrong with the response
             except ValueError:
                 raise SyncError("SAP returned a response that is not JSON", "source_error", 502) from None
         raise SyncError("SAP could not be reached", "unreachable", 502)
