@@ -31,6 +31,8 @@ How it works:
   Each token lookup checks that the connection still exists before returning an
   in-memory token. A disconnect cannot recall a token already handed to an
   in-flight request; provider-side revocation remains a separate operation.
+- If a provider answers 401 to a Google, Salesforce, ServiceNow or Zendesk feed read, OWG forgets that
+  access token. The failed read is not repeated; the next approved read renews the sign-in.
 - OWG records that a refresh is in progress before contacting the provider. If
   a response, process or local save is interrupted, the sign-in is marked
   **Reconnect required** and OWG does not retry that refresh token automatically.

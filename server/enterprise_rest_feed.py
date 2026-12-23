@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from hashlib import sha256
 import hmac
 from importlib import import_module
@@ -25,6 +26,8 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError, model_validator
 
 from . import event_log_workspace as workspace
+from .event_log_source_identity import SAVED_EVENT_CONFLICT
+from shared.connector_recovery import feed_step
 from shared.enterprise_connector_contract import PROVIDERS, NATIVE_ADAPTERS, capabilities
 
 FORMAT = "openworkgraph.enterprise-rest-feed.v1"
@@ -35,6 +38,7 @@ MAX_PAGE_BYTES = 2 * 1024 * 1024
 MAX_TOTAL_BYTES = 16 * 1024 * 1024
 MAX_SECONDS = 90
 LEASE_SECONDS = 120
+CLOCK_TOLERANCE = timedelta(seconds=5)  # whole-second Date headers and ordinary time-sync drift
 PROFILE_ID = re.compile(r"rest_[a-f0-9]{24}\Z")
 ENV = re.compile(r"OWG_REST_TOKEN_[A-Z0-9_]{1,48}\Z")
 FIELD = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]{0,79}$")]
@@ -256,9 +260,25 @@ def _public(p,now):
     from .enterprise_connector_history import public_status
     out.update(public_status(p,now))
     out["routine_intent_requires_reconciliation"]=bool(p.get("run_id") and not p.get("historical_active") and p["lease_until"]<=now)
+    out["next_step"]=_next_step(out)
     out.update(provider_live_health="unknown", source_completeness_verified=False,
                credentials_exposed=False, execution_authorized=False)
     return out
+
+
+def _next_step(state):
+    """The one thing an administrator should do next, or None when the feed needs nothing."""
+    if state["status"]=="dataset_deleted":
+        return feed_step("dataset_deleted")
+    if state["integrity_hold"]:
+        return feed_step("retained_integrity_hold_requires_reviewed_release")
+    if state["routine_intent_requires_reconciliation"]:
+        return feed_step("expired_routine_intent_requires_reconciliation")
+    if not state["credential_binding_available"]:
+        return feed_step("credential_changed_reconfigure_required")
+    if state["status"]=="failed":
+        return feed_step((state["last_result"] or {}).get("error"))
+    return None
 
 
 def inventory():
@@ -551,7 +571,7 @@ def _extract(p,since,until,client_factory):
                     if response.status_code!=200:
                         raise FeedError("provider_http_failure",502)
                     raw=bytearray()
-                    for chunk in response.iter_bytes(chunk_size=65536):
+                    for chunk in response.iter_bytes():
                         if time.monotonic()>deadline:
                             raise FeedError("read_time_budget_exceeded")
                         raw.extend(chunk)
@@ -722,7 +742,33 @@ def _fail(p,error):
             c.close()
 
 
+def _clock_checked(p,until,client_factory):
+    """Refuse a window whose end the provider's own clock has not reached.
+
+    The checkpoint moves to ``until``. If this computer's clock is ahead of the provider's by more than the
+    overlap, events the provider creates next would be dated before the following window and never be read."""
+    earliest=until-timedelta(minutes=p["config"]["overlap_minutes"])-CLOCK_TOLERANCE
+    def check(response):
+        try:
+            served=parsedate_to_datetime(response.headers["Date"])
+            # A cache in between may serve an older answer with its original date.
+            served+=timedelta(seconds=min(86400,max(0,int(response.headers.get("Age","0")))))
+            behind=served<earliest
+        except (KeyError,TypeError,ValueError,OverflowError):
+            return
+        if response.status_code==200 and behind:
+            raise FeedError("provider_clock_behind_requested_window")
+    def factory(**kwargs):
+        client=client_factory(**kwargs)
+        if isinstance(client,httpx.Client):
+            hooks=client.event_hooks
+            client.event_hooks={**hooks,"response":[*hooks["response"],check]}
+        return client
+    return factory
+
+
 def _extract_window(p,since,until,client_factory):
+    client_factory=_clock_checked(p,until,client_factory)
     provider=p.get("provider","rest")
     adapter=_adapter(provider)
     if adapter is None:
@@ -744,8 +790,12 @@ def run(profile_id,revision,*,confirm_reads,confirm_retention,client_factory=htt
     except FeedError as error:
         _fail(p,error)
         raise
-    except Exception:
-        error=FeedError("retention_or_source_failed_inspect_checkpoint")
+    except Exception as exc:
+        # The source reports other details for an event that is already retained. That append was refused as a
+        # whole, and it will be refused again until an administrator settles it.
+        conflict=isinstance(exc,workspace.EventLogWorkspaceError) and str(exc)==SAVED_EVENT_CONFLICT
+        error=FeedError("retention_or_source_failed_source_changed_retained_event" if conflict
+                        else "retention_or_source_failed_inspect_checkpoint")
         _fail(p,error)
         raise error from None
 

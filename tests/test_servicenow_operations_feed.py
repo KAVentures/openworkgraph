@@ -335,3 +335,11 @@ with TestClient(app) as c:
     proc=subprocess.run([sys.executable,"-c","import sys;sys.path.insert(0,'tests');"+script],
                         cwd=Path(__file__).resolve().parents[1],env=env,capture_output=True,text=True,timeout=120)
     assert proc.returncode==0,proc.stdout+proc.stderr
+
+
+def test_refused_access_token_is_forgotten_for_the_next_read(monkeypatch):
+    p=sn.create(config());dropped=[]
+    monkeypatch.setattr(oauth,"discard_access",lambda *args:dropped.append(args))
+    with pytest.raises(rest.FeedError,match="source_access_denied"):
+        run(p,lambda _:httpx.Response(401,json={}))
+    assert dropped==[(CONNECTION,TOKEN)]

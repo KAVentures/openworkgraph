@@ -195,7 +195,8 @@ def inventory(freshness_hours=24,*,now=None):
         target=_id(p.get("profile_id"),r"jira_[a-f0-9]{24}")
         if not target:
             continue
-        state=p.get("status")
+        # Jira profiles record a failed read as "error".
+        state="failed" if p.get("status")=="error" else p.get("status")
         if state not in {"ready","running","checking_credentials","interrupted","failed","disabled","dataset_deleted","read_retained"}:
             state="unknown"
         if state in {"running","checking_credentials"} and (p.get("lease_until") or 0)<=now.timestamp():

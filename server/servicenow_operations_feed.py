@@ -210,6 +210,8 @@ class Reader:
             with self.client.stream("GET",self.origin+"/api/now/table/"+table,params=query,
                     headers={"Authorization":"Bearer "+str(token),"Accept":"application/json"},
                     timeout=min(10,remaining)) as response:
+                if response.status_code==401:
+                    oauth.discard_access(self.p["config"]["connection_id"],token)
                 if response.status_code in (401,403):
                     raise rest.FeedError("source_access_denied",502)
                 if response.status_code==429:
@@ -225,7 +227,7 @@ class Reader:
                     raise rest.FeedError("servicenow_total_count_unavailable",502)
                 total=int(values[0])
                 raw=bytearray()
-                for chunk in response.iter_bytes(chunk_size=65536):
+                for chunk in response.iter_bytes():
                     raw.extend(chunk)
                     if len(raw)>rest.MAX_PAGE_BYTES or self.bytes+len(raw)>rest.MAX_TOTAL_BYTES or time.monotonic()>self.deadline:
                         raise rest.FeedError("provider_response_budget_exceeded")

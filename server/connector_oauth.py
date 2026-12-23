@@ -23,6 +23,7 @@ from __future__ import annotations
 import base64
 import errno
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -413,6 +414,17 @@ def access_token(connection_id: str) -> str:
             raise OAuthError("sign-in refresh could not be saved; reconnect this business system") from None
         _access[connection_id] = (body["access_token"], _expiry(body))
         return body["access_token"]
+
+
+def discard_access(connection_id: str, token: str) -> None:
+    """Forget an access token the provider just refused, so the next approved read renews the sign-in.
+
+    Providers can end a session before the time this process assumed for it. Only that exact token is dropped:
+    another run may already have replaced it. Nothing is sent to the provider here."""
+    with _LOCK:
+        cached = _access.get(str(connection_id))
+        if cached and hmac.compare_digest(cached[0].encode(), str(token).encode()):
+            _access.pop(str(connection_id), None)
 
 
 def api_host(connection_id: str) -> str | None:

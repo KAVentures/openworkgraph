@@ -71,7 +71,8 @@ Pseudonyms are profile-local and not verified cross-provider identities.
 
 The shared feed transaction commits events and checkpoint together, uses
 exact source-event-key deduplication, and invalidates a run if its profile,
-grant or retained log changes. The Google adapter requests a reporting-lag
+grant or retained log changes. A used-up Google quota (reported as HTTP 403) starts a
+cooldown; other 403 answers mean missing access. The Google adapter requests a reporting-lag
 cutoff and overlap to allow some delayed events. It refuses to jump over a
 checkpoint outside the provider's 180-day historical horizon. The provider
 may impose shorter service-specific availability and additional restrictions;

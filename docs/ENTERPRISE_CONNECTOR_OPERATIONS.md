@@ -114,6 +114,15 @@ HTTP 429 records a bounded retry cooldown, honored by manual and scheduled
 runs. HTTP-date Retry-After falls back to 60 seconds. No automatic retry of
 a partial response is performed inside a run. Re-run the same window.
 
+Each feed card shows **What to do** when a feed needs attention: a fixed sentence for the current state
+or last error, without provider text. Two conditions stop a feed until someone acts:
+
+- The source reports different details for an event that is already retained. Nothing is changed or
+  added. Review the record at the source, then create a new feed to retain the current version.
+- This computer's clock is ahead of the provider's by more than the overlap. Moving the checkpoint would
+  skip events the provider is about to create, so the run is refused. The comparison uses the provider's
+  `Date` response header; SQL sources have none, so there the overlap is the only protection.
+
 ## Recurring ingestion
 
 Use the existing local scheduler with separate recurring read/retention

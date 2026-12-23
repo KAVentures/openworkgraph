@@ -273,3 +273,20 @@ def test_enterprise_http_routes_and_scoped_worker(tmp_path,monkeypatch):
         viewer_header={"Authorization":"Bearer "+admin_accounts.SESSION_PREFIX+"test"}
         assert c.get(base+"/acme",headers=viewer_header).status_code==200
         assert c.post(base,json=spec().model_dump(),headers=viewer_header).status_code==403
+
+
+def test_every_pause_and_receipt_code_says_what_to_do(store):
+    from typing import get_args
+    from shared.connector_recovery import job_step
+    from gateway.connector_jobs import Readiness
+    jobs,clock,job,token=make(store)
+    assert job["next_step"] is None
+    quiet={"window_committed","no_new_window","ready","local_cooldown","pending_receipt","pending_intent"}
+    codes=set(get_args(Receipt.model_fields["code"].annotation))|set(get_args(Readiness.model_fields["code"].annotation))
+    for code in codes-quiet-{"local_run_uncertain"}:
+        assert job_step(None,code), code
+    for reason in ("operator_paused","expired_lease_requires_reconciliation","cancelled_active_lease","worker_uncertain","repeated_failures"):
+        assert job_step(reason) and "Review its history" not in job_step(reason)
+    claim(jobs,job,token);clock.now+=LEASE_SECONDS+1
+    expired=jobs.inventory("acme")["jobs"][0]
+    assert expired["paused_reason"]=="expired_lease_requires_reconciliation" and "result is unknown" in expired["next_step"]
