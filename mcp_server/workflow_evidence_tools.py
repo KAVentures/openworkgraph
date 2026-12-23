@@ -20,6 +20,8 @@ for use by an existing authorized agent; it is not a policy or action grant.
 The tool is intentionally different from the other OWG views:
 
 - `find_repeated_workflows` is discovery/navigation only;
+- its `repeated_passages` have times instead of execution IDs: open three or more of their `latest_examples` with
+  `get_workflow_trace` (`since`/`until`), compare what happened in each, and cite the trace's event IDs;
 - `get_playbooks` returns descriptive shared playbooks, not executable authority;
 - `get_workflow_trace` is the canonical chronological drill-down;
 - `get_workflow_evidence` packages explicitly selected runs for skill/procedure

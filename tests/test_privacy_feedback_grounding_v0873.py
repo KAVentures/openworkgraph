@@ -132,7 +132,7 @@ def test_human_run_adds_fallback_evidence_refs_and_trace_lookup(monkeypatch):
         "metadata": {"page": {"hostname": "mail.google.com", "title": "Gmail"}},
     }]
     monkeypatch.setattr(feedback, "candidate_tasks", lambda **_kwargs: {"tasks": [task]})
-    monkeypatch.setattr(feedback.memory, "_human_steps", lambda _task, _events: ["surface:gmail", "action:click"])
+    monkeypatch.setattr(feedback.memory, "_human_steps", lambda _task, _events, **_options: ["surface:gmail", "action:click"])
     monkeypatch.setattr(feedback.memory, "_human_family", lambda _task, _steps: ("human:email.compose_send", "canonical_task_family"))
 
     run = feedback._human_runs(events)[0]

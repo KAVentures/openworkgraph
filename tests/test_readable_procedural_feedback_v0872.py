@@ -188,11 +188,11 @@ def test_semantic_projection_cannot_change_structural_family_key(monkeypatch):
         "candidate_tasks",
         lambda **_kwargs: {"tasks": [task]},
     )
-    monkeypatch.setattr(feedback.memory, "_human_steps", lambda _task, _events: list(structural))
+    monkeypatch.setattr(feedback.memory, "_human_steps", lambda _task, _events, **_options: list(structural))
     monkeypatch.setattr(
         feedback,
         "_semantic_steps",
-        lambda _task, _events: ["Gmail · Open email", "Salesforce · Open account"],
+        lambda _task, _events, **_options: ["Gmail · Open email", "Salesforce · Open account"],
     )
 
     run = feedback._human_runs([])[0]
