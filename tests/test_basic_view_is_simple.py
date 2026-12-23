@@ -16,6 +16,5 @@ def test_expert_cards_are_present_but_hidden_in_basic():
 def test_period_line_has_a_plain_and_an_exact_form_and_each_view_shows_one():
     assert 'data-period-summary class="owg-basic-hide"' in HANDOFF
     assert 'data-period-plain class="owg-basic-only"' in HANDOFF
-    assert "body:not(.mode-basic) .owg-basic-only{display:none!important}" in PAGE.replace(
-        "body.mode-basic .owg-basic-hide,", "")
+    assert "body:not(.mode-basic) .owg-basic-only{display:none!important}" in PAGE
     assert "That does not mean no work was done." in HANDOFF
