@@ -15,6 +15,7 @@ import re
 from typing import Any, Iterable
 
 from mcp_server.security import _looks_instruction_like
+from shared.core.normalizer import browser_window_site
 
 from . import analytics
 from .context_layers import candidate_tasks
@@ -232,6 +233,8 @@ def _human_steps(task: dict[str, Any], session_events: list[dict[str, Any]], *,
                 surface = analytics._semantic_surface(event) if str(event.get("event_type") or "").startswith(("browser_", "screen_")) else event.get("app")
             except Exception:
                 surface = event.get("app")
+            if not plain_clicks:
+                surface = browser_window_site(event) or surface
             surface_step = _surface_key(surface)
             if surface_step and (not out or out[-1] != surface_step):
                 out.append(surface_step)

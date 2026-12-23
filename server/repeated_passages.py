@@ -18,6 +18,7 @@ from statistics import median
 from typing import Any
 
 from shared.core.browser_utils import is_browser_app
+from shared.core.normalizer import browser_window_site
 
 from . import procedural_feedback as feedback
 from .procedural_memory import _ts
@@ -42,7 +43,7 @@ class _Visit:
     app: str
     start: float
     end: float
-    site: bool = False  # named by the browser sensor
+    site: bool = False  # a website, named by its address
 
 
 def _visits(events: list[dict[str, Any]]) -> list[list[_Visit]]:
@@ -72,17 +73,20 @@ def _visits(events: list[dict[str, Any]]) -> list[list[_Visit]]:
             if stretch and when - stretch[-1].end > BREAK_SECONDS:
                 stretches.append(stretch)
                 stretch = []
-            app = feedback._safe_event_surface(event)
+            seen_by_sensor = str(event.get("event_type")).startswith("browser_")
+            site = "" if seen_by_sensor else browser_window_site(event)
+            app = site or feedback._safe_event_surface(event)
+            named = seen_by_sensor or bool(site)
             last = stretch[-1] if stretch else None
             if last and app == "Browser" and is_browser_app(str(event.get("app") or "")) and last.site:
                 app = last.app  # the window row of a site the browser sensor already named
-            if last and app != "Browser" and last.app == "Browser" and str(event.get("event_type")).startswith("browser_"):
+            if last and app != "Browser" and last.app == "Browser" and named:
                 last.app = app
             if last and last.app == app:
                 last.end = max(last.end, end)
             else:
                 stretch.append(_Visit(app, when, end))
-            if str(event.get("event_type")).startswith("browser_"):
+            if named:
                 stretch[-1].site = True
         if stretch:
             stretches.append(stretch)

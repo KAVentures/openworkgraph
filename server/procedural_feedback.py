@@ -16,7 +16,7 @@ from typing import Any
 
 from shared.core.browser_utils import is_browser_app
 from mcp_server.security import _looks_instruction_like
-from shared.core.normalizer import safe_action_label, safe_surface
+from shared.core.normalizer import browser_window_site, safe_action_label, safe_surface
 from shared.core.semantic_actions import safe_semantic_action_label
 
 from .context_layers import candidate_tasks
@@ -159,9 +159,12 @@ def _semantic_steps(task: dict[str, Any], session_events: list[dict[str, Any]], 
             continue  # see memory._human_steps
         event_type = str(event.get("event_type") or "")
         if event_type in {"focus_span", "focus_period"}:
-            if is_browser_app(str(event.get("app") or "")):
+            site = "" if plain_clicks else browser_window_site(event)
+            if is_browser_app(str(event.get("app") or "")) and not site:
                 continue
-            surface = _safe_desktop_surface(event.get("app"))
+            if site:
+                last_browser_surface = site
+            surface = site or _safe_desktop_surface(event.get("app"))
             step = f"{surface} · Work"
             if not out or out[-1] != step:
                 out.append(step)

@@ -50,6 +50,22 @@ def test_glancing_at_chat_while_writing_is_not_a_job():
     assert repeated_passages(rows) == []
 
 
+def test_a_job_done_in_browser_tabs_is_read_by_site_not_as_browser():
+    """The desktop recorder names the open site on the window row; clicks around it carry only the browser."""
+    sites = {"Outlook": "mail.google.com", "Excel": "app.oneflow.com", "Fortnox": "github.com"}
+    rows = []
+    for day, fill in enumerate(FILL * 2):
+        for row in _day(day, fill + JOB + fill[::-1]):
+            if site := sites.get(row["app"]):
+                click = {**row, "event_id": row["event_id"] + "c", "event_type": "screen_click", "duration_seconds": 0,
+                         "app": "Google Chrome", "metadata": {}}
+                row = {**row, "app": "Google Chrome", "metadata": {"page": {"hostname": site}}}
+                rows += [{**click, "observed_at": row["observed_at"]}, row]
+            else:
+                rows.append(row)
+    assert repeated_passages(rows)[0]["steps"] == ["Gmail", "app.oneflow.com", "GitHub"]
+
+
 def test_luck_and_private_apps_are_not_jobs():
     assert run(range(1, 11))["random_long_days"]["other_sequences_reported_per_history"] <= 1  # 8 without the luck test
     private = [row for day, fill in enumerate(FILL) for row in _day(day, [*fill, "Outlook", "Excluded", "Excel", *fill[::-1]])]
