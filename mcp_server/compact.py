@@ -488,38 +488,41 @@ def _period_view(rows: list[dict[str, Any]], complete: bool) -> dict[str, Any]:
     return {}
 
 
+def _whole_days(since: str | None, until: str | None) -> bool:
+    """Whether the dates given are one or more days, not an hour or a single moment."""
+    first, last = parse(bound(since, exact=True)), parse(bound(until, end=True, exact=True))
+    return bool(first and last and first.tzinfo and last.tzinfo and (last - first).total_seconds() >= 20 * 3600)
+
+
 def _timeline_for_goal(goal: str, result: dict[str, Any], since: str | None, until: str | None,
                        scope: str) -> dict[str, Any]:
     """The day a question names, or what was open around the best match: "what did I do after that call?".
 
     Goal search finds titles that share words with the question. The answer is often the title next to one."""
-    def read(first: str, last: str, **shape: Any) -> tuple[dict[str, Any] | None, bool]:
-        where = {"since": bound(first), "until": bound(last, end=True), "scope": scope}
+    def read(first: str, last: str) -> tuple[list[dict[str, Any]], bool]:
+        where = {"since": bound(first, exact=True), "until": bound(last, end=True, exact=True), "scope": scope}
         if (found := _timeline_rows(**where)) is None:
             page = secure_runtime.secure_get("/v1/workflow-trace", _trace_params(limit=ROWS_PER_READ, **where))
             found = _whole_period(page, **where)
-        rows, complete = found
-        return day_timeline(rows, complete=complete, **shape), complete and not rows
+        return found
 
     try:
-        period = named_period(goal) if not since and not until else None
-        if period and (period[1] - period[0]).days < 2:
-            first, last = (day.isoformat() for day in period)
-            timeline, empty = read(first, last)
-            if empty:
-                timeline = {"days": [], "means": "Nothing was recorded then, in what AI apps may read. That does not "
-                                                 "show that no work was done."}
-            return {"days_covered": days_covered(first, last), "day_timeline": timeline} if timeline else {}
-        if period:
-            first, last = (day.isoformat() for day in period)
-            found = _timeline_rows(since=bound(first), until=bound(last, end=True), scope=scope)
-            view = _period_view(*found) if found else {}
-            return {"days_covered": days_covered(first, last), **view} if view else {}
+        if since or until:
+            asked = (since, until) if _whole_days(since, until) else None
+        else:
+            asked = tuple(day.isoformat() for day in period) if (period := named_period(goal)) else None
+        if asked:
+            rows, complete = read(*asked)
+            view = {"day_timeline": {"days": [], "means": "Nothing was recorded then, in what AI apps may read. That "
+                                     "does not show that no work was done."}} if complete and not rows else (
+                _period_view(rows, complete))
+            return {"days_covered": days_covered(*asked), **view} if view else {}
         examples = result.get("examples") or []
         if not examples or "name_check" in result or (at := parse(examples[0].get("anchor_observed_at"))) is None:
             return {}
         day = at.astimezone().date().isoformat()
-        timeline, _empty = read(day, day, around=at)
+        rows, complete = read(day, day)
+        timeline = day_timeline(rows, complete=complete, around=at)
         return {"around_best_match": {"matched_at": examples[0].get("anchor_observed_at"), **timeline}} if timeline else {}
     except Exception:
         return {}  # the search result stands on its own
@@ -1218,8 +1221,9 @@ def get_goal_context(
     permissions. It cannot query a broader historical window than permitted.
     No new capture, uploaded text, or arbitrary tool execution is involved.
     If the current recording has no match and no since is given, shared saved
-    history is searched instead; ``scope_hint`` says so. When the goal names a
-    day or week, ``named_period`` gives the get_workflow_trace call for it.
+    history is searched instead; ``scope_hint`` says so. Leave since and until
+    out unless the person named a time: if part of a day has no match, all
+    dates are searched and ``outside_dates`` says so.
     ``name_check`` says when a named thing is not recorded, or only in message or invitation titles.
     """
     if not isinstance(goal, str) or not 4 <= len(goal.strip()) <= 500:
@@ -1241,6 +1245,8 @@ def get_goal_context(
     specific = keywords[:_MAX_KEYWORDS]
 
     read: dict[tuple[str, str], dict[str, Any]] = {}
+
+    asked = {"since": since, "until": until}
 
     def search(selected_scope: str) -> tuple[dict[str, Any], int]:
         window = {"scope": selected_scope, "since": since, "until": until, "order": "newest"}
@@ -1299,6 +1305,14 @@ def get_goal_context(
     result, considered = search(scope)
     scope_used = scope
     nothing = {"no_relevant_match", "no_synced_evidence"}  # the second: this run has recorded nothing yet
+    outside: dict[str, Any] = {}
+    if since and until and result.get("status") in nothing and not _whole_days(since, until):
+        # Often a guessed moment, such as "now". Nothing at that moment is no answer to "what did I do after the call?".
+        since = until = None
+        read.clear()
+        result, considered = search(scope)
+        outside = {"outside_dates": {**asked, "means": "Nothing matched between these times. What follows is from any "
+                                     "time: check when each thing happened."}}
     if scope == "current" and not since and result.get("status") in nothing:
         # The saved-history guard still limits this to what the person shares.
         wider, wider_considered = search("all")
@@ -1327,7 +1341,7 @@ def get_goal_context(
     timeline = _timeline_for_goal(goal, {**checked, **result}, since, until, scope_used)
     if "days_covered" not in timeline and not since and not until and (hint := period_hint(goal)):
         timeline = {"named_period": hint, **timeline}
-    result = {**checked, **timeline, **result}
+    result = {**outside, **checked, **timeline, **result}
     return core._finish(name, on_local_clock(result))
 
 

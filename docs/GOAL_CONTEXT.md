@@ -242,7 +242,9 @@ older is read, and the hint says that earlier work may exist but cannot be seen.
 
 Goal search matches words, so a question about a time ("which file was I in yesterday?") often matches nothing. When
 the goal names a day or week in English and no dates were given, the local reply starts with its `day_timeline` or
-`days_summary`. If that cannot be read in full, `named_period` holds the `get_workflow_trace` call instead. When no
+`days_summary`. If that cannot be read in full, `named_period` holds the `get_workflow_trace` call instead. Whole
+days given as `since` and `until` are answered the same way. If only part of a day was given and nothing matches in it,
+all dates are searched and `outside_dates` says so first: agents often send a guessed moment. When no
 period is named, `around_best_match`
 shows what was open just before and after the best match, which often answers "what did I do after that call?". Both
 read only what the saved-history setting allows. The hosted Gateway does not do this yet.

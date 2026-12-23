@@ -261,6 +261,18 @@ def test_a_busy_day_keeps_its_timeline_however_many_clicks_it_had(store):
     assert len(json.dumps(reply)) < 9_000
 
 
+def test_a_guessed_moment_does_not_hide_the_match(store):
+    store([{**_event("call", "Halden landlord call", 60, kind="focus_span"), "duration_seconds": 1800},
+           {**_event("next", "Budget.xlsx", 95, kind="focus_span"), "duration_seconds": 1800}])
+    moment = "2026-09-20T16:30:00Z"
+    reply = compact.get_goal_context("Halden landlord call", scope="all", since=moment, until=moment)
+    assert reply["outside_dates"]["since"] == moment and reply["examples"][0]["anchor_event_id"] == "call"
+    assert "Budget.xlsx" in json.dumps(reply.get("around_best_match")), list(reply)
+    # A whole day is a real question: the answer is that day, not work from another one.
+    day = compact.get_goal_context("Halden landlord call", scope="all", since="2026-09-02", until="2026-09-02")
+    assert "outside_dates" not in day and day["examples"] == [] and day["day_timeline"]["days"] == []
+
+
 def test_a_timeline_read_keeps_its_filter_while_paging(store):
     store([{**_event(f"e{n}", "Plan", n, kind=("focus_span", "screen_click")[n % 2]), "duration_seconds": 60 * (1 - n % 2)}
            for n in range(20)])

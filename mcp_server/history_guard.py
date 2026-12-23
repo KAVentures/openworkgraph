@@ -107,7 +107,10 @@ def install_history_guard(runtime_module: Any) -> None:
                 result[key] = complete_query_bound(str(result[key]), end=key == "until")
                 if _parse(result[key]) is None:
                     raise ToolError(f"{key} must be a date such as 2026-12-18 or a date with a time "
-                                    "such as 2026-12-18T14:30:00Z. A time of day alone, or a title, is not a date.")
+                                    "such as 2026-12-18T14:30:00Z. A time of day alone, or a title, is not a date. For a day, "
+                                    "send it in words as both since and until, such as 'Wednesday'. To find what "
+                                    "happened around a title, call get_goal_context with the whole question and "
+                                    "no dates.")
         if result.get("since") and result.get("until") and _parse(result["since"]) > _parse(result["until"]):
             raise ToolError("since is later than until, so nothing can match. Swap them or correct the dates.")
         lease = access()
