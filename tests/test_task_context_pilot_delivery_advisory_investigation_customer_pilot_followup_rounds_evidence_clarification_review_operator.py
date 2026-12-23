@@ -3523,6 +3523,113 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
         assert all(compare_review_summary[field] is False for field in cmpreview.FALSE_FIELDS)
         assert b'Need further evidence before deciding.' not in cmpreview.canonical(compare_review_summary)
         assert b'Candidate for a separate followup review.' not in cmpreview.canonical(compare_review_summary)
+        # Export the actual offline workbench from independently
+        # retained response packages; its template must be identical to
+        # the authoritative declaration route's original worksheet.
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_workbench_operator as workbench
+        workbench_args = (*cmpreview_args, workbench.MAX_PACKAGE_BYTES)
+        workbench_receipt = workbench.preview(*workbench_args, confirmed=True)
+        assert workbench_receipt['review_template_bytes_sha256'] == template_pin
+        assert workbench_receipt['original_claim_occurrence_count'] == 4
+        workbench_root = tmp_path / 'private-comparison-browser-workbench'
+        assert workbench.retain(*workbench_args, target=workbench_root,
+                               expected=workbench_receipt[workbench.PIN],
+                               confirmed=True) == workbench_receipt
+        assert (workbench_root / workbench.WORKSHEET).read_bytes() == template_path.read_bytes()
+        page = (workbench_root / workbench.HTML).read_text(encoding='utf-8')
+        data_text = page.split('<script type="application/json" id="workbench-data">', 1)[1].split('</script>', 1)[0]
+        workbench_data = json.loads(data_text)
+        assert workbench_data['template'] == worksheet
+        assert workbench_data['evidence_context'] == context
+        assert [row['claim_reference'] for row in workbench_data['claims']] == [
+            row['claim_reference'] for row in comparison['claims']]
+        assert 'Which additional retained evidence is available?' in page
+        assert 'Need further evidence before deciding.' not in page
+        assert workbench_receipt['original_model_text_included_for_local_review_only']
+        assert not workbench_receipt['workbench_is_authoritative_declaration']
+        assert workbench_receipt['authoritative_local_declaration_validation_required']
+        assert workbench.retain(*workbench_args, target=workbench_root,
+                               expected=workbench_receipt[workbench.PIN], verify=True,
+                               confirmed=True) == workbench_receipt
+        # Select a single reviewed occurrence for another human-controlled
+        # AI handoff. The other eligible occurrence is explicitly omitted,
+        # not treated as rejected, resolved or automatically selected.
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup as followup
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup_operator as followupop
+        followup_args = (compare_review_args, compare_review_root, compare_review_receipt[cmpreviewop.PIN])
+        candidate_roster = followupop.candidates_preview(*followup_args, confirmed=True)
+        assert candidate_roster['eligible_followup_occurrence_count'] == 2
+        assert candidate_roster['ineligible_occurrence_count'] == 2
+        assert candidate_roster['explicit_scope_still_required']
+        assert [row['claim_reference'] for row in candidate_roster['candidates']] == exact_group
+        human_request = 'Describe what further independently retained evidence would be needed.'
+        followup_choices = followupop.choices_value(
+            compare_review_summary[cmpreview.PIN], followup.MODES[1], [(exact_group[0], human_request)])
+        followup_choices_path, followup_choices_pin = save(
+            tmp_path / 'human-followup-selection.json', followup_choices)
+        followup_scope_args = (*followup_args, followup_choices_path, followup_choices_pin)
+        followup_scope = followupop.scope_preview(*followup_scope_args, confirmed=True)
+        followup_scope_path, followup_scope_pin = save(tmp_path / 'private-followup-scope.json', followup_scope)
+        followup_package_args = (*followup_args, followup_scope_path, followup_scope_pin, followupop.MAX_PACKAGE_BYTES)
+        followup_receipt = followupop.package_preview(*followup_package_args, confirmed=True)
+        assert followup_receipt['selected_claim_occurrence_count'] == 1
+        assert followup_receipt['omitted_claim_occurrence_count'] == 3
+        assert followup_receipt['human_followup_request_text_included']
+        followup_root = tmp_path / 'retained-human-followup-worklist'
+        assert followupop.package_retain(*followup_package_args, target=followup_root,
+                                        expected=followup_receipt[followupop.PIN],
+                                        confirmed=True) == followup_receipt
+        followup_raw = (followup_root / followupop.CONTEXT).read_bytes()
+        followup_value = json.loads(followup_raw)
+        assert followup_value['original']['eligible_followup_occurrence_count'] == 2
+        assert followup_value['omitted']['eligible_followup_occurrence_count'] == 1
+        assert followup_value['followup_items'][0]['original_claim_reference'] == exact_group[0]
+        assert followup_value['followup_items'][0]['human_followup_request'] == human_request
+        assert set(followup_value['reference_roster']) == set(
+            followup_value['followup_items'][0]['referenced_evidence_aliases'])
+        assert b'Need further evidence before deciding.' not in followup_raw
+        assert b'Candidate for a separate followup review.' not in followup_raw
+        assert b'The retained package records a selected occurrence.' not in followup_raw
+        assert all(followup_value[field] is False for field in followup.FALSE_FIELDS)
+        # The external AI may return an evidence proposal, not source
+        # evidence or authority to retrieve it. Preserve raw formatting
+        # and validate exact item-local references against the worklist.
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup_analysis as evidenceplan
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup_analysis_operator as evidenceplanop
+        plan_response = json.loads((followup_root / followupop.WORKSHEET).read_bytes())
+        assert plan_response['items'][0]['assessment'] is None
+        plan_response['items'][0]['assessment'] = evidenceplan.STATES[1]
+        plan_response['items'][0]['requests'] = [{
+            'request_kind': evidenceplan.KINDS[0],
+            'question': 'Which independent source observation is available?',
+            'desired_evidence': 'A human-supplied source observation for the selected item.',
+            'proposed_access_class': evidenceplan.ACCESS_CLASSES[0],
+            'references': followup_value['followup_items'][0]['referenced_evidence_aliases'],
+        }]
+        plan_raw = json.dumps(plan_response, indent=2, ensure_ascii=False).encode('utf-8')
+        plan_path = tmp_path / 'raw-followup-evidence-plan.json'
+        plan_path.write_bytes(plan_raw)
+        plan_path.chmod(0o600)
+        plan_pin = sha256(plan_raw).hexdigest()
+        plan_args = (followup_package_args, followup_root, followup_receipt[followupop.PIN],
+                     plan_path, plan_pin, evidenceplanop.MAX_PACKAGE_BYTES)
+        plan_receipt = evidenceplanop.preview(*plan_args, confirmed=True)
+        assert plan_receipt['proposed_request_count'] == 1
+        assert plan_receipt['selected_followup_item_count'] == 1
+        assert not plan_receipt['actual_evidence_retrieved']
+        assert not plan_receipt['source_queries_executed']
+        assert not plan_receipt['raw_was_already_canonical']
+        plan_root = tmp_path / 'retained-untrusted-evidence-plan'
+        assert evidenceplanop.retain(*plan_args, target=plan_root,
+                                    expected=plan_receipt[evidenceplanop.PIN],
+                                    confirmed=True) == plan_receipt
+        assert (plan_root / evidenceplanop.RAW).read_bytes() == plan_raw
+        assert (plan_root / evidenceplanop.CANONICAL).read_bytes() == evidenceplan.canonical(plan_response)
+        plan_validation = (plan_root / evidenceplanop.VALIDATION).read_bytes()
+        assert b'Which independent source observation is available?' not in plan_validation
+        assert b'A human-supplied source observation' not in plan_validation
+        assert plan_path.read_bytes() == plan_raw
+        assert set(item.name for item in plan_root.iterdir()) == set(evidenceplanop.LIMITS)
         # Exact custody manifest and relation counts must agree even if
         # the edited outer receipt is newly sealed and independently supplied.
         refresh_raw = {name: (fresh_append_root / name).read_bytes() for name in refreshappendop.LIMITS}
