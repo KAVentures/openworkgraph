@@ -16,6 +16,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+# Registers the routes. It must load before any test starts the shared app, so not inside a fixture.
+import server.agent_dashboard_control_plane  # noqa: F401
+
 MODEL = "qwen3:0.6b"
 LAYER = "sha256:" + "a" * 64
 TOTAL = 1000
@@ -188,7 +191,6 @@ def _forbidden(name):
 @pytest.fixture
 def client():
     from fastapi.testclient import TestClient
-    import server.agent_dashboard_control_plane  # noqa: F401  (registers the routes)
     from server.local_auth import create_dashboard_session, ensure_api_token
     from server.secure_app import app
     return (TestClient(app), {"Authorization": "OWG-Session " + create_dashboard_session()},

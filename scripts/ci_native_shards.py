@@ -6,7 +6,8 @@
 
 ``run`` gives whole test files to each shard, longest first onto the lightest shard, using the measured seconds in
 ``tests/ci_test_durations.json``. A file with no measurement counts as a median file, so new tests need no
-bookkeeping. Every shard computes the same plan from the same tree, and one shard is one ordinary serial pytest run.
+bookkeeping. Every shard computes the same plan from the same tree. One shard is one ordinary serial pytest run that
+imports the complete suite first, as an unsharded run does, and then runs only its own files.
 
 ``verify`` is the merge gate. Shard 1 also records what an unsharded pytest would collect. The gate fails unless
 every shard passed on the same commit with a clean checkout and no repository database, and the shards together ran
@@ -58,10 +59,10 @@ def run(shard: int, shards: int, record: Path | None, extra: list[str]) -> int:
     print(f"shard {shard}/{shards}: {len(files)} of {sum(map(len, planned))} test files", flush=True)
     pytest = [sys.executable, "-m", "pytest", "-q"]
     with tempfile.TemporaryDirectory() as scratch:
-        # Several hundred paths exceed the Windows command-line limit, so pytest reads them from a file.
+        # Every shard imports the complete suite and then runs only its own files; the plugin says why.
         listing = Path(scratch) / "files.txt"
         listing.write_text("\n".join(files), encoding="utf-8")
-        command = [*pytest, *extra, f"@{listing}"]
+        command = [*pytest, "-p", "scripts.ci_native_shard_plugin", f"--owg-native-shard-files={listing}", *extra]
         if record:
             record.mkdir(parents=True, exist_ok=True)
             if shard == 1:

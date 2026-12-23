@@ -91,7 +91,7 @@ def test_missing_or_edited_records_are_refused(records):
 def test_real_shards_of_a_repository_verify_and_a_failure_does_not(tmp_path):
     repo, out = tmp_path / "repo", tmp_path / "records"
     (repo / "tests").mkdir(parents=True)
-    scripts = ("__init__", "ci_native_shards", "ci_test_inventory_plugin", "ci_test_sharding", "ci_batch_audit",
+    scripts = ("__init__", "ci_native_shards", "ci_native_shard_plugin", "ci_test_inventory_plugin", "ci_test_sharding", "ci_batch_audit",
                "ci_queue_inventory", "ci_test_duration_inventory")
     (repo / "scripts").mkdir()
     for name in scripts:
@@ -102,7 +102,9 @@ def test_real_shards_of_a_repository_verify_and_a_failure_does_not(tmp_path):
     (repo / "tests/ci_test_durations.json").write_text("{}")
     (repo / "tests/test_one.py").write_text("import pytest\n@pytest.mark.parametrize('x',['a','é'])\ndef test_x(x): pass\n",
                                             encoding="utf-8")
-    (repo / "tests/test_two.py").write_text("import os\ndef test_y(): assert not os.environ.get('BREAK')\n")
+    (repo / "tests/test_two.py").write_text("import os, sys\ndef test_y(): assert not os.environ.get('BREAK')\n"
+                                            # Each shard starts with the complete suite imported.
+                                            "def test_z(): assert 'test_one' in sys.modules\n")
 
     def call(*args, **env):
         import os
@@ -121,7 +123,7 @@ def test_real_shards_of_a_repository_verify_and_a_failure_does_not(tmp_path):
         assert (tmp_path / f"{shard}.xml").is_file()
     done = call(*tool, "verify", "--shards", "2", "--records", str(out))
     assert done.returncode == 0, done.stderr
-    assert json.loads(done.stdout)["tests"] == 3
+    assert json.loads(done.stdout)["tests"] == 4
 
     # The Linux repeat has no record, and a failing shard fails its job.
     assert call(*tool, "run", "--shard", "2", "--shards", "2", BREAK="1").returncode == 1

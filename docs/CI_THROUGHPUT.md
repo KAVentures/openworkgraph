@@ -19,7 +19,8 @@ workflow still runs on the exact tree that merges.
 ## How the native suite runs
 
 `tests.yml` splits the suite by whole test file into isolated jobs: 6 on Linux, 5 on Windows, 3 on macOS. Each is
-one ordinary serial pytest run in its own checkout. On Linux every shard runs twice in the same checkout and then
+one ordinary serial pytest run in its own checkout. It imports the complete suite first (about 15 seconds), so its
+tests start from the same state as in an unsharded run, and then runs only its own files. On Linux every shard runs twice in the same checkout and then
 checks that no repository database was written.
 
 The required checks keep their names, `pytest (<os>, 3.11)`. Each one compares its shards with what an unsharded
