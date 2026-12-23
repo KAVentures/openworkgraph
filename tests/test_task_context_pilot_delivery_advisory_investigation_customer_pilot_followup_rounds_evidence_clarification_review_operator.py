@@ -2954,6 +2954,61 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
     assert replacement_status['pending_traced_job_count'] == 1
     assert replacement_status['jobs'][0]['job_ordinal'] == 1
     assert replacement_status['jobs'][0]['clarification_review_sha256'] == changed_report[review.PIN]
+    # Independently reproduce the original and replacement standard trace
+    # packages against their respective observations. Keep both occurrences
+    # visible, but require the last supplied review for pending selection.
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_operator as lineageop
+    multi_index = lineageop.specification(replacement_wrapper[sourcehistoryop.PIN], [
+        (1, trace_spec_path, trace_spec_pin, trace_target, trace_receipt[batchop.PIN], trace_maximum),
+        (2, standard_path, standard_pin, replacement_child, standard[batchop.PIN], trace_maximum),
+    ])
+    multi_path, multi_pin = save(tmp_path / 'multi-trace-package-index.json', multi_index)
+    multi_args = (replacement_history_args, replacement_wrapper[sourcehistoryop.PIN], multi_path, multi_pin, args[1])
+    multi = lineageop.preview(*multi_args, confirmed=True)
+    assert multi['trace_occurrence_count'] == 3
+    assert multi['distinct_matching_pending_job_count'] == 2
+    assert [row['state'] for row in multi['occurrences']] == [
+        lineage.STATES[2], lineage.STATES[0], lineage.STATES[0]]
+    multi_choices = _occurrence_choices(multi, (1, 2), (2, 1))
+    multi_spec, multi_preview = lineageop.selection_preview(
+        *multi_args, multi[lineage.PIN], multi_choices, confirmed=True)
+    multi_selection = tmp_path / 'multi-trace-selection.json'
+    multi_selection_pin = multi_preview['selection_bytes_sha256']
+    assert lineageop.selection_retain(*multi_args, multi[lineage.PIN], multi_choices,
+                                        target=multi_selection, expected=multi_selection_pin,
+                                        confirmed=True) == multi_preview
+    assert multi_selection.read_bytes() == lineage.canonical(multi_spec)
+    # The fixture's portfolio source reproduction mock must now know
+    # the new independently reproduced replacement binding and product.
+    replacement_exact = json.loads((replacement_child / batchop.BINDINGS).read_bytes())['jobs'][0]['session_binding']
+    _, replacement_contexts, _ = progressop._material(
+        *progress_args[:1], None, *progress_args[1:], replacement_bindings, include_contexts=True)
+    old_source, old_binding = new_sources[1], new_binding_by_job[1]
+    new_sources[1] = {'context': replacement_contexts[1],
+                      'trace_specification': json.loads((replacement_child / 'trace-specification-01.json').read_bytes()),
+                      'trace_specification_bytes_sha256': replacement_exact['trace_specification_bytes_sha256'],
+                      'trace_sha256': replacement_exact['trace_sha256']}
+    new_binding_by_job[1] = tuple(replacement_exact[key] for key in coverageop.FIELDS)
+    try:
+        multi_package_args = (*multi_args, multi_selection, multi_selection_pin, lineageop.MAX_PACKAGE_BYTES)
+        multi_receipt = lineageop.package_preview(*multi_package_args, confirmed=True)
+        assert [row['job_ordinal'] for row in multi_receipt['newly_retained_occurrences']] == [2, 1]
+        assert [row['package_ordinal'] for row in multi_receipt['newly_retained_occurrences']] == [1, 2]
+        multi_root = tmp_path / 'multi-trace-appended-coverage'
+        assert lineageop.package_retain(*multi_package_args, target=multi_root,
+                                         expected=multi_receipt[lineageop.PIN], confirmed=True) == multi_receipt
+        multi_coverage = json.loads((multi_root / portfolioop.INDEX).read_bytes())
+        assert multi_coverage['sessions'][:len(base_index['sessions'])] == base_index['sessions']
+        assert multi_coverage['sessions'][-1]['trace_sha256'] == replacement_exact['trace_sha256']
+        assert not multi_receipt['previous_index_modified']
+        assert set(path.name for path in multi_root.iterdir()) == set(lineageop.LIMITS)
+        with pytest.raises(ValueError):
+            lineageop.package_preview(*multi_args[:-1], latest_portfolio[portfolio.PIN],
+                                       multi_selection, multi_selection_pin, lineageop.MAX_PACKAGE_BYTES,
+                                       latest=latest, confirmed=True)
+    finally:
+        new_sources[1], new_binding_by_job[1] = old_source, old_binding
     available = reconcileop.candidates(reconcile_args, args[1], confirmed=True)
     choices = [(row['job_ordinal'], row['status_row_sha256']) for row in reversed(available['jobs'])]
     append_spec, append_preview = reconcileop.selection_preview(
@@ -4436,5 +4491,222 @@ def test_trace_reauthor_decision_file_and_stale_selection(trace_reauthor_materia
 def test_trace_reauthor_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-reauthor', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def multi_trace_lineage_material(exact_source_history_material, handoff_review_queue_material,
+                                 partial_and_zero_claim_review_package):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
+
+    original = handoff_review_queue_material[0]
+    current = original[0]
+    prepared = partial_and_zero_claim_review_package[0]
+    snapshots = exact_source_history_material[0][1:3]
+    history = detailed.project(snapshots)
+    progress_rows = [entry[0] for entry in snapshots]
+    def job(observation, ordinal, label):
+        row = progress_rows[observation - 1]['jobs'][ordinal - 1]
+        value = prepared[ordinal - 1][4]
+        result = {key: row[key] for key in lineage.IDENTITY_FIELDS}
+        result.update(job_ordinal=ordinal, selection_bytes_sha256=value['selection_sha256'],
+                      response_sha256=value['response_sha256'],
+                      trace_sha256=sha256(('trace-' + label).encode()).hexdigest(),
+                      trace_specification_bytes_sha256=sha256(('spec-' + label).encode()).hexdigest())
+        return result
+    old1, old2 = job(1, 1, 'old-one'), job(1, 2, 'old-two')
+    replacement = job(2, 1, 'replacement')
+    other = job(2, 1, 'alternative')
+    packages = [(1, 'a' * 64, [old1, old2]), (2, 'b' * 64, [replacement]),
+                (2, 'c' * 64, [other]), (2, 'd' * 64, [deepcopy(replacement)])]
+    return current, original[1], history, history[detailed.PIN], progress_rows, packages
+
+
+def _occurrence_choices(report, *pairs):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
+
+    by_pair = {(row['package_ordinal'], row['job_ordinal']): row for row in report['occurrences']}
+    return [(package, job, lineage.digest(by_pair[package, job])) for package, job in pairs]
+
+
+def test_multi_trace_lineage_preserves_alternatives_and_distinct_job_denominator(multi_trace_lineage_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_reconcile as reconcile
+
+    source = multi_trace_lineage_material
+    report, statuses = lineage.project(*source)
+    assert report['trace_package_count'] == 4
+    assert report['trace_occurrence_count'] == 5
+    assert report['prepared_job_count'] == 2
+    assert report['matching_pending_occurrence_count'] == 4
+    assert report['distinct_matching_pending_job_count'] == 2
+    assert report['max_selectable_distinct_job_count'] == 2
+    first, second = report['jobs']
+    assert first['state'] == lineage.JOB_STATES[3]
+    assert first['matching_pending_occurrence_count'] == 3
+    assert first['distinct_matching_pending_trace_count'] == 2
+    assert first['multiple_matching_occurrences_require_explicit_choice']
+    assert second['state'] == lineage.JOB_STATES[2]
+    assert second['matching_pending_occurrence_count'] == 1
+    assert report['occurrences'][0]['state'] == lineage.STATES[2]
+    assert not report['occurrences'][0]['append_candidate']
+    assert all(row['state'] == lineage.STATES[0] for row in report['occurrences'][1:])
+    assert all(report[key] is False for key in lineage.FALSE_FIELDS)
+    assert all(status[reconcile.PIN] == row['reconcile_status_sha256']
+               for status, row in zip(statuses, report['packages']))
+    assert lineage.project(*source) == (report, statuses)
+    choices = _occurrence_choices(report, (1, 2), (3, 1))
+    spec = lineage.selection(report, report[lineage.PIN], choices)
+    chosen = lineage.validate_selection(report, report[lineage.PIN], spec, lineage.digest(spec))
+    assert [(row['package_ordinal'], row['job_ordinal']) for row in chosen] == [(1, 2), (3, 1)]
+    assert spec['selection_order_is_declared_retained_arrival_order']
+
+
+def test_multi_trace_lineage_missing_last_review_and_unsupplied_job(multi_trace_lineage_material,
+                                                            exact_source_history_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+
+    current, pin, _, _, _, packages = multi_trace_lineage_material
+    snapshots = [exact_source_history_material[0][1], exact_source_history_material[0][5]]
+    history = detailed.project(snapshots)
+    report, _ = lineage.project(current, pin, history, history[detailed.PIN],
+                                [row[0] for row in snapshots], [packages[0]])
+    assert report['occurrences'][0]['state'] == lineage.STATES[1]
+    assert report['occurrences'][1]['state'] == lineage.STATES[0]
+    assert report['jobs'][0]['state'] == lineage.JOB_STATES[1]
+    one_job = (1, 'f' * 64, [packages[0][2][0]])
+    report, _ = lineage.project(current, pin, history, history[detailed.PIN],
+                                [row[0] for row in snapshots], [one_job])
+    assert report['jobs'][1]['state'] == lineage.JOB_STATES[0]
+    assert report['jobs'][1]['trace_occurrence_count'] == 0
+    assert report['max_selectable_distinct_job_count'] == 0
+
+
+@pytest.mark.parametrize('bad', ['duplicate_package', 'wrong_observation', 'out_of_range_observation',
+                                   'foreign_job', 'foreign_review', 'foreign_session',
+                                   'same_trace_inconsistent_spec', 'same_trace_inconsistent_response',
+                                   'missing_packages', 'too_many_packages', 'reordered_history',
+                                   'wrong_history_digest', 'wrong_portfolio_digest'])
+def test_multi_trace_lineage_refuses_inexact_source_rosters(multi_trace_lineage_material, bad):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
+
+    source = list(deepcopy(multi_trace_lineage_material))
+    packages = source[-1]
+    if bad == 'duplicate_package':
+        packages.append(deepcopy(packages[0]))
+    elif bad == 'wrong_observation':
+        packages[1] = (1, *packages[1][1:])
+    elif bad == 'out_of_range_observation':
+        packages[1] = (3, *packages[1][1:])
+    elif bad == 'foreign_job':
+        packages[1][2][0]['job_ordinal'] = 3
+    elif bad == 'foreign_review':
+        packages[1][2][0]['clarification_review_sha256'] = '0' * 64
+    elif bad == 'foreign_session':
+        packages[1][2][0]['session_bytes_sha256'] = '0' * 64
+    elif bad == 'same_trace_inconsistent_spec':
+        packages[3][2][0]['trace_specification_bytes_sha256'] = '0' * 64
+    elif bad == 'same_trace_inconsistent_response':
+        packages[3][2][0]['response_sha256'] = '0' * 64
+    elif bad == 'missing_packages':
+        source[-1] = []
+    elif bad == 'too_many_packages':
+        source[-1] = packages * 4
+    elif bad == 'reordered_history':
+        source[4].reverse()
+    elif bad == 'wrong_history_digest':
+        source[3] = '0' * 64
+    elif bad == 'wrong_portfolio_digest':
+        source[1] = '0' * 64
+    with pytest.raises(ValueError):
+        lineage.project(*source)
+
+
+def test_multi_trace_lineage_rejects_duplicate_job_stale_choices_and_capacity(multi_trace_lineage_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+
+    source = list(deepcopy(multi_trace_lineage_material))
+    report, _ = lineage.project(*source)
+    valid = _occurrence_choices(report, (1, 2), (2, 1))
+    spec = lineage.selection(report, report[lineage.PIN], valid)
+    for choices in ([], _occurrence_choices(report, (2, 1), (3, 1)),
+                    _occurrence_choices(report, (1, 1)), [(2, 1, '0' * 64)],
+                    [(True, 2, valid[0][2])], [(5, 1, valid[1][2])]):
+        with pytest.raises(ValueError):
+            lineage.selection(report, report[lineage.PIN], choices)
+    current = source[0]
+    current['remaining_session_capacity'] = 1
+    reseal(current, portfolio.PIN)
+    source[1] = current[portfolio.PIN]
+    smaller, _ = lineage.project(*source)
+    assert smaller['max_selectable_distinct_job_count'] == 1
+    with pytest.raises(ValueError):
+        lineage.selection(smaller, smaller[lineage.PIN], _occurrence_choices(smaller, (1, 2), (2, 1)))
+    with pytest.raises(ValueError):
+        lineage.validate_selection(smaller, smaller[lineage.PIN], spec, lineage.digest(spec))
+    bad = deepcopy(spec)
+    bad['selected_occurrences'].reverse()
+    with pytest.raises(ValueError):
+        lineage.validate_selection(report, report[lineage.PIN], bad, lineage.digest(spec))
+
+
+def test_multi_trace_lineage_exact_authoritative_transition(multi_trace_lineage_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+
+    report, _ = lineage.project(*multi_trace_lineage_material)
+    spec = lineage.selection(report, report[lineage.PIN], _occurrence_choices(report, (1, 2), (2, 1)))
+    pin = lineage.digest(spec)
+    chosen = lineage.validate_selection(report, report[lineage.PIN], spec, pin)
+    result = {portfolio.PIN: 'f' * 64}
+    transition = {'previous_portfolio_sha256': report['current_portfolio_sha256'],
+                  'previous_coverage_sha256': report['current_coverage_sha256'],
+                  'current_portfolio_sha256': result[portfolio.PIN],
+                  'previous_session_prefix_preserved': True, 'previous_index_modified': False,
+                  'new_session_count': 2, 'newly_retained_sessions': [
+                      {key: row[key] for key in lineage.TRANSITION_FIELDS} for row in chosen]}
+    assert lineage.validate_transition(report, spec, pin, result, transition) == chosen
+    for field in lineage.TRANSITION_FIELDS:
+        bad = deepcopy(transition)
+        bad['newly_retained_sessions'][0][field] = None
+        with pytest.raises(ValueError):
+            lineage.validate_transition(report, spec, pin, result, bad)
+    for bad in (dict(transition, newly_retained_sessions=list(reversed(transition['newly_retained_sessions']))),
+                dict(transition, previous_session_prefix_preserved=False),
+                dict(transition, previous_index_modified=True), dict(transition, new_session_count=1)):
+        with pytest.raises(ValueError):
+            lineage.validate_transition(report, spec, pin, result, bad)
+
+
+def test_multi_trace_lineage_index_exact_paths_and_package_order(tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_operator as lineageop
+
+    history_pin = 'a' * 64
+    packages = [(1, tmp_path / 'selection-one.json', 'b' * 64, tmp_path / 'trace-one', 'c' * 64, 100000),
+                (2, tmp_path / 'selection-two.json', 'd' * 64, tmp_path / 'trace-two', 'e' * 64, 100000)]
+    value = lineageop.specification(history_pin, packages)
+    pin = lineageop.digest(value)
+    assert lineageop.validate_specification(value, pin, history_pin) == packages
+    for changed in ([packages[0], packages[0]], [],
+                    [(1, 'relative.json', *packages[0][2:])],
+                    [(1, packages[0][3] / 'nested.json', *packages[0][2:])],
+                    [(1, packages[0][1], 'invalid', *packages[0][3:])]):
+        with pytest.raises((ValueError, OSError)):
+            lineageop.specification(history_pin, changed)
+    wrong = deepcopy(value)
+    wrong['packages'].reverse()
+    with pytest.raises(ValueError):
+        lineageop.validate_specification(wrong, lineageop.digest(wrong), history_pin)
+    with pytest.raises(ValueError):
+        lineageop.validate_specification(value, pin, 'f' * 64)
+
+
+def test_multi_trace_lineage_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
