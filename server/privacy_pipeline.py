@@ -159,9 +159,49 @@ def _protect_disclosed_evidence(value: Any) -> Any:
     )
 
 
+_SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def is_digest_field(field: Any, value: Any) -> bool:
+    """A SHA-256 in a field that says so, such as content_sha256.
+
+    About 1 in 175 digests contains a run of digits that looks like a card or
+    personal number. Masking part of one makes the record it identifies unusable
+    and protects nothing.
+    """
+    return (isinstance(field, str) and field.casefold().endswith("sha256")
+            and isinstance(value, str) and _SHA256_RE.fullmatch(value) is not None)
+
+
+class _Digest:
+    """Carries a digest through the text redactors, which only rewrite strings."""
+    __slots__ = ("value",)
+
+    def __init__(self, value: str):
+        self.value = value
+
+
+def _set_digests_aside(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _Digest(v) if is_digest_field(k, v) else _set_digests_aside(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_set_digests_aside(v) for v in value) if type(value) in (list, tuple) else value
+    return value
+
+
+def _restore_digests(value: Any) -> Any:
+    if isinstance(value, _Digest):
+        return value.value
+    if isinstance(value, dict):
+        return {k: _restore_digests(v) for k, v in value.items()}
+    if type(value) in (list, tuple):
+        return type(value)(_restore_digests(v) for v in value)
+    return value
+
+
 def redact_for_display_now(value: Any) -> Any:
     """Apply the presentation pipeline unconditionally (also used by contextual export redaction)."""
-    return _redactor(_protect_disclosed_evidence(value))
+    return _restore_digests(_redactor(_protect_disclosed_evidence(_set_digests_aside(value))))
 
 
 def summarize_pointer_trajectories(value: Any) -> Any:
