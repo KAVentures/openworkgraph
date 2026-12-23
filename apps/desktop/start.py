@@ -8,6 +8,7 @@ import os
 import platform
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -86,6 +87,15 @@ def stop_process(p: subprocess.Popen | None) -> None:
         p.wait(timeout=3)
     except subprocess.TimeoutExpired:
         p.kill()
+
+
+def stop_like_ctrl_c() -> None:
+    """End on terminate and hang-up as on Ctrl+C, so no server or recorder is left running alone."""
+    def interrupt(_signal, _frame):
+        raise KeyboardInterrupt
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), interrupt)
 
 
 def supervise_runtime(
@@ -271,6 +281,7 @@ def main() -> None:
         print("DEMO mode uses a separate synthetic-data database, resets on each demo launch, and never synchronizes to an organization Gateway.")
         print("The primary demo is three repeated human-only workflows; a separate human+agent example follows afterward.")
 
+    stop_like_ctrl_c()
     # The enterprise runner installs only additive Gateway controls, then serves
     # the established hardened local app target below. This preserves the local
     # security boundary instead of replacing it with a parallel application.

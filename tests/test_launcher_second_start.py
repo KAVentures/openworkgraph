@@ -131,3 +131,22 @@ def test_the_windows_tray_adds_no_second_icon(monkeypatch, listening, code, hand
                         lambda command, **_k: commands.append(command) or types.SimpleNamespace(returncode=code))
     assert tray._handed_over(open_dashboard=True) is handed_over
     assert ("--no-open-dashboard" in str(commands)) is False and bool(commands) is listening
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows ends a process without a signal it can handle")
+def test_ending_the_launcher_also_ends_what_it_started(tmp_path):
+    script = (
+        "import subprocess, sys, time\n"
+        "from apps.desktop import start\n"
+        "start.stop_like_ctrl_c()\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        "print(child.pid, flush=True)\n"
+        "try:\n    time.sleep(60)\n"
+        "except KeyboardInterrupt:\n    pass\n"
+        "finally:\n    start.stop_process(child)\n")
+    launcher = subprocess.Popen([sys.executable, "-c", script], cwd=ROOT, stdout=subprocess.PIPE, text=True)
+    child = int(launcher.stdout.readline())
+    launcher.terminate()
+    assert launcher.wait(timeout=15) == 0
+    with pytest.raises(ProcessLookupError):
+        os.kill(child, 0)
