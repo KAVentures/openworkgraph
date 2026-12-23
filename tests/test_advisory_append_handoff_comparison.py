@@ -1765,3 +1765,921 @@ def test_returned_evidence_handoff_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-manual-evidence-handoff', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def returned_question_material(returned_evidence_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_questions as questions
+
+    handoff, local = returned_evidence_material
+    first = 'Alpha Å 🧪\n'.encode('utf-8')
+    second = b'Beta retained evidence'
+    spec = handoff.scope(*local, handoff.MODES[1], [
+        ('A001', ['M001', 'M002'], 0, len(first)),
+        ('A001', ['M001'], len(first), len(first) + len(second))])
+    value = handoff.project(*local, spec, handoff.digest(spec))
+    return questions, (value, value[handoff.PIN], _pin('evidence-handoff-package'))
+
+
+@pytest.mark.parametrize('choices,expected_rows,expected_memberships', [
+    ([('M001', 'What does the excerpt show?', ['E001'])], ['E001'], 1),
+    ([('M002', 'What remains unknown?', ['E001'])], ['E001'], 1),
+    ([('M001', 'What is recorded?', ['E001', 'E002']),
+      ('M002', 'What is missing?', ['E001'])], ['E001', 'E002'], 2),
+    ([('M001', 'What is recorded?', ['E002']),
+      ('M002', 'What is missing?', ['E001'])], ['E001', 'E002'], 2),
+])
+def test_returned_questions_explicit_scope_preserves_exact_membership_denominators(
+        returned_question_material, choices, expected_rows, expected_memberships):
+    questions, local = returned_question_material
+    scope = questions.scope(*local, choices)
+    result = questions.project(*local, scope, questions.digest(scope))
+    assert result['question_count'] == len(choices)
+    assert result['handoff_collection_item_count'] == 2
+    assert result['handoff_collection_items_without_question_count'] == 2-len(choices)
+    assert result['handoff_evidence_reference_count'] == 2
+    assert result['selected_evidence_reference_count'] == len(expected_rows)
+    assert result['omitted_handoff_evidence_reference_count'] == 2-len(expected_rows)
+    assert result['selected_distinct_membership_count'] == expected_memberships
+    assert result['handoff_distinct_membership_count'] == 2
+    assert result['omitted_handoff_membership_count'] == 2-expected_memberships
+    assert [row['evidence_reference'] for row in result['evidence']] == expected_rows
+    for row in result['evidence']:
+        assert row['selected_collection_references'] == [
+            item for item, _, refs in choices if row['evidence_reference'] in refs]
+    assert [row['human_question'] for row in result['questions']] == [choice[1] for choice in choices]
+    assert result['question_evidence_membership_count'] == sum(len(choice[2]) for choice in choices)
+    assert result['selected_excerpt_byte_count'] + result['omitted_handoff_excerpt_byte_count'] == (
+        result['handoff_excerpt_byte_count'])
+    assert all(result[field] is False for field in questions.FALSE_FIELDS)
+    assert result['explicit_scope_is_not_distribution_permission']
+    assert b'Private omitted tail' not in questions.canonical(result)
+    assert b'Private return note.' not in questions.canonical(result)
+    if 'E002' not in expected_rows:
+        assert b'Beta retained evidence' not in questions.canonical(result)
+    assert result == questions.project(*local, scope, questions.digest(scope))
+
+
+@pytest.mark.parametrize('choices', [
+    [], [('M999', 'Unknown item?', ['E001'])], [('M002', 'Wrong membership?', ['E002'])],
+    [('M001', 'Unknown evidence?', ['E999'])], [('M001', 'Empty evidence?', [])],
+    [('M001', 'Duplicate evidence?', ['E001', 'E001'])],
+    [('M001', 'Wrong order?', ['E002', 'E001'])],
+    [('M002', 'Second first?', ['E001']), ('M001', 'First second?', ['E001'])],
+    [('M001', 'First?', ['E001']), ('M001', 'Duplicate?', ['E002'])],
+    [('M001', '', ['E001'])], [('M001', 'bad\nline', ['E001'])],
+    [('M001', 'x'*1001, ['E001'])], [('M001', None, ['E001'])],
+])
+def test_returned_questions_reject_invalid_or_implicit_question_choices(returned_question_material, choices):
+    questions, local = returned_question_material
+    with pytest.raises(ValueError):
+        questions.scope(*local, choices)
+
+
+def test_returned_questions_reject_detached_scope_and_changed_excerpt(returned_question_material):
+    questions, local = returned_question_material
+    spec = questions.scope(*local, [('M001', 'What is present?', ['E001'])])
+    for field in ('execution_authorized', 'original_evidence_handoff_package_sha256'):
+        changed = deepcopy(spec)
+        changed[field] = True if field == 'execution_authorized' else '0'*64
+        with pytest.raises(ValueError):
+            questions.project(*local, changed, questions.digest(changed))
+    changed = deepcopy(spec)
+    changed['questions'][0]['original_evidence_row_sha256s'] = ['0'*64]
+    with pytest.raises(ValueError):
+        questions.project(*local, changed, questions.digest(changed))
+    altered = deepcopy(local[0])
+    altered['evidence'][0]['untrusted_exact_excerpt_text'] = 'Changed text'
+    _seal(altered, questions.handoff.PIN)
+    with pytest.raises(ValueError):
+        questions.scope(altered, altered[questions.handoff.PIN], local[2],
+                        [('M001', 'What is present?', ['E001'])])
+    with pytest.raises(ValueError):
+        questions.project(*local, spec, '0'*64)
+
+
+def test_returned_question_roster_has_no_excerpt_or_private_text(returned_question_material):
+    questions, local = returned_question_material
+    roster = questions.roster(*local[:2])
+    assert roster['collection_items'] == [
+        {'collection_reference': 'M001', 'evidence_references': ['E001', 'E002']},
+        {'collection_reference': 'M002', 'evidence_references': ['E001']}]
+    assert roster['available_evidence_reference_count'] == 2
+    assert b'Alpha' not in questions.canonical(roster)
+    assert b'Beta retained evidence' not in questions.canonical(roster)
+    assert not roster['execution_authorized']
+
+
+@pytest.fixture
+def returned_analysis_material(returned_question_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_analysis as analysis
+
+    questions, local = returned_question_material
+    spec = questions.scope(*local, [('M001', 'What is recorded?', ['E001', 'E002']),
+                                     ('M002', 'What is missing?', ['E001'])])
+    value = questions.project(*local, spec, questions.digest(spec))
+    pin = value[questions.PIN]
+    response = analysis.blank(value, pin)
+    response['questions'][0]['assessment'] = analysis.STATES[2]
+    response['questions'][0]['claims'] = [
+        {'kind': analysis.KINDS[2], 'text': 'Candidate interpretation, not verified.',
+         'evidence_references': ['E001', 'E002'], 'quotes': [
+             {'evidence_reference': 'E001', 'start_byte': 6,
+              'end_byte_exclusive': 8, 'quote': 'Å'},
+             {'evidence_reference': 'E002', 'start_byte': 0,
+              'end_byte_exclusive': 4, 'quote': 'Beta'}]},
+        {'kind': analysis.KINDS[0], 'text': 'Source authentication remains unknown.',
+         'evidence_references': ['E001'], 'quotes': []},
+    ]
+    response['questions'][1]['assessment'] = analysis.STATES[1]
+    response['questions'][1]['claims'] = [
+        {'kind': analysis.KINDS[1], 'text': 'What independently retained record is available?',
+         'evidence_references': ['E001'], 'quotes': []}]
+    return analysis, value, pin, response
+
+
+def test_returned_analysis_exact_quote_bytes_not_entailment(returned_analysis_material):
+    analysis, value, pin, response = returned_analysis_material
+    result = analysis.validate(value, pin, response, analysis.digest(response))
+    assert result['selected_human_question_count'] == 2
+    assert result['untrusted_claim_count'] == 3
+    assert result['question_assessment_counts'] == dict(zip(analysis.STATES, (0, 1, 1)))
+    assert result['exact_quote_occurrence_count'] == 2
+    assert result['exact_quote_byte_membership_count'] == 6
+    assert result['referenced_distinct_evidence_count'] == 2
+    assert result['unused_selected_evidence_reference_count'] == 0
+    quotes = result['claims'][0]['quotes']
+    assert quotes[0]['quote_bytes_sha256'] == sha256('Å'.encode()).hexdigest()
+    assert quotes[1]['quote_bytes_sha256'] == sha256(b'Beta').hexdigest()
+    assert all(row['quote_bytes_match_retained_excerpt'] and not row['semantic_entailment_verified']
+               for row in quotes)
+    assert all(result[field] is False for field in analysis.FALSE_FIELDS)
+    raw = analysis.canonical(result)
+    for text in (b'What is recorded?', b'Candidate interpretation, not verified.',
+                 b'Source authentication remains unknown.', b'Beta'):
+        assert text not in raw
+    assert result == analysis.validate(value, pin, response, analysis.digest(response))
+
+
+@pytest.mark.parametrize('bad', [
+    'blank', 'wrong_context', 'wrong_response_pin', 'missing_item', 'extra_item', 'reversed_items',
+    'invalid_state', 'not_assessed_claims', 'empty_assessment', 'too_many_claims', 'missing_candidate',
+    'insufficient_candidate', 'invalid_kind', 'empty_text', 'long_text', 'control_text',
+    'missing_refs', 'foreign_ref', 'duplicate_ref', 'unsorted_ref', 'cross_question_ref',
+    'missing_quotes', 'unquoted_reference', 'duplicate_quote', 'overlap_quote', 'unsorted_quotes',
+    'wrong_quote', 'split_multibyte', 'wrong_offset', 'empty_quote', 'bool_offset', 'outside_quote',
+    'quote_unlisted_ref', 'quote_foreign_ref', 'extra_claim', 'extra_quote', 'extra_root',
+    'authorizing', 'untrusted_false',
+])
+def test_returned_analysis_refuses_invalid_quote_or_scope(returned_analysis_material, bad):
+    analysis, value, pin, original = returned_analysis_material
+    response = deepcopy(original)
+    first, second = response['questions']
+    claim = first['claims'][0]
+    quote = claim['quotes'][0]
+    if bad == 'blank':
+        response = analysis.blank(value, pin)
+    elif bad == 'wrong_context':
+        response['question_context_sha256'] = '0'*64
+    elif bad == 'missing_item':
+        response['questions'].pop()
+    elif bad == 'extra_item':
+        response['questions'].append(deepcopy(second))
+    elif bad == 'reversed_items':
+        response['questions'].reverse()
+    elif bad == 'invalid_state':
+        first['assessment'] = 'verified'
+    elif bad == 'not_assessed_claims':
+        first['assessment'] = analysis.STATES[0]
+    elif bad == 'empty_assessment':
+        first['claims'] = []
+    elif bad == 'too_many_claims':
+        first['claims'] = [dict(claim, text='Claim %d' % i) for i in range(6)]
+    elif bad == 'missing_candidate':
+        first['claims'].pop(0)
+    elif bad == 'insufficient_candidate':
+        first['assessment'] = analysis.STATES[1]
+    elif bad == 'invalid_kind':
+        claim['kind'] = 'approved_fact'
+    elif bad == 'empty_text':
+        claim['text'] = ''
+    elif bad == 'long_text':
+        claim['text'] = 'x'*1001
+    elif bad == 'control_text':
+        claim['text'] = 'bad\nline'
+    elif bad == 'missing_refs':
+        claim['evidence_references'] = []
+    elif bad == 'foreign_ref':
+        claim['evidence_references'] = ['E999']
+    elif bad == 'duplicate_ref':
+        claim['evidence_references'] = ['E001', 'E001']
+    elif bad == 'unsorted_ref':
+        claim['evidence_references'].reverse()
+    elif bad == 'cross_question_ref':
+        second['claims'][0]['evidence_references'] = ['E002']
+    elif bad == 'missing_quotes':
+        claim['quotes'] = []
+    elif bad == 'unquoted_reference':
+        claim['quotes'].pop()
+    elif bad == 'duplicate_quote':
+        claim['quotes'].insert(0, deepcopy(quote))
+    elif bad == 'overlap_quote':
+        claim['quotes'].insert(0, {'evidence_reference':'E001', 'start_byte':0,
+                                   'end_byte_exclusive':8, 'quote':'Alpha Å'})
+    elif bad == 'unsorted_quotes':
+        claim['quotes'].reverse()
+    elif bad == 'wrong_quote':
+        quote['quote'] = 'A'
+    elif bad == 'split_multibyte':
+        quote['end_byte_exclusive'] = 7
+    elif bad == 'wrong_offset':
+        quote['start_byte'] = 5
+    elif bad == 'empty_quote':
+        quote['quote'] = ''
+    elif bad == 'bool_offset':
+        quote['start_byte'] = False
+    elif bad == 'outside_quote':
+        quote['end_byte_exclusive'] = 99999
+    elif bad == 'quote_unlisted_ref':
+        claim['evidence_references'] = ['E002']
+    elif bad == 'quote_foreign_ref':
+        quote['evidence_reference'] = 'E999'
+    elif bad == 'extra_claim':
+        claim['approved'] = True
+    elif bad == 'extra_quote':
+        quote['source_authenticated'] = True
+    elif bad == 'extra_root':
+        response['extra'] = True
+    elif bad == 'authorizing':
+        response['execution_authorized'] = True
+    elif bad == 'untrusted_false':
+        response['output_is_untrusted_model_analysis'] = False
+    response_pin = '0'*64 if bad == 'wrong_response_pin' else analysis.digest(response)
+    with pytest.raises(ValueError):
+        analysis.validate(value, pin, response, response_pin)
+
+
+@pytest.fixture
+def metadata_analysis_material(returned_evidence_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_questions as questions
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_analysis as analysis
+
+    handoff, local = returned_evidence_material
+    spec = handoff.scope(*local, handoff.MODES[0], [('A002', ['M002'], None, None)])
+    handoff_value = handoff.project(*local, spec, handoff.digest(spec))
+    bound = (handoff_value, handoff_value[handoff.PIN], _pin('metadata-handoff'))
+    scope = questions.scope(*bound, [('M002', 'What is missing?', ['E001'])])
+    value = questions.project(*bound, scope, questions.digest(scope))
+    pin = value[questions.PIN]
+    response = analysis.blank(value, pin)
+    response['questions'][0]['assessment'] = analysis.STATES[1]
+    response['questions'][0]['claims'] = [{
+        'kind': analysis.KINDS[0], 'text': 'Metadata only; contents not provided.',
+        'evidence_references': ['E001'], 'quotes': []}]
+    return analysis, value, pin, response
+
+
+def test_metadata_only_analysis_never_accepts_quotes_or_interpretations(metadata_analysis_material, jsonschema_validator):
+    analysis, value, pin, response = metadata_analysis_material
+    result = analysis.validate(value, pin, response, analysis.digest(response))
+    assert result['exact_quote_occurrence_count'] == 0
+    schema = analysis.schema(value, pin)
+    jsonschema_validator.check_schema(schema)
+    validator = jsonschema_validator(schema)
+    validator.validate(response)
+    for mutation in ('quote', 'candidate'):
+        changed = deepcopy(response)
+        claim = changed['questions'][0]['claims'][0]
+        if mutation == 'quote':
+            claim['quotes'] = [{'evidence_reference':'E001', 'start_byte':0,
+                                'end_byte_exclusive':1, 'quote':'x'}]
+        else:
+            changed['questions'][0]['assessment'] = analysis.STATES[2]
+            claim['kind'] = analysis.KINDS[2]
+        assert not validator.is_valid(changed)
+        with pytest.raises(ValueError):
+            analysis.validate(value, pin, changed, analysis.digest(changed))
+
+
+def test_returned_analysis_standard_schema_and_authoritative_exact_quote_validation(
+        returned_analysis_material, jsonschema_validator):
+    analysis, value, pin, response = returned_analysis_material
+    schema = analysis.schema(value, pin)
+    jsonschema_validator.check_schema(schema)
+    validator = jsonschema_validator(schema)
+    validator.validate(response)
+    assert not validator.is_valid(analysis.blank(value, pin))
+    for mutation in (
+        lambda row: row['questions'].reverse(),
+        lambda row: row['questions'][0].update(assessment=analysis.STATES[0]),
+        lambda row: row['questions'][0]['claims'][0].update(quotes=[]),
+        lambda row: row['questions'][1]['claims'][0].update(evidence_references=['E002']),
+        lambda row: row['questions'][0]['claims'][0]['quotes'][0].update(end_byte_exclusive=999),
+        lambda row: row.update(execution_authorized=True),
+    ):
+        changed = deepcopy(response)
+        mutation(changed)
+        assert not validator.is_valid(changed)
+        with pytest.raises(ValueError):
+            analysis.validate(value, pin, changed, analysis.digest(changed))
+    # JSON Schema cannot compare a quote's actual UTF-8 bytes to the
+    # context or express all ordering and offset relationships.
+    changed = deepcopy(response)
+    changed['questions'][0]['claims'][0]['quotes'][0]['quote'] = 'wrong'
+    assert validator.is_valid(changed)
+    with pytest.raises(ValueError):
+        analysis.validate(value, pin, changed, analysis.digest(changed))
+
+
+@pytest.mark.parametrize('family', ['questions', 'claims', 'exact_repeated_claim_groups'])
+def test_returned_analysis_pages_preserve_denominators(returned_analysis_material, family):
+    analysis, value, pin, response = returned_analysis_material
+    report = analysis.validate(value, pin, response, analysis.digest(response))
+    result = analysis.page(report, report[analysis.PIN], family, 0, 1)
+    assert result['rows'] == report[family][:1]
+    assert result['selected_human_question_count'] == 2
+    assert result['untrusted_claim_count'] == 3
+    assert result['exact_quote_occurrence_count'] == 2
+    with pytest.raises(ValueError):
+        analysis.page(report, report[analysis.PIN], family, 0, 101)
+    with pytest.raises(ValueError):
+        analysis.page(report, '0'*64, family, 0, 1)
+
+
+def test_returned_question_package_and_strict_raw_analysis_import(returned_question_material, returned_analysis_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_questions_operator as qop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_analysis_operator as aop
+
+    questions, local = returned_question_material
+    spec = questions.scope(*local, [('M001', 'What is recorded?', ['E001', 'E002']),
+                                     ('M002', 'What is missing?', ['E001'])])
+    files, receipt, value = qop.project(local, spec, questions.digest(spec), qop.MAX_PACKAGE_BYTES)
+    analysis, expected, pin, response = returned_analysis_material
+    assert value == expected
+    assert set(files) == set(qop.LIMITS)
+    assert receipt['response_schema_bytes_sha256'] == analysis.digest(analysis.schema(value, pin))
+    assert receipt['blank_response_bytes_sha256'] == analysis.digest(analysis.blank(value, pin))
+    assert b'Exact matching does not prove semantic entailment' in files[qop.INSTRUCTIONS]
+    with pytest.raises(ValueError):
+        qop.project(local, spec, questions.digest(spec), 1)
+    raw = json.dumps(response, indent=2, ensure_ascii=False).encode('utf-8')
+    args = (value, pin, receipt[qop.PIN], receipt['response_schema_bytes_sha256'],
+            receipt['blank_response_bytes_sha256'], raw, sha256(raw).hexdigest(), aop.MAX_PACKAGE_BYTES)
+    imported, import_receipt, report = aop.project(*args)
+    assert set(imported) == set(aop.LIMITS)
+    assert imported[aop.RAW] == raw
+    assert imported[aop.CANONICAL] == analysis.canonical(response)
+    assert imported[aop.VALIDATION] == analysis.canonical(report)
+    assert import_receipt['exact_quote_occurrence_count'] == 2
+    assert not import_receipt['raw_was_already_canonical']
+    assert not import_receipt['original_response_repaired']
+    assert not import_receipt['model_claim_semantically_verified']
+    for index in (2, 3, 4, 6):
+        altered = list(args)
+        altered[index] = 'invalid' if index == 2 else '0'*64
+        with pytest.raises(ValueError):
+            aop.project(*altered)
+    with pytest.raises(ValueError):
+        aop.project(*args[:-1], 1)
+    malformed = b'prefix ' + raw
+    with pytest.raises(ValueError):
+        aop.project(*args[:5], malformed, sha256(malformed).hexdigest(), args[-1])
+
+
+@pytest.mark.parametrize('route', ["customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-returned-questions","customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-returned-analysis"])
+def test_returned_analysis_dispatcher_help(capsys, route):
+    with pytest.raises(SystemExit) as exc:
+        cli.main([route, '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def returned_comparison_material(returned_analysis_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison as compare
+
+    analysis, value, pin, original = returned_analysis_material
+    second = deepcopy(original)
+    second['questions'][0]['claims'][0]['text'] = 'Different candidate interpretation.'
+    second['questions'][0]['claims'][0]['quotes'][0] = {
+        'evidence_reference': 'E001', 'start_byte': 0, 'end_byte_exclusive': 8, 'quote': 'Alpha Å'}
+    second['questions'][1]['assessment'] = analysis.STATES[0]
+    second['questions'][1]['claims'] = []
+    supplied = [(_pin('import-%d' % i), _pin('raw-%d' % i), response, analysis.digest(response))
+                for i, response in enumerate((original, second, deepcopy(original)), 1)]
+    return compare, value, pin, supplied
+
+
+def test_returned_comparison_exact_groups_and_union_not_votes(returned_comparison_material):
+    compare, value, pin, supplied = returned_comparison_material
+    args = (value, pin, _pin('question-package'), _pin('index'), supplied)
+    report = compare.project(*args)
+    assert report['supplied_response_count'] == 3
+    assert report['distinct_canonical_response_count'] == 2
+    assert report['repeated_canonical_response_group_count'] == 1
+    assert report['question_response_membership_count'] == 6
+    assert report['claim_occurrence_count'] == 8
+    assert report['distinct_question_local_exact_claim_count'] == 4
+    assert report['repeated_question_local_exact_claim_group_count'] == 3
+    assert report['assessment_category_relation_counts'] == dict(zip(compare.RELATIONS, (0, 1, 1)))
+    assert report['quote_occurrence_count'] == 6
+    assert report['quote_byte_membership_count'] == 24
+    assert report['distinct_quoted_byte_count'] == 12
+    assert report['unquoted_selected_excerpt_byte_count'] == value['selected_excerpt_byte_count'] - 12
+    assert report['exact_response_groups'][0]['response_references'] == ['B001', 'B003']
+    assert report['questions'][0]['assessment_category_relation'] == compare.RELATIONS[1]
+    assert report['questions'][1]['assessment_category_relation'] == compare.RELATIONS[2]
+    assert report['questions'][1]['distinct_quoted_byte_count'] == 0
+    assert report['evidence_quote_coverage'][0]['distinct_quoted_byte_ranges'] == [[0, 8]]
+    assert report['evidence_quote_coverage'][1]['distinct_quoted_byte_ranges'] == [[0, 4]]
+    assert all(report[field] is False for field in compare.FALSE_FIELDS)
+    assert report['canonical_duplicates_retained_as_separate_occurrences']
+    assert report['every_selected_question_and_response_membership_accounted_for']
+    assert [row['comparison_claim_reference'] for row in report['claims']][:3] == [
+        'B001-Q001-C01', 'B001-Q001-C02', 'B001-Q002-C01']
+    encoded = compare.canonical(report)
+    for text in (b'Different candidate interpretation.', b'What is recorded?', b'Beta',
+                 b'Candidate interpretation, not verified.', b'Source authentication remains unknown.'):
+        assert text not in encoded
+    assert report == compare.project(*args)
+
+
+@pytest.mark.parametrize('bad', [
+    'single', 'too_many', 'duplicate_raw', 'duplicate_package', 'invalid_package',
+    'wrong_response_pin', 'foreign_context', 'invalid_quote', 'authorizing',
+    'wrong_context_pin', 'invalid_question_package', 'invalid_index',
+])
+def test_returned_comparison_refuses_invalid_or_detached_inputs(returned_comparison_material, bad):
+    compare, value, pin, supplied = returned_comparison_material
+    supplied = [list(row) for row in supplied]
+    question_pin, index_pin = _pin('question-package'), _pin('index')
+    if bad == 'single':
+        supplied = supplied[:1]
+    elif bad == 'too_many':
+        supplied *= 3
+    elif bad == 'duplicate_raw':
+        supplied[1][1] = supplied[0][1]
+    elif bad == 'duplicate_package':
+        supplied[1][0] = supplied[0][0]
+    elif bad == 'invalid_package':
+        supplied[1][0] = 'invalid'
+    elif bad == 'wrong_response_pin':
+        supplied[1][3] = '0'*64
+    elif bad == 'foreign_context':
+        supplied[1][2]['question_context_sha256'] = '0'*64
+        supplied[1][3] = compare.digest(supplied[1][2])
+    elif bad == 'invalid_quote':
+        supplied[1][2]['questions'][0]['claims'][0]['quotes'][0]['quote'] = 'wrong'
+        supplied[1][3] = compare.digest(supplied[1][2])
+    elif bad == 'authorizing':
+        supplied[1][2]['execution_authorized'] = True
+        supplied[1][3] = compare.digest(supplied[1][2])
+    elif bad == 'wrong_context_pin':
+        pin = '0'*64
+    elif bad == 'invalid_question_package':
+        question_pin = 'invalid'
+    elif bad == 'invalid_index':
+        index_pin = 'invalid'
+    with pytest.raises(ValueError):
+        compare.project(value, pin, question_pin, index_pin, supplied)
+
+
+@pytest.mark.parametrize('intervals,length,merged,count', [
+    ([], 0, [], 0), ([], 12, [], 0), ([(0, 4)], 4, [[0, 4]], 4),
+    ([(2, 4), (0, 2), (1, 3)], 8, [[0, 4]], 4),
+    ([(0, 2), (4, 6), (0, 2)], 8, [[0, 2], [4, 6]], 4),
+    ([(1, 10), (2, 3), (9, 12)], 12, [[1, 12]], 11),
+])
+def test_returned_comparison_exact_interval_union(returned_comparison_material, intervals, length, merged, count):
+    compare, *_ = returned_comparison_material
+    assert compare._union(intervals, length) == (merged, count)
+
+
+@pytest.mark.parametrize('intervals,length', [
+    ([(-1, 1)], 4), ([(0, 0)], 4), ([(2, 1)], 4),
+    ([(0, 5)], 4), ([(False, 1)], 4), ([(0, 1)], 0),
+])
+def test_returned_comparison_union_rejects_invalid_ranges(returned_comparison_material, intervals, length):
+    compare, *_ = returned_comparison_material
+    with pytest.raises(ValueError):
+        compare._union(intervals, length)
+
+
+def test_returned_comparison_metadata_only_and_all_not_assessed(metadata_analysis_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison as compare
+
+    analysis, value, pin, response = metadata_analysis_material
+    for row in response['questions']:
+        row['assessment'] = analysis.STATES[0]
+        row['claims'] = []
+    supplied = [(_pin('package%d' % i), _pin('raw%d' % i), response, analysis.digest(response))
+                for i in range(2)]
+    report = compare.project(value, pin, _pin('question'), _pin('index'), supplied)
+    assert report['assessment_category_relation_counts'][compare.RELATIONS[0]] == 1
+    assert report['claim_occurrence_count'] == 0
+    assert report['distinct_quoted_byte_count'] == report['quote_occurrence_count'] == 0
+    assert report['distinct_canonical_response_count'] == 1
+    assert not report['question_answered_by_owg']
+
+
+def test_returned_comparison_pages_and_package_denominators(returned_comparison_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_operator as op
+
+    compare, value, pin, supplied = returned_comparison_material
+    args = (value, pin, _pin('question'), _pin('index'), supplied, op.MAX_PACKAGE_BYTES)
+    files, receipt, report = op.project(*args)
+    assert set(files) == set(op.LIMITS)
+    assert files[op.REPORT] == compare.canonical(report)
+    assert receipt['returned_analysis_comparison_sha256'] == report[compare.PIN]
+    assert receipt['distinct_quoted_byte_count'] == report['distinct_quoted_byte_count']
+    assert receipt['quote_byte_membership_count'] == report['quote_byte_membership_count']
+    assert all(receipt[field] is False for field in compare.FALSE_FIELDS)
+    with pytest.raises(ValueError):
+        op.project(*args[:-1], 1)
+    for family in compare.FAMILIES:
+        page = compare.page(report, report[compare.PIN], family, 0, 1)
+        assert page['rows'] == report[family][:1]
+        assert page['original_row_count'] == len(report[family])
+        assert page['supplied_response_count'] == 3
+        assert page['distinct_quoted_byte_count'] == 12
+        empty = compare.page(report, report[compare.PIN], family, len(report[family]), 1)
+        assert empty['rows'] == [] and empty['next_offset'] is None
+        with pytest.raises(ValueError):
+            compare.page(report, report[compare.PIN], family, 0, 101)
+        with pytest.raises(ValueError):
+            compare.page(report, '0'*64, family, 0, 1)
+
+
+def test_returned_comparison_replays_exact_private_imports_against_common_questions(
+        returned_question_material, returned_analysis_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_questions_operator as qop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_analysis_operator as aop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_operator as cop
+
+    tmp_path.chmod(0o700)
+    questions, local = returned_question_material
+    spec = questions.scope(*local, [('M001', 'What is recorded?', ['E001', 'E002']),
+                                    ('M002', 'What is missing?', ['E001'])])
+    qfiles, qr, value = qop.project(local, spec, questions.digest(spec), qop.MAX_PACKAGE_BYTES)
+    analysis, expected, pin, response = returned_analysis_material
+    assert value == expected
+    qroot = tmp_path / 'question-package'
+    qop.handoffop._write(qroot, qfiles, qop.LIMITS, False)
+    entries = []
+    for i, indent in enumerate((2, 4), 1):
+        raw = json.dumps(response, indent=indent, ensure_ascii=False).encode('utf-8')
+        raw_path = tmp_path / ('response-%d.json' % i)
+        raw_path.write_bytes(raw)
+        raw_path.chmod(0o600)
+        raw_pin = sha256(raw).hexdigest()
+        files, receipt, _ = aop.project(value, pin, qr[qop.PIN], qr['response_schema_bytes_sha256'],
+                                        qr['blank_response_bytes_sha256'], raw, raw_pin, aop.MAX_PACKAGE_BYTES)
+        root = tmp_path / ('import-%d' % i)
+        aop.handoffop._write(root, files, aop.LIMITS, False)
+        entries.append((raw_path, raw_pin, root, receipt[aop.PIN], aop.MAX_PACKAGE_BYTES))
+    index = cop.index(qr[qop.PIN], entries)
+    index_path = tmp_path / 'index.json'
+    index_path.write_bytes(cop.canonical(index))
+    index_path.chmod(0o600)
+    index_pin = cop.digest(index)
+    calls = []
+
+    def replay(*args, extras=()):
+        calls.append(extras)
+        return qfiles, qr, value
+
+    monkeypatch.setattr(cop.questionop, '_package', replay)
+    args = ((None,)*6, qroot, qr[qop.PIN], index_path, index_pin, cop.MAX_PACKAGE_BYTES)
+    receipt = cop.preview(*args, confirmed=True)
+    assert len(calls) == 1
+    assert receipt['supplied_response_count'] == 2
+    assert receipt['distinct_canonical_response_count'] == 1
+    assert receipt['quote_byte_membership_count'] == 12
+    assert receipt['distinct_quoted_byte_count'] == 6
+    out = tmp_path / 'comparison'
+    assert cop.retain(*args, target=out, expected=receipt[cop.PIN], confirmed=True) == receipt
+    assert cop.retain(*args, target=out, expected=receipt[cop.PIN], verify=True, confirmed=True) == receipt
+    report = json.loads((out/cop.REPORT).read_bytes())
+    assert report['exact_response_groups'][0]['response_references'] == ['B001', 'B002']
+    assert str(tmp_path).encode() not in (out/cop.REPORT).read_bytes()
+    with pytest.raises(ValueError):
+        cop.preview(*args)
+    with pytest.raises(ValueError):
+        cop.retain(*args, target=entries[0][2], expected=receipt[cop.PIN], verify=True, confirmed=True)
+    with pytest.raises(ValueError):
+        cop.retain(*args, target=tmp_path/'wrong', expected='0'*64, confirmed=True)
+    raw_file = entries[1][0]
+    original = raw_file.read_bytes()
+    raw_file.write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        cop.preview(*args, confirmed=True)
+    raw_file.write_bytes(original)
+    (entries[1][2]/aop.VALIDATION).write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        cop.preview(*args, confirmed=True)
+
+
+@pytest.mark.parametrize('bad', ['duplicate_path', 'duplicate_pin', 'duplicate_package', 'nested',
+                                 'wrong_ordinal', 'wrong_question', 'wrong_limit', 'extra_field'])
+def test_returned_comparison_private_index_rejects_invalid_entries(tmp_path, bad):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_operator as op
+
+    question_pin = _pin('question')
+    entries = [(tmp_path/('raw%d.json' % i), _pin('raw%d' % i),
+                tmp_path/('import%d' % i), _pin('import%d' % i), 1000000) for i in range(2)]
+    value = op.index(question_pin, entries)
+    first, second = value['imports']
+    if bad == 'duplicate_path':
+        second['raw_response_path'] = first['raw_response_path']
+    elif bad == 'duplicate_pin':
+        second['raw_response_bytes_sha256'] = first['raw_response_bytes_sha256']
+    elif bad == 'duplicate_package':
+        second['import_package_sha256'] = first['import_package_sha256']
+    elif bad == 'nested':
+        second['raw_response_path'] = first['import_package_path']+'/raw.json'
+    elif bad == 'wrong_ordinal':
+        second['ordinal'] = 1
+    elif bad == 'wrong_question':
+        value['original_question_package_sha256'] = _pin('foreign-question')
+    elif bad == 'wrong_limit':
+        second['maximum_import_bytes'] = 0
+    elif bad == 'extra_field':
+        second['approved'] = True
+    with pytest.raises(ValueError):
+        op.validate_index(value, op.digest(value), question_pin)
+
+
+def test_returned_comparison_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-returned-comparison', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def returned_comparison_review_material(returned_comparison_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_review as review
+
+    compare, value, pin, supplied = returned_comparison_material
+    report = compare.project(value, pin, _pin('question-package'), _pin('index'), supplied)
+    local = (report, report[compare.PIN], _pin('comparison-package'))
+    return review, local, (value, supplied)
+
+
+@pytest.mark.parametrize('selected,expected_claims', [(['Q001'], 6), (['Q002'], 2), (['Q001', 'Q002'], 8)])
+def test_returned_comparison_review_explicit_scope_and_occurrence_denominators(
+        returned_comparison_review_material, selected, expected_claims):
+    review, local, originals = returned_comparison_review_material
+    spec = review.scope(*local, selected)
+    args = (*local, spec, review.digest(spec))
+    blank = review.template(*args)
+    assert blank['selected_claim_occurrence_count'] == expected_claims
+    assert blank['original_claim_occurrence_count'] == 8
+    assert blank['selected_question_count'] == len(selected)
+    assert all(row['disposition'] is None and row['private_reason'] is None for row in blank['claims'])
+    choices = [(row['comparison_claim_reference'], row['claim_row_sha256'],
+                review.STATES[i % 4], None if i % 4 == 0 else 'Private review reason.')
+               for i, row in enumerate(blank['claims'])]
+    template_pin = review.digest(blank)
+    declaration = review.declaration(*args, template_pin=template_pin, choices=choices)
+    summary = review.project(*args, template_pin=template_pin, value=declaration,
+                             value_pin=review.digest(declaration))
+    assert summary['selected_claim_occurrence_count'] == expected_claims
+    assert summary['omitted_claim_occurrence_count'] == 8-expected_claims
+    assert summary['selected_question_count'] == len(selected)
+    assert summary['omitted_question_count'] == 2-len(selected)
+    assert sum(summary['disposition_counts'].values()) == expected_claims
+    assert summary['nonunreviewed_disposition_count'] == sum(row[2] != review.STATES[0] for row in choices)
+    assert [row['comparison_claim_reference'] for row in summary['claims']] == [row[0] for row in choices]
+    assert all(row['claim_approved'] is False for row in summary['claims'])
+    assert all(summary[field] is False for field in review.FALSE_FIELDS)
+    assert b'Private review reason.' not in review.canonical(summary)
+    assert b'Different candidate interpretation.' not in review.canonical(summary)
+    assert b'What is recorded?' not in review.canonical(summary)
+
+
+def test_returned_comparison_review_repeated_claim_dispositions_not_transferred(returned_comparison_review_material):
+    review, local, _ = returned_comparison_review_material
+    spec = review.scope(*local, ['Q001'])
+    args = (*local, spec, review.digest(spec))
+    blank = review.template(*args)
+    states = {'B001-Q001-C01': review.STATES[1], 'B003-Q001-C01': review.STATES[3]}
+    choices = [(row['comparison_claim_reference'], row['claim_row_sha256'],
+                states.get(row['comparison_claim_reference'], review.STATES[0]),
+                'Private reason.' if row['comparison_claim_reference'] in states else None)
+               for row in blank['claims']]
+    template_pin = review.digest(blank)
+    declaration = review.declaration(*args, template_pin=template_pin, choices=choices)
+    summary = review.project(*args, template_pin=template_pin, value=declaration,
+                             value_pin=review.digest(declaration))
+    group = next(row for row in summary['exact_claim_groups']
+                 if 'B001-Q001-C01' in row['comparison_claim_references'])
+    assert group['comparison_claim_references'] == ['B001-Q001-C01', 'B003-Q001-C01']
+    assert group['mixed_explicit_dispositions']
+    assert group['disposition_counts'][review.STATES[1]] == 1
+    assert group['disposition_counts'][review.STATES[3]] == 1
+    assert group['dispositions_not_transferred_between_occurrences']
+    assert not summary['candidate_is_approved_knowledge']
+
+
+@pytest.mark.parametrize('bad', [[], ['Q999'], ['Q001', 'Q001'], ['Q002', 'Q001'], ['Q001', 2]])
+def test_returned_comparison_review_refuses_invalid_scope(returned_comparison_review_material, bad):
+    review, local, _ = returned_comparison_review_material
+    with pytest.raises(ValueError):
+        review.scope(*local, bad)
+
+
+@pytest.mark.parametrize('bad', ['missing', 'extra', 'reversed', 'wrong_alias', 'wrong_pin', 'invalid_state',
+                                 'unreviewed_reason', 'reviewed_without_reason', 'invalid_reason',
+                                 'wrong_template_pin', 'authorizing'])
+def test_returned_comparison_review_refuses_inexact_or_implicit_dispositions(returned_comparison_review_material, bad):
+    review, local, _ = returned_comparison_review_material
+    spec = review.scope(*local, ['Q001'])
+    args = (*local, spec, review.digest(spec))
+    blank = review.template(*args)
+    template_pin = review.digest(blank)
+    choices = [[row['comparison_claim_reference'], row['claim_row_sha256'], review.STATES[1], 'Private reason.']
+               for row in blank['claims']]
+    if bad == 'missing':
+        choices.pop()
+    elif bad == 'extra':
+        choices.append(choices[-1])
+    elif bad == 'reversed':
+        choices.reverse()
+    elif bad == 'wrong_alias':
+        choices[0][0] = 'B999-Q001-C01'
+    elif bad == 'wrong_pin':
+        choices[0][1] = '0'*64
+    elif bad == 'invalid_state':
+        choices[0][2] = 'approved'
+    elif bad == 'unreviewed_reason':
+        choices[0][2] = review.STATES[0]
+    elif bad == 'reviewed_without_reason':
+        choices[0][3] = None
+    elif bad == 'invalid_reason':
+        choices[0][3] = 'bad\nline'
+    elif bad == 'wrong_template_pin':
+        template_pin = '0'*64
+    elif bad == 'authorizing':
+        declared = review.declaration(*args, template_pin=template_pin, choices=choices)
+        declared['execution_authorized'] = True
+        with pytest.raises(ValueError):
+            review.project(*args, template_pin=template_pin, value=declared, value_pin=review.digest(declared))
+        return
+    with pytest.raises(ValueError):
+        review.declaration(*args, template_pin=template_pin, choices=choices)
+
+
+def test_returned_comparison_review_zero_claims_not_completed(metadata_analysis_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison as compare
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_review as review
+
+    analysis, value, pin, response = metadata_analysis_material
+    response['questions'][0]['assessment'] = analysis.STATES[0]
+    response['questions'][0]['claims'] = []
+    supplied = [(_pin('package%d' % i), _pin('raw%d' % i), response, analysis.digest(response))
+                for i in range(2)]
+    report = compare.project(value, pin, _pin('question'), _pin('index'), supplied)
+    local = (report, report[compare.PIN], _pin('comparison'))
+    spec = review.scope(*local, ['Q001'])
+    args = (*local, spec, review.digest(spec))
+    blank = review.template(*args)
+    assert blank['claims'] == []
+    template_pin = review.digest(blank)
+    declared = review.declaration(*args, template_pin=template_pin, choices=[])
+    summary = review.project(*args, template_pin=template_pin, value=declared, value_pin=review.digest(declared))
+    assert summary['zero_selected_claims']
+    assert not summary['all_selected_claims_explicitly_reviewed']
+    assert summary['zero_claim_questions_not_counted_as_review_completed']
+
+
+def test_returned_comparison_review_static_html_exact_scoped_and_escaped(returned_comparison_review_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_review_operator as op
+
+    review, local, (value, supplied) = returned_comparison_review_material
+    altered = [list(row) for row in deepcopy(supplied)]
+    altered[0][2]['questions'][0]['claims'][0]['text'] = '<img src=x onerror=alert(1)>'
+    altered[0][3] = review.digest(altered[0][2])
+    comparison = review.compare.project(value, local[0]['question_context_sha256'],
+                                        local[0]['original_question_package_sha256'],
+                                        local[0]['private_analysis_index_sha256'], altered)
+    local = (comparison, comparison[review.compare.PIN], local[2])
+    spec = review.scope(*local, ['Q001'])
+    raw = op._html(local, (value, altered), spec, review.digest(spec))
+    assert b'&lt;img src=x' in raw and b'<img src=x' not in raw
+    assert b'<script' not in raw and b'form-action' in raw
+    assert b'What is recorded?' in raw and b'What is missing?' not in raw
+    assert b'Beta retained evidence' in raw
+    assert b'B001-Q001-C01' in raw and b'B001-Q002-C01' not in raw
+    assert b'What independently retained record is available?' not in raw
+    assert raw == op._html(local, (value, altered), spec, review.digest(spec))
+    with pytest.raises(ValueError):
+        op._html(local, (value, supplied), spec, review.digest(spec))
+
+
+def test_returned_comparison_review_choices_bound_to_exact_template(returned_comparison_review_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_review_operator as op
+
+    review, local, _ = returned_comparison_review_material
+    spec = review.scope(*local, ['Q001'])
+    args = (*local, spec, review.digest(spec))
+    blank = review.template(*args)
+    pin = review.digest(blank)
+    choices = [(row['comparison_claim_reference'], row['claim_row_sha256'], review.STATES[0], None)
+               for row in blank['claims']]
+    value = op.choices_value(pin, choices)
+    assert op._choices(value, op.digest(value), pin) == choices
+    with pytest.raises(ValueError):
+        op._choices(value, op.digest(value), '0'*64)
+    value['claims'][0]['approved'] = True
+    with pytest.raises(ValueError):
+        op._choices(value, op.digest(value), pin)
+
+
+def test_returned_comparison_review_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-returned-comparison-review', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_returned_comparison_review_private_package_roundtrip_and_tamper_refusal(
+        returned_comparison_review_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_operator as cop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_review_operator as op
+
+    review, local, (context, supplied) = returned_comparison_review_material
+    tmp_path.chmod(0o700)
+    original = local[0]
+    files, receipt, report = cop.project(context, original['question_context_sha256'],
+                                         original['original_question_package_sha256'],
+                                         original['private_analysis_index_sha256'], supplied,
+                                         cop.MAX_PACKAGE_BYTES)
+    assert report == original
+    comparison_root = tmp_path / 'comparison'
+    cop.handoffop._write(comparison_root, files, cop.LIMITS, False)
+    calls = []
+
+    def replay(*args, extras=(), include_originals=False):
+        assert include_originals
+        calls.append(extras)
+        return files, receipt, report, context, supplied
+
+    monkeypatch.setattr(cop, '_material', replay)
+    binding = ((None,)*6, comparison_root, receipt[cop.PIN])
+    scope_args = (*binding, ['Q001'])
+    spec = op.scope_preview(*scope_args, confirmed=True)
+    spec_pin = op.digest(spec)
+    scope_path = tmp_path / 'scope.json'
+    assert op.scope_retain(*scope_args, target=scope_path, expected=spec_pin, confirmed=True) == spec
+    assert scope_path.read_bytes() == op.canonical(spec)
+    assert op.scope_retain(*scope_args, target=scope_path, expected=spec_pin, verify=True, confirmed=True) == spec
+    inspection_args = (*binding, scope_path, spec_pin, op.MAX_INSPECTION_BYTES)
+    inspection_receipt = op.inspection_preview(*inspection_args, confirmed=True)
+    inspection_root = tmp_path / 'inspection'
+    assert op.inspection_retain(*inspection_args, target=inspection_root,
+                                expected=inspection_receipt[op.INSPECTION_PIN],
+                                confirmed=True) == inspection_receipt
+    assert set(path.name for path in inspection_root.iterdir()) == set(op.INSPECTION_LIMITS)
+    assert b'What is recorded?' in (inspection_root/op.HTML).read_bytes()
+    assert b'What is missing?' not in (inspection_root/op.HTML).read_bytes()
+    blank = json.loads((inspection_root/op.WORKSHEET).read_bytes())
+    template_pin = inspection_receipt['review_template_bytes_sha256']
+    assert template_pin == op.digest(blank)
+    choices = [(row['comparison_claim_reference'], row['claim_row_sha256'], review.STATES[2], 'Private reason.')
+               for row in blank['claims']]
+    choices_value = op.choices_value(template_pin, choices)
+    choices_path = tmp_path / 'choices.json'
+    choices_path.write_bytes(op.canonical(choices_value))
+    choices_path.chmod(0o600)
+    choices_pin = op.digest(choices_value)
+    declaration_args = (inspection_args, inspection_root, inspection_receipt[op.INSPECTION_PIN],
+                        choices_path, choices_pin)
+    declaration = op.declaration_preview(*declaration_args, confirmed=True)
+    declaration_path = tmp_path / 'declaration.json'
+    declaration_pin = op.digest(declaration)
+    assert op.declaration_retain(*declaration_args, target=declaration_path,
+                                 expected=declaration_pin, confirmed=True) == declaration
+    review_args = (inspection_args, inspection_root, inspection_receipt[op.INSPECTION_PIN],
+                   declaration_path, declaration_pin, op.MAX_PACKAGE_BYTES)
+    review_receipt = op.package_preview(*review_args, confirmed=True)
+    root = tmp_path / 'review-result'
+    assert op.package_retain(*review_args, target=root, expected=review_receipt[op.PIN],
+                             confirmed=True) == review_receipt
+    assert op.package_retain(*review_args, target=root, expected=review_receipt[op.PIN],
+                             verify=True, confirmed=True) == review_receipt
+    summary = json.loads((root/op.REPORT).read_bytes())
+    assert summary['selected_claim_occurrence_count'] == 6
+    assert summary['disposition_counts'][review.STATES[2]] == 6
+    assert b'Private reason.' not in (root/op.REPORT).read_bytes()
+    assert b'Private reason.' in (root/op.DECLARATION).read_bytes()
+    assert (root/op.DECLARATION).read_bytes() == declaration_path.read_bytes()
+    for path in (comparison_root/cop.REPORT, inspection_root/op.WORKSHEET, declaration_path, scope_path):
+        old = path.read_bytes()
+        path.write_bytes(old+b' ')
+        try:
+            with pytest.raises(ValueError):
+                op.package_preview(*review_args, confirmed=True)
+        finally:
+            path.write_bytes(old)
+    assert calls
