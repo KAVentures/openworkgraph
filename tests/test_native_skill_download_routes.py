@@ -54,3 +54,22 @@ def test_actual_review_and_download_contract(tmp_path, monkeypatch):
             archive.extractall(tmp_path/'staged')
         assert verify(tmp_path/'staged',pin)['exact_staged_files_verified']
         assert c.post(base+'/archive',json=q,headers=h).content==response.content
+
+
+def test_preview_refusal_names_the_failed_check(monkeypatch):
+    monkeypatch.setattr(routes,'dashboard_session_valid',lambda v:v=='owner')
+    app=FastAPI();app.include_router(routes.router)
+    h={'Authorization':'OWG-Session owner'}
+    def refused(**changes):
+        data=inputs()
+        data['draft']=json.dumps({**json.loads(data['draft']),**changes.get('draft',{})})
+        data.update({k:v for k,v in changes.items() if k!='draft'})
+        r=c.post('/v1/native-skill-download/preview',json=data,headers=h)
+        assert r.status_code==422
+        return r.json()['detail']
+    with TestClient(app) as c:
+        assert 'use lowercase letters' in refused(draft={'name':'Follow up PRIVATE'})
+        assert 'PRIVATE' not in refused(draft={'name':'Follow up PRIVATE'})
+        assert 'Invalid rollback' in refused(draft={'rollback':''})
+        # A parser error can quote the input, so only the general advice is shown.
+        assert refused(draft={},proposal='PRIVATE').endswith('check the original evidence, proposal and reviewed draft')

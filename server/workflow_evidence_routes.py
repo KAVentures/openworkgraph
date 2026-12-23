@@ -170,10 +170,10 @@ _process_logs = ProcessLogStore()
 _LOG_ID = r'^log_[a-f0-9]{32}$'
 
 
-def _require_process_log_dashboard(request):
+def _require_process_log_dashboard(request, detail='Local dashboard session required for retained process logs'):
     auth = str(request.headers.get('authorization') or '')
     if not auth.lower().startswith('owg-session ') or not dashboard_session_valid(auth[len('owg-session '):].strip()):
-        raise HTTPException(403, 'Local dashboard session required for retained process logs')
+        raise HTTPException(403, detail)
 
 
 def _participant_labels_authorized(request):
@@ -533,6 +533,7 @@ def get_record_graph(
 
 @router.get("/v1/workflow-evidence/families")
 def get_workflow_evidence_families(
+    request: Request,
     since: str | None = None,
     until: str | None = None,
     source_event_limit: int = 25_000,
@@ -547,7 +548,12 @@ def get_workflow_evidence_families(
     include_transition_maps: bool = False,
     label_topics: bool = False,
     semantic_links: bool = False,
+    describe_executions: bool = False,
 ) -> dict[str, Any]:
+    if describe_executions:
+        # Names each run by its stored app and window titles, for the owner choosing runs here.
+        # Never for an API token: AI clients read runs through the protected evidence views.
+        _require_process_log_dashboard(request, 'Local dashboard session required to name observed runs')
     try:
         return list_workflow_evidence_candidates(
             since=since,
@@ -564,6 +570,7 @@ def get_workflow_evidence_families(
             include_transition_maps=include_transition_maps,
             label_topics=label_topics,
             semantic_links=semantic_links,
+            describe_executions=describe_executions,
         )
     except (TypeError, ValueError, WorkflowEvidenceError) as exc:
         raise HTTPException(status_code=422, detail=str(exc) or "invalid workflow-evidence query") from exc

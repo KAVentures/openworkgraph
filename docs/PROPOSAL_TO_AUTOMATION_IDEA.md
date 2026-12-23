@@ -16,6 +16,11 @@ proposal** section: choose the exported `WORKFLOW_EVIDENCE.json` and the
 proposal JSON, name the idea, and choose **Check and add idea**. Files are read
 in the browser and sent only to the local workspace.
 
+The proposal is pinned to the exact evidence the AI read. If it read that evidence over
+MCP, choose the saved `get_workflow_evidence` result (the whole JSON object, including
+`proposal_request`), not a new dashboard export: the two are different documents and the
+import refuses the wrong one.
+
 ## Implementation ranking
 
 `GET /v1/automation-pipeline/ranking[?team=][&order=]` (dashboard session) ranks open ideas by

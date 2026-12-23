@@ -14,7 +14,7 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const summary=el('pre');summary.style.whiteSpace='pre-wrap';summary.style.overflowWrap='anywhere';
   const controls=[sources,proposal,title,description],order=el('ol');
-  let generation=0,basis=null,busy=false,orderedSources=[];
+  let generation=0,basis=null,stageable=null,busy=false,orderedSources=[];
   let packetGeneration=0,preparedPacket=null,firstWorkflow=null,createdIdea=null,sourceInventory=null,knowledgePanel=null,proposalInspector=null,jointRevision=null,evidenceRefresh=null,knowledgePublication=null,claimReview=null,evidenceCollection=null,crossPacket=null;
   let generatedResult=null,selectedGenerated=false,trialPanel=null,evidencePicker=null,batchPanel=null,batchProposal=null,compatPanel=null,compatProposal=null,checkpointPanel=null;
   const budget=el('select');
@@ -227,7 +227,7 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
     sourceInventory?.refresh();
   }
   function invalidate(){
-    generation++;basis=null;createdIdea=null;confirmation.checked=false;confirmation.disabled=true;commit.disabled=true;stage.disabled=true;
+    generation++;basis=null;stageable=null;createdIdea=null;confirmation.checked=false;confirmation.disabled=true;commit.disabled=true;stage.disabled=true;
     summary.textContent='';status.textContent='Inputs changed. Review the exact proposal again.';firstWorkflow?.refresh();proposalInspector?.refresh();jointRevision?.refresh();evidenceRefresh?.refresh();knowledgePublication?.refresh();claimReview?.refresh();evidenceCollection?.refresh();crossPacket?.refresh();
   }
   sources.addEventListener('change',()=>{orderedSources=Array.from(sources.files||[]);invalidate();invalidatePacket();renderOrder();});
@@ -238,7 +238,7 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
     busy=value;for(const n of controls)n.disabled=value;preview.disabled=value;
     budget.disabled=prepare.disabled=value;downloadPacket.disabled=downloadGuide.disabled=value||!preparedPacket;
     downloadCompact.disabled=downloadCompactGuide.disabled=value||!preparedPacket?.compact_download;
-    confirmation.disabled=value||!basis;commit.disabled=value||!basis||!confirmation.checked;stage.disabled=value||!basis||typeof onStage!=='function';renderOrder();refreshLocal();evidencePicker?.refresh();batchPanel?.refresh();compatPanel?.refresh();checkpointPanel?.refresh();firstWorkflow?.refresh();knowledgePanel?.refresh();proposalInspector?.refresh();jointRevision?.refresh();evidenceRefresh?.refresh();knowledgePublication?.refresh();claimReview?.refresh();evidenceCollection?.refresh();crossPacket?.refresh();
+    confirmation.disabled=value||!basis;commit.disabled=value||!basis||!confirmation.checked;stage.disabled=value||!(basis||stageable)||typeof onStage!=='function';renderOrder();refreshLocal();evidencePicker?.refresh();batchPanel?.refresh();compatPanel?.refresh();checkpointPanel?.refresh();firstWorkflow?.refresh();knowledgePanel?.refresh();proposalInspector?.refresh();jointRevision?.refresh();evidenceRefresh?.refresh();knowledgePublication?.refresh();claimReview?.refresh();evidenceCollection?.refresh();crossPacket?.refresh();
   }
   preview.onclick=async()=>{
     if(busy)return;
@@ -265,8 +265,9 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
     finally{lock(false);}
   };
   stage.onclick=async()=>{
-    if(busy||!basis||typeof onStage!=='function')return;
-    const selected=basis;lock(true);
+    const selected=basis||stageable;
+    if(busy||!selected||typeof onStage!=='function')return;
+    lock(true);
     try{
       await onStage({sources:selected.draft.sources.slice(),proposal:selected.draft.proposal});
       status.textContent='Transferred the exact reviewed inputs into a new shadow skill draft. No approval or execution transferred.';
@@ -279,7 +280,8 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
     try{
       const made=await post('/v1/ai-opportunity-handoff/commit',{draft:selected.draft,expected_preview_sha256:selected.pin,confirm_create_idea:true});
       if(made.state!=='idea'||made.execution_authorized!==false||made.assessment!==null)throw Error('Unexpected response; refresh the pipeline before retrying.');
-      invalidate();createdIdea=made.idea_id;status.textContent='Unassessed idea created: '+made.idea_id+'. No execution is authorized.';
+      // The inputs are unchanged, so the same exact review can still start a skill draft.
+      invalidate();createdIdea=made.idea_id;stageable=selected;status.textContent='Unassessed idea created: '+made.idea_id+'. No execution is authorized.'+(typeof onStage==='function'?' You can still start a shadow skill draft from the same reviewed proposal.':'');
       try{await onCreated(made.idea_id);}catch(_){status.textContent='Idea created: '+made.idea_id+'. Refresh the pipeline to inspect it.';}
     }catch(error){status.textContent=error.message;}
     finally{lock(false);}
@@ -296,7 +298,7 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
   const deliveryStudyHost=el('div'),jointRevisionHost=el('div'),evidenceRefreshHost=el('div'),knowledgePublicationHost=el('div'),claimReviewHost=el('div'),evidenceCollectionHost=el('div'),crossPacketHost=el('div');
   const details=el('details');details.id='owgAiOpportunityHandoff';
   details.append(el('summary','Add an external AI proposal to the implementation portfolio'),
-    el('p','Preparation and review stay on the local OWG server. The optional local model request sends selected evidence only when explicitly confirmed. Only your entered idea and structural lineage are retained by the pipeline. Nothing is approved or executed.'),
+    el('p','Preparation and review stay on the local OWG server. The optional local model request sends selected evidence only when explicitly confirmed. The pipeline keeps your entered idea, digests, run references, counts and observed run durations; not the evidence or the proposal text. Nothing is approved or executed.'),
     firstWorkflowHost,evidencePickerHost,evidenceCollectionHost,field('Original workflow evidence JSON files (ordered as in the portable packet)',sources),order,inventoryHost,
     el('p','Prepare a packet using the same ordered evidence below, or use an existing exact packet. The byte budget is not a token count. A too-small budget refuses rather than drops events. Download and inspect the files, then share only through an authorized local or cloud AI environment.'),
     field('Context byte budget',budget),prepare,packetStatus,downloadPacket,downloadGuide,knowledgeHost,checkpointHost,
@@ -328,9 +330,9 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
   }).catch(()=>{inspectorHost.textContent='In-place proposal inspection unavailable; manual import and review remain available.';});
   import('/ai-implementation-first-workflow.js').then(module=>{
     firstWorkflow=module.mountFirstWorkflow(firstWorkflowHost,{
-      getState:()=>({busy,sourceCount:orderedSources.length,packet:preparedPacket,hasProposal:!!(proposal.files?.[0]||compatProposal||batchProposal||(selectedGenerated&&generatedResult)),hasTitle:!!title.value.trim(),reviewed:basis,createdIdea}),
+      getState:()=>({busy,sourceCount:orderedSources.length,packet:preparedPacket,hasProposal:!!(proposal.files?.[0]||compatProposal||batchProposal||(selectedGenerated&&generatedResult)),hasTitle:!!title.value.trim(),reviewed:basis,createdIdea,canStage:!!stageable&&typeof onStage==='function'}),
       actions:{select:()=>openPanel(evidencePickerHost,sources),import:()=>focusControl(sources),restore:()=>openPanel(checkpointHost,sources),
-        prepare:()=>prepare.click(),proposal:()=>focusControl(proposal),title:()=>focusControl(title),review:()=>preview.click(),reviewed:()=>focusControl(typeof onStage==='function'?stage:confirmation)},
+        prepare:()=>prepare.click(),proposal:()=>focusControl(proposal),title:()=>focusControl(title),review:()=>preview.click(),reviewed:()=>focusControl(typeof onStage==='function'?stage:confirmation),stage:()=>focusControl(stage)},
       download:downloadLocal
     });
   }).catch(()=>{firstWorkflowHost.textContent='First-workflow guide unavailable; all individual controls remain available.';});

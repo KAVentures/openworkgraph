@@ -237,10 +237,18 @@ def create_from_proposal(payload: Any) -> dict[str, Any]:
                                    or not isinstance(supersedes["idea_id"], str)
                                    or type(supersedes["expected_revision"]) is not int):
         raise PipelineError("supersedes takes exactly idea_id and expected_revision")
+    evidence = payload["evidence"]
+    if isinstance(evidence, dict) and "proposal_request" in evidence:
+        # A saved get_workflow_evidence result: the tool adds these two keys after pinning the evidence.
+        evidence = {key: value for key, value in evidence.items()
+                    if key not in {"proposal_request", "mcp_tool_semantics"}}
     try:
-        review = external_ai_proposal.review(payload["evidence"], payload["evidence_sha256"], payload["proposal"])
+        review = external_ai_proposal.review(evidence, payload["evidence_sha256"], payload["proposal"])
     except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
-        raise PipelineError(f"proposal review refused: {exc}") from None
+        hint = (". This proposal was written for other evidence. Choose the exact file your AI read; if it read the "
+                "evidence over MCP, choose that saved get_workflow_evidence result, or give your AI this export and "
+                "ask for a new proposal") if str(exc) == "Evidence pin mismatch" else ""
+        raise PipelineError(f"proposal review refused: {exc}{hint}") from None
     goal = " ".join(entry["text"].strip() for entry in payload["proposal"]["sections"]["goal"])
     idea = _validate(NewIdea, {
         "title": str(payload["title"])[:200], "description": goal[:2000],
@@ -251,12 +259,12 @@ def create_from_proposal(payload: Any) -> dict[str, Any]:
         "proposal_sha256", "evidence_sha256", "review_sha256", "entry_counts", "limited_excerpt_coverage",
         "distinct_cited_event_occurrences", "unreferenced_execution_count", "semantic_claims_verified",
         "policy_verified", "human_review_required", "review_attention") if key in review}
-    summary["review_attention"] = _review_attention(review, payload["evidence"], payload["proposal"])
-    baseline = _observed_human_baseline(payload["evidence"])
+    summary["review_attention"] = _review_attention(review, evidence, payload["proposal"])
+    baseline = _observed_human_baseline(evidence)
     if baseline:
         summary["observed_human_baseline"] = baseline
     from .automation_evidence_drift import fingerprint
-    pinned = fingerprint(payload["evidence"])
+    pinned = fingerprint(evidence)
     if pinned:
         summary["evidence_fingerprint"] = pinned
     if supersedes is None:
@@ -390,9 +398,59 @@ def _observed_human_baseline(bundle: dict[str, Any]) -> dict[str, Any] | None:
             "measured_case_time": False}
 
 
-def create_from_ai_review(idea: dict[str, Any], lineage: dict[str, Any]) -> dict[str, Any]:
-    """Internal handoff only; the authenticated caller recomputes the exact review."""
-    return _create(_validate(NewIdea, idea), ai_proposal_handoff=lineage)
+def create_from_ai_review(idea: dict[str, Any], lineage: dict[str, Any],
+                          reviewed: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Internal handoff only; the authenticated caller recomputes the exact review.
+
+    ``reviewed`` holds the exact reviewed ``sources`` and ``proposal``. As in
+    create_from_proposal, only digests, counts and run references are kept from them.
+    """
+    extra = {"proposal_review": _handoff_review_summary(reviewed, lineage)} if reviewed else None
+    return _create(_validate(NewIdea, idea), extra=extra, ai_proposal_handoff=lineage)
+
+
+def _handoff_review_summary(reviewed: dict[str, Any], lineage: dict[str, Any]) -> dict[str, Any]:
+    """The proposal_review of an implementation proposal, so ranking and journey see its evidence."""
+    from shared.ai_implementation_review import review as structural_review
+    from .automation_evidence_drift import fingerprint
+    sources, proposal = reviewed["sources"], reviewed["proposal"]
+    review = structural_review(sources, proposal)
+    # The same run can be in several selected exports; count it once.
+    merged: dict[str, list[dict[str, Any]]] = {"executions": [], "canonical_evidence": []}
+    for key, rows in merged.items():
+        seen: set[str] = set()
+        for row in (row for source in sources for row in source[key]):
+            if row["execution_id"] not in seen:
+                seen.add(row["execution_id"])
+                rows.append(row)
+    sections = {"outcome": [proposal["outcome"]], "steps": proposal["steps"], "exceptions": proposal["exceptions"]}
+    kinds = [claim["basis"] for claims in sections.values() for claim in claims]
+    # References are bundle/execution/event; the bundle part is dropped so shared runs count once.
+    cited = {tuple(ref.split("/")[1:]) for claims in (*sections.values(), proposal["execution_options"])
+             for claim in claims for ref in claim["evidence_refs"]}
+    uncited = sorted({run["execution_id"] for run in merged["canonical_evidence"]} - {run for run, _ in cited})
+    paths = {json.dumps(run["steps"], sort_keys=True, default=str) for run in merged["executions"] if run.get("steps")}
+    from shared.external_ai_proposal import runs_without_record_reference
+    summary = {
+        "proposal_sha256": lineage["proposal_sha256"], "evidence_sha256": lineage["packet_sha256"],
+        "review_sha256": lineage["structural_review_sha256"],
+        "entry_counts": {kind: kinds.count(kind) for kind in sorted(set(kinds))},
+        "limited_excerpt_coverage": any(gap["kind"] != "unverified_membership" for gap in review["coverage_gaps"]),
+        "distinct_cited_event_occurrences": len(cited), "unreferenced_execution_count": len(uncited),
+        "semantic_claims_verified": False, "policy_verified": False, "human_review_required": True,
+        "review_attention": {
+            "sections_without_cited_evidence": [name for name, claims in sections.items() if claims
+                                                and not any(claim["evidence_refs"] for claim in claims)],
+            "sections_only_unknown": [name for name, claims in sections.items() if claims
+                                      and all(claim["basis"] == "unknown" for claim in claims)],
+            "unreferenced_execution_ids": uncited,
+            "observed_step_variants_not_addressed": len(paths) if len(paths) > 1 and all(
+                claim["basis"] == "unknown" for claim in proposal["exceptions"]) else 0,
+            "runs_without_record_reference": runs_without_record_reference(merged)},
+    }
+    baseline, pinned = _observed_human_baseline(merged), fingerprint(merged)
+    return {**summary, **({"observed_human_baseline": baseline} if baseline else {}),
+            **({"evidence_fingerprint": pinned} if pinned else {})}
 
 
 def _create(idea: NewIdea, process_reference: dict[str, Any] | None = None,
@@ -938,7 +996,8 @@ def implementation_ranking(team: str | None = None, order: str = "weighted_hours
                                 f"{max(span, 30):g} days")
         if baseline and baseline.get("distinct_contributors") == 1 and baseline["human_run_count"] > 1:
             unknowns.append("observed human runs all come from one person or device; others may work differently")
-        if not review and not idea.get("process_reference") and source_kind == "manual":
+        if (not review and not idea.get("process_reference") and not idea.get("ai_proposal_handoff")
+                and source_kind == "manual"):
             unknowns.append("not linked to observed evidence")
         if idea.get("superseded_by"):
             unknowns.append("a newer AI proposal revises this idea; review that idea before relying on this one")
@@ -978,7 +1037,9 @@ def implementation_ranking(team: str | None = None, order: str = "weighted_hours
                                                   if idea.get("process_reference") else None)),
             "shadow_evaluation": ({k: shadow[k] for k in ("case_count", "matching_case_count", "categories",
                                                             "results_sha256", "report_origin")} if shadow else None),
-            "ai_authored": ({"proposal_sha256": review.get("proposal_sha256"), "goal_summary": idea["description"],
+            "ai_authored": ({"proposal_sha256": review.get("proposal_sha256"),
+                             # The reviewed-handoff path asks a person for the description; do not credit the AI.
+                             "goal_summary": None if idea.get("ai_proposal_handoff") else idea["description"],
                              "semantic_claims_verified": False, "policy_verified": False} if review else None),
             "unknowns": unknowns,
         })

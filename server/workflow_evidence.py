@@ -8,6 +8,7 @@ evidence remains the source of truth; support-counted structural summaries are
 only indexes over explicitly selected executions.
 """
 
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from datetime import datetime
 import hashlib
@@ -412,7 +413,6 @@ def _rank_clipboard_evidence(
     projected_runs: list[dict[str, Any]],
 ) -> None:
     """Only directional, scoped cross-app clipboard pairs contribute to rank."""
-    from bisect import bisect_left, bisect_right
     by_session: dict[str, list[tuple[float, dict[str, Any]]]] = defaultdict(list)
     for event in raw_events:
         marker = _clipboard_marker(event)
@@ -1191,6 +1191,38 @@ def _flag_possible_interleaving(clusters: list[dict[str, Any]], runs: list[dict[
         row["interleaving_flag_is_hint_not_proof"] = True
 
 
+def _describe_executions(raw: list[dict[str, Any]], executions: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """What the owner saw during each run: apps in order, the longest-shown titles, and the duration.
+
+    For choosing runs in the local dashboard only. These are the same stored values the run's own
+    evidence export returns; they are untrusted observed data and do not say what the task was.
+    """
+    timed = sorted(((when, event) for event in raw if (when := _ts(event.get("observed_at"))) is not None),
+                   key=lambda item: item[0])
+    times = [when for when, _ in timed]
+    described = {}
+    for execution in executions:
+        start, end = _ts(execution.get("started_at")), _ts(execution.get("ended_at"))
+        if start is None or end is None:
+            continue
+        apps: list[str] = []
+        titles: dict[str, float] = {}
+        for _, event in timed[bisect_left(times, start - 0.001):bisect_right(times, end + 0.001)]:
+            if not _event_matches_execution(event, execution):
+                continue
+            app = _surface_for_event(event)
+            if app not in apps:
+                apps.append(app)
+            title = " ".join(str(event.get("window_title") or "").split())[:100]
+            if title:
+                titles[title] = titles.get(title, 0.0) + max(0.0, float(event.get("duration_seconds") or 0.0))
+        described[str(execution.get("execution_id"))] = {
+            "apps": apps[:6], "titles": sorted(titles, key=lambda title: -titles[title])[:3],
+            "duration_seconds": round(end - start),
+        }
+    return described
+
+
 def list_workflow_evidence_candidates(
     *,
     since: str | None = None,
@@ -1209,9 +1241,14 @@ def list_workflow_evidence_candidates(
     include_transition_maps: bool = False,
     label_topics: bool = False,
     semantic_links: bool = False,
+    describe_executions: bool = False,
     _raw_events: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """``label_topics`` is the user's opt-in to let linking read captured titles/labels."""
+    """``label_topics`` is the user's opt-in to let linking read captured titles/labels.
+
+    ``describe_executions`` is for the owner choosing runs in the local dashboard: it names each
+    listed run and, with ``min_runs=1``, also lists work observed only once.
+    """
     raw = _load(limit=source_event_limit, since=since, until=until) if _raw_events is None else _raw_events
     if rank_by_navigation:
         from .context_layers import candidate_tasks
@@ -1237,6 +1274,7 @@ def list_workflow_evidence_candidates(
         if key:
             grouped[key].append(execution)
     threshold = max(2, min(int(min_runs), MAX_RUNS))
+    family_threshold = 1 if describe_executions and int(min_runs) <= 1 else threshold
     if rank_by_navigation:
         projected_runs = _candidate_runs(
             raw, executions, partition_host_switches=partition_host_switches,
@@ -1300,7 +1338,7 @@ def list_workflow_evidence_candidates(
         if min_cluster_quality > 0 or require_multi_surface or require_nonzero_duration:
             members = [member for member in members
                        if member.get("execution_id") in qualifying_ids]
-        if len(members) < threshold:
+        if len(members) < family_threshold:
             continue
         if navigation_summary_only:
             # Compact MCP uses only family_key/execution_count. Do not compute
@@ -1344,6 +1382,11 @@ def list_workflow_evidence_candidates(
         })
     items.sort(key=lambda item: (-int(item["execution_count"]), str(item["family_key"])))
     bounded = max(1, min(int(limit), 100))
+    if describe_executions and not navigation_summary_only:
+        listed = {row["execution_id"]: row for item in items[:bounded] for row in item["executions"]}
+        for execution_id, seen in _describe_executions(
+                raw, [run for run in executions if run.get("execution_id") in listed]).items():
+            listed[execution_id]["observed"] = seen
     return {
         "format": FORMAT,
         "families": items[:bounded],
@@ -1378,7 +1421,7 @@ def list_workflow_evidence_candidates(
         "total": len(candidate_clusters),
         "families_returned": len(items[:bounded]),
         "families_total": len(items),
-        "minimum_runs": threshold,
+        "minimum_runs": family_threshold,
         "source_event_rows_considered": len(raw),
         "source_limit_reached": len(raw) >= max(1, min(int(source_event_limit), MAX_SOURCE_EVENTS)),
         # Compare with a cluster's distinct_contributors: 1 of 1 and 1 of 6 mean different things.
