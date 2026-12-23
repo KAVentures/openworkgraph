@@ -431,6 +431,10 @@
       node.querySelector('[data-start]').value=start;node.querySelector('[data-end]').value=end;
     });
   }
+  // Basic view says the same in one plain sentence; Advanced keeps the exact figures.
+  function sayPlainly(text) {
+    document.querySelectorAll('[data-period-plain]').forEach(x=>{x.textContent=text;});
+  }
   async function refresh() {
     const seq=++generation;
     // An open handoff is only valid for its prepared evidence generation.
@@ -448,6 +452,7 @@
       x.setAttribute('aria-busy','true');
       x.innerHTML='<progress aria-label="Checking selected evidence"></progress> Checking selected evidence…';
     });
+    sayPlainly('Checking…');
     try {
       const requested=selection();
       const d=await api('/v1/analysis-preview?'+new URLSearchParams(requested),{signal:pending.signal},()=>seq===generation);
@@ -469,10 +474,14 @@
           ? 'No events recorded in this selection. Other retained evidence exists; inactivity and capture completeness are unverified.'
           : 'No retained events reported. Recording and consent status are unverified; this does not establish inactivity.';
       document.querySelectorAll('[data-period-summary]').forEach(x=>{x.textContent=text;x.removeAttribute('aria-busy');});
+      sayPlainly(d.canonical_rows
+        ? `${d.canonical_rows} recorded ${d.canonical_rows===1?'event':'events'}, from ${new Date(d.first_observed_at).toLocaleString()} to ${new Date(d.last_observed_at).toLocaleString()}.`
+        : 'Nothing is recorded for this period. That does not mean no work was done.');
       return d;
     } catch(e) {
       if(seq!==generation)return null;
       document.querySelectorAll('[data-period-summary]').forEach(x=>{x.textContent=e.message;x.removeAttribute('aria-busy');});
+      sayPlainly(e.message);
       return null;
     }
   }
@@ -764,14 +773,14 @@
     };
   }
   function install() {
-    const style=document.createElement('style');style.textContent='.owg-period{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#fff}.owg-period select,.owg-period input{font:inherit;padding:7px;border:1px solid var(--line);border-radius:7px}.owg-period [data-period-summary]{flex-basis:100%;font-size:12px;color:var(--muted)}.owg-period [data-custom]{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.owg-period [hidden]{display:none!important}';document.head.appendChild(style);
+    const style=document.createElement('style');style.textContent='.owg-period{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#fff}.owg-period select,.owg-period input{font:inherit;padding:7px;border:1px solid var(--line);border-radius:7px}.owg-period [data-period-summary],.owg-period [data-period-plain]{flex-basis:100%;font-size:12px;color:var(--muted)}.owg-period [data-custom]{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.owg-period [hidden]{display:none!important}';document.head.appendChild(style);
     const today=new Date();start=dateInput(new Date(today.getFullYear(),today.getMonth(),today.getDate()-6));end=dateInput(today);
     for(const id of ['overview','evidence','connect','export']) {
       const panel=$('#panel-'+id);if(!panel)continue;
       const bar=document.createElement('div');bar.className='owg-period';
-      bar.innerHTML=`<strong>Work period</strong><select aria-label="Work period"><option value="today">Today</option><option value="week">Last 7 days</option><option value="custom">Custom dates</option><option value="current">This run</option><option value="all">All retained work</option></select><span data-custom hidden><label>From <input type="date" data-start></label><label>Through <input type="date" data-end></label></span><span class="muted">${esc(Intl.DateTimeFormat().resolvedOptions().timeZone||'local time')}</span><button type="button" class="secondary">Prepare for AI</button><span data-period-summary role="status"></span>`;
+      bar.innerHTML=`<strong>Work period</strong><select aria-label="Work period"><option value="today">Today</option><option value="week">Last 7 days</option><option value="custom">Custom dates</option><option value="current">This run</option><option value="all">All retained work</option></select><span data-custom hidden><label>From <input type="date" data-start></label><label>Through <input type="date" data-end></label></span><span class="muted">${esc(Intl.DateTimeFormat().resolvedOptions().timeZone||'local time')}</span><button type="button" class="secondary">Prepare for AI</button><span data-period-summary class="owg-basic-hide" role="status"></span><span data-period-plain class="owg-basic-only" role="status"></span>`;
       // Scope applies to handoff/exports; existing current-run dashboards retain their labels.
-      const note=document.createElement('small');note.className='muted';note.textContent='Select the period to view in Activity or prepare for AI. Activity uses this period; current-run charts keep their labeled scope.';bar.appendChild(note);
+      const note=document.createElement('small');note.className='muted owg-basic-hide';note.textContent='Select the period to view in Activity or prepare for AI. Activity uses this period; current-run charts keep their labeled scope.';bar.appendChild(note);
       panel.insertBefore(bar,panel.firstChild);
       bar.querySelector('select').onchange=e=>{period=e.target.value;syncControls();refresh();document.dispatchEvent(new Event('owg:period-change'));};
       bar.querySelectorAll('input').forEach(x=>x.onchange=()=>{start=bar.querySelector('[data-start]').value;end=bar.querySelector('[data-end]').value;syncControls();refresh();document.dispatchEvent(new Event('owg:period-change'));});
