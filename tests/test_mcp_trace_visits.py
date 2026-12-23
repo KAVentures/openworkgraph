@@ -128,6 +128,12 @@ def test_a_day_is_answered_with_its_timeline_and_single_rows_on_request(day):
     assert "day_timeline" not in compact.get_workflow_trace(since="2026-12-17", until="2026-12-17", detail="rich")
 
 
+def test_goal_search_shows_what_was_open_next_to_the_match(day):
+    found = compact.get_goal_context("Continue with the file 7 document", scope="all")
+    near = [e["window_title"] for e in found["around_best_match"]["days"][0]["in_order"]]
+    assert len(near) <= 9 and found["examples"][0]["events"][0]["window_title"] in near
+
+
 def test_a_reply_says_that_saved_text_exists_without_quoting_it(day, monkeypatch):
     trace, asked = compact.secure_runtime.secure_get, []
 

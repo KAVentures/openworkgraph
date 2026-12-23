@@ -65,6 +65,13 @@ def test_agent_work_is_marked_and_claims_no_minutes():
     assert last["by_ai_agent"] is True and "minutes" not in last
 
 
+def test_around_a_moment_keeps_only_what_is_next_to_it():
+    rows = [row(10 * n, f"File {n}.docx", 600) for n in range(20)]
+    near = day_timeline(rows, complete=True, around=START + timedelta(minutes=101))
+    names = [e["window_title"] for e in near["days"][0]["in_order"]]
+    assert names == [f"File {n}.docx" for n in range(7, 16)]
+
+
 def test_an_unread_or_long_period_gets_no_timeline():
     rows = [row(0, "Plan.docx", 600)]
     assert day_timeline(rows, complete=False) is None

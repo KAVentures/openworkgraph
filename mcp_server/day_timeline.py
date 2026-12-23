@@ -16,6 +16,7 @@ BRIEF = timedelta(seconds=120)
 SAME_STRETCH = timedelta(minutes=5)  # back in the same window within this time
 MAX_STRETCHES = 40
 MAX_NAMED = 6
+BEFORE, AFTER = 3, 5  # stretches shown around one moment
 
 
 def _seconds(row: dict[str, Any]) -> float:
@@ -69,8 +70,11 @@ def _names(glances: list[dict[str, Any]]) -> list[dict[str, str]]:
     return [{"window_title": name} for name in unique[:MAX_NAMED]]
 
 
-def day_timeline(rows: list[dict[str, Any]], *, complete: bool) -> dict[str, Any] | None:
-    """The timeline, or None when the rows are not one or two local days read in full."""
+def day_timeline(rows: list[dict[str, Any]], *, complete: bool,
+                 around: datetime | None = None) -> dict[str, Any] | None:
+    """The timeline, or None when the rows are not one or two local days read in full.
+
+    ``around`` keeps only the stretches next to that moment."""
     visits = _visits([row for row in rows if isinstance(row, dict)])
     if not complete or not visits:
         return None
@@ -78,6 +82,9 @@ def day_timeline(rows: list[dict[str, Any]], *, complete: bool) -> dict[str, Any
     if len(days) > 2:
         return None
     stretches = _stretches(visits)
+    if around:
+        at = max((n for n, item in enumerate(stretches) if item["start"] <= around), default=0)
+        stretches = stretches[max(0, at - BEFORE):at + 1 + AFTER]
 
     def clock(moment: datetime) -> str:
         return f"{moment.astimezone():%H:%M}"
@@ -104,7 +111,8 @@ def day_timeline(rows: list[dict[str, Any]], *, complete: bool) -> dict[str, Any
         "days": [{"day": day, "in_order": entries} for day, entries in shown.items()],
         "stretches_not_shown": max(0, len(stretches) - MAX_STRETCHES),
         "means": "What was open, in order. brief_visits and glanced_at were under two minutes each. A title shows "
-                 "that something was open, not what it said, who sent it, or that it was finished.",
+                 "that something was open, not what it said, who sent it, or that it was finished. This is all work "
+                 "from then: a title that does not name what was asked about is no evidence for it.",
     }
 
 

@@ -11,7 +11,8 @@ from typing import Any
 
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _MOMENTS = {"observed_at", "until", "first_at", "last_at", "from", "since", "first_seen", "last_seen",
-            "started_at", "ended_at", "last_observed_at"}
+            "started_at", "ended_at", "last_observed_at",
+            "anchor_observed_at", "matched_at", "latest_observed_at", "earliest_observed_at"}
 
 
 def parse(value: Any) -> datetime | None:
