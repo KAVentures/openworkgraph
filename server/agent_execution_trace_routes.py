@@ -173,3 +173,9 @@ def get_local_browser_ai_runs(
         payload, grant=grant, generation=generation, run_started_at=run_start,
         denial_detail="History access changed during browser AI run lookup",
     )
+
+from .native_shadow_review_routes import router as _native_shadow_review_router
+router.include_router(_native_shadow_review_router)
+
+from .native_shadow_roster_routes import router as _native_shadow_roster_router
+router.include_router(_native_shadow_roster_router)

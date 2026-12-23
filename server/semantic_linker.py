@@ -67,6 +67,23 @@ def _path() -> Path:
     return DATA_DIR / "semantic_linker.json"
 
 
+def _local_ai_default() -> dict[str, Any] | None:
+    """The endpoint saved by Connections → Set up local AI, if any (loopback only)."""
+    from shared import local_ai_config
+    return local_ai_config.load(DATA_DIR / local_ai_config.FILENAME)
+
+
+def _effective(data: dict[str, Any]) -> tuple[str, str, str]:
+    """An endpoint entered here wins; otherwise the saved local AI setting is the default."""
+    base_url, model = data.get("base_url") or "", data.get("model") or ""
+    if base_url and model:
+        return base_url, model, "explicit"
+    saved = _local_ai_default()
+    if saved and not base_url and not model:
+        return saved["base_url"], saved["model"], "local_ai"
+    return "", "", "none"
+
+
 def settings() -> dict[str, Any]:
     try:
         data = json.loads(_path().read_text(encoding="utf-8"))
@@ -74,12 +91,15 @@ def settings() -> dict[str, Any]:
         data = {}
     if not isinstance(data, dict):
         data = {}
+    # base_url/model are what would be used: the endpoint entered here, or else
+    # the saved local AI setting ("endpoint_source" says which).
+    base_url, model, source = _effective(data)
     return {"enabled": data.get("enabled") is True and data.get("ack") == ACK_VERSION,
-            "base_url": data.get("base_url") or "", "model": data.get("model") or "",
+            "base_url": base_url, "model": model, "endpoint_source": source,
             "api_key_env": data.get("api_key_env") or "", "acknowledgement_version": ACK_VERSION,
             "sends": "app names and short screen labels of already-linked items",
             "never_sends": "URLs, record IDs, clipboard contents, raw metadata",
-            "suggestions_are_merged_automatically": False}
+            "suggestions_are_merged_automatically": False, "requires_ai_access": True}
 
 
 def _endpoint_ok(url: str) -> bool:
@@ -102,9 +122,13 @@ def configure(payload: dict[str, Any]) -> dict[str, Any]:
         base_url = str(payload.get("base_url") or "").rstrip("/")
         model = str(payload.get("model") or "")
         key_env = str(payload.get("api_key_env") or "")
-        if not _endpoint_ok(base_url):
+        if not base_url and not model:
+            # No endpoint entered: use the saved local AI setting, if there is one.
+            if _local_ai_default() is None:
+                raise SemanticLinkerError("enter a model endpoint, or set up local AI in Connections first")
+        elif not _endpoint_ok(base_url):
             raise SemanticLinkerError("use an https endpoint, or http only on this computer (127.0.0.1)")
-        if not _MODEL.fullmatch(model):
+        elif not _MODEL.fullmatch(model):
             raise SemanticLinkerError("enter the exact model name the endpoint accepts")
         if key_env and not _ENV.fullmatch(key_env):
             raise SemanticLinkerError("api_key_env must be the NAME of an environment variable, not the key")
@@ -429,7 +453,10 @@ def http_completion(base_url: str, model: str, api_key: str | None, *, timeout: 
                                              {"role": "user", "content": user}],
                 "response_format": {"type": "json_object"}, "temperature": 0}
         try:
-            with httpx.Client(timeout=timeout, transport=transport) as client:
+            with httpx.Client(
+                timeout=timeout, transport=transport, follow_redirects=False,
+                trust_env=urlsplit(base_url).hostname not in {"127.0.0.1", "localhost", "::1"},
+            ) as client:
                 response = client.post(base_url.rstrip("/") + "/chat/completions", json=body, headers=headers)
         except httpx.HTTPError:
             raise SemanticLinkerError("the model endpoint could not be reached") from None
@@ -443,13 +470,43 @@ def http_completion(base_url: str, model: str, api_key: str | None, *, timeout: 
 
 
 def configured_completion() -> Completion:
+    from .ai_access import ai_access_snapshot
+
     current = settings()
     if not current["enabled"]:
         raise SemanticLinkerError("the semantic linker is switched off")
+    enabled, revision = ai_access_snapshot()
+    if not enabled:
+        raise SemanticLinkerError("AI access is off; turn it on in Connections to use AI help with grouping work")
+    if current["endpoint_source"] == "none":
+        raise SemanticLinkerError("no model endpoint; enter one, or set up local AI in Connections")
     key = os.environ.get(current["api_key_env"]) if current["api_key_env"] else None
     if current["api_key_env"] and not key:
         raise SemanticLinkerError(f"environment variable {current['api_key_env']} is not set")
-    return http_completion(current["base_url"], current["model"], key)
+    completion = http_completion(current["base_url"], current["model"], key)
+
+    def verify() -> None:
+        enabled, current_revision = ai_access_snapshot()
+        if not enabled:
+            raise SemanticLinkerError("AI access is off; turn it on in Connections to use AI help with grouping work")
+        if current_revision != revision:
+            raise SemanticLinkerError("AI access changed; start a new grouping request")
+        fresh = settings()
+        if not fresh["enabled"]:
+            raise SemanticLinkerError("the semantic linker is switched off")
+        fresh_key = os.environ.get(current["api_key_env"]) if current["api_key_env"] else None
+        if fresh != current or fresh_key != key:
+            raise SemanticLinkerError("the model endpoint or settings changed; start a new grouping request")
+
+    def guarded(system: str, user: str) -> str:
+        # Consensus can call the same callback twice. Never reuse revoked
+        # permissions or stale endpoint settings for a later model request.
+        verify()
+        result = completion(system, user)
+        verify()
+        return result
+
+    return guarded
 
 
 __all__ = ["ACK_VERSION", "SemanticLinkerError", "build_items", "configure", "configured_completion",

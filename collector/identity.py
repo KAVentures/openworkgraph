@@ -1,12 +1,39 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
+import tempfile
+import time
 import uuid
 from pathlib import Path
 from typing import Any
 
 LEGACY_PLACEHOLDER_DEVICE_IDS = {"my-laptop", "my-computer", "device"}
+
+
+def _write_atomically(path: Path, text: str) -> None:
+    """Replace ``path`` whole: a crash or full disk leaves the old file intact."""
+    fd, name = tempfile.mkstemp(prefix=path.name + "-", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(name, path)
+    finally:
+        try:
+            os.unlink(name)
+        except OSError:
+            pass
+
+
+def _set_aside_unreadable(path: Path) -> None:
+    """Keep a damaged identity file for recovery instead of overwriting it."""
+    try:
+        os.replace(path, path.with_name(f"{path.name}.unreadable-{int(time.time())}"))
+    except OSError:
+        pass
 
 
 def load_or_create_identity(data_dir: Path, config: dict[str, Any]) -> dict[str, str]:
@@ -19,11 +46,18 @@ def load_or_create_identity(data_dir: Path, config: dict[str, Any]) -> dict[str,
     """
     path = Path(data_dir) / "identity.json"
     stored: dict[str, Any] = {}
+    can_write = True
     if path.exists():
         try:
-            stored = json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            stored = {}
+            value = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(value, dict):
+                raise ValueError("identity must be an object")
+            stored = value
+        except OSError:
+            # Temporarily unreadable: do not replace an identity we cannot see.
+            can_write = False
+        except (ValueError, RecursionError):
+            _set_aside_unreadable(path)
 
     installation_id = str(stored.get("installation_id") or uuid.uuid4())
     configured_device = str(config.get("device_id") or "").strip()
@@ -48,8 +82,11 @@ def load_or_create_identity(data_dir: Path, config: dict[str, Any]) -> dict[str,
         "organization_id": identity["organization_id"],
         "actor_id": identity["actor_id"],
     }
-    try:
-        path.write_text(json.dumps(persisted, ensure_ascii=False, indent=2), encoding="utf-8")
-    except Exception:
-        pass
+    # Rewrite only on change, and never in place: a truncated file would give
+    # this machine a new identity on the next start.
+    if can_write and {key: stored.get(key) for key in persisted} != persisted:
+        try:
+            _write_atomically(path, json.dumps(persisted, ensure_ascii=False, indent=2))
+        except Exception:
+            pass
     return identity

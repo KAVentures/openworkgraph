@@ -177,6 +177,7 @@ def _guard() -> None:
 def init_schema(db: GatewayDB) -> None:
     # Deliberately separate from the canonical event schema.
     with db.connect() as conn:
+        db.take_turns_changing_schema(conn)
         for sql in (p.strip() for p in SQL_SCHEMA.split(";") if p.strip()):
             db._execute(conn, sql)
         if db.is_postgres:

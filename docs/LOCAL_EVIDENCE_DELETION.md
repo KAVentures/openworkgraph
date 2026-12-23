@@ -63,6 +63,45 @@ which intervals were deleted. A missing conversation registry without another
 record of prior opt-in deletions cannot be distinguished from a fresh one;
 backups and coordinated upgrades are therefore important.
 
+## Damaged history policy
+
+`history_policy.json` holds the history retention choice, saved-history AI
+access and the session deletion tombstones. If the file exists but cannot be
+read, is not valid JSON, or holds a wrong-typed retention, tombstone list or
+generation, OpenWorkGraph fails closed instead of falling back to "keep until
+I delete":
+
+- The damaged bytes are copied, unchanged, to
+  `history_policy.json.unreadable-<UTC time>` next to it. The policy file is
+  then replaced by a marked damaged state, never by defaults.
+- Until the person saves a retention choice again, both human and agent
+  retention are "Don't keep after session" (the shortest choice offered),
+  saved-history AI access and run memory are off, and the choice counts as
+  not yet made. Session tombstones still legible in the damaged text are
+  recovered; retention and AI access are never read back from it.
+- Because some tombstones may be lost, no observation dated before the damage
+  was found is stored, so late or replayed delivery cannot bring a deleted
+  session back.
+- Automatic cleanup deletes nothing that was saved under the unknown choice:
+  startup and hourly expiry of older history, run memory and offline days is
+  skipped and reported as `skipped: history_policy_damaged`. Applying "Don't
+  keep" to that history would delete every saved session, which cannot be
+  undone. Sessions recorded entirely after the damage was found do follow
+  "Don't keep". Stores with their own consent (process logs, communications
+  review) keep expiring on their own schedule. Feature stores that derive
+  their own expiry from history retention (Open Work reviews and case
+  declarations, the saved reconstruction review, offline days) consult the
+  same guard, `retention_deletion_paused()`: while the policy is damaged they
+  hide their saved items but do not delete them, and the hourly, shutdown and
+  manual cleanup passes keep the saved reconstruction review too. After an
+  explicit retention save they expire as usual under the new choice.
+  Deletions the person asks for still happen.
+- `GET /v1/history-policy` returns `policy_damaged: true` with the copy's
+  name, and the History tab asks the person to choose again. Other policy
+  writes (deletions, AI access, run memory) keep the damaged marker; only an
+  explicit retention save replaces it. The damaged copy is left for the
+  person to inspect or delete. A missing policy file is not treated as damage.
+
 ## Damaged settings file
 
 The never-record lists (apps, websites, words in a window title) and the AI
@@ -110,6 +149,46 @@ a successful deletion followed by a worker-launch failure. Explicitly
 review/retry the purge before resuming sharing. The verifier is not a
 single atomic snapshot across every store or a forensic disk-erasure
 certificate.
+
+## History retention and the recorder's raw copies
+
+History retention (a number of days) checks the recorder's queue
+(`collector_outbox.db`) and its raw copies (`events.jsonl`, `events.jsonl.1`)
+on every cleanup, separately from the database. Those copies can hold
+observations the database never received: rows the local API rejected or
+could not read, rows still waiting for delivery, and lines whose database row
+an earlier cleanup already removed. A queued row or raw line observed before
+the retention cutoff for its kind (person or agent) is deleted, delivered or
+not. A queued row whose time or identity cannot be read is deleted once it was
+queued before both cutoffs; if either kind keeps history forever it is kept,
+because its kind is unknown. Unreadable raw lines are kept byte for byte, as
+with range deletion. A raw file is rewritten only when something in it has
+expired, under the same lock the recorder uses to append and rotate it.
+
+Deleting a session (by hand, at Stop/Start under "Don't keep after session",
+or by retention) removes its queued rows and its raw lines too. The raw files
+are rewritten under the same lock, so a line the recorder appends or a
+rotation it does at that moment is neither lost nor able to carry the deleted
+session's lines past the rewrite. Unreadable raw lines are kept byte for byte.
+
+Under "Don't keep after session", startup also removes queue rows and raw
+lines whose session never reached the database, for example after the
+recorder crashed before delivering. A row or line goes only when all of these
+hold:
+
+- no recorder is running for this data folder (its single-instance lock is
+  free). A freshly started server has not heard from a running recorder yet
+  and cannot tell its session apart, so while one runs nothing is removed and
+  the leftovers wait for the next startup;
+- it was observed more than two minutes before the server started. A
+  recorder that starts after the check begins a new session observed after
+  that moment, so it is never touched;
+- it is not from the session the recorder last reported to the server;
+- its kind (person or agent) is the one kept only for the session.
+
+Unreadable raw lines are kept; an unreadable queued row goes only when both
+kinds are kept only for the session and it was queued before that moment.
+The same check also runs when the server shuts down.
 
 ## AI conversation messages
 
@@ -166,4 +245,6 @@ read-only outbox is never treated as damaged. Tests:
 `tests/test_collector_outbox_damaged_file.py`.
 
 Tests: `tests/test_v057_evidence_deletion.py`,
+`tests/test_retention_covers_queue_and_raw_copies.py`,
+`tests/test_session_deletion_covers_raw_copies.py`,
 `tests/test_evidence_deletion_receipt.py` and `tests/js/evidence_delete.test.mjs`.

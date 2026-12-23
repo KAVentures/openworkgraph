@@ -488,6 +488,39 @@ def attributed_runs(deployment_ids: list[str], spec_sha256: str, limit: int = 50
              'run_reported_spec_sha256': spec_sha256} for d, r, st, a, b in rows]
 
 
+def reported_run_summary(deployment_ids: list[str], spec_sha256: str) -> dict[str, Any]:
+    """Status counts and the median reported duration of runs that declared exactly this spec hash.
+
+    Durations come from each run's reported start and finish times; nothing is measured
+    or verified here, and running runs have no duration.
+    """
+    counts = {status: 0 for status in RUN_STATUSES}
+    durations: list[float] = []
+    first_started = None
+    if deployment_ids:
+        with _LOCK:
+            conn = _connect()
+            try:
+                rows = conn.execute("""SELECT status, started_at, finished_at FROM runs
+                    WHERE list_contains(?, deployment_id) AND reported_spec_sha256 = ?""",
+                                    [list(deployment_ids), spec_sha256]).fetchall()
+            finally:
+                conn.close()
+            for status, start, finish in rows:
+                counts[status] = counts.get(status, 0) + 1
+                first_started = start if first_started is None or start < first_started else first_started
+                if finish is not None and finish >= start and status != "running":
+                    durations.append((finish - start).total_seconds())
+    durations.sort()
+    median = None
+    if durations:
+        mid = len(durations) // 2
+        median = durations[mid] if len(durations) % 2 else (durations[mid - 1] + durations[mid]) / 2
+    return {"run_count": sum(counts.values()), "status_counts": counts,
+            "finished_with_duration_count": len(durations), "median_duration_seconds": median,
+            "first_started_at": first_started.isoformat() if first_started is not None else None}
+
+
 def attributed_run(deployment_id: str, run_id: str, spec_sha256: str) -> dict[str, Any] | None:
     """One run, only if its own report declared exactly this spec hash."""
     with _LOCK:

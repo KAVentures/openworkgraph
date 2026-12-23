@@ -2,7 +2,9 @@
 
 No endpoint-local read or unsynced history. No personnel ranking, employee IDs,
 window titles, free text, raw metadata, file names, sessions, or event references
-are returned. Small groups are suppressed to reduce reidentification risk.
+are returned. Small groups are suppressed to reduce reidentification risk. Only
+complete UTC weeks are used and every count is rounded, so two reads cannot be
+compared to see what one person did in between.
 """
 from __future__ import annotations
 
@@ -12,6 +14,7 @@ from itertools import product
 import re
 from typing import Any
 
+from .human_access import _aggregate_window, _coarse_count, _coarse_duration, _part_disclosable
 from .workflow_evidence import load_gateway_evidence
 
 # Trusted categories, not app names taken from untrusted window titles.
@@ -253,10 +256,12 @@ def manager_insights(
 ) -> dict[str, Any]:
     threshold = max(MIN_CONTRIBUTORS, int(min_contributors))
     bounded = max(100, min(25000, int(event_limit)))
+    since, until = _aggregate_window(db, organization_id, None, None)
+    complete_week = not (since and until and since > until)
     rows = load_gateway_evidence(
         db, organization_id=organization_id, actor_id=None,
-        since=None, until=None, limit=bounded,
-    )
+        since=since, until=until, limit=bounded,
+    ) if complete_week else []
     groups: dict[tuple[str, ...], dict[str, Any]] = {}
     window_actors: set[str] = set()
     for actor, day, key, duration in session_motifs(rows):
@@ -269,22 +274,22 @@ def manager_insights(
         summary["seconds"] += duration
         summary["days"].add(day)
 
-    # Enforce the k>=3 privacy threshold BEFORE sorting, rendering or
-    # reporting any count. Never expose raw actor/device/session identifiers.
+    # Enforce the k>=3 privacy threshold on both the people with and without a
+    # pattern, and round, BEFORE sorting, rendering or reporting any count. Never expose raw actor/device/session identifiers.
     results: list[dict[str, Any]] = []
     suppressed = 0
     for apps, value in groups.items():
         contributors = len(value["actors"])
-        if contributors < threshold:
+        if not _part_disclosable(contributors, len(window_actors), threshold):
             suppressed += 1
             continue
         observed_runs = int(value["sessions"])
         results.append({
             "apps": list(apps),
-            "observed_sessions": observed_runs,
-            "contributing_people": contributors,
-            "days_observed": len(value["days"]),
-            "observed_duration_hours": round(value["seconds"] / 3600, 1),
+            "observed_sessions": _coarse_count(observed_runs, minimum=threshold),
+            "contributing_people": _coarse_count(contributors, minimum=threshold),
+            "days_observed": _coarse_count(len(value["days"]), minimum=5),
+            "observed_duration_hours": _coarse_duration(value["seconds"]) / 3600,
             "automation_candidate": len(set(apps)) >= 3 and observed_runs >= 3,
             "why_review": "Repeated ordered app transitions across distinct reported actors",
             "interpretation": "navigation candidate, not verified task identity or time savings",
@@ -300,24 +305,31 @@ def manager_insights(
         -float(item["observed_duration_hours"]),
         tuple(item["apps"]),
     ))
-    return {
+    report = {
         "organization_id": organization_id,
         "source": "gateway_synced_privacy_hardened_structural_evidence_only",
+        "aggregate_window": "complete_utc_iso_weeks",
+        "effective_since": since,
+        "effective_until": until,
+        "values_rounded": True,
+        "rounding": {"counts_to_nearest": 5, "minimum_reported_count": threshold,
+                     "duration_seconds_to_nearest": 900},
         "overview": {
             "visible_patterns": len(results),
             "minimum_contributors": threshold,
             "source_row_limit": bounded,
             "source_limit_may_be_reached": len(rows) >= bounded,
-            # Coverage, as counts only: how much the threshold hid, and how many reported
-            # actors the window holds (exact only at or above the threshold).
-            "patterns_below_contributor_threshold": suppressed,
-            "contributing_actors": (len(window_actors) if len(window_actors) >= threshold
+            # Coverage, as rounded counts only: how many patterns were hidden (too few people
+            # with or without them), and how many reported actors the window holds.
+            "patterns_below_contributor_threshold": _coarse_count(suppressed, minimum=5),
+            "contributing_actors": (_coarse_count(len(window_actors), minimum=threshold) if len(window_actors) >= threshold
                                     else f"fewer_than_{threshold}"),
             "no_pattern_does_not_mean_no_repeated_work": True,
         },
         "workflows": results[:20],
         "privacy": {
             "suppresses_groups_below_threshold": True,
+            "patterns_shared_by_nearly_everyone_are_hidden": True,
             "contributors_are_distinct_reported_actor_ids_not_necessarily_verified_people": True,
             "no_personnel_or_individual_performance_reporting": True,
             "contains_no_titles_or_transcripts": True,
@@ -326,3 +338,6 @@ def manager_insights(
             "local_or_paused_evidence_is_not_available": True,
         },
     }
+    if not complete_week:
+        report["suppression_reason"] = "no_complete_utc_week_in_requested_window"
+    return report

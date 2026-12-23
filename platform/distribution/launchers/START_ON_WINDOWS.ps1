@@ -35,6 +35,89 @@ function Fail([string]$Message) {
     throw $Message
 }
 
+# An upgrade copies the previous application files and private Python
+# environment here first, so a failure part way can put them back. The data
+# folder, config.json, runtime and logs are never copied or replaced. COMPLETE
+# is written only once the copy is whole; a complete copy found at start means
+# an earlier upgrade was interrupted and is restored before anything else.
+$BackupDir = Join-Path $env:LOCALAPPDATA "OpenWorkGraph-upgrade-backup"
+$BackupApp = Join-Path $BackupDir "app"
+$BackupVenv = Join-Path $BackupDir "venv"
+$BackupComplete = Join-Path $BackupDir "COMPLETE"
+$BackupReady = $false
+
+# Mirror application files only. Excluded names are neither copied nor deleted,
+# which is what keeps local data, settings and the private runtime in place.
+function Invoke-AppMirror([string]$From, [string]$To) {
+    $robocopyArgs = @(
+        $From,
+        $To,
+        "/MIR",
+        "/R:2",
+        "/W:1",
+        "/NFL",
+        "/NDL",
+        "/NJH",
+        "/NJS",
+        "/NP",
+        "/XD", ".git", ".github", ".venv", ".runtime", ".pytest_cache", "__pycache__", "data", "dist", "logs",
+        "/XF", "config.json", "config.json.last-good", ".config.json.lock", ".config-*.tmp"
+    )
+    & robocopy @robocopyArgs | Out-Host
+    # Robocopy codes 0-7 are success/informational; >=8 is failure.
+    return ($LASTEXITCODE -lt 8)
+}
+
+function Invoke-TreeMirror([string]$From, [string]$To) {
+    & robocopy $From $To "/MIR" "/R:2" "/W:1" "/NFL" "/NDL" "/NJH" "/NJS" "/NP" | Out-Host
+    return ($LASTEXITCODE -lt 8)
+}
+
+function Remove-InstallBackup {
+    Remove-Item -LiteralPath $BackupComplete -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $BackupDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+function Backup-Install {
+    Remove-InstallBackup
+    New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
+    $copied = Invoke-AppMirror $InstallDir $BackupApp
+    $venv = Join-Path $InstallDir ".venv"
+    if ($copied -and (Test-Path -LiteralPath $venv)) {
+        $copied = Invoke-TreeMirror $venv $BackupVenv
+    }
+    if (-not $copied) {
+        Remove-InstallBackup
+        Fail "Could not save a copy of the installed OpenWorkGraph before upgrading. Nothing was changed. Check that there is free disk space, then try again."
+    }
+    Set-Content -LiteralPath $BackupComplete -Value "complete" -Encoding ascii
+    $script:BackupReady = $true
+}
+
+function Restore-Install {
+    if (-not (Invoke-AppMirror $BackupApp $InstallDir)) { return $false }
+    if (Test-Path -LiteralPath $BackupVenv) {
+        if (-not (Invoke-TreeMirror $BackupVenv (Join-Path $InstallDir ".venv"))) { return $false }
+    }
+    return $true
+}
+
+# Replacing files under a running OpenWorkGraph (the tray, capture, or an AI
+# app's OpenWorkGraph connection) can fail half way on locked files, and so can
+# putting the old files back. Refuse before touching anything instead.
+function Assert-NotRunning([string]$Root) {
+    $prefix = $Root + [System.IO.Path]::DirectorySeparatorChar
+    $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        $path = $null
+        try { $path = $_.Path } catch {}
+        $path -and $path.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)
+    })
+    if ($running.Count -gt 0) {
+        $names = ($running | ForEach-Object { "$($_.ProcessName) ($($_.Id))" }) -join ", "
+        Fail "OpenWorkGraph is still running from $Root ($names). Quit OpenWorkGraph from its tray icon and close AI apps that use it, then run the installer again. Nothing was changed."
+    }
+}
+
 try {
     Write-Host "Preparing OpenWorkGraph in $InstallDir ..."
 
@@ -56,27 +139,42 @@ try {
 
     $sourceFull = [System.IO.Path]::GetFullPath($SourceDir).TrimEnd('\')
     $installFull = [System.IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
-    if ($sourceFull -ne $installFull) {
+    $upgrading = $sourceFull -ne $installFull
+    if ($upgrading) {
+        # The Windows setup program keeps its application, runtime and data in
+        # .openworkgraph-src; mirroring a ZIP over it would delete them.
+        if (Test-Path -LiteralPath (Join-Path $InstallDir ".openworkgraph-src")) {
+            Fail "OpenWorkGraph in $InstallDir was installed with the OpenWorkGraph Windows setup program. To update it, run the newer OpenWorkGraph Windows setup program instead. Nothing was changed."
+        }
+        if ($sourceFull.StartsWith($installFull + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
+            Fail "This copy of OpenWorkGraph is inside $InstallDir. Unpack the download somewhere else, such as Downloads, and start it from there. Nothing was changed."
+        }
+    }
+
+    $recovering = Test-Path -LiteralPath $BackupComplete
+    if ($upgrading -or $recovering) {
+        Assert-NotRunning $installFull
+    }
+    if ($recovering) {
+        Write-Host "An earlier OpenWorkGraph upgrade did not finish. Restoring the version that was installed before ..."
+        if (-not (Restore-Install)) {
+            Fail "Could not restore the version that was installed before an earlier upgrade was interrupted. Your data and settings were not changed. The saved copy is kept in $BackupDir."
+        }
+        Remove-InstallBackup
+        Write-Host "OpenWorkGraph restored the version that was installed before the interrupted upgrade."
+    } elseif (Test-Path -LiteralPath $BackupDir) {
+        # A copy that never completed: the installed files were not touched yet.
+        Remove-InstallBackup
+    }
+
+    if ($upgrading) {
+        if (Test-Path -LiteralPath (Join-Path $InstallDir "pyproject.toml")) {
+            Backup-Install
+        }
         # Mirror application source while preserving local runtime, environment,
         # captured data and user configuration across upgrades.
-        $robocopyArgs = @(
-            $SourceDir,
-            $InstallDir,
-            "/MIR",
-            "/R:2",
-            "/W:1",
-            "/NFL",
-            "/NDL",
-            "/NJH",
-            "/NJS",
-            "/NP",
-            "/XD", ".git", ".github", ".venv", ".runtime", ".pytest_cache", "__pycache__", "data", "dist", "logs",
-            "/XF", "config.json"
-        )
-        & robocopy @robocopyArgs | Out-Host
-        # Robocopy codes 0-7 are success/informational; >=8 is failure.
-        if ($LASTEXITCODE -ge 8) {
-            Fail "Could not copy OpenWorkGraph into the local application folder (robocopy exit $LASTEXITCODE)."
+        if (-not (Invoke-AppMirror $SourceDir $InstallDir)) {
+            Fail "Could not copy OpenWorkGraph into the local application folder."
         }
     }
 
@@ -158,6 +256,12 @@ try {
         Copy-Item "config.example.json" "config.json"
     }
 
+    # The new version is fully in place; the saved copy is no longer needed.
+    if ($BackupReady) {
+        Remove-InstallBackup
+        $BackupReady = $false
+    }
+
     if ($Mode -eq "demo") {
         Write-Host "Starting OpenWorkGraph demo ..."
     } else {
@@ -168,9 +272,19 @@ try {
     exit $LASTEXITCODE
 }
 catch {
+    $FailureMessage = $_.Exception.Message
     Write-Host ""
     Write-Host "OpenWorkGraph setup did not complete." -ForegroundColor Red
-    Write-Host $_.Exception.Message -ForegroundColor Red
+    Write-Host $FailureMessage -ForegroundColor Red
+    if ($BackupReady) {
+        Write-Host "Restoring the previous OpenWorkGraph version ..."
+        if (Restore-Install) {
+            Remove-InstallBackup
+            Write-Host "The upgrade did not complete, so the previous version was restored. Your data and settings were not changed." -ForegroundColor Yellow
+        } else {
+            Write-Host "The previous version could not be restored automatically. Your data and settings were not changed. A copy of the previous version is kept in $BackupDir and will be restored the next time you start OpenWorkGraph." -ForegroundColor Red
+        }
+    }
     Write-Host "Setup log: $LogFile"
     exit 1
 }

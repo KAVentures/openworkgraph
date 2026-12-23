@@ -48,6 +48,17 @@ test('both Agents-tab scripts request the same history-filtered run list',()=>{
   assert.match(read('agent_control_plane.js'),/Show past runs from agents whose Observe is off/);
 });
 
+test('entries that can no longer start are shown as needing repair, not on',()=>{
+  assert.match(source,/info\?\.needs_repair/);
+  assert.match(source,/info\.repair_reason/);
+  assert.match(source,/needs repair\./);
+  assert.match(source,/change\.repaired/);
+  // The repair line wins over the restart hint for the same app.
+  assert.ok(source.indexOf('const repair=repairLine(client)')<source.indexOf('const restart=restartLine(client)'));
+  // The switch reflects the server's "on", which is false while repair is needed.
+  assert.match(source,/aria-checked="\$\{info\.on\?'true':'false'\}"/);
+});
+
 test('restart-needed and cloud-app guidance are shown',()=>{
   assert.match(source,/restart_needed/);
   assert.match(source,/Quit and reopen/);
@@ -91,4 +102,12 @@ test('connecting one app never enables reads for all clients',async()=>{
   assert.deepEqual(requests,[['/v1/connections',{client:'codex',kind:'mcp',action:'on'}]]);
   const secure=fs.readFileSync(path.join(here,'..','..','server','secure_app.py'),'utf8');
   assert.doesNotMatch(secure,/ensureAiAccess\(|setAiAccess\(true\)/);
+});
+
+test('an entry that does not name its app offers an update that keeps the current switch state',()=>{
+  assert.match(source,/info\.can_update/);
+  assert.match(source,/data-on="\$\{info\.enabled\?'true':'false'\}"/);
+  assert.match(source,/toggle\(button\.dataset\.update,button\.dataset\.kind,button\.dataset\.on==='true'\)/);
+  // A manual step is shown instead of claiming that everything is done.
+  assert.ok(source.indexOf('if(change.message)')<source.indexOf("if(action==='off')return"));
 });

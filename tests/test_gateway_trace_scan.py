@@ -642,3 +642,15 @@ def test_agent_recall_window_preserves_browser_reference_link_and_private_exclus
     assert runs[0]["authoritative"] is False
     assert coverage["source_event_rows_considered"] == 4
     assert not coverage["source_limit_reached"]
+
+
+def test_a_plain_date_means_that_whole_day_across_pages():
+    db = TraceDB(0)
+    db.rows = [{**row, "observed_at": at} for row, at in zip(TraceDB(4).rows, (
+        "2025-12-31T23:59:59.999999Z", "2026-01-01T00:00:00.000000Z", "2026-01-01T23:59:59.000000Z",
+        "2026-01-02T00:00:00.000000Z"), strict=True)]
+    first = _trace(db, matcher=False, since="2026-01-01", until="2026-01-01")
+    second = _trace(db, matcher=False, cursor=first["next_cursor"])
+    assert _ids(first) + _ids(second) == ["event-000001", "event-000002"] and not second["has_more"]
+    with pytest.raises(ValueError, match="ISO-8601"):
+        _trace(db, since="last week")

@@ -1,0 +1,77 @@
+{
+  "set": "holdout",
+  "right_file_in_reply": {
+    "goal": [
+      2,
+      12
+    ],
+    "plain_dates": [
+      0,
+      11
+    ],
+    "exact_times": [
+      4,
+      11
+    ]
+  },
+  "questions": {
+    "h01": {
+      "goal": true,
+      "plain_dates": false,
+      "exact_times": true
+    },
+    "h02": {
+      "goal": true,
+      "plain_dates": false,
+      "exact_times": false
+    },
+    "h03": {
+      "goal": false
+    },
+    "h04": {
+      "goal": false,
+      "plain_dates": false,
+      "exact_times": false
+    },
+    "h05": {
+      "goal": false,
+      "plain_dates": false,
+      "exact_times": false
+    },
+    "h06": {
+      "goal": false,
+      "plain_dates": false,
+      "exact_times": false
+    },
+    "h07": {
+      "goal": false,
+      "plain_dates": false,
+      "exact_times": true
+    },
+    "h08": {
+      "goal": false,
+      "plain_dates": false,
+      "exact_times": false
+    },
+    "h09": {
+      "goal": false,
+      "plain_dates": false,
+      "exact_times": true
+    },
+    "h10": {
+      "goal": false,
+      "plain_dates": false,
+      "exact_times": false
+    },
+    "h11": {
+      "goal": false,
+      "plain_dates": false,
+      "exact_times": true
+    },
+    "h12": {
+      "goal": false,
+      "plain_dates": false,
+      "exact_times": false
+    }
+  }
+}

@@ -77,7 +77,7 @@ Normal capture deliberately does not store:
 
 Copy/cut/paste occurrence and linkage may be captured without clipboard contents.
 
-Storage-time hardening protects high-confidence secrets and sensitive identifiers. AI/export presentation adds another sharing transformation. New local installations default AI access ON at **Redacted** context; the user can turn it off or choose stricter restart behavior. "Full" context still means the richer stored privacy-hardened representation, not pre-privacy capture.
+Storage-time hardening protects high-confidence secrets and sensitive identifiers. AI/export presentation adds another sharing transformation. New local installations start with AI access **OFF** until the user turns it on; it then starts at **Redacted** context. The user can turn it off again or choose stricter restart behavior. "Full" context still means the richer stored privacy-hardened representation, not pre-privacy capture.
 
 ## Retrieval contract
 

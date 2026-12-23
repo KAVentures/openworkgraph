@@ -77,3 +77,44 @@ recorder gaps hide workflows rather than inventing wrong ones.
 Synthetic data only: this measures structural discoverability, not whether a cluster is a business process.
 `tests/test_repeated_workflow_discovery_eval.py` keeps recall at 1.0 and top-4 precision at or above 0.75 for every scenario except `interleaved`, whose
 absorption metrics must be reported.
+
+## Data shaped like the recorder's (2026-12-22)
+
+The scenarios above have one row per app and no clicks. The desktop recorder writes a row at least every two minutes
+and one per click and scroll. The same planted workflows in that shape (`recorder_rows*`), seeds 7 and 11, default ranking:
+
+| Scenario | Recall before | after | Clusters for 4 workflows before | after |
+|---|---|---|---|---|
+| recorder rows | 1.0, 1.0 | 1.0, 1.0 | 14, 14 | 11, 10 |
+| recorder rows, noise and variants | 0.25, 0.5 | 1.0, 1.0 | 20, 20 (limit) | 20, 20 (limit) |
+
+In the noisy scenario the side hints are not perfect: across seeds 1, 2, 3, 7, 11 and 23, up to two clean runs per
+history were flagged as interleaved and up to one fragment pointed at another workflow, and top-4 precision fell to
+0.5 at worst. In all earlier scenarios both stay at zero.
+
+Runs are now compared without counting a click that says nothing about its target as a step. Stored family keys and
+run IDs are unchanged. The remaining extra clusters come from the 30-minute limit on one run, which cuts longer jobs.
+
+### Jobs inside a busy day
+
+Comparing whole runs cannot find a job with no pause around it: on ten synthetic busy days it found 1 of 12.
+`server/repeated_passages.py` looks inside the days for app sequences seen at least three times and at least three
+times as often as chance, and too often for luck: at most about one sequence of each length is expected to pass by
+luck in a whole history. Apps the person excluded are never a step. `python -m evals.repeated_passages`, 20 seeds:
+
+| Ten busy days | Jobs found exactly | Other sequences reported per history |
+|---|---|---|
+| same every time | 80 of 80 | 0.0 |
+| 3 in 10 done differently | 80 of 80 | 0.0 |
+| done on half the days | 59 of 80 | 0.1 |
+| only six apps in use | 28 of 40 | 0.35 |
+| no job at all | none planted | 0.05 |
+| no job at all, eight times as much work | none planted | 0.45 |
+| no job at all, six apps | none planted | 0.0 |
+
+Without the luck test the long random history gave eight false finds, not 0.45. Its price is that a job seen only a few
+times is missed more often: on half the days, 59 of 80 instead of 71. False finds usually have the fewest sightings.
+Apps here are picked evenly; real habits that are not jobs will still show up. The rule that a short detour back to the same app is an interruption was added after ten false finds on the
+two histories in `evals/local_value`; those now give none, but they are not unseen data. Jobs done within one app, or
+between two, are not found: there the apps alone say too little. The local and the
+hosted `find_repeated_workflows` both return these sequences; the hosted one redacts names in them as in its trace.

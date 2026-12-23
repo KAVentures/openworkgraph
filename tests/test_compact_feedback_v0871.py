@@ -194,7 +194,7 @@ def test_feedback_without_family_key_returns_selection_when_current_family_is_am
     assert len(result["available_families"]) == 2
 
 
-def test_compact_overview_stays_small_and_canonical_trace_defaults_to_40(monkeypatch):
+def test_compact_overview_stays_small_and_canonical_trace_defaults_to_25_visits(monkeypatch):
     compact, calls = _install_feedback_fakes(monkeypatch)
 
     overview = compact.get_current_work_context()
@@ -212,11 +212,11 @@ def test_compact_overview_stays_small_and_canonical_trace_defaults_to_40(monkeyp
 
     calls.clear()
     compact.get_workflow_trace()
-    assert calls[-1][1]["limit"] == 40
+    assert calls[0][1]["limit"] == 25  # visits; each merges many recorded rows
 
     calls.clear()
     compact.get_workflow_trace(limit=37)
-    assert calls[-1][1]["limit"] == 37
+    assert calls[0][1]["limit"] == 37
 
 
 def test_compact_context_contract_is_evidence_first():

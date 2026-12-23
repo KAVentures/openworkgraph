@@ -1,10 +1,10 @@
 /* Local event-log workspace: import CSV/XES/OCEL logs, analyse, compare with a reference model, export. */
 (() => {
   'use strict';
-  const graphContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-graph-v1'):window.owgProcessGraph;
-  const catalogContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-catalog-v1'):window.owgProcessCatalog;
+  const graphContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','process-graph-v1'):window.owgProcessGraph;
+  const catalogContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','process-catalog-v1'):window.owgProcessCatalog;
   const MODEL_FORMAT='openworkgraph.reference-model.v1';
   const state={logs:[],logId:'',caseType:'',generation:0,refresh:0,follows:[],attr:{},caseActivity:'',objectTypes:[]};
   // The global case filter: follower rules plus an optional case-attribute value and/or numeric range.
@@ -12,18 +12,8 @@
   // how many cases share the case's path, and rework.
   const START_FILTER_KEYS=['started_from','started_before'];
   const MORE_FILTER_KEYS=[...START_FILTER_KEYS,'ended_from','ended_before','events','path_cases','rework','tag','without_tag','without_activity','resource','event_attribute'];
-  const countText=(r,what)=>what+' '+(r.min!==undefined&&r.max!==undefined?(r.min===r.max?'= '+r.min:r.min+'–'+r.max):r.min!==undefined?'\u2265 '+r.min:'\u2264 '+r.max);
-  const utcFilterTime=value=>value.endsWith('T00:00:00Z')?value.slice(0,10):value.replace('T',' ').replace('Z',' UTC');
-  const moreFilterText=a=>[a.started_from?'started from '+utcFilterTime(a.started_from):'',
-    a.started_before?'started before '+utcFilterTime(a.started_before):'',
-    a.resource?'contains resource '+JSON.stringify(a.resource):'',
-    a.event_attribute?'event attribute '+a.event_attribute:'',a.ended_from?'ended from '+a.ended_from.slice(0,10):'',a.ended_before?'ended before '+a.ended_before.slice(0,10):'',a.events?countText(a.events,'events per case'):'',a.path_cases?countText(a.path_cases,'cases on the same path'):'',a.rework===true?'repeats an activity':a.rework===false?'repeats no activity':'',a.tag?'tagged '+JSON.stringify(a.tag):'',a.without_tag?'not tagged '+JSON.stringify(a.without_tag):'',a.without_activity?'never does '+JSON.stringify(a.without_activity):''].filter(Boolean).join('; ');
   const filterOn=()=>state.follows.length>0||!!state.attr.attribute||!!state.attr.attribute_range||!!state.attr.starts_with||!!state.attr.ends_with||!!state.attr.duration||MORE_FILTER_KEYS.some(k=>state.attr[k]!==undefined)||!!state.caseActivity;
   const globalCohort=()=>({...(state.follows.length?{follows:state.follows}:{}),...state.attr,...(state.caseActivity?{activity:state.caseActivity}:{})});
-  const rangeText=r=>(r.min!==undefined?r.min+' ≤ ':'')+r.name+(r.max!==undefined?' < '+r.max:'');
-  const hoursText=s=>Number((s/3600).toFixed(3))+' h';
-  const durationText=d=>'case duration '+(d.min!==undefined?'\u2265 '+hoursText(d.min):'')+(d.min!==undefined&&d.max!==undefined?' and ':'')+(d.max!==undefined?'< '+hoursText(d.max):'');
-  const attrText=()=>[state.attr.attribute,state.attr.attribute_range?rangeText(state.attr.attribute_range):'',state.attr.starts_with?'starts with '+JSON.stringify(state.attr.starts_with):'',state.attr.ends_with?'ends with '+JSON.stringify(state.attr.ends_with):'',state.attr.duration?durationText(state.attr.duration):'',moreFilterText(state.attr)].filter(Boolean).join('; ');
   let labelLookupBusy=false;
   // Views that honour the workspace case filter; every other section uses all cases.
   const FILTERED=new Set(['automation-candidates','automation-estimate','summary','variants','variants/preview','variant-coverage','duration-distribution','activities','kpis','process-map','playback','dotted-chart','performance-spectrum','waiting-time','drift','model-discovery','organization','report.html','decision-points','decision-rules']);
@@ -225,27 +215,31 @@
   }
   const status=text=>{const s=document.getElementById('owgEventLogStatus');if(s)s.textContent=String(text||'');};
   const section=(title)=>{const box=el('div');box.style.marginTop='12px';box.appendChild(el('h3',title));return box;};
-  // Signal, prediction, domain-pack, object-centric, conformance, analysis-builder, time-analysis and cohort-comparison sections live in companion scripts. They receive
+  // Case-filter, signal, prediction, domain-pack, object-centric, conformance, analysis-builder, time-analysis, cohort-comparison and organization sections live in companion scripts. They receive
   // only these workspace helpers, through versioned contracts.
-  const signalsContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-signals-v1'):window.owgEventLogSignals;
-  const predictionsContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-predictions-v1'):window.owgEventLogPredictions;
-  const domainPacksContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-domain-packs-v1'):window.owgEventLogDomainPacks;
-  const objectReviewContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-object-review-v1'):window.owgEventLogObjectReview;
-  const conformanceContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-conformance-v1'):window.owgEventLogConformance;
-  const analysisContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-analysis-v1'):window.owgEventLogAnalysis;
-  const temporalContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-temporal-v1'):window.owgEventLogTemporal;
-  const comparisonContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('event-log-comparison-v1'):window.owgEventLogComparison;
+  const signalsContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-signals-v1'):window.owgEventLogSignals;
+  const predictionsContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-predictions-v1'):window.owgEventLogPredictions;
+  const domainPacksContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-domain-packs-v1'):window.owgEventLogDomainPacks;
+  const objectReviewContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-object-review-v1'):window.owgEventLogObjectReview;
+  const conformanceContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-conformance-v1'):window.owgEventLogConformance;
+  const analysisContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-analysis-v1'):window.owgEventLogAnalysis;
+  const temporalContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-temporal-v1'):window.owgEventLogTemporal;
+  const comparisonContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-comparison-v1'):window.owgEventLogComparison;
+  const organizationContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-organization-v1'):window.owgEventLogOrganization;
+  const caseFilterContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('event-log-workspace','event-log-case-filter-v1'):window.owgEventLogCaseFilter;
   function companion(contract,title){
     const found=contract();
-    if(found)return found.bind({activityLabelLookup,analyse,api,attributeChangeSummary,button,caseInspector,download,downloadBlob,duration,el,exportButtons,field,filterOn,flatteningSummary,getJSON,globalCohort,graphContract,input,logPath,monitoringRows,packReportRows,pct,refreshLogs,section,select,setOptions,show,simCalendar,state,status,table,toCSV});
+    if(found)return found.bind({MORE_FILTER_KEYS,activityLabelLookup,analyse,api,attributeChangeSummary,button,caseInspector,download,downloadBlob,duration,el,exportButtons,field,filterOn,flatteningSummary,followSpec,followText,getJSON,globalCohort,graphContract,input,intersectStartPeriod,logPath,monitoringRows,packReportRows,pct,refreshLogs,section,select,setOptions,show,simCalendar,state,status,table,toCSV});
     const box=section(title);box.appendChild(el('p',title+' are unavailable in this dashboard build.'));
     return {unavailable:box};
   }
@@ -1593,7 +1587,8 @@
     results.appendChild(hiddenActivitiesSection());
     results.appendChild(qualitySection());
     results.appendChild(attributeProfileSection(inspection));
-    results.appendChild(caseFilterSection(names));
+    const caseFilter=companion(caseFilterContract,'Case filters');
+    results.appendChild(caseFilter.caseFilterSection?caseFilter.caseFilterSection(names):caseFilter.unavailable);
     results.appendChild(cohortMetricSection(names,inspection));
 
     const variantBox=section('Most common variants');
@@ -1685,7 +1680,8 @@
     }else results.appendChild(conformance.unavailable);
     if(temporal.waitingSection)results.appendChild(temporal.waitingSection(inspection));
     if(comparison.rootCauseSection)results.appendChild(comparison.rootCauseSection((activities.activities||[]).map(a=>a.activity),inspection));
-    results.appendChild(organizationSection(inspection));
+    const organization=companion(organizationContract,'Organization and compliance');
+    results.appendChild(organization.organizationSection?organization.organizationSection(inspection):organization.unavailable);
     results.appendChild(privateMapSection());
     results.appendChild(logComparisonSection());
     const analysis=companion(analysisContract,'Analysis builder');
@@ -1695,7 +1691,7 @@
     const predictions=companion(predictionsContract,'Predictions');
     results.appendChild(predictions.predictionSection?predictions.predictionSection(names,inspection):predictions.unavailable);
     if(predictions.nextActivitySection)results.appendChild(predictions.nextActivitySection(names,inspection));
-    results.appendChild(complianceSection((activities.activities||[]).map(a=>a.activity),inspection));
+    if(organization.complianceSection)results.appendChild(organization.complianceSection((activities.activities||[]).map(a=>a.activity),inspection));
     const domainPacks=companion(domainPacksContract,'Domain packs');
     results.appendChild(domainPacks.domainPackSection?domainPacks.domainPackSection():domainPacks.unavailable);
     results.appendChild(costSection(names,inspection));
@@ -1765,65 +1761,6 @@
       for(const node of document.querySelectorAll('#owgCaseFilterAttribute,input[id$="CohortAttribute"],input[id$="FilterAttribute"],input[id$="CohortAAttribute"],input[id$="CohortBAttribute"]'))node.setAttribute('list','owgCaseAttributeValueSuggestions');
       for(const node of document.querySelectorAll('input[id$="RangeName"]'))node.setAttribute('list','owgCaseAttributeNumericSuggestions');
     }catch(_){/* suggestions are a convenience */}
-  }
-
-  function caseAttributeSearch(attrValue,rangeName,rangeMin,rangeMax){
-    const panel=el('details');
-    panel.appendChild(el('summary','Find a case attribute'));
-    const query=input('owgCaseAttributeSearch','search','Part of an attribute name');query.maxLength=200;
-    const search=button('Search attributes','secondary');search.id='owgCaseAttributeSearchRun';
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Attribute name to find',query),search);
-    const message=el('p');message.id='owgCaseAttributeSearchStatus';message.setAttribute('role','status');
-    const results=el('div');results.id='owgCaseAttributeSearchResults';
-    panel.append(row,message,results);
-    const generation=state.generation;
-    let request=0;
-    query.oninput=()=>{request++;search.disabled=false;results.replaceChildren();message.textContent='';};
-    search.onclick=async()=>{
-      const term=query.value.trim();
-      if(!term){message.textContent='Enter part of an attribute name.';query.focus();return;}
-      const ticket=++request;
-      search.disabled=true;message.textContent='Searching case attributes…';results.replaceChildren();
-      try{
-        const result=await getJSON(logPath('case-attribute-values',{search:term}));
-        if(generation!==state.generation||ticket!==request)return;
-        message.textContent=result.names_total
-          ? 'Showing '+result.attributes.length+' of '+result.names_total+' matching attributes.'+
-            (result.names_truncated?' Enter a more specific name to narrow the results.':'')
-          : 'No case attribute names match this search.';
-        for(const [index,attribute] of result.attributes.entries()){
-          const heading=el('h4',attribute.name);
-          const info=el('p',Number(attribute.cases).toLocaleString()+' cases have this attribute.'+
-            (attribute.numeric?' Numeric values range from '+attribute.min+' to '+attribute.max+'.':''),'muted');
-          const actions=el('div',null,'row');
-          if(attribute.numeric){
-            const useRange=button('Use for numeric range','secondary');
-            useRange.setAttribute('aria-label','Use '+attribute.name+' for numeric range');
-            useRange.onclick=()=>{
-              if(rangeName.value!==attribute.name){rangeMin.value='';rangeMax.value='';}
-              rangeName.value=attribute.name;rangeMin.focus();
-            };
-            actions.appendChild(useRange);
-          }
-          const choices=attribute.top_values.filter(item=>attribute.name.trim()===attribute.name&&
-            !attribute.name.includes('=')&&item.value.trim()===item.value&&
-            Array.from(attribute.name+'='+item.value).length<=200);
-          if(choices.length){
-            const values=select('owgCaseAttributeSearchValue'+index,choices.map(item=>[
-              item.value,item.value+' ('+item.cases+' cases)'
-            ]));
-            const useValue=button('Use value','secondary');
-            useValue.setAttribute('aria-label','Use value for '+attribute.name);
-            useValue.onclick=()=>{attrValue.value=attribute.name+'='+values.value;attrValue.focus();};
-            actions.append(field('Common values for '+attribute.name,values),useValue);
-          }
-          results.append(heading,info,actions);
-        }
-      }catch(error){if(generation===state.generation&&ticket===request)message.textContent=error.message;}
-      finally{if(ticket===request)search.disabled=false;}
-    };
-    query.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();if(!search.disabled)search.click();}};
-    return panel;
   }
 
   // Process cost from the user's own cost model: a price per activity execution and an optional hourly cost per open case.
@@ -2270,8 +2207,6 @@
     const time=rule.min_hours!==undefined&&rule.max_hours!==undefined?' after '+h(rule.min_hours)+' to '+h(rule.max_hours):rule.min_hours!==undefined?' after at least '+h(rule.min_hours):rule.max_hours!==undefined?' within '+h(rule.max_hours):'';
     return rule.from+(rule.negate?' is never ':' is ')+(rule.mode==='direct'?'directly':'eventually')+' followed by '+rule.to+time;
   }
-  const followRow=rule=>({from:rule.from,to:rule.to,mode:(rule.negate?'not-':'')+rule.mode,
-    ...(rule.min_hours!==undefined?{min_hours:rule.min_hours}:{}),...(rule.max_hours!==undefined?{max_hours:rule.max_hours}:{})});
 
   // Preserve all selected conditions. Incompatible numeric ranges fail closed
   // instead of silently dropping either the operation or workspace constraint.
@@ -2369,321 +2304,6 @@
     find.onclick=()=>load('');more.onclick=()=>{if(next!==null)load(next);};
     use.onclick=()=>{if(!choices.value)return;exact.value=choices.value;exact.dispatchEvent(new Event('input',{bubbles:true}));exact.focus();};
     wrap.append(find,choiceField,use,more,status);return {wrap,reset};
-  }
-
-
-  function caseFilterSection(activityNames){
-    const box=section('Case filter');box.id='owgCaseFilter';
-    box.appendChild(el('div','Keep only cases where one activity is (or is never) followed by another, directly or later, or that start or end with an activity or last a given time. Every rule must hold. The filter applies to the overview, variants, activities, KPIs, process map and playback, dotted chart, waiting time, drift, discovery and organization; other sections use every case. Matching describes recorded order only.','muted'));
-    box.appendChild(el('div','Suggestions show up to 500 frequent activities. Enter an exact label to override a suggestion; matching is literal and an unknown label may match no cases.','muted'));
-    const draft=state.follows.map(followRow);
-    const rows=el('div');rows.id='owgCaseFilterRules';
-    const add=button('Add rule','secondary');add.id='owgCaseFilterAdd';
-    const apply=button('Apply filter');apply.id='owgCaseFilterApply';
-    const clear=button('Clear filter','secondary');clear.id='owgCaseFilterClear';
-    const contains=input('owgCaseFilterContainsActivity','text','Exact activity label (optional)');contains.maxLength=400;contains.value=state.caseActivity;
-    const containsLookup=activityLabelLookup(contains,{id:part=>'owgCaseFilterContainsActivity'+part,subject:'case filter activity'});contains.addEventListener('input',containsLookup.reset);
-    const activeText=[...state.follows.map(followText),...(state.caseActivity?['contains activity '+JSON.stringify(state.caseActivity)]:[]),attrText()].filter(Boolean).join('; ');
-    const message=el('div',filterOn()?'Active: '+activeText+'.':'No case filter: every case is included.','muted');
-    // Case attributes (from the import or a joined case table): one value, and/or a numeric range.
-    const attrValue=input('owgCaseFilterAttribute','text','for example Region=EU');attrValue.maxLength=200;attrValue.value=state.attr.attribute||'';
-    const rangeName=input('owgCaseFilterRangeName','text','for example amount');rangeName.maxLength=200;
-    const rangeMin=input('owgCaseFilterRangeMin','number','from (inclusive)');rangeMin.step='any';
-    const rangeMax=input('owgCaseFilterRangeMax','number','below (exclusive)');rangeMax.step='any';
-    if(state.attr.attribute_range){const r=state.attr.attribute_range;rangeName.value=r.name;if(r.min!==undefined)rangeMin.value=r.min;if(r.max!==undefined)rangeMax.value=r.max;}
-    const attrRow=el('div',null,'row');attrRow.style.alignItems='end';
-    attrRow.append(field('Case attribute equals (name=value)',attrValue),field('Numeric case attribute',rangeName),field('From',rangeMin),field('Below',rangeMax));
-    const resource=input('owgCaseFilterResource','text','Exact resource label');
-    const eventAttribute=input('owgCaseFilterEventAttribute','text','for example channel=web');
-    for(const node of [resource,eventAttribute]){node.maxLength=400;node.autocomplete='off';}
-    resource.value=state.attr.resource||'';eventAttribute.value=state.attr.event_attribute||'';
-    const resourceLookup=activityLabelLookup(resource,{id:part=>'owgCaseFilterResource'+part,
-      subject:'resource label',kind:'resource'});
-    resource.addEventListener('input',resourceLookup.reset);
-    attrRow.append(field('Case contains exact resource',resource),resourceLookup.wrap,
-      field('Event attribute equals (name=value)',eventAttribute));
-    // Endpoints and performance filters (Disco/Celonis): first or last activity, and case duration.
-    const startsWith=input('owgCaseFilterStartsWith','text','exact first activity');startsWith.maxLength=400;startsWith.value=state.attr.starts_with||'';
-    const endsWith=input('owgCaseFilterEndsWith','text','exact last activity');endsWith.maxLength=400;endsWith.value=state.attr.ends_with||'';
-    const durMin=input('owgCaseFilterDurationMin','number','hours');durMin.step='any';durMin.min='0';
-    const durMax=input('owgCaseFilterDurationMax','number','hours');durMax.step='any';durMax.min='0';
-    if(state.attr.duration){if(state.attr.duration.min!==undefined)durMin.value=state.attr.duration.min/3600;if(state.attr.duration.max!==undefined)durMax.value=state.attr.duration.max/3600;}
-    const endRow=el('div',null,'row');endRow.style.alignItems='end';
-    endRow.append(field('Case starts with',startsWith),field('Case ends with',endsWith),field('Case duration at least (hours)',durMin),field('Case duration below (hours)',durMax));
-    // Date bounds are inclusive at the start and exclusive at the end.
-    const startedFrom=input('owgCaseFilterStartedFrom','date'),startedBefore=input('owgCaseFilterStartedBefore','date');
-    const endedFrom=input('owgCaseFilterEndedFrom','date',''),endedBefore=input('owgCaseFilterEndedBefore','date','');
-    const evMin=input('owgCaseFilterEventsMin','number','events'),evMax=input('owgCaseFilterEventsMax','number','events');
-    const pathMin=input('owgCaseFilterPathMin','number','cases'),pathMax=input('owgCaseFilterPathMax','number','cases');
-    for(const n of [evMin,evMax,pathMin,pathMax]){n.step='1';n.min='1';}
-    const reworkPick=select('owgCaseFilterRework',[['','Any'],['true','Repeats an activity'],['false','Repeats no activity']]);
-    // Case tags (yours, or added from unusual cases, alignments or root causes): keep tagged or untagged cases.
-    const tagName=input('owgCaseFilterTag','text','tag');tagName.maxLength=60;tagName.autocomplete='off';
-    const tagMode=select('owgCaseFilterTagMode',[['tag','Has the tag'],['without_tag','Does not have the tag']]);
-    // Cases that never do an activity (the opposite of "contains activity").
-    const withoutActivity=input('owgCaseFilterWithoutActivity','text','Exact activity label');withoutActivity.maxLength=200;withoutActivity.autocomplete='off';
-    const a0=state.attr;
-    if(a0.without_activity)withoutActivity.value=a0.without_activity;
-    const startFields=[['started_from',startedFrom],['started_before',startedBefore]];
-    for(const [key,node] of startFields)if(a0[key])node.value=a0[key].slice(0,10);
-    if(a0.ended_from)endedFrom.value=a0.ended_from.slice(0,10);if(a0.ended_before)endedBefore.value=a0.ended_before.slice(0,10);
-    if(a0.events){if(a0.events.min!==undefined)evMin.value=a0.events.min;if(a0.events.max!==undefined)evMax.value=a0.events.max;}
-    if(a0.path_cases){if(a0.path_cases.min!==undefined)pathMin.value=a0.path_cases.min;if(a0.path_cases.max!==undefined)pathMax.value=a0.path_cases.max;}
-    if(a0.rework!==undefined)reworkPick.value=String(a0.rework);
-    if(a0.tag){tagName.value=a0.tag;tagMode.value='tag';}else if(a0.without_tag){tagName.value=a0.without_tag;tagMode.value='without_tag';}
-    const moreRow=el('div',null,'row');moreRow.style.alignItems='end';
-    moreRow.append(field('Case started on or after (UTC)',startedFrom),field('Case started before (UTC)',startedBefore),
-      field('Case ended on or after',endedFrom),field('Case ended before',endedBefore),field('Events per case at least',evMin),field('Events per case at most',evMax),
-      field('Path followed by at least (cases)',pathMin),field('Path followed by at most (cases)',pathMax),field('Rework',reworkPick),
-      field('Case tag',tagName),field('Tag condition',tagMode),field('Case never does activity',withoutActivity));
-    function readCount(lo,hi,what){
-      if(lo.value===''&&hi.value==='')return undefined;
-      const r={};if(lo.value!=='')r.min=Number(lo.value);if(hi.value!=='')r.max=Number(hi.value);
-      if([r.min,r.max].some(v=>v!==undefined&&!(Number.isInteger(v)&&v>=1)))throw new Error(what+' bounds must be whole numbers of 1 or more.');
-      if(r.min!==undefined&&r.max!==undefined&&r.min>r.max)throw new Error(what+': the lower bound must not be above the upper bound.');
-      return r;
-    }
-    function readAttr(){
-      const out={},value=attrValue.value.trim();
-      if(value){if(!value.includes('=')||!value.split('=')[0].trim())throw new Error('Write the case attribute as name=value.');out.attribute=value;}
-      const actor=resource.value, eventValue=eventAttribute.value.trim();
-      if(actor){
-        if(Array.from(actor).length>200)throw new Error('Enter a resource label of at most 200 characters.');
-        out.resource=actor;
-      }
-      if(eventValue){
-        const separator=eventValue.indexOf('=');
-        if(separator<1||!eventValue.slice(0,separator).trim()||Array.from(eventValue).length>200){
-          throw new Error('Write the event attribute as name=value, up to 200 characters.');
-        }
-        out.event_attribute=eventValue;
-      }
-      const name=rangeName.value.replace(/^[\p{White_Space}\u001c-\u001f]+|[\p{White_Space}\u001c-\u001f]+$/gu,'');
-      if(name||rangeMin.value||rangeMax.value){
-        if(!name)throw new Error('Name the numeric case attribute.');
-        const r={name};if(rangeMin.value!=='')r.min=Number(rangeMin.value);if(rangeMax.value!=='')r.max=Number(rangeMax.value);
-        if(r.min===undefined&&r.max===undefined)throw new Error('Give a lower bound, an upper bound or both.');
-        if((r.min!==undefined&&!Number.isFinite(r.min))||(r.max!==undefined&&!Number.isFinite(r.max)))throw new Error('Numeric range bounds must be finite numbers.');
-        if(r.min!==undefined&&r.max!==undefined&&!(r.min<r.max))throw new Error('The lower bound must be below the upper bound.');
-        out.attribute_range=r;}
-      for(const [key,node,what] of [['starts_with',startsWith,'first'],['ends_with',endsWith,'last']]){
-        const v=node.value;if(!v)continue;
-        if(/^[\p{White_Space}\u001c-\u001f]*$/u.test(v)||Array.from(v).length>200)throw new Error('Enter a '+what+' activity label of at most 200 characters.');
-        out[key]=v;}
-      if(durMin.value!==''||durMax.value!==''){
-        const d={};if(durMin.value!=='')d.min=Number(durMin.value)*3600;if(durMax.value!=='')d.max=Number(durMax.value)*3600;
-        if([d.min,d.max].some(v=>v!==undefined&&!(Number.isFinite(v)&&v>=0)))throw new Error('Case duration bounds must be zero or more hours.');
-        if(d.min!==undefined&&d.max!==undefined&&!(d.min<d.max))throw new Error('The shortest case duration must be below the longest.');
-        out.duration=d;}
-      for(const [key,node] of startFields){
-        if(node.value)out[key]=node.value===a0[key]?.slice(0,10)?a0[key]:node.value+'T00:00:00Z';
-      }
-      intersectStartPeriod(out,{});
-      if(endedFrom.value)out.ended_from=endedFrom.value+'T00:00:00Z';
-      if(endedBefore.value)out.ended_before=endedBefore.value+'T00:00:00Z';
-      if(out.ended_from&&out.ended_before&&!(out.ended_from<out.ended_before))throw new Error('The end period is empty: the first date must be before the second.');
-      const events=readCount(evMin,evMax,'Events per case'),paths=readCount(pathMin,pathMax,'Path frequency');
-      if(events)out.events=events;if(paths)out.path_cases=paths;
-      if(reworkPick.value)out.rework=reworkPick.value==='true';
-      const never=withoutActivity.value;
-      if(never){if(/^[\p{White_Space}\u001c-\u001f]*$/u.test(never)||Array.from(never).length>200)throw new Error('Enter an activity label of at most 200 characters for "never does".');out.without_activity=never;}
-      const t=tagName.value.trim();if(t){if(Array.from(t).length>60)throw new Error('A tag has at most 60 characters.');out[tagMode.value]=t;}
-      return out;
-    }
-    message.id='owgCaseFilterStatus';message.setAttribute('role','status');message.tabIndex=-1;
-    const names=activityNames.slice(0,500).map(a=>[a,a]);
-    function render(){
-      rows.replaceChildren(...draft.map((rule,i)=>{
-        const n=i+1;
-        const from=select('owgCaseFilterFrom'+n,names),mode=select('owgCaseFilterMode'+n,[['eventual','is eventually followed by'],['direct','is directly followed by'],['not-eventual','is never eventually followed by'],['not-direct','is never directly followed by']]),to=select('owgCaseFilterTo'+n,names);
-        const exactFrom=input('owgCaseFilterFromExact'+n,'text','Exact label (optional)'),exactTo=input('owgCaseFilterToExact'+n,'text','Exact label (optional)');
-        // 400 UTF-16 units allow 200 supplementary Unicode characters; the
-        // literal rule validator enforces 200 Unicode code points.
-        exactFrom.maxLength=exactTo.maxLength=400;
-        const has=value=>names.some(option=>option[0]===value);
-        from.value=has(rule.from)?rule.from:(names[0]?.[0]||'');
-        to.value=has(rule.to)?rule.to:(names[0]?.[0]||'');mode.value=rule.mode;
-        exactFrom.value=has(rule.from)?'':rule.from;exactTo.value=has(rule.to)?'':rule.to;
-        from.onchange=()=>{exactFrom.value='';rule.from=from.value;fromLookup.reset();};
-        to.onchange=()=>{exactTo.value='';rule.to=to.value;toLookup.reset();};
-        const fromLookup=activityLabelLookup(exactFrom,{id:part=>'owgCaseFilterFrom'+part+n,subject:'activity for rule '+n}),toLookup=activityLabelLookup(exactTo,{id:part=>'owgCaseFilterTo'+part+n,subject:'later activity for rule '+n});
-        exactFrom.oninput=()=>{rule.from=exactFrom.value||from.value;fromLookup.reset();};
-        exactTo.oninput=()=>{rule.to=exactTo.value||to.value;toLookup.reset();};mode.onchange=()=>{rule.mode=mode.value;};
-        const minH=input('owgCaseFilterMinHours'+n,'number','hours'),maxH=input('owgCaseFilterMaxHours'+n,'number','hours');
-        for(const [node,key] of [[minH,'min_hours'],[maxH,'max_hours']]){node.min='0';node.step='any';if(rule[key]!==undefined)node.value=rule[key];node.oninput=()=>{rule[key]=node.value;};}
-        const remove=button('Remove','secondary');remove.setAttribute('aria-label','Remove rule '+n);remove.onclick=()=>{draft.splice(i,1);render();};
-        const row=el('div',null,'row');row.style.alignItems='end';
-        row.append(field('Rule '+n+': activity',from),field('Rule '+n+': exact activity',exactFrom),fromLookup.wrap,field('Rule '+n+': order',mode),field('Rule '+n+': later activity',to),field('Rule '+n+': exact later activity',exactTo),toLookup.wrap,
-          field('Rule '+n+': after at least (hours)',minH),field('Rule '+n+': within (hours)',maxH),remove);
-        return row;
-      }));
-      add.disabled=draft.length>=5;
-    }
-    add.onclick=()=>{draft.push({from:names[0]?.[0]||'',to:(names[1]||names[0])?.[0]||'',mode:'eventual'});render();const focus=document.getElementById((names.length?'owgCaseFilterFrom':'owgCaseFilterFromExact')+draft.length);if(focus)focus.focus();};
-    apply.onclick=()=>{try{if(contains.value&&(/^[\p{White_Space}\u001c-\u001f]*$/u.test(contains.value)||Array.from(contains.value).length>200))throw new Error('Enter an activity label of at most 200 characters.');
-      const follows=followSpec(draft),attr=readAttr();state.follows=follows;state.attr=attr;state.caseActivity=contains.value;analyse().catch(error=>status(error.message));}catch(error){message.textContent=error.message;}};
-    clear.onclick=()=>{state.follows=[];state.attr={};state.caseActivity='';analyse().catch(error=>status(error.message));};
-    render();
-    const controls=el('div',null,'row');controls.append(add,apply,clear);
-    box.append(rows,field('Case contains exact activity',contains),containsLookup.wrap,attrRow,
-      caseAttributeSearch(attrValue,rangeName,rangeMin,rangeMax),endRow,moreRow,controls,message,filterSetBlock(activityNames));
-    return box;
-  }
-
-  // Named follower-rule sets saved with the log, applied to every filtered view at once.
-  function filterSetBlock(activityNames){
-    const wrap=el('div');wrap.id='owgFilterSets';
-    const name=input('owgFilterSetName','text','Filter name');name.maxLength=120;
-    const save=button('Save active filter','secondary');save.id='owgFilterSetSave';save.disabled=!filterOn();
-    const message=el('div',filterOn()?'':'Apply a filter to save it.','muted');message.id='owgFilterSetStatus';message.setAttribute('role','status');
-    const list=el('div');list.id='owgFilterSetList';
-    const preview=el('div');preview.id='owgFilterSetPreview';
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Name for the active filter',name),save);
-    const transfer=document.createElement('details');
-    const file=input('owgFilterSetFile','file');file.accept='.json,application/json';
-    const importButton=button('Import filter','secondary');importButton.disabled=true;
-    const inspect=button('Preview filter file','secondary');inspect.disabled=true;
-    const importPreview=el('div');importPreview.id='owgFilterImportPreview';importPreview.setAttribute('role','status');
-    let selectedDocument=null,importTurn=0;
-    const importRow=el('div',null,'row');importRow.style.alignItems='end';
-    importRow.append(field('OpenWorkGraph filter JSON',file),inspect,importButton);
-    transfer.append(el('summary','Import a filter from another log'),importRow,importPreview);
-    wrap.append(el('h4','Saved filters'),row,transfer,message,list,preview);
-    const base=()=>'/v1/event-logs/'+encodeURIComponent(state.logId)+'/filter-sets';
-    const generation=state.generation;
-    async function previewFilter(set){
-      const heading=el('h5',set.name);heading.tabIndex=-1;
-      const progress=el('div','Counting matching cases…','muted');progress.setAttribute('role','status');
-      const page=el('div');page.append(heading,progress);
-      preview.replaceChildren(page);heading.focus();
-      const notion=set.case_type||state.caseType;
-      const params=new URLSearchParams();
-      if(notion)params.set('case_type',notion);
-      const url='/v1/event-logs/'+encodeURIComponent(state.logId)+'/cases/query?'+params;
-      const current=()=>generation===state.generation&&page.isConnected;
-      try{
-        const result=await (await api(url,{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({cohort:set.cohort,limit:5})})).json();
-        if(!current())return;
-        const count=result.selected_cases;
-        progress.textContent=Number(count).toLocaleString()+(count===1?' matching case in ':' matching cases in ')+result.case_notion+'.';
-        if(result.cases.length){
-          page.append(el('div','Showing the first '+result.cases.length+' case keys.','muted'),
-            table(['Case','Events'],result.cases.map(item=>[item.case_id,item.events])));
-        }
-      }catch(error){if(current())progress.textContent=error.message;}
-    }
-    async function refresh(){
-      const params=new URLSearchParams();
-      if(state.caseType)params.set('case_type',state.caseType);
-      const r=await getJSON(base()+'?'+params);if(generation!==state.generation)return;
-      preview.replaceChildren();
-      list.replaceChildren(r.filter_sets.length?table(['Filter','Case notion','Rules','Notes',''],r.filter_sets.map(set=>{
-        const follows=set.cohort.follows||[],activity=set.cohort.activity||'',other=Object.keys(set.cohort).filter(k=>!['follows','attribute','attribute_range','activity','starts_with','ends_with','duration',...MORE_FILTER_KEYS].includes(k));
-        const attr={...(set.cohort.attribute?{attribute:set.cohort.attribute}:{}),...(set.cohort.attribute_range?{attribute_range:set.cohort.attribute_range}:{}),...(set.cohort.starts_with?{starts_with:set.cohort.starts_with}:{}),...(set.cohort.ends_with?{ends_with:set.cohort.ends_with}:{}),...(set.cohort.duration?{duration:set.cohort.duration}:{}),...Object.fromEntries(MORE_FILTER_KEYS.filter(k=>set.cohort[k]!==undefined).map(k=>[k,set.cohort[k]]))};
-        const use=button('Apply','secondary');use.setAttribute('aria-label','Apply saved filter '+set.name);use.disabled=!(follows.length||Object.keys(attr).length||activity)||other.length>0;
-        const casePicker=document.getElementById('owgEventLogCaseType');
-        const available=!set.case_type||Array.from(casePicker.options).some(option=>option.value===set.case_type);
-        if(!available)use.disabled=true;
-        use.onclick=()=>{
-          if(set.case_type&&state.caseType!==set.case_type){
-            casePicker.value=set.case_type;
-            casePicker.dispatchEvent(new Event('change'));
-          }
-          state.follows=follows;state.attr=attr;state.caseActivity=activity;
-          analyse().catch(error=>status(error.message));
-        };
-        const update=button('Update from active filter','secondary');
-        update.setAttribute('aria-label','Update saved filter '+set.name+' from active filter');
-        update.disabled=!filterOn();
-        update.onclick=async()=>{
-          if(!window.confirm('Replace the saved filter “'+set.name+'” with the current active filter?'))return;
-          const actionsToHold=[use,showCases,exportButton,del];
-          const previousDisabled=actionsToHold.map(control=>control.disabled);
-          update.disabled=true;list.inert=true;
-          actionsToHold.forEach(control=>{control.disabled=true;});
-          preview.replaceChildren();
-          message.textContent='Updating saved filter…';
-          try{
-            const body={name:set.name,cohort:globalCohort(),case_type:state.caseType||null,
-              expected_definition_sha256:set.definition_sha256};
-            await api(base()+'/'+encodeURIComponent(set.set_id)+'/update',{
-              method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-            if(generation!==state.generation)return;
-            await refresh();
-            if(generation!==state.generation)return;
-            message.textContent='Updated "'+set.name+'" from the active filter.';
-          }catch(error){if(generation===state.generation){
-            message.textContent=error.message;
-            try{await refresh();}catch(refreshError){message.textContent=error.message+'; refresh failed: '+refreshError.message;}
-          }}
-          finally{list.inert=false;if(generation===state.generation&&update.isConnected){
-            update.disabled=!filterOn();
-            actionsToHold.forEach((control,index)=>{control.disabled=previousDisabled[index];});
-          }}
-        };
-        const del=button('Delete','secondary');del.setAttribute('aria-label','Delete saved filter '+set.name);
-        del.onclick=async()=>{try{await api(base()+'/'+encodeURIComponent(set.set_id)+'/delete',{method:'POST'});message.textContent='Saved filter deleted.';await refresh();}catch(error){message.textContent=error.message;}};
-        const notes=[...(!available?['Saved case notion is unavailable']:[]),
-          ...(set.activities_not_in_log.length?['Unavailable in this case view: '+set.activities_not_in_log.join(', ')]:[]),
-          ...(set.log_appended_since_saved?['Newer exports were appended since it was saved']:[]),
-          ...(other.length?['Also filters by '+other.join(', ')+', which this panel cannot apply']:[])];
-        const exportButton=button('Export JSON','secondary');exportButton.setAttribute('aria-label','Export saved filter '+set.name);
-        exportButton.onclick=()=>{
-          const document={format:r.format,name:set.name,cohort:set.cohort};
-          if(set.case_type)document.case_type=set.case_type;
-          download('owg-case-filter.json',JSON.stringify(document,null,2),'application/json');
-        };
-        const showCases=button('Preview','secondary');showCases.setAttribute('aria-label','Preview saved filter '+set.name);
-        showCases.disabled=!available;showCases.onclick=()=>previewFilter(set);
-        const actions=el('span');actions.append(use,' ',showCases,' ',update,' ',exportButton,' ',del);
-        return [set.name,set.case_type||'Current selection',[...follows.map(followText),...(activity?['contains activity '+JSON.stringify(activity)]:[]),attr.attribute||'',attr.attribute_range?rangeText(attr.attribute_range):'',attr.starts_with?'starts with '+JSON.stringify(attr.starts_with):'',attr.ends_with?'ends with '+JSON.stringify(attr.ends_with):'',attr.duration?durationText(attr.duration):'',moreFilterText(attr)].filter(Boolean).join('; ')||'—',notes.join('. ')||'—',actions];
-      })):el('div','No saved filters yet.','muted'));
-    }
-    file.onchange=()=>{
-      importTurn++;selectedDocument=null;importPreview.replaceChildren();
-      importButton.disabled=true;inspect.disabled=!file.files.length;
-    };
-    inspect.onclick=async()=>{
-      const selected=file.files[0],turn=++importTurn;
-      selectedDocument=null;importButton.disabled=true;importPreview.replaceChildren();
-      if(!selected)return;
-      if(selected.size>65536){importPreview.textContent='Choose a filter file up to 64 KB.';return;}
-      const current=()=>generation===state.generation&&wrap.isConnected&&turn===importTurn;
-      inspect.disabled=true;importPreview.textContent='Checking this filter…';
-      try{
-        const result=await(await api(base()+'/import/preview',{
-          method:'POST',headers:{'Content-Type':'application/json'},body:selected
-        })).json();
-        if(!current())return;
-        selectedDocument=result.definition;importButton.disabled=false;
-        importPreview.textContent=result.definition.name+' · '+Number(result.matching_cases).toLocaleString()+
-          ' of '+Number(result.cases_before_filter).toLocaleString()+' cases match in '+result.case_notion+'. '+
-          (result.activities_not_in_log.length?'Unavailable activities: '+result.activities_not_in_log.map(JSON.stringify).join(', ')+'.':'All named activities are present.');
-      }catch(error){if(current())importPreview.textContent=error.message;}
-      finally{if(current())inspect.disabled=false;}
-    };
-    importButton.onclick=async()=>{
-      const definition=selectedDocument,turn=++importTurn;
-      if(!definition)return;
-      selectedDocument=null;importButton.disabled=inspect.disabled=file.disabled=true;
-      try{
-        const imported=await(await api(base()+'/import',{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify(definition)})).json();
-        if(generation!==state.generation||turn!==importTurn)return;
-        file.value='';importPreview.replaceChildren();message.textContent='Imported "'+imported.name+'".';await refresh();
-      }catch(error){if(generation===state.generation&&turn===importTurn)message.textContent=error.message;}
-      finally{if(generation===state.generation&&turn===importTurn){file.disabled=false;inspect.disabled=!file.files.length;}}
-    };
-    save.onclick=async()=>{
-      try{
-        const definition={name:name.value,cohort:globalCohort(),case_type:state.caseType||null};
-        await api(base(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(definition)});
-        message.textContent='Saved "'+name.value.trim()+'".';name.value='';await refresh();
-      }catch(error){message.textContent=error.message;}
-    };
-    refresh().catch(error=>{message.textContent=error.message;});
-    return wrap;
   }
 
   function cohortSpec(values){
@@ -6300,259 +5920,6 @@
     return box;
   }
 
-  function organizationSection(inspection){
-    const box=section('Who hands work to whom');box.id='owgEventLogOrganization';
-    box.appendChild(el('div','Handovers and shared cases between the resources in this log. Resources are shown as Resource 01, 02… unless you choose to show names. No speed, waiting time or performance score is calculated for anyone.','muted'));
-    const namesLabel=el('label');namesLabel.style.cssText='display:flex;gap:6px;align-items:center';
-    const names=input('owgEventLogOrgNames','checkbox');namesLabel.append(names,document.createTextNode(' Show resource names from the log'));
-    const run=button('Show handovers','secondary');run.id='owgEventLogOrgRun';
-    const rolesRun=button('Discover roles','secondary');rolesRun.id='owgEventLogRolesRun';
-    const threshold=input('owgEventLogRolesThreshold','number');threshold.value='0.65';threshold.min='0.01';threshold.max='0.99';threshold.step='0.01';
-    const network=button('Download network (GraphML)','secondary');network.id='owgEventLogOrgGraphml';
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(namesLabel,run,field('Role similarity threshold',threshold),rolesRun,network);
-    const out=el('div');out.id='owgEventLogOrgResults';out.setAttribute('role','status');
-    const evidence=el('div');evidence.id='owgEventLogOrgCaseReview';
-    box.append(row,out,evidence);
-    let request=0;
-    const clear=()=>{request++;out.replaceChildren();evidence.replaceChildren();};
-    names.addEventListener('change',clear);threshold.addEventListener('input',clear);
-    // The same network for Gephi, yEd or Cytoscape; pseudonymous unless names are shown.
-    network.onclick=async()=>{
-      try{
-        network.disabled=true;
-        const response=await api(logPath('organization.graphml',{names:names.checked?'shown':'pseudonymous'}));
-        download(state.logId+'-resources.graphml',await response.text(),'application/graphml+xml');
-        out.replaceChildren(el('div','Downloaded the resource network ('+(response.headers.get('X-OWG-Network')||'').replace(/; /g,', ')+'). It opens in Gephi, yEd and Cytoscape. '+(names.checked?'It contains resource names from the log.':'Resources are pseudonymous in the file.'),'muted'));
-      }catch(error){out.textContent=error.message;}
-      finally{network.disabled=false;}
-    };
-    function reviewCases(kind,pair,report,current){
-      const panel=el('div');
-      const titles={handover:'Handover',return:'Return handover',shared:'Shared cases'};
-      const heading=el('h4',titles[kind]+' · '+pair.join(kind==='shared'?' + ':' → '));heading.tabIndex=-1;
-      const message=el('div',null,'muted');message.setAttribute('role','status');
-      const rows=el('div'),nav=el('div',null,'row');
-      const first=button('First case page','secondary'),next=button('Next case page','secondary');
-      nav.append(first,next);panel.append(heading,message,rows,nav);
-      evidence.replaceChildren(panel);heading.focus();
-      const valid=()=>current()&&names.checked&&panel.isConnected;
-      let cursor=null;
-      async function load(after){
-        first.disabled=next.disabled=true;rows.replaceChildren();message.textContent='Loading cases…';
-        try{
-          const endpoint='/v1/event-logs/'+encodeURIComponent(state.logId)+'/organization/cases?case_type='+encodeURIComponent(report.case_notion);
-          const found=await (await api(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({names:'shown',kind,resources:pair,cohort:report.cohort,after,limit:30})})).json();
-          if(!valid())return;
-          cursor=found.next_after;
-          message.textContent=found.selected_cases.toLocaleString()+' matching cases. Showing '+found.cases.length+' on this page.';
-          if(found.cases.length){
-            rows.appendChild(table(['Case',...(kind==='shared'?[]:['Matches in case'])],found.cases.map(item=>{
-              const open=button(item.case_id,'secondary');open.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%';
-              open.setAttribute('aria-label','Open case '+item.case_id);
-              open.onclick=()=>{if(valid())inspection.open(item.case_id);};
-              return [open,...(kind==='shared'?[]:[item.matches])];
-            })));
-          }
-          first.disabled=after===null;next.disabled=cursor===null;
-        }catch(error){
-          if(!valid())return;
-          message.textContent=error.message;
-          const retry=button('Retry loading cases','secondary');retry.onclick=()=>load(after);rows.appendChild(retry);
-        }
-      }
-      first.onclick=()=>load(null);next.onclick=()=>load(cursor);load(null);
-    }
-    rolesRun.onclick=async()=>{
-      const generation=state.generation,ticket=++request;
-      try{
-        rolesRun.disabled=true;evidence.replaceChildren();out.replaceChildren(el('div','Grouping resources by the activities they perform…','muted'));
-        const cutoff=Number(threshold.value);
-        if(!(cutoff>0&&cutoff<1))throw new Error('Choose a role similarity threshold above 0 and below 1.');
-        const r=await getJSON(logPath('roles',{names:names.checked?'shown':'pseudonymous',threshold:cutoff}));
-        if(generation!==state.generation||ticket!==request)return;
-        if(!r.roles.length){
-          out.textContent=r.coverage.events_with_resource
-            ? 'No events fall within both the resource and activity analysis limits. Try a narrower case filter.'
-            : 'No events in the selected cases have a resource label.';
-          return;
-        }
-        out.replaceChildren(
-          el('p',r.roles.length+' roles from '+r.coverage.resources_represented+' resources whose activity mixes correlate at '+r.threshold+' or more.','muted'),
-          el('p','Coverage: '+Number(r.coverage.events_represented).toLocaleString()+' of '+
-            Number(r.coverage.events_with_resource).toLocaleString()+' events with a resource, '+
-            Number(r.coverage.resources_represented).toLocaleString()+' of '+Number(r.coverage.resources).toLocaleString()+' resources, and '+
-            Number(r.coverage.activities_represented).toLocaleString()+' of '+Number(r.coverage.activities).toLocaleString()+' activities.','muted'),
-          table(['Role','Members','Events','Main activities','Only this role'],r.roles.map(x=>[x.role,x.members.join(', '),Number(x.events).toLocaleString(),
-            x.activity_mix.slice(0,4).map(a=>a.activity+' '+Math.round(a.share*100)+'%').join(', '),x.exclusive_activities.join(', ')||'\u2014'])),
-          el('div','“Only this role” checks every resource label in the selected cases. '+r.interpretation,'muted'));
-      }catch(error){if(generation===state.generation&&ticket===request)out.textContent=error.message;}
-      finally{rolesRun.disabled=false;}
-    };
-    run.onclick=async()=>{
-      const generation=state.generation,ticket=++request;
-      const current=()=>generation===state.generation&&ticket===request&&box.isConnected;
-      try{
-        evidence.replaceChildren();out.replaceChildren(el('div','Reading resources…','muted'));
-        const r=await getJSON(logPath('organization',{names:names.checked?'shown':'pseudonymous'}));
-        if(!current())return;
-        if(!r.resources.length){out.replaceChildren(el('div','This log has no resource column values to analyse.','muted'));return;}
-        const m=r.activity_resource_matrix,named=new Set(r.resources.map(item=>item.resource));
-        const count=(kind,pair,n)=>{
-          if(r.names!=='shown'||!pair.every(label=>named.has(label)))return n.toLocaleString();
-          const open=button(n.toLocaleString(),'secondary');
-          open.setAttribute('aria-label','Review '+kind+' cases for '+pair.join(kind==='shared'?' + ':' → '));
-          open.setAttribute('aria-controls',evidence.id);
-          open.onclick=()=>reviewCases(kind,pair,r,current);
-          return open;
-        };
-        out.replaceChildren(
-          el('div',Number(r.coverage.events_with_resource).toLocaleString()+' of '+Number(r.coverage.events).toLocaleString()+' events name a resource; '+Number(r.cases_with_handover).toLocaleString()+' cases contain a handover.'+(r.resources_truncated?' Less active resources are grouped as “Other resources”.':''),'muted'),
-          table(['From','To','Handovers','Cases'],r.handover_of_work.slice(0,25).map(h=>[h.from,h.to,Number(h.handovers).toLocaleString(),count('handover',[h.from,h.to],h.cases)])),
-          ...(r.subcontracting&&r.subcontracting.length?[el('h4','Subcontracting: work passed to another resource and straight back'),table(['From','To and back','Times','Cases'],r.subcontracting.slice(0,25).map(s=>[s.from,s.to,Number(s.times).toLocaleString(),count('return',[s.from,s.to],s.cases)]))]:[]),
-          table(['Resources','Shared cases'],r.working_together.slice(0,25).map(w=>[w.resources.join(' + '),count('shared',w.resources,w.shared_cases)])),
-          table(['Activity',...m.resources.slice(0,10)],m.activities.slice(0,15).map((a,i)=>[a,...m.events[i].slice(0,10).map(n=>n?Number(n).toLocaleString():'')])),
-          el('div',r.interpretation+(r.working_together_excluded_cases?' '+r.working_together_excluded_cases+' cases with very many resources are left out of shared-case pairs.':''),'muted'));
-      }catch(error){if(generation===state.generation&&ticket===request)out.textContent=error.message;}
-    };
-    return box;
-  }
-
-
-  const COMPLIANCE_TEMPLATES=[['response','Every A is eventually followed by B'],['chain_response','Every A is immediately followed by B'],['precedence','Every B needs an earlier A'],['response_within','Every A is followed by B within N hours'],['segregation_of_duties','A and B are done by different people'],['not_coexistence','A and B never happen in the same case'],['existence','A happens a set number of times']];
-  // Builds one compliance rule from form values; throws a readable error.
-  function complianceRule(values){
-    const rule={template:values.template,a:values.a};
-    if(!rule.a||Array.from(rule.a).length>200)throw new Error('Choose activity A with at most 200 characters.');
-    if(values.template==='existence'){
-      const min=values.min===''?0:Number(values.min),max=values.max===''?null:Number(values.max);
-      if(!Number.isInteger(min)||min<0||(max!==null&&(!Number.isInteger(max)||max<min)))throw new Error('Enter whole numbers with the maximum at least the minimum.');
-      if(min===0&&max===null)throw new Error('Set a minimum above 0 or a maximum.');
-      rule.min=min;if(max!==null)rule.max=max;return rule;
-    }
-    rule.b=values.b;if(!rule.b||Array.from(rule.b).length>200||rule.b===rule.a)throw new Error('Choose a different activity B with at most 200 characters.');
-    if(values.template==='response_within'){const h=Number(values.hours);if(!(h>0))throw new Error('Enter the time limit in hours.');rule.seconds=Math.round(h*3600);}
-    return rule;
-  }
-
-  function complianceSection(activityNames,inspection){
-    const box=section('Compliance rules');box.id='owgEventLogCompliance';
-    box.appendChild(el('div','Check cases against rules such as "every order is approved before payment" or "the person who creates a purchase order does not approve it". Results describe this log; they are not an audit or legal finding, and no names are shown.','muted'));
-    const template=select('owgComplianceTemplate',COMPLIANCE_TEMPLATES);
-    const options=activityNames.slice(0,500).map(x=>[x,x]);
-    const a=select('owgComplianceA',options),b=select('owgComplianceB',options);if(options.length>1)b.selectedIndex=1;
-    const exactA=input('owgComplianceAExact','text','Exact activity A (optional)'),exactB=input('owgComplianceBExact','text','Exact activity B (optional)');
-    exactA.maxLength=exactB.maxLength=400;
-    const lookupA=activityLabelLookup(exactA,{id:part=>'owgComplianceA'+part,subject:'compliance activity A'});
-    const lookupB=activityLabelLookup(exactB,{id:part=>'owgComplianceB'+part,subject:'compliance activity B'});
-    exactA.addEventListener('input',lookupA.reset);exactB.addEventListener('input',lookupB.reset);
-    a.addEventListener('change',()=>{exactA.value='';lookupA.reset();});b.addEventListener('change',()=>{exactB.value='';lookupB.reset();});
-    const hours=input('owgComplianceHours','number');hours.min='0';hours.step='any';
-    const min=input('owgComplianceMin','number');min.min='0';min.step='1';const max=input('owgComplianceMax','number');max.min='0';max.step='1';
-    const add=button('Add rule','secondary');add.id='owgComplianceAdd';
-    const run=button('Check rules');run.id='owgComplianceRun';run.disabled=true;
-    const f={b:field('Activity B',b),exactB:field('Exact activity B',exactB),lookupB:lookupB.wrap,hours:field('Within (hours)',hours),min:field('At least',min),max:field('At most',max)};
-    const sync=()=>{const t=template.value;show(f.b,t!=='existence');show(f.exactB,t!=='existence');show(f.lookupB,t!=='existence');show(f.hours,t==='response_within');show(f.min,t==='existence');show(f.max,t==='existence');};
-    template.onchange=sync;sync();
-    const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Rule',template),field('Activity A',a),field('Exact activity A',exactA),lookupA.wrap,...Object.values(f),add);
-    const pending=el('div');pending.id='owgComplianceRules';
-    const message=el('div',null,'muted');message.id='owgComplianceStatus';message.setAttribute('role','status');
-    const out=el('div');out.id='owgComplianceResults';
-    const review=el('div');review.id='owgComplianceViolations';
-    const confidence=input('owgComplianceConfidence','number');confidence.min='50';confidence.max='100';confidence.step='1';confidence.value='95';
-    const support=input('owgComplianceSupport','number');support.min='0';support.max='100';support.step='1';support.value='10';
-    const suggest=button('Suggest rules from this log','secondary');suggest.id='owgComplianceSuggest';
-    const suggestions=el('div');suggestions.id='owgComplianceSuggestions';
-    const suggestRow=el('div',null,'row');suggestRow.style.alignItems='end';
-    suggestRow.append(field('Followed by at least (% of cases)',confidence),field('Applies to at least (% of cases)',support),suggest);
-    box.append(row,suggestRow,suggestions,pending,run,message,out,review);
-    const rules=[];const generation=state.generation;
-    const endpoint='/v1/event-logs/'+encodeURIComponent(state.logId)+'/compliance';
-    const post=(suffix,body)=>api(endpoint+suffix,{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(body)}).then(response=>response.json());
-    let checkTurn=0,reviewTurn=0;
-    function reviewViolations(result,scope){
-      const ticket=++reviewTurn;
-      const current=()=>ticket===reviewTurn&&generation===state.generation;
-      const heading=el('h4','Violations of '+result.description);heading.tabIndex=-1;
-      const status=el('div');status.setAttribute('role','status');
-      const rows=el('div');
-      const previous=button('Previous page','secondary'),next=button('Next page','secondary');
-      const controls=el('div',null,'row');controls.append(previous,next);
-      review.replaceChildren(heading,status,rows,controls);
-      heading.focus();
-      const cursors=[null];
-      let page=0,nextAfter=null;
-      async function load(index){
-        previous.disabled=next.disabled=true;
-        status.textContent='Loading violations…';
-        try{
-          const response=await post('/violations',{...scope,rule:result.rule,after:cursors[index]});
-          if(!current())return;
-          page=index;nextAfter=response.next_after;
-          status.textContent=Number(response.violating_cases).toLocaleString()+' violations. Showing '+response.cases.length+' cases on this page.';
-          rows.replaceChildren(response.cases.length?table(['Case','Reason','Evidence'],response.cases.map(item=>{
-            const open=button('Open case','secondary');open.setAttribute('aria-label','Open case '+item.case_id);
-            open.onclick=()=>inspection.open(item.case_id);
-            return [item.case_id,item.detail,open];
-          })):el('div','No violations on this page.','muted'));
-        }catch(error){if(current())status.textContent=error.message;}
-        finally{if(current()){previous.disabled=page===0;next.disabled=nextAfter===null;}}
-      }
-      previous.onclick=()=>load(page-1);
-      next.onclick=()=>{cursors[page+1]=nextAfter;load(page+1);};
-      load(0);
-    }
-    suggest.onclick=async()=>{
-      try{
-        const body={min_confidence:Number(confidence.value)/100,min_support:Number(support.value)/100};if(state.caseType)body.case_type=state.caseType;
-        const r=await post('/discover',body);
-        if(generation!==state.generation)return;
-        const same=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
-        const rows=r.candidates.map(c=>{
-          const take=button('Add','secondary');take.setAttribute('aria-label','Add suggested rule: '+c.description);
-          take.onclick=()=>{if(rules.length>=20){message.textContent='Check at most 20 rules at once.';return;}if(!rules.some(x=>same(x,c.rule)))rules.push(c.rule);drawPending();};
-          return [c.description,pct(c.confidence)+' ['+pct(c.confidence_ci95[0])+', '+pct(c.confidence_ci95[1])+']',pct(c.support),Number(c.violating_cases).toLocaleString(),take];});
-        suggestions.replaceChildren(el('div',r.candidates.length+' suggestions from '+Number(r.cases).toLocaleString()+' cases'+(r.activities_truncated?' (the '+r.activities_considered+' most frequent of '+r.activities_in_log+' activities)':'')+'. '+r.interpretation,'muted'),
-          r.candidates.length?table(['Suggested rule','Followed by (95% CI)','Applies to','Violating cases',''],rows):el('div','No rule meets these thresholds. Lower them to see more.','muted'));
-      }catch(error){suggestions.replaceChildren(el('div',error.message,'muted'));}
-    };
-    const label=r=>({response:'every '+r.a+' is eventually followed by '+r.b,chain_response:'every '+r.a+' is immediately followed by '+r.b,precedence:'every '+r.b+' needs an earlier '+r.a,response_within:'every '+r.a+' is followed by '+r.b+' within '+duration(r.seconds),segregation_of_duties:r.a+' and '+r.b+' are done by different people',not_coexistence:r.a+' and '+r.b+' never happen together',existence:r.a+' happens '+(r.max===undefined?'at least '+r.min:r.min===r.max?'exactly '+r.min:r.min+'–'+r.max)+' times'}[r.template]);
-    function drawPending(){
-      ++checkTurn;++reviewTurn;out.replaceChildren();review.replaceChildren();
-      pending.replaceChildren(rules.length?table(['Rule',''],rules.map((r,i)=>{const del=button('Remove','secondary');del.setAttribute('aria-label','Remove rule '+label(r));del.onclick=()=>{rules.splice(i,1);drawPending();};return [label(r),del];})):el('div','No rules added yet.','muted'));
-      run.disabled=!rules.length;
-    }
-    drawPending();
-    add.onclick=()=>{try{if(rules.length>=20)throw new Error('Check at most 20 rules at once.');rules.push(complianceRule({template:template.value,a:exactA.value||a.value,b:exactB.value||b.value,hours:hours.value,min:min.value,max:max.value}));message.textContent='';drawPending();}catch(error){message.textContent=error.message;}};
-    run.onclick=async()=>{
-      const ticket=++checkTurn;
-      const current=()=>ticket===checkTurn&&generation===state.generation;
-      ++reviewTurn;review.replaceChildren();out.replaceChildren();
-      try{
-        const scope=state.caseType?{case_type:state.caseType}:{};
-        const r=await post('',{...scope,rules});
-        if(!current())return;
-        const rows=r.results.map(res=>{
-          const keep=button('Save as signal','secondary');keep.setAttribute('aria-label','Save as signal: '+res.description);
-          keep.onclick=async()=>{if(!current())return;try{const sig={name:res.description.slice(0,120),when:{kind:'compliance',rule:res.rule}};if(state.caseType)sig.case_type=state.caseType;
-            await api('/v1/event-logs/'+encodeURIComponent(state.logId)+'/signals',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sig)});if(current())message.textContent='Saved as a signal.';}catch(error){if(current())message.textContent=error.message;}};
-          const rate=res.violation_rate===null?'—':pct(res.violation_rate)+' ['+pct(res.violation_rate_ci95[0])+', '+pct(res.violation_rate_ci95[1])+']';
-          const actions=el('div',null,'row');
-          if(res.violating_cases){
-            const browse=button('Review violations','secondary');browse.setAttribute('aria-label','Review violations of '+res.description);
-            browse.onclick=()=>{if(current())reviewViolations(res,scope);};
-            actions.append(browse);
-          }
-          actions.append(keep);
-          return [res.description,Number(res.activated_cases).toLocaleString(),Number(res.violating_cases).toLocaleString(),rate,res.unknown_cases?Number(res.unknown_cases).toLocaleString():'—',res.violating_case_examples.slice(0,5).map(e=>e.case_id).join(', '),actions];});
-        out.replaceChildren(el('div',r.rules_with_violations+' of '+r.results.length+' rules have violations.','muted'),
-          table(['Rule','Cases it applies to','Violating cases','Violation rate (95% CI)','Unknown','Example cases',''],rows),el('div',r.interpretation,'muted'));
-      }catch(error){if(current())out.replaceChildren(el('div',error.message,'muted'));}
-    };
-    return box;
-  }
-
   // Self-contained SVG of a drawn map: computed styles are inlined so it renders the same outside the dashboard.
   function exportableSvg(svg,caption){
     const clone=svg.cloneNode(true);
@@ -7157,7 +6524,7 @@
       return true;
     }
   });
-  window.__owgEventLogModel={matchingDiscoveryInspection,simBatch,simPriorities,visitRows,simUncertainty,uncertaintyRows,attributeChangeSummary,measuredMinutes,validationText,flatteningSummary,simArrivals,simPool,simCalendar,reasonText,followSpec,followText,mergeActiveCohort,tokenAt,dotLayout,treeOutline,complianceRule,detectFormat,csvHeader,parsePaths,duration,cohortSpec,toCSV,parseWeightedPaths,formatWeightedPaths,packReportRows,monitoringRows,pct};
+  window.__owgEventLogModel={matchingDiscoveryInspection,simBatch,simPriorities,visitRows,simUncertainty,uncertaintyRows,attributeChangeSummary,measuredMinutes,validationText,flatteningSummary,simArrivals,simPool,simCalendar,reasonText,followSpec,followText,mergeActiveCohort,tokenAt,dotLayout,treeOutline,detectFormat,csvHeader,parsePaths,duration,cohortSpec,toCSV,parseWeightedPaths,formatWeightedPaths,packReportRows,monitoringRows,pct};
   if(window.owgDashboardModules)window.owgDashboardModules.register('event-log',build);
   else if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('DOMContentLoaded',build);
 })();

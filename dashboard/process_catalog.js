@@ -1,17 +1,17 @@
 /* Explicit local process catalog. Same reviewed knowledge store, immutable revisions. */
 (() => {
   'use strict';
-  const graphContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-graph-v1'):window.owgProcessGraph;
-  const ruleEditor=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-rule-editor-v1'):window.owgProcessRuleEditor;
-  const decisionEditor=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-decision-editor-v1'):window.owgProcessDecisionEditor;
+  const graphContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-catalog','process-graph-v1'):window.owgProcessGraph;
+  const ruleEditor=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-catalog','process-rule-editor-v1'):window.owgProcessRuleEditor;
+  const decisionEditor=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-catalog','process-decision-editor-v1'):window.owgProcessDecisionEditor;
 
-  const designerContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-designer-v1'):window.owgProcessDesigner;
-  const miningContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-mining-v1'):window.owgProcessMining;
+  const designerContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-catalog','process-designer-v1'):window.owgProcessDesigner;
+  const miningContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-catalog','process-mining-v1'):window.owgProcessMining;
 
   let record=null, model=null, reviewed=false, busy=false, after='', restorationDraft=null;
   let shadowGeneration=0,procurementGeneration=0;
@@ -22,8 +22,8 @@
   const button=(text,fn)=>{const n=el('button',text);n.type='button';n.className='secondary';n.addEventListener('click',()=>Promise.resolve().then(fn).catch(error=>status(error.message)));return n;};
   const status=text=>{const n=document.getElementById('owgCatalogStatus');if(n)n.textContent=String(text);};
   const copy=value=>JSON.parse(JSON.stringify(value));
-  const workforceContract=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-catalog-workforce-v1'):window.owgProcessCatalogWorkforce;
+  const workforceContract=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-catalog','process-catalog-workforce-v1'):window.owgProcessCatalogWorkforce;
   function clearProcurementReview(){procurementGeneration++;document.getElementById('owgCatalogProcurementResult')?.replaceChildren();}
   function clearShadowReview(){shadowGeneration++;document.getElementById('owgCatalogShadowResult')?.replaceChildren();clearProcurementReview();}
   function renderDecisionDomainLab(host){

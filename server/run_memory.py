@@ -283,7 +283,18 @@ def forget_all() -> int:
 
 
 def prune(*, now: datetime | None = None) -> int:
-    """Apply the memory switch and its retention."""
+    """Apply the memory switch and its retention.
+
+    History retention calls this on every cleanup pass, so it also expires
+    the agent brief log (see ``agent_brief.prune_log``), which follows the
+    agent history retention rather than the memory switch.
+    """
+    try:
+        from .agent_brief import prune_log
+
+        prune_log(now=now)
+    except Exception:
+        pass
     policy = run_memory_policy()
     if not policy.get("enabled"):
         return forget_all()

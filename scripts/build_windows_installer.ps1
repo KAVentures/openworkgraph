@@ -17,11 +17,18 @@ if (-not (Test-Path $PythonwMarker) -or -not (Test-Path $TrayHost)) {
     throw "Signed installer requires the embedded offline runtime. Run scripts/embed_windows_runtime.ps1 before this script."
 }
 $PythonwRelative = (Get-Content $PythonwMarker -Raw).Trim()
+# AI app connections store the interpreter path. Older payloads used a folder
+# named after the exact CPython version, which changes between releases.
+if ($PythonwRelative -match '(?i)cpython-\d') {
+    throw "The embedded runtime must be in a version-independent folder (.runtime\python\current), found $PythonwRelative. Re-run scripts/embed_windows_runtime.ps1."
+}
+$UpgradeCode = Get-Content (Join-Path $PSScriptRoot "windows_installer_upgrade.iss") -Raw
 $EmbeddedPythonw = Join-Path $Payload $PythonwRelative
 if (-not (Test-Path $EmbeddedPythonw)) {
     throw "Embedded pythonw.exe not found at $EmbeddedPythonw"
 }
 $PythonwInApp = "{app}\.openworkgraph-src\" + $PythonwRelative.Replace("/", "\")
+$PythonInApp = $PythonwInApp -replace '(?i)pythonw\.exe$', 'python.exe'
 
 $Iscc = $env:ISCC_PATH
 if (-not $Iscc) {
@@ -69,7 +76,18 @@ WizardStyle=modern
 Uninstallable=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+; Close OpenWorkGraph before replacing its files; [Code] below also catches
+; processes running from the previous runtime folder.
+CloseApplications=yes
+CloseApplicationsFilter=*.exe,*.dll,*.pyd
+RestartApplications=no
 LicenseFile=$PackageEscaped\\LICENSE
+
+[InstallDelete]
+; Remove the previous bundled Python runtime (older releases named it after the
+; exact CPython version) so no stale interpreter or packages remain. User data
+; and settings (data\ and config.json) are never deleted.
+Type: filesandordirs; Name: "{app}\.openworkgraph-src\.runtime\python"
 
 [Files]
 Source: "$PackageEscaped\\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -84,7 +102,11 @@ Name: "{autoprograms}\OpenWorkGraph"; Filename: "$PythonwInApp"; Parameters: """
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "OpenWorkGraph"; ValueData: """$PythonwInApp"" ""{app}\.openworkgraph-src\windows_tray.py"" --background"; Flags: uninsdeletevalue; Tasks: startup
 
 [Run]
+; Re-point AI app connections an older release left on the removed runtime.
+Filename: "$PythonInApp"; Parameters: """{app}\.openworkgraph-src\owg_connect.py"" repair-runtime"; WorkingDir: "{app}\.openworkgraph-src"; StatusMsg: "Updating AI app connections..."; Flags: runhidden waituntilterminated
 Filename: "$PythonwInApp"; Parameters: """{app}\.openworkgraph-src\windows_tray.py"""; WorkingDir: "{app}\.openworkgraph-src"; Description: "Start OpenWorkGraph"; Flags: postinstall nowait skipifsilent
+
+$UpgradeCode
 "@ | Set-Content -Path $Iss -Encoding utf8
 
 & $Iscc $Iss

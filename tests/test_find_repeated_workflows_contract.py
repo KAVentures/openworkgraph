@@ -11,6 +11,7 @@ TOP_LEVEL = {
     "low_scoring_candidates_are_not_hidden", "navigation_ranking_applied", "needs_human_review", "next_step",
     "preferred_candidate_basis", "quality_filter_applied", "returned", "search_semantics",
     "source_event_rows_considered", "source_limit_reached", "task_family", "window_contributors", "unfiltered_candidates_accessible",
+    "variation_meaning",
 }
 CLUSTER = {
     "authoritative", "candidate_cluster_id", "cluster_is_business_workflow_ground_truth", "coarse_family_keys",
@@ -35,7 +36,11 @@ def _call(**kwargs):
 
 def test_local_compact_contract_is_stable():
     result = _call()
-    assert set(result) == TOP_LEVEL
+    # Present only when something recurs inside longer work.
+    assert set(result) - {"repeated_passages", "repeated_passages_meaning"} == TOP_LEVEL
+    for row in result["repeated_passages"]:
+        assert set(row) == {"steps", "times_seen", "days_seen", "expected_by_chance", "median_minutes",
+                            "total_minutes", "latest_examples"}
     assert result["candidate_clusters"]
     for row in result["candidate_clusters"]:
         assert set(row) == CLUSTER
@@ -78,4 +83,5 @@ def test_offset_pages_through_candidates():
         ids += [row["candidate_cluster_id"] for row in page["candidate_clusters"]]
         offset = page["next_offset"]
     assert len(ids) == len(set(ids)) == first["candidate_total"]
+    assert "repeated_passages" in first and "repeated_passages" not in _call(limit=1, offset=1)
     assert _call(offset=10_000)["candidate_clusters"] == []

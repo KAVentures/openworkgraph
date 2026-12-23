@@ -77,13 +77,19 @@ def _day_events(person: int, day: int, *, with_slack: bool) -> list[dict]:
     return [_event(person, day, i, app, host) for i, (app, host) in enumerate(items)]
 
 
+def _other_routine(person: int, day: int) -> list[dict]:
+    sites = ("acme.zendesk.com", "app.slack.com", "github.com")
+    return [_event(person, day, i, "Google Chrome", host) for i, host in enumerate(sites)]
+
+
 def test_real_connector_browser_sites_and_cross_day_work_are_top_rank(tmp_path):
     app, _db = make_app(tmp_path)
     with TestClient(app) as client:
         owner, _totp = bootstrap_owner(client)
         endpoint = "/v1/admin/manager-insights/acme"
         assert client.get(endpoint).status_code == 401
-        for person in range(5):
+        # Five colleagues with another routine first: a pattern shared by everyone stays hidden.
+        for person in (*range(5, 10), *range(5)):
             employee = add_employee(client, owner, f"worker{person}@acme.se")
             invite = personal_invite(client, owner, employee["employee_id"])
             joined = enroll(client, invite["token"], f"worker-device-{person}")
@@ -92,7 +98,8 @@ def test_real_connector_browser_sites_and_cross_day_work_are_top_rank(tmp_path):
             # One whole recording session per day. Slack is irrelevant chatter
             # between real invoicing steps on two employee's days.
             for day in range(2):
-                payload = _day_events(person, day, with_slack=(day == 0 or person == 2))
+                payload = (_day_events(person, day, with_slack=(day == 0 or person == 2)) if person < 5
+                           else _other_routine(person, day))
                 response = client.post(
                     "/v1/evidence/batch",
                     headers={"Authorization": "Bearer " + token},
@@ -104,7 +111,7 @@ def test_real_connector_browser_sites_and_cross_day_work_are_top_rank(tmp_path):
             report = client.get(endpoint, headers=owner)
             assert report.status_code == 200, report.text
             assert report.json()["overview"]["minimum_contributors"] == 5
-            if person < 4:
+            if person != 4:
                 assert report.json()["workflows"] == []
             else:
                 result = report.json()

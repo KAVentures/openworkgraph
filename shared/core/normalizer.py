@@ -121,6 +121,19 @@ def safe_surface(*, app: str = "", hostname: str = "", pathname: str = "", title
         return _clean(app, 120) or "Unknown"
     return "Browser" if is_browser_app(app) else (_clean(app, 120) or "Unknown")
 
+
+def browser_window_site(event: dict[str, Any]) -> str:
+    """The site a browser window showed, when the desktop recorder read its address; "" otherwise."""
+    if not is_browser_app(str(event.get("app") or "")):
+        return ""
+    metadata = event.get("metadata")
+    page = metadata.get("page") if isinstance(metadata, dict) else None
+    page = page if isinstance(page, dict) else {}
+    host = str(page.get("hostname") or event.get("page_host") or "")
+    return safe_surface(app=str(event.get("app") or ""), hostname=host, pathname=str(page.get("pathname") or ""),
+                        title=str(event.get("window_title") or "")) if host else ""
+
+
 _ACTION_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^\s*create\s+(new\s+)?repository\b|^\s*create\s+repo\b", re.I), "Create repository"),
     (re.compile(r"^\s*new\s+repository\b|^\s*new\s+repo\b", re.I), "New repository"),

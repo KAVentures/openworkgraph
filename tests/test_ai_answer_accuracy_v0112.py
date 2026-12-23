@@ -182,7 +182,9 @@ def test_trace_is_compact_by_default_and_rich_is_explicit(monkeypatch):
     default = compact.get_workflow_trace(scope="all")
     assert default["detail"] == "compact"
     assert default["has_more"] is True and default["next_cursor"] == "c2"
-    assert all("metadata" not in row and "window_title" not in row for row in default["rows"])
+    # A short title tells one browser row from another; rich metadata stays out.
+    assert all("metadata" not in row and row["window_title"] == "Sensitive customer title" for row in default["rows"])
+    assert "PRIVATE" not in json.dumps(default)
     assert len(json.dumps(default)) < 15_000
 
     rich = compact.get_workflow_trace(scope="all", detail="rich", limit=1)

@@ -17,9 +17,11 @@ from typing import Any, Iterable
 
 from . import analytics
 from shared.agent_workflow_map import build_agent_workflow_map
+from shared.local_proposal_source import require_clean_proposal_source
 from .procedural_memory import derive_executions, load_recent_evidence, _surface_key
 from .execution_foreground_coverage import build_foreground_coverage
 from .work_profile import _canonical_surface
+from .repeated_passages import MEANING, repeated_passages
 from .workflow_candidates import cluster_runs
 from .record_evidence import record_linked_activity
 from .record_case_lanes import record_case_lanes
@@ -78,13 +80,15 @@ def _parse_execution_ids(value: str | Iterable[str] | None) -> list[str]:
     return result
 
 
-def _load(*, limit: int, since: str | None, until: str | None) -> list[dict[str, Any]]:
+def _load(*, limit: int, since: str | None, until: str | None, exact_window: bool = False) -> list[dict[str, Any]]:
     bounded = max(1, min(int(limit), MAX_SOURCE_EVENTS))
     for name, value in (("since", since), ("until", until)):
         if value and _ts(value) is None:
             raise WorkflowEvidenceError(f"{name} must be an ISO-8601 timestamp")
     if since and until and _ts(since) >= _ts(until):
         raise WorkflowEvidenceError("until must be after since")
+    if exact_window:
+        return load_recent_evidence(limit=bounded, since=since, until=until, exact_window=True)
     return load_recent_evidence(limit=bounded, since=since, until=until)
 
 
@@ -454,7 +458,7 @@ def _candidate_runs(
             execution_id = str(run.get("execution_id") or "")
             if execution_id:
                 readable_by_id[execution_id] = [
-                    str(step) for step in (run.get("semantic_steps") or []) if str(step)
+                    str(step) for step in (run.get("_comparison_semantic_steps") or []) if str(step)
                 ]
     except Exception:
         # Discovery must remain available even when the optional readable
@@ -560,7 +564,7 @@ def _candidate_runs(
     for execution in executions:
         item = dict(execution)
         item["structural_steps"] = [
-            str(step) for step in (execution.get("steps") or []) if str(step)
+            str(step) for step in (execution.get("_comparison_steps") or execution.get("steps") or []) if str(step)
         ]
         item["surface_labels"] = {
             step: known_labels.get(step, "Other surface (redacted)")
@@ -872,13 +876,23 @@ def build_workflow_evidence(
     omit_derived_indexes: bool = False,
     exclude_execution_ids: str | Iterable[str] | None = None,
     _raw_events: list[dict[str, Any]] | None = None,
+    require_clean_source: bool = False,
 ) -> dict[str, Any]:
     ids = _parse_execution_ids(execution_ids)
     # Incremental retrieval: runs the client already received are skipped in a family selection.
     excluded = frozenset(_parse_execution_ids(exclude_execution_ids))
     if excluded and ids:
         raise WorkflowEvidenceError("exclude_execution_ids applies only to a family_key selection")
-    raw = _load(limit=source_event_limit, since=since, until=until) if _raw_events is None else _raw_events
+    if _raw_events is not None:
+        raw = _raw_events
+    elif require_clean_source:
+        raw = _load(limit=source_event_limit, since=since, until=until, exact_window=True)
+    else:
+        raw = _load(limit=source_event_limit, since=since, until=until)
+    if require_clean_source:
+        # Refuse the entire selected source before reconstruction if an
+        # observation crosses the exact query boundary or a deletion tombstone.
+        require_clean_proposal_source(raw, since=since, until=until)
     executions = (derive_executions(raw, split_human_hosts=partition_host_switches,
                                    split_human_idle=partition_idle_gaps)
                   if (partition_host_switches or partition_idle_gaps)
@@ -1322,6 +1336,8 @@ def list_workflow_evidence_candidates(
         "format": FORMAT,
         "families": items[:bounded],
         "candidate_clusters": candidate_clusters[:bounded],
+        **({"repeated_passages": repeated_passages(raw), "repeated_passages_meaning": MEANING}
+           if navigation_summary_only else {}),
         "record_linked_activity": record_linked_activity(raw, max_groups=bounded),
         "record_case_lanes": record_case_lanes(raw, max_lanes=bounded),
         "linked_work_items": linked_work_items(raw, max_items=bounded),

@@ -18,13 +18,16 @@ Both endpoints write an audit entry. There is no actor filter.
 
 ## Privacy limits
 - **k floor per cell.** A team pattern appears only when at least k distinct
-  team members contributed (k ≥ 3). Teams with fewer than k members are
+  team members contributed (k ≥ 3) and at least k members did not. A pattern
+  shared by nearly everyone would describe each named member. Teams with fewer than k members are
   listed in `suppressed_teams`, with no counts.
 - **Complete weeks only.** Windows snap to complete UTC ISO weeks. The default
   is the last four. The current partial week is never shown.
 - **Membership is not retroactive.** A person's work counts for a team only
-  from the day after their current team assignment. Changing someone's teams
-  restarts that date. Assignments made after the window ends do not count.
+  from the day after they join until the day before they leave. Saving an
+  unchanged team list keeps the original date. Past membership is kept, so
+  removing or offboarding someone does not change reports about earlier weeks.
+  Assignments made after the window ends do not count.
 - **Rounding.** People and session counts round to the nearest 5, and are
   reported as the floor below that. Durations round to 15 minutes. Comparing
   a team with the organization total therefore does not recover a suppressed

@@ -35,7 +35,8 @@ def test_launcher_copy_keeps_private_state_and_removes_stale_files(tmp_path):
     (source / "apps" / "desktop" / "config.example.json").write_text("{}")
     (source / "server").mkdir()
     (source / "server" / "app.py").write_text("new")
-    for private in ("data/workflow_observer.db", ".venv/bin/python", "config.json", "server/__pycache__/x.pyc"):
+    for private in ("data/workflow_observer.db", ".venv/bin/python", "config.json", "config.json.last-good",
+                    ".config.json.lock", ".config-pending.tmp", "server/__pycache__/x.pyc"):
         (target / private).parent.mkdir(parents=True, exist_ok=True)
         (target / private).write_text("keep")
     (target / "server" / "removed.py").write_text("stale")
@@ -45,7 +46,8 @@ def test_launcher_copy_keeps_private_state_and_removes_stale_files(tmp_path):
     assert (target / "server" / "app.py").read_text() == "new"
     assert (target / "start.py").read_text() == "new start"
     assert not (target / "server" / "removed.py").exists()
-    for private in ("data/workflow_observer.db", ".venv/bin/python", "config.json", "server/__pycache__/x.pyc"):
+    for private in ("data/workflow_observer.db", ".venv/bin/python", "config.json", "config.json.last-good",
+                    ".config.json.lock", ".config-pending.tmp", "server/__pycache__/x.pyc"):
         assert (target / private).read_text() == "keep"
 
 

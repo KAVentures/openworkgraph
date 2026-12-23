@@ -25,6 +25,16 @@ def automation_pipeline_script() -> FileResponse:
     return FileResponse(_SCRIPT, media_type="application/javascript")
 
 
+@router.get("/ai-implementation-campaign.js")
+def campaign_script() -> FileResponse:
+    return FileResponse(_SCRIPT.with_name("ai_implementation_campaign.js"), media_type="application/javascript")
+
+
+@router.get("/ai-implementation-campaign-outcomes.js")
+def campaign_outcomes_script() -> FileResponse:
+    return FileResponse(_SCRIPT.with_name("ai_implementation_campaign_outcomes.js"), media_type="application/javascript")
+
+
 @router.get("/v1/automation-pipeline")
 def list_pipeline(request: Request, state: str | None = Query(default=None, max_length=20)):
     _require_dashboard(request)
@@ -58,10 +68,30 @@ async def create_idea(request: Request):
     return _respond(pipeline.create, await _json(request))
 
 
+@router.post("/v1/automation-pipeline/from-proposal")
+async def create_idea_from_proposal(request: Request):
+    """Track a structurally reviewed external AI proposal as an idea (16 MiB body)."""
+    _require_dashboard(request)
+    return _respond(pipeline.create_from_proposal, await _json(request, 16 * 1024 * 1024))
+
+
 @router.post("/v1/automation-pipeline/from-process")
 async def create_idea_from_process(request: Request):
     _require_dashboard(request)
     return _respond(pipeline.create_from_process, await _json(request))
+
+
+@router.post("/v1/automation-pipeline/{idea_id}/process-link")
+async def link_idea_process(request: Request, idea_id: str):
+    _require_dashboard(request)
+    return _respond(lambda payload: pipeline.link_process(idea_id, payload), await _json(request))
+
+
+@router.post("/v1/automation-pipeline/{idea_id}/shadow-evaluation")
+async def attach_idea_shadow_evaluation(request: Request, idea_id: str):
+    _require_dashboard(request)
+    payload = await _json(request, 262144)
+    return _respond(pipeline.attach_shadow_evaluation, idea_id, payload)
 
 
 @router.post("/v1/automation-pipeline/{idea_id}/agent-project")
@@ -136,6 +166,18 @@ async def link_project_report(request: Request, idea_id: str):
 async def unlink_project_report(request: Request, idea_id: str):
     _require_dashboard(request)
     return await run_in_threadpool(_respond, project_report_links.unlink, idea_id, await _json(request))
+
+
+@router.get("/v1/automation-pipeline/evidence-drift")
+def all_evidence_drift(request: Request):
+    _require_dashboard(request)
+    return _respond(pipeline.evidence_drift_all)
+
+
+@router.get("/v1/automation-pipeline/{idea_id}/evidence-drift")
+def idea_evidence_drift(request: Request, idea_id: str):
+    _require_dashboard(request)
+    return _respond(pipeline.evidence_drift, idea_id)
 
 
 @router.get("/v1/automation-pipeline/{idea_id}/journey")
@@ -253,3 +295,10 @@ def delete_measurement(request: Request, idea_id: str, measurement_id: str):
 
 from .project_source_cohort_routes import router as _source_cohort_router
 router.include_router(_source_cohort_router)
+
+# Additive local external-AI opportunity handoff.
+from .ai_opportunity_routes import router as _ai_opportunity_router
+router.include_router(_ai_opportunity_router)
+
+from .native_skill_download_routes import router as _native_skill_router
+router.include_router(_native_skill_router)

@@ -323,12 +323,26 @@ class GatewayDB:
             finally:
                 conn.close()
 
+    def take_turns_changing_schema(self, conn: Any) -> None:
+        """Let one starting server at a time touch the schema, until this transaction ends.
+
+        Hosted servers often start in pairs, one per parallel request. Without this they wait on each
+        other's table locks, PostgreSQL ends one as a deadlock, and that server's request fails.
+        """
+        if self.is_postgres:
+            conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", (0x4F574747, 2))
+
     def init(self) -> None:
         with self.connect() as conn:
+            self.take_turns_changing_schema(conn)
             if self.is_postgres:
                 for statement in [x.strip() for x in POSTGRES_SCHEMA.split(";") if x.strip()]:
                     conn.execute(statement)
-                conn.execute("ALTER TABLE recorder_heartbeats ADD COLUMN IF NOT EXISTS device_token_id TEXT NOT NULL DEFAULT ''")
+                # Even a no-op ALTER waits for, and blocks, every reader of the table.
+                if not conn.execute("""SELECT 1 FROM information_schema.columns
+                        WHERE table_schema=current_schema() AND table_name='recorder_heartbeats'
+                        AND column_name='device_token_id'""").fetchone():
+                    conn.execute("ALTER TABLE recorder_heartbeats ADD COLUMN IF NOT EXISTS device_token_id TEXT NOT NULL DEFAULT ''")
             else:
                 conn.executescript(SQLITE_SCHEMA)
                 # Serialize legacy-schema inspection and upgrade across starters.

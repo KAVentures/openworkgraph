@@ -23,6 +23,25 @@ def request(method,path,body=None,token=None):
         return json.loads(response.read().decode())
 
 
+def colleagues(org):
+    """Enroll five people with a different routine from the one under test."""
+    for person in range(5):
+        device=request("POST","/v1/devices/enroll",{
+            "organization_id":org,
+            "actor_id":f"{org}-colleague-{person}",
+            "device_id":f"{org}-colleague-device-{person}",
+        },ENROLL)
+        events=[{
+            "event_id":f"{org}-colleague-{person}-{i}",
+            "observed_at":f"2026-10-10T{8+person:02d}:{i:02d}:00+00:00",
+            "session_id":f"{org}-colleague-session-{person}",
+            "app":app,"source":"desktop","event_type":"focus_span",
+            "duration_seconds":90,"metadata":{"action":"focus"},
+        } for i,app in enumerate(("Zendesk","Slack","Jira"))]
+        uploaded=request("POST","/v1/evidence/batch",{"events":events},device["token"])
+        assert len(uploaded["acknowledged_event_ids"])==len(events),uploaded
+
+
 def main():
     path="/v1/admin/manager-insights/ci-manager"
     try:
@@ -32,6 +51,8 @@ def main():
     else:
         raise AssertionError("insights must require admin auth")
     apps=("Gmail","Microsoft Excel","Fortnox","Gmail")
+    # A pattern is shown only when enough people do NOT have it as well.
+    colleagues("ci-manager")
     for person in range(5):
         device=request("POST","/v1/devices/enroll",{
             "organization_id":"ci-manager",
@@ -60,7 +81,7 @@ def main():
             assert results["workflows"]==[],results
         else:
             rows=results["workflows"]
-            assert len(rows)==1,results
+            assert len(rows)==2,results
             top=rows[0]
             assert top["apps"]==["Gmail","Excel","Fortnox","Gmail"],top
             assert top["contributing_people"]==5,top
@@ -83,6 +104,7 @@ def main():
         ("Google Chrome", "mail.google.com"),
     ]
     browser_path="/v1/admin/manager-insights/ci-browser-real"
+    colleagues("ci-browser-real")
     for person in range(5):
         device=request("POST","/v1/devices/enroll",{
             "organization_id":"ci-browser-real",

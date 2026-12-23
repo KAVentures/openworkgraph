@@ -5,8 +5,8 @@ twelve members can look like "the team's process" while describing two people. T
 many assigned members contributed any synced evidence in the window and how many did so on most working days, so
 an administrator or an external AI can say "coverage too thin" instead of over-generalizing.
 
-Privacy follows the team discovery rules: complete UTC ISO weeks only; a person counts for a team only from the
-day after their current assignment; teams below the contributor floor are suppressed without counts; counts are
+Privacy follows the team discovery rules: complete UTC ISO weeks only; a person counts for a team only between the
+day they joined and the day they left; teams below the contributor floor are suppressed without counts; counts are
 rounded; no actor identifiers, titles or apps are returned. Evidence that stayed local or paused is invisible here,
 so low coverage can mean "not synced", not "not working".
 """
@@ -16,9 +16,9 @@ from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any
 
-from .human_access import _coarse_count
+from .human_access import _coarse_count, _part_disclosable
 from .manager_insights import MIN_CONTRIBUTORS
-from .team_task_discovery import DEFAULT_WEEKS, MAX_TEAMS, _window, team_members
+from .team_task_discovery import DEFAULT_WEEKS, MAX_TEAMS, _window, counts_for_team, team_members
 
 REPRESENTATIVE_SHARE = 0.6
 REGULAR_DAY_SHARE = 0.5
@@ -98,7 +98,7 @@ def team_capture_coverage(
     # effective_until is the exclusive start of the next week when it falls on midnight.
     last_day = (end_day - timedelta(days=1)).isoformat() if window_until[11:19] in ("", "00:00:00") else end_day.isoformat()
 
-    membership = team_members(db, organization_id, assigned_before=window_until)
+    membership = team_members(db, organization_id, since=window_since, until=window_until)
     if teams is not None:
         membership = {team: actors for team, actors in membership.items() if team in teams}
     eligible = {team: actors for team, actors in sorted(membership.items())[:MAX_TEAMS] if len(actors) >= k}
@@ -112,9 +112,9 @@ def team_capture_coverage(
     window_weekdays = _weekdays(date.fromisoformat(first_day), date.fromisoformat(last_day) + timedelta(days=1))
     for team, actors in sorted(eligible.items()):
         contributing = regular = 0
-        for actor, assigned_day in actors.items():
-            countable = [d for d in window_weekdays if d > assigned_day]
-            days = {d for d in active.get(actor, set()) if d > assigned_day}
+        for actor, periods in actors.items():
+            countable = [d for d in window_weekdays if counts_for_team(periods, d)]
+            days = {d for d in active.get(actor, set()) if counts_for_team(periods, d)}
             if days:
                 contributing += 1
             if countable and len(days & set(countable)) >= REGULAR_DAY_SHARE * len(countable):
@@ -122,8 +122,8 @@ def team_capture_coverage(
         members = len(actors)
         # A rounded share and a known roster can reconstruct suppressed
         # counts. Give zero, small and near-unanimous cells the same shape.
-        disclose = contributing >= k and members - contributing >= k
-        disclose_regular = disclose and regular >= k and contributing - regular >= k
+        disclose = _part_disclosable(contributing, members, k)
+        disclose_regular = disclose and _part_disclosable(regular, contributing, k)
         share = contributing / members
         report["teams"].append({
             "team_id": team,

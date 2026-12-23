@@ -3,14 +3,15 @@
 Finds ordered app motifs that several people in a team repeat, and the motifs
 that recur independently across teams, from evidence people already chose to
 sync. Every reported cell needs at least k distinct contributors inside that
-team; smaller teams and smaller cells are suppressed without counts.
+team, and at least k members without it; smaller teams and other cells are
+suppressed without counts.
 
 Extra limits beyond the organization-level manager insights:
 - only complete UTC ISO weeks (default: the last four), so the current partial
   week cannot be differenced against a later read;
-- a person's work counts for a team only from the day after their current
-  team assignment, so a team cannot be assembled after the fact around one
-  person's past work;
+- a person's work counts for a team only on whole days inside a membership,
+  so a team cannot be assembled after the fact around one person's past work,
+  and removing someone does not change reports about earlier weeks;
 - counts and durations are rounded, so subtracting one team from the
   organization total does not reveal a suppressed cell exactly.
 
@@ -25,7 +26,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .human_access import (
-    _aggregate_window, _coarse_count, _coarse_duration, _utc_datetime, init_human_access_schema,
+    _aggregate_window, _coarse_count, _coarse_duration, _part_disclosable, _utc_datetime,
+    init_human_access_schema,
 )
 from .manager_insights import MIN_CONTRIBUTORS, session_motifs
 from .workflow_evidence import load_gateway_evidence
@@ -34,25 +36,48 @@ DEFAULT_WEEKS = 4
 MAX_TEAMS = 200
 
 
-def team_members(db: Any, organization_id: str, *, assigned_before: str) -> dict[str, dict[str, str]]:
-    """Team -> {actor: UTC assignment date} for assignments made before ``assigned_before``."""
+# UTC dates (assigned, removed); removed is None while the membership is current.
+Period = tuple[str, "str | None"]
+
+
+def counts_for_team(periods: list[Period], day: str) -> bool:
+    """Work on ``day`` counts only on whole days after joining and before leaving."""
+    return any(assigned < day and (removed is None or day < removed) for assigned, removed in periods)
+
+
+def _overlaps(assigned: datetime, removed: datetime | None, since: datetime, until: datetime) -> bool:
+    if assigned > until:
+        return False
+    if removed is None or removed > until:
+        return True
+    first_day = max(assigned.date() + timedelta(days=1), since.date())
+    return first_day < removed.date()
+
+
+def team_members(db: Any, organization_id: str, *, since: str, until: str) -> dict[str, dict[str, list[Period]]]:
+    """Team -> {actor: membership periods} for everyone who was in the team during the window."""
     init_human_access_schema(db)
     with db.connect() as conn:
         rows = db._execute(
             conn,
-            "SELECT team_id, actor_id, updated_at FROM gateway_actor_teams WHERE organization_id = ?",
-            (organization_id,),
+            "SELECT team_id, actor_id, updated_at, NULL FROM gateway_actor_teams WHERE organization_id = ? "
+            "UNION ALL SELECT team_id, actor_id, assigned_at, removed_at FROM gateway_actor_team_history "
+            "WHERE organization_id = ?",
+            (organization_id, organization_id),
         ).fetchall()
-    cutoff = _utc_datetime(assigned_before)
-    teams: dict[str, dict[str, str]] = defaultdict(dict)
-    for team, actor, updated in rows:
-        teams[str(team)]  # every known team is listed, even with no eligible member
+    window = _utc_datetime(since), _utc_datetime(until)
+    teams: dict[str, dict[str, list[Period]]] = defaultdict(dict)
+    for team, actor, joined, left in rows:
+        if left is None:
+            teams[str(team)]  # every current team is listed, even with no eligible member
         try:
-            assigned = _utc_datetime(str(updated))
+            assigned = _utc_datetime(str(joined))
+            removed = _utc_datetime(str(left)) if left is not None else None
         except (TypeError, ValueError):
             continue
-        if assigned <= cutoff and str(actor).strip():
-            teams[str(team)][str(actor)] = assigned.date().isoformat()
+        if str(actor).strip() and _overlaps(assigned, removed, *window):
+            teams[str(team)].setdefault(str(actor), []).append(
+                (assigned.date().isoformat(), removed.date().isoformat() if removed else None))
     return teams
 
 
@@ -99,6 +124,7 @@ def team_task_discovery(
         "rounding": {"counts_to_nearest": 5, "minimum_reported_count": k, "duration_seconds_to_nearest": 900},
         "privacy": {
             "team_cells_below_minimum_are_suppressed_without_counts": True,
+            "patterns_shared_by_nearly_everyone_are_hidden": True,
             "work_counts_only_after_team_assignment": True,
             "actor_identifiers_returned": False,
             "no_personnel_or_individual_performance_reporting": True,
@@ -114,7 +140,7 @@ def team_task_discovery(
         report["suppression_reason"] = "no_complete_utc_week_in_requested_window"
         return report
 
-    membership = team_members(db, organization_id, assigned_before=window_until)
+    membership = team_members(db, organization_id, since=window_since, until=window_until)
     if teams is not None:
         membership = {team: actors for team, actors in membership.items() if team in teams}
     eligible = {team: actors for team, actors in sorted(membership.items())[:MAX_TEAMS] if len(actors) >= k}
@@ -124,10 +150,10 @@ def team_task_discovery(
         report["notice"] = "No permitted team has enough members assigned before the end of the window."
         return report
 
-    team_of: dict[str, dict[str, str]] = defaultdict(dict)
+    team_of: dict[str, dict[str, list[Period]]] = defaultdict(dict)
     for team, actors in eligible.items():
-        for actor, assigned_day in actors.items():
-            team_of[actor][team] = assigned_day
+        for actor, periods in actors.items():
+            team_of[actor][team] = periods
     rows = load_gateway_evidence(
         db, organization_id=organization_id, actor_id=None,
         since=window_since, until=window_until, limit=bounded,
@@ -136,8 +162,8 @@ def team_task_discovery(
     cells: dict[tuple[str, tuple[str, ...]], dict[str, Any]] = {}
     active: dict[str, set[str]] = defaultdict(set)
     for actor, day, key, duration in session_motifs([row for row in rows if row.get("actor_id") in team_of]):
-        for team, assigned_day in team_of[actor].items():
-            if day <= assigned_day:
+        for team, periods in team_of[actor].items():
+            if not counts_for_team(periods, day):
                 continue
             active[team].add(actor)
             cell = cells.setdefault((team, key), {"actors": set(), "sessions": 0, "seconds": 0.0})
@@ -149,7 +175,7 @@ def team_task_discovery(
     visible: dict[str, list[dict[str, Any]]] = defaultdict(list)
     teams_per_motif: dict[tuple[str, ...], set[str]] = defaultdict(set)
     for (team, key), cell in cells.items():
-        if len(cell["actors"]) < k:
+        if not _part_disclosable(len(cell["actors"]), len(eligible[team]), k):
             continue
         teams_per_motif[key].add(team)
         visible[team].append({
@@ -168,10 +194,12 @@ def team_task_discovery(
             "team_id": team,
             "members_meet_minimum": True,
             # Coverage, coarse and thresholded like every other count here: assigned members
-            # against members whose evidence reached this window after assignment.
+            # against members whose evidence reached this window. Withheld alike when almost
+            # nobody or almost everybody contributed, since the roster is known.
             "assigned_members": _coarse_count(len(eligible[team]), minimum=k),
             "members_with_evidence": (_coarse_count(len(active[team]), minimum=k)
-                                      if len(active[team]) >= k else f"fewer_than_{k}"),
+                                      if _part_disclosable(len(active[team]), len(eligible[team]), k)
+                                      else "withheld"),
             "visible_patterns": len(patterns),
             "patterns": patterns[:limit],
             "no_pattern_does_not_mean_no_repeated_work": True,
@@ -195,4 +223,4 @@ def team_task_discovery(
     return report
 
 
-__all__ = ["team_members", "team_task_discovery"]
+__all__ = ["counts_for_team", "team_members", "team_task_discovery"]

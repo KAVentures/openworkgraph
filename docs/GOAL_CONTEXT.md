@@ -196,3 +196,28 @@ consecutive considered rows, with their total. A gap means no considered evidenc
 have been off, paused, filtered or outside the retrieval sample. It is not evidence that no work happened. Page
 `get_workflow_trace` without a query over a gap's `from`/`until`, or use a live source system, before concluding
 anything about that time. When retrieval was capped (`source_limit_reached`), `gaps_may_be_sampling_artifacts` is true: a gap may only be rows the sample skipped. Compact query-free `get_workflow_trace` pages carry the same `capture_gaps` for their own rows.
+
+## Visits, whole periods and saved history (local MCP)
+
+The desktop recorder writes a row at least every two minutes, and one per click and scroll. In compact mode
+`get_workflow_trace`, `search_work` and `get_current_work_context` therefore merge consecutive rows about the same
+window into one row with `event_type: "window_visit"`. It has the first row's `event_id`, `observed_at`, `until`, the
+added-up `duration_seconds` and `rows_merged`. `limit` and `returned` count these visits; `total` and
+`recorded_rows_read` count recorded rows. A labelled click, copy or paste, break or agent action is never merged, and
+neither are rows about different resources or rows more than ten minutes apart. To see every recorded row, ask for the
+visit's period with `detail="rich"`.
+
+The first query-free page of a trace also has `period_overview`: observed seconds, visits and first and last sighting
+per window title for the whole requested period, not only that page. `covers_whole_period` is false when the period
+holds more than about 2,000 recorded rows.
+
+When the current recording has no match and no `since` was given, `get_workflow_trace` and `get_goal_context` search
+the saved history the person shares with AI apps, and `scope_hint` says so. If saved history is not shared, nothing
+older is read, and the hint says that earlier work may exist but cannot be seen.
+
+Goal search matches words, so a question about a time ("which file was I in yesterday?") often matches nothing. When
+the goal names a day or week in English and no dates were given, `named_period` holds the `get_workflow_trace` call for
+that period. It is a suggestion: nothing from that period is read until the AI app makes the call.
+
+A plain date is accepted for `since` and `until`, locally and on the hosted Gateway. As `until` it includes that whole
+day. Days are UTC, like the times in the results.

@@ -4,8 +4,8 @@
  */
 (() => {
   'use strict';
-  const designModel=()=>typeof window.owgDashboardModules?.resolveContract==='function'
-    ?window.owgDashboardModules.resolveContract('process-design-model-v1'):window.__owgProcessDesignModel;
+  const designModel=()=>typeof window.owgDashboardModules?.consumeContract==='function'
+    ?window.owgDashboardModules.consumeContract('process-decisions','process-design-model-v1'):window.__owgProcessDesignModel;
 
   const labels={
     pause_for_review:'Pause and request human review',

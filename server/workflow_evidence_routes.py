@@ -49,6 +49,7 @@ def _build(
     include_canonical_evidence: bool,
     omit_derived_indexes: bool = False,
     exclude_execution_ids: str = "",
+    require_clean_source: bool = False,
 ) -> dict[str, Any]:
     try:
         return build_workflow_evidence(
@@ -62,6 +63,7 @@ def _build(
             include_canonical_evidence=include_canonical_evidence,
             omit_derived_indexes=omit_derived_indexes,
             exclude_execution_ids=exclude_execution_ids,
+            require_clean_source=require_clean_source,
         )
     except (TypeError, ValueError, WorkflowEvidenceError) as exc:
         raise HTTPException(status_code=422, detail=str(exc) or "invalid workflow-evidence query") from exc
@@ -569,6 +571,7 @@ def get_workflow_evidence_families(
 
 @router.get("/v1/workflow-evidence")
 def get_workflow_evidence(
+    request: Request,
     family_key: str = "",
     execution_ids: str = "",
     since: str | None = None,
@@ -598,6 +601,10 @@ def get_workflow_evidence(
         include_canonical_evidence=_bool(include_canonical_evidence),
         omit_derived_indexes=_bool(omit_derived_indexes),
         exclude_execution_ids=exclude_execution_ids,
+        require_clean_source=(
+            request.headers.get("X-OpenWorkGraph-Context", "").strip().lower() == "ai"
+            and request.headers.get("X-OpenWorkGraph-Proposal-Visibility") == "check"
+        ),
     )
 
 
@@ -764,13 +771,22 @@ from .local_process_catalog import knowledge as _knowledge, catalog as _catalog
 
 @router.get("/v1/workflow-knowledge")
 def get_workflow_knowledge(workflow_id: str = "", limit: int = 50, include_changes: bool = False,
-                           include_freshness: bool = False) -> dict[str, Any]:
-    result = _knowledge.list("local", workflow_id, limit)
-    if include_changes and workflow_id:
-        result["changes"] = _knowledge.changes("local", workflow_id)
-    if include_freshness and workflow_id and result["workflows"]:
-        result["freshness"] = _local_freshness(result["workflows"][0])
-    return result
+                           include_freshness: bool = False, after: str | None = None) -> dict[str, Any]:
+    if after is None:
+        result = _knowledge.list("local", workflow_id, limit)
+        if include_changes and workflow_id:
+            result["changes"] = _knowledge.changes("local", workflow_id)
+        if include_freshness and workflow_id and result["workflows"]:
+            result["freshness"] = _local_freshness(result["workflows"][0])
+        return result
+    if include_changes or include_freshness:
+        raise HTTPException(422, "Revision changes and freshness require an exact workflow read, not discovery")
+    if workflow_id or (after and not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", after)) or not 1 <= limit <= 100:
+        raise HTTPException(422, "Invalid knowledge page cursor, limit or exact-ID combination")
+    page = _knowledge.page("local", after=after, limit=limit)
+    return {"format": "openworkgraph.workflow-knowledge.v1", **page,
+            "returned": len(page["workflows"]), "knowledge_is_observed_evidence": False,
+            "knowledge_is_execution_authorization": False}
 
 
 def _local_freshness(record: dict[str, Any]) -> dict[str, Any]:

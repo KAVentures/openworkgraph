@@ -23,6 +23,7 @@ The same functions back the dashboard (``/v1/connections``) and the CLI::
     <python> <root>/owg_connect.py on claude_code            # mcp + observe
     <python> <root>/owg_connect.py off cursor --mcp
     <python> <root>/owg_connect.py remove codex --observe
+    <python> <root>/owg_connect.py repair-runtime            # after an upgrade replaced the interpreter
 
 The CLI prints JSON so agents can drive it as easily as people.
 """
@@ -471,7 +472,7 @@ def _codex_mcp_installed() -> bool:
     return path.exists() and CODEX_MCP_START in path.read_text(encoding="utf-8")
 
 
-def _codex_mcp_install() -> dict[str, Any]:
+def _codex_mcp_install(command: str | None = None) -> dict[str, Any]:
     path = _codex_mcp_path()
     original = path.read_text(encoding="utf-8") if path.exists() else ""
     remainder, _ = writer._strip_codex_block(original, CODEX_MCP_START, CODEX_MCP_END)
@@ -480,7 +481,8 @@ def _codex_mcp_install() -> dict[str, Any]:
         raise writer.ConfigConflict(
             f"{path} already defines [mcp_servers.{SERVER_NAME}] by hand; remove it or keep using it"
         )
-    command, args = mcp_command("codex")
+    default_command, args = mcp_command("codex")
+    command = command or default_command
     block = "\n".join([
         CODEX_MCP_START,
         f"[mcp_servers.{SERVER_NAME}]",
@@ -508,11 +510,451 @@ def _codex_mcp_remove() -> dict[str, Any]:
     original = path.read_text(encoding="utf-8")
     remainder, removed = writer._strip_codex_block(original, CODEX_MCP_START, CODEX_MCP_END)
     if not removed:
-        return {"path": str(path), "backup": None}
+        result: dict[str, Any] = {"path": str(path), "backup": None}
+        if _codex_named_by_hand():
+            result["message"] = (f"Codex is switched off. Your own [mcp_servers.{SERVER_NAME}] entry is still in "
+                                 f"{path}; delete it there if you no longer want it.")
+        return result
     writer._parse_toml(remainder, path)
     backup = writer._backup(path)
     writer._atomic_write(path, remainder)
     return {"path": str(path), "backup": backup}
+
+
+# --- entries that do not say which app they belong to ---------------------------
+#
+# The per-app switch is looked up by the client id the launcher receives. An
+# entry saved without one (the v0.88 copy-paste config, a hand registration)
+# starts a server the switch cannot recognize, so it needs its own handling.
+
+_OWG_LAUNCH = re.compile(r"(?<![\w.-])mcp_server[./\\]+(compact_stdio|secure_stdio|launcher|main)(?:\.py)?(?![\w.-])")
+_LAUNCH_CLIENT = re.compile(r"\s--client\s+[\"']?([\w.-]+)")
+_ENV_CLIENT = re.compile(r"\bOWG_MCP_CLIENT=[\"']?([\w.-]+)")
+_OWG_EVIDENCE = re.compile(r"openworkgraph|workflow_?observer|OWG_", re.I)
+
+
+@dataclass(frozen=True)
+class Unscoped:
+    """An OpenWorkGraph entry in one app's config that does not name that app."""
+    name: str
+    client: str  # the other client id it sends, or "" when it sends none
+    problem: str | None  # why it cannot start at all, if so
+
+
+def _unscoped_entry(name: str, entry: Any, client: str) -> Unscoped | None:
+    """The entry when it starts OpenWorkGraph without naming ``client``, else None."""
+    if not isinstance(entry, dict):
+        return None
+    args = entry.get("args")
+    args = [a for a in args if isinstance(a, str)] if isinstance(args, list) else []
+    env = entry.get("env")
+    env = env if isinstance(env, dict) else {}
+    text = " ".join([str(entry.get("command") or ""), *args])
+    launch = _OWG_LAUNCH.search(text)
+    if launch is None:
+        return None
+    if launch[1] in {"launcher", "main"}:
+        # "mcp_server" is a common package name: ask for a sign that it is ours.
+        evidence = " ".join([str(name), text, str(entry.get("cwd") or ""), *map(str, env), *map(str, env.values())])
+        if str(ROOT) not in evidence and not _OWG_EVIDENCE.search(evidence):
+            return None
+    # Only launcher.py reads --client; the module entry points ignore it.
+    found = _LAUNCH_CLIENT.search(text, launch.end()) if launch[1] == "launcher" else None
+    found = found or _ENV_CLIENT.search(text)
+    sent = found[1] if found else str(env.get("OWG_MCP_CLIENT") or "").strip()
+    if sent == client:
+        return None
+    return Unscoped(str(name), sent, _mcp_entry_problem(entry.get("command"), entry.get("args")))
+
+
+def _json_server_maps(data: dict[str, Any], key: str) -> list[dict[str, Any]]:
+    """The app-wide server list first, then Claude Code's per-project lists."""
+    projects = data.get("projects") if key == "mcpServers" else None
+    holders = [data, *(projects.values() if isinstance(projects, dict) else [])]
+    return [h[key] for h in holders if isinstance(h, dict) and isinstance(h.get(key), dict)]
+
+
+def _json_unscoped(path: Path, key: str, client: str) -> list[Unscoped]:
+    found = [_unscoped_entry(name, entry, client)
+             for servers in _json_server_maps(_load_json(path), key) for name, entry in servers.items()]
+    return [item for item in found if item]
+
+
+def _scoped_entry(old: dict[str, Any], client: str, style: str) -> dict[str, Any]:
+    """The managed entry, keeping the person's other settings (timeouts, env, ...)."""
+    managed = _json_entry(client, style)
+    kept = {k: v for k, v in old.items() if k not in {"command", "args", "env", "cwd", "type"}}
+    env = old.get("env") if isinstance(old.get("env"), dict) else {}
+    # The launcher sets its own import path and client id.
+    env = {k: v for k, v in env.items() if k not in {"PYTHONPATH", "OWG_MCP_CLIENT"}}
+    if env or "env" in managed:
+        managed["env"] = env
+    return {**managed, **kept}
+
+
+def _json_rescope(path: Path, key: str, client: str, style: str, remove: bool = False) -> dict[str, Any]:
+    """Make this app's unnamed entries name it, or delete them when removing."""
+    data = _load_json(path)
+    app_wide = data.get(key)
+    replaced: list[str] = []
+    for servers in _json_server_maps(data, key):
+        names = [name for name, entry in servers.items() if _unscoped_entry(name, entry, client)]
+        if not names:
+            continue
+        replaced += names
+        source = SERVER_NAME if SERVER_NAME in names else names[0]
+        entry = _scoped_entry(servers[source], client, style)
+        if remove:
+            keep = None
+        elif servers is not app_wide or (SERVER_NAME in servers and SERVER_NAME not in names
+                                         and not _names_client(servers[SERVER_NAME], client)):
+            keep = source  # a project entry, or our name is taken by something unrecognized
+        elif SERVER_NAME in servers and SERVER_NAME not in names:
+            keep = None  # a correct entry already exists; the others are duplicates
+        else:
+            keep = SERVER_NAME
+        for name in names:
+            if name != keep:
+                del servers[name]
+        if keep:
+            servers[keep] = entry
+    if not replaced:
+        return {"path": str(path), "backup": None}
+    backup = writer._backup(path)
+    writer._atomic_write(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    if _json_unscoped(path, key, client):
+        raise writer.ConfigConflict(f"{path} was changed by another program during the write; try again")
+    return {"path": str(path), "backup": backup, "replaced_entries": replaced}
+
+
+def _names_client(entry: Any, client: str) -> bool:
+    """True for an OpenWorkGraph entry that already names this app."""
+    if not isinstance(entry, dict):
+        return False
+    # Ask the same check as if the entry were expected to name nobody.
+    other = _unscoped_entry(SERVER_NAME, entry, "")
+    return other is not None and other.client == client
+
+
+def _codex_unscoped() -> list[Unscoped]:
+    path = _codex_mcp_path()
+    if not path.exists():
+        return []
+    servers = writer._parse_toml(path.read_text(encoding="utf-8"), path).get("mcp_servers")
+    found = [_unscoped_entry(name, entry, "codex") for name, entry in (servers if isinstance(servers, dict) else {}).items()]
+    return [item for item in found if item]
+
+
+def _codex_named_by_hand() -> bool:
+    """A hand-written [mcp_servers.openworkgraph] that already names Codex."""
+    try:
+        return _codex_mcp_path().exists() and _names_client(_codex_mcp_server(), "codex")
+    except writer.ConfigConflict:
+        return False
+
+
+def _update_by_hand(target: "Target", entries: list[Unscoped]) -> str:
+    names = ", ".join(entry.name for entry in entries)
+    return (f"In {target.path()}, change the args of {names} to {json.dumps(target.named_args)} "
+            "or delete the entry, then restart the app. OpenWorkGraph does not rewrite entries added there by hand.")
+
+
+# --- re-point entries after an upgrade replaced the interpreter -----------------
+#
+# The Windows setup program removes the previous bundled Python runtime on
+# upgrade. Releases before the version-independent runtime folder named it
+# after the exact CPython version, so MCP entries and hooks written by an older
+# release can point at an interpreter that no longer exists. Re-point only this
+# installation's own entries whose interpreter file is gone; leave everything
+# else (other servers, other checkouts, working interpreters, on/off switches)
+# exactly as it is.
+
+def _missing_interpreter(command: Any) -> bool:
+    if not isinstance(command, str) or not command.strip():
+        return False
+    path = Path(command)
+    return path.is_absolute() and not path.is_file()
+
+
+def _replacement_interpreter(old: str) -> str:
+    """The running interpreter, keeping python.exe vs pythonw.exe when both exist."""
+    current = Path(sys.executable)
+    name = old.replace("\\", "/").rsplit("/", 1)[-1]
+    sibling = current.with_name(name) if name else current
+    return str(sibling if name and sibling.is_file() else current)
+
+
+def _hook_parts(command: Any, marker: str) -> tuple[str, str] | None:
+    """(root folder, interpreter) of an OpenWorkGraph hook command, else None.
+
+    Hook commands are ``cd [/d] <root> && <python> -m <marker>`` (see
+    adapters.claude_code_hook.hook_command), quoted for the platform's shell.
+    """
+    import shlex
+
+    if not isinstance(command, str):
+        return None
+    windows = os.name == "nt"
+    try:
+        parts = shlex.split(command, posix=not windows)
+    except ValueError:
+        return None
+    if windows:
+        parts = [p[1:-1] if len(p) >= 2 and p[0] == p[-1] == '"' else p for p in parts]
+    head = ["cd", "/d"] if windows else ["cd"]
+    n = len(head)
+    if parts[:n] != head or len(parts) != n + 5 or parts[n + 1] != "&&" or parts[n + 3:] != ["-m", marker]:
+        return None
+    return parts[n], parts[n + 2]
+
+
+def _hook_interpreter(command: Any, marker: str) -> str | None:
+    """Interpreter of an OpenWorkGraph hook command for this installation, else None."""
+    from adapters.claude_code_hook import PROJECT_ROOT
+
+    parsed = _hook_parts(command, marker)
+    if parsed is None or not _same_path(Path(parsed[0]), Path(PROJECT_ROOT)):
+        return None
+    return parsed[1]
+
+
+def _stale_hook_interpreter(commands: list[Any], marker: str) -> str | None:
+    for command in commands:
+        python = _hook_interpreter(command, marker)
+        if python is not None and _missing_interpreter(python):
+            return python
+    return None
+
+
+def _hook_problem(commands: list[Any], marker: str) -> str | None:
+    """Why an OpenWorkGraph hook can no longer start, else None."""
+    for command in commands:
+        parsed = _hook_parts(command, marker)
+        if parsed is None:
+            continue
+        root, python = parsed
+        if Path(root).is_absolute() and not Path(root).is_dir():
+            return f"The OpenWorkGraph folder it starts from ({root}) no longer exists."
+        if _missing_interpreter(python):
+            return f"The Python it starts ({python}) no longer exists."
+    return None
+
+
+def _mcp_entry_problem(command: Any, args: Any) -> str | None:
+    """Why an OpenWorkGraph MCP entry can no longer start, else None."""
+    if isinstance(args, list) and args and isinstance(args[0], str):
+        launcher = Path(args[0])
+        if (launcher.name == "launcher.py" and launcher.parent.name == "mcp_server"
+                and launcher.is_absolute() and not launcher.is_file()):
+            return f"The OpenWorkGraph launcher it starts ({launcher}) no longer exists."
+    if _missing_interpreter(command):
+        return f"The Python it starts ({command}) no longer exists."
+    return None
+
+
+def _json_mcp_problem(path: Path, key: str) -> str | None:
+    servers = _load_json(path).get(key)
+    entry = servers.get(SERVER_NAME) if isinstance(servers, dict) else None
+    return _mcp_entry_problem(entry.get("command"), entry.get("args")) if isinstance(entry, dict) else None
+
+
+def _codex_mcp_server() -> dict[str, Any]:
+    path = _codex_mcp_path()
+    server = (writer._parse_toml(path.read_text(encoding="utf-8"), path).get("mcp_servers") or {}).get(SERVER_NAME)
+    return server if isinstance(server, dict) else {}
+
+
+def _codex_mcp_problem() -> str | None:
+    if not (_codex_mcp_installed() or _codex_named_by_hand()):
+        return None
+    server = _codex_mcp_server()
+    return _mcp_entry_problem(server.get("command"), server.get("args"))
+
+
+def _cursor_hook_commands() -> list[Any]:
+    from server import agent_observe_presets as presets
+
+    path = _home() / ".cursor" / "hooks.json"
+    if not path.exists():
+        return []
+    hooks = presets._load_cursor(path).get("hooks") or {}
+    return [h.get("command") for handlers in hooks.values() for h in handlers if isinstance(h, dict)]
+
+
+def _cursor_observe_problem() -> str | None:
+    from adapters.cursor_hook import OWG_MARKER
+
+    return _hook_problem(_cursor_hook_commands(), OWG_MARKER)
+
+
+def _claude_observe_problem() -> str | None:
+    commands = _claude_handler_commands(writer._load_claude(writer.claude_settings_path()))
+    return _hook_problem(commands, writer.CLAUDE_HOOK_MARKER)
+
+
+def _claude_observe_repair() -> dict[str, Any]:
+    """Rewrite Claude Code's OpenWorkGraph hooks for this installation.
+
+    Unlike a first install, this never switches the session brief on; it only
+    re-points the brief hook when one is already installed and broken.
+    """
+    from adapters import claude_code_brief, claude_code_hook
+
+    result = writer.claude_connect(claude_code_hook.settings_fragment)
+    commands = _claude_handler_commands(writer._load_claude(writer.claude_settings_path()))
+    if _hook_problem(commands, writer.CLAUDE_BRIEF_MARKER):
+        result["session_start_brief"] = writer.claude_brief_connect(claude_code_brief.hook_handler)
+    return result
+
+
+def _claude_handler_commands(data: dict[str, Any]) -> list[Any]:
+    hooks = data.get("hooks")
+    if not isinstance(hooks, dict):
+        return []
+    return [
+        handler.get("command")
+        for groups in hooks.values() if isinstance(groups, list)
+        for group in groups if isinstance(group, dict) and isinstance(group.get("hooks"), list)
+        for handler in group["hooks"] if isinstance(handler, dict)
+    ]
+
+
+Repaired = list[tuple[str, str, dict[str, Any]]]  # (kind, old interpreter, write result)
+
+
+def _repair_json_mcp(path: Path, key: str) -> Repaired:
+    servers = _load_json(path).get(key)
+    entry = servers.get(SERVER_NAME) if isinstance(servers, dict) else None
+    if not isinstance(entry, dict):
+        return []
+    args = entry.get("args")
+    if not (isinstance(args, list) and args and isinstance(args[0], str) and _same_path(Path(args[0]), LAUNCHER)):
+        return []  # another checkout's entry: never take it over
+    old = entry.get("command")
+    if not _missing_interpreter(old):
+        return []
+    return [("mcp", old, _json_mcp_install(path, key, {**entry, "command": _replacement_interpreter(old)}))]
+
+
+def _codex_mcp_repoint(old: str) -> dict[str, Any]:
+    """Change only the stale, generated command; preserve all other TOML."""
+    path = _codex_mcp_path()
+    original = path.read_text(encoding="utf-8")
+    conflict = writer.ConfigConflict(
+        f"{path}: cannot safely re-point the managed MCP command; nothing was changed. Repair manually."
+    )
+    if original.count(CODEX_MCP_START) != 1 or original.count(CODEX_MCP_END) != 1:
+        raise conflict
+    start = original.index(CODEX_MCP_START)
+    end = original.find(CODEX_MCP_END, start)
+    if end < 0:
+        raise conflict
+    expected = writer._parse_toml(original, path)
+    server = (expected.get("mcp_servers") or {}).get(SERVER_NAME)
+    if not isinstance(server, dict) or server.get("command") != old:
+        raise conflict
+    args = server.get("args")
+    if not (isinstance(args, list) and args and isinstance(args[0], str) and _same_path(Path(args[0]), LAUNCHER)):
+        raise conflict
+
+    command = _replacement_interpreter(old)
+    # Only a single matching generated literal inside the managed block is
+    # supported. Refuse ambiguous or hand-altered representations rather than
+    # regenerate the block and discard timeout, env, args, or comments.
+    pattern = r"(?m)^([ \t]*command[ \t]*=[ \t]*)" + re.escape(json.dumps(old)) + r"(?=[ \t]*(?:#.*)?$)"
+    block, matches = re.subn(pattern, lambda m: m.group(1) + json.dumps(command), original[start:end])
+    updated = original[:start] + block + original[end:]
+    server["command"] = command
+    if matches != 1 or writer._parse_toml(updated, path) != expected:
+        raise conflict
+    if path.read_text(encoding="utf-8") != original:
+        raise conflict
+    backup = writer._backup(path)
+    writer._atomic_write(path, updated)
+    return {"path": str(path), "backup": backup}
+
+
+def _codex_mcp_repair() -> dict[str, Any]:
+    server = _codex_mcp_server()
+    args = server.get("args")
+    old = server.get("command")
+    if (isinstance(args, list) and args and isinstance(args[0], str)
+            and _same_path(Path(args[0]), LAUNCHER) and _missing_interpreter(old)):
+        return _codex_mcp_repoint(old)
+    return _codex_mcp_install()
+
+
+def _repair_codex_mcp() -> Repaired:
+    if not _codex_mcp_installed():
+        return []
+    server = _codex_mcp_server()
+    args = server.get("args")
+    if not (isinstance(args, list) and args and isinstance(args[0], str) and _same_path(Path(args[0]), LAUNCHER)):
+        return []
+    old = server.get("command")
+    if not _missing_interpreter(old):
+        return []
+    return [("mcp", old, _codex_mcp_repoint(old))]
+
+
+def _repair_claude_hooks() -> Repaired:
+    from adapters import claude_code_brief, claude_code_hook
+
+    path = writer.claude_settings_path()
+    commands = _claude_handler_commands(writer._load_claude(path))
+    repaired: Repaired = []
+    old = _stale_hook_interpreter(commands, writer.CLAUDE_HOOK_MARKER)
+    if old:
+        new = _replacement_interpreter(old)
+        repaired.append(("observe", old, writer.claude_connect(lambda: claude_code_hook.settings_fragment(new))))
+    old = _stale_hook_interpreter(commands, writer.CLAUDE_BRIEF_MARKER)
+    if old:
+        new = _replacement_interpreter(old)
+        repaired.append(("brief", old, writer.claude_brief_connect(lambda: claude_code_brief.hook_handler(new))))
+    return repaired
+
+
+def _repair_cursor_hooks() -> Repaired:
+    from adapters.cursor_hook import OWG_MARKER
+    from server import agent_observe_presets as presets
+
+    old = _stale_hook_interpreter(_cursor_hook_commands(), OWG_MARKER)
+    if not old:
+        return []
+    path = _home() / ".cursor" / "hooks.json"
+    return [("observe", old, presets.cursor_connect(path, command=_replacement_interpreter(old)))]
+
+
+def repair_runtime_paths() -> dict[str, Any]:
+    """Re-point this installation's AI app entries whose interpreter was removed.
+
+    Run by the Windows setup program after an upgrade and by the tray at start.
+    It never installs anything new and never changes an on/off switch.
+    """
+    repaired: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+
+    def attempt(client_id: str, kind: str, step: Callable[[], Repaired]) -> None:
+        # One unreadable or hand-edited file must not stop the others.
+        try:
+            outcome = step()
+        except (writer.ConfigConflict, OSError, ValueError) as exc:
+            errors.append({"client": client_id, "kind": kind, "error": str(exc)})
+            return
+        for item_kind, old, result in outcome:
+            repaired.append({"client": client_id, "kind": item_kind, "from": old,
+                             "path": result.get("path"), "backup": result.get("backup")})
+
+    for client in CLIENTS.values():
+        if client.id == "codex":
+            attempt("codex", "mcp", _repair_codex_mcp)
+        elif client.mcp is not None:
+            target_path = client.mcp.path
+            key = "servers" if client.id == "vscode" else "mcpServers"
+            attempt(client.id, "mcp", lambda p=target_path, k=key: _repair_json_mcp(p(), k))
+    attempt("claude_code", "observe", _repair_claude_hooks)
+    attempt("cursor", "observe", _repair_cursor_hooks)
+    return {"repaired": repaired, "errors": errors, "interpreter": sys.executable}
 
 
 # --- registry -------------------------------------------------------------------
@@ -528,6 +970,17 @@ class Target:
     # a matching process that started before the install is reported as
     # "restart needed" instead of silently waiting.
     process: Callable[[str, list[str]], str] | None = None
+    # Why an installed entry can no longer start (e.g. its Python or launcher
+    # was removed by an upgrade), else None. Status then reports needs_repair.
+    problem: Callable[[], str | None] | None = None
+    # How "on" fixes such an entry; defaults to install(), which rewrites it.
+    repair: Callable[[], dict[str, Any]] | None = None
+    # MCP only: entries that start OpenWorkGraph without naming this app, how to
+    # rewrite them (True deletes them instead), and the args a correct one has.
+    # rescope is None where OpenWorkGraph never edits hand-written entries.
+    unscoped: Callable[[], list[Unscoped]] | None = None
+    rescope: Callable[[bool], dict[str, Any]] | None = None
+    named_args: tuple[str, ...] = ()
 
 
 def _json_target(path_fn: Callable[[], Path], key: str, client: str, style: str, applies: str,
@@ -539,6 +992,10 @@ def _json_target(path_fn: Callable[[], Path], key: str, client: str, style: str,
         remove=lambda: _json_mcp_remove(path_fn(), key),
         applies=applies,
         process=process,
+        problem=lambda: _json_mcp_problem(path_fn(), key),
+        unscoped=lambda: _json_unscoped(path_fn(), key, client),
+        rescope=lambda remove: _json_rescope(path_fn(), key, client, style, remove),
+        named_args=tuple(mcp_command(client)[1]),
     )
 
 
@@ -644,10 +1101,13 @@ def _claude_observe() -> Target:
         install=install,
         remove=remove,
         applies="in new Claude Code sessions",
+        problem=_claude_observe_problem,
+        repair=_claude_observe_repair,
     )
 
 
-def _preset_target(path_fn: Callable[[], Path], name: str, applies: str) -> Target:
+def _preset_target(path_fn: Callable[[], Path], name: str, applies: str,
+                   problem: Callable[[], str | None] | None = None) -> Target:
     from server import agent_observe_presets as presets
 
     status = getattr(presets, f"{name}_status")
@@ -659,6 +1119,7 @@ def _preset_target(path_fn: Callable[[], Path], name: str, applies: str) -> Targ
         install=lambda: connect(path_fn()),
         remove=lambda: disconnect(path_fn()),
         applies=applies,
+        problem=problem,
     )
 
 
@@ -671,7 +1132,8 @@ def _gemini_observe() -> Target:
 
 
 def _cursor_observe() -> Target:
-    return _preset_target(lambda: _home() / ".cursor" / "hooks.json", "cursor", "after Cursor restarts")
+    return _preset_target(lambda: _home() / ".cursor" / "hooks.json", "cursor", "after Cursor restarts",
+                          _cursor_observe_problem)
 
 
 def _codex_observe() -> Target:
@@ -721,8 +1183,10 @@ CLIENTS: dict[str, Client] = {
                             _claude_desktop_process),
                None, "Claude Desktop has no execution hooks to observe."),
         Client("codex", "Codex", _codex_home,
-               Target(_codex_mcp_path, _codex_mcp_installed, _codex_mcp_install, _codex_mcp_remove,
-                      "in new Codex chats"),
+               Target(_codex_mcp_path, lambda: _codex_mcp_installed() or _codex_named_by_hand(),
+                      _codex_mcp_install, _codex_mcp_remove,
+                      "in new Codex chats", problem=_codex_mcp_problem, repair=_codex_mcp_repair,
+                      unscoped=_codex_unscoped, named_args=tuple(mcp_command("codex")[1])),
                _codex_observe),
         Client("cursor", "Cursor", lambda: _home() / ".cursor",
                _json_target(lambda: _home() / ".cursor" / "mcp.json", "mcpServers", "cursor", "plain",
@@ -823,6 +1287,52 @@ def _record_install(client_id: str, kind: str) -> None:
         _CACHE.update(mtime=_switch_path().stat().st_mtime_ns, data=data)
 
 
+def _record_unscoped(client_id: str) -> None:
+    """Remember that this app may have started servers that do not name it."""
+    import time
+    with _LOCK:
+        data = json.loads(json.dumps(_read_switches()))
+        if not isinstance(data.get("unscoped_mcp"), dict):
+            data["unscoped_mcp"] = {}
+        data["unscoped_mcp"][client_id] = time.time()
+        writer._atomic_write(_switch_path(), json.dumps(data, indent=2) + "\n")
+        _CACHE.update(mtime=_switch_path().stat().st_mtime_ns, data=data)
+
+
+def _boot_time() -> float | None:
+    try:
+        import psutil
+        return float(psutil.boot_time())
+    except Exception:
+        return None
+
+
+def unscoped_blocked(data: dict[str, Any] | None = None) -> list[str]:
+    """Apps that are switched off but may still have servers that do not name them.
+
+    While this is not empty, a caller without a client id could be one of those
+    servers, so the AI-access check refuses it. An app counts when its saved
+    entry still names no app, or when it did and the computer has not restarted
+    since (a server the app started from the old entry may still be running).
+    """
+    data = _read_switches() if data is None else data
+    switches = data.get("mcp")
+    if not isinstance(switches, dict):
+        return []
+    seen = data.get("unscoped_mcp")
+    seen = seen if isinstance(seen, dict) else {}
+    blocked = []
+    for client in CLIENTS.values():
+        if switches.get(client.id, True) or client.mcp is None:
+            continue
+        recorded = seen.get(client.id)
+        booted = _boot_time() if isinstance(recorded, (int, float)) else None
+        still_running = isinstance(recorded, (int, float)) and (booted is None or booted <= recorded)
+        if still_running or any(not entry.client for entry in _target_unscoped(client.mcp)):
+            blocked.append(client.id)
+    return blocked
+
+
 def is_enabled(client_id: str | None, kind: str) -> bool:
     """Runtime switch; unknown clients and never-touched switches default to on."""
     if not client_id:
@@ -837,8 +1347,6 @@ def mcp_access_snapshot(client_id: str) -> tuple[bool, str | None]:
     The overview fence rejects an unreadable or malformed existing file;
     a genuinely absent file retains the existing default-on contract.
     """
-    if not client_id:
-        return True, None
     with _LOCK:
         try:
             data = json.loads(_switch_path().read_text(encoding="utf-8"))
@@ -846,6 +1354,8 @@ def mcp_access_snapshot(client_id: str) -> tuple[bool, str | None]:
             return True, None
         if not isinstance(data, dict):
             raise ValueError("invalid connection switches")
+        if not client_id:
+            return not unscoped_blocked(data), None
         switches = data.get("mcp", {})
         revisions = data.get("switch_revisions", {})
         if not isinstance(switches, dict) or not isinstance(revisions, dict):
@@ -890,6 +1400,37 @@ def hidden_frameworks() -> set[str]:
 
 # --- public operations ----------------------------------------------------------
 
+def _target_problem(target: Target) -> str | None:
+    if target.problem is None:
+        return None
+    try:
+        return target.problem()
+    except (writer.ConfigConflict, OSError, ValueError):
+        return None  # unreadable files are reported through "error" instead
+
+
+def _target_unscoped(target: Target | None) -> list[Unscoped]:
+    if target is None or target.unscoped is None:
+        return []
+    try:
+        return target.unscoped()
+    except (writer.ConfigConflict, OSError, ValueError):
+        return []  # unreadable files are reported through "error" instead
+
+
+def _unscoped_reason(target: Target, entries: list[Unscoped], enabled: bool) -> str:
+    others = sorted({entry.client for entry in entries if entry.client})
+    if all(entry.client for entry in entries):
+        reason = f"The saved entry sends another app's name ({', '.join(others)}), so this switch does not control it. "
+    else:
+        reason = "The saved entry does not say which app it belongs to, so this switch cannot recognize it. "
+    if not enabled and any(not entry.client for entry in entries):
+        reason += "While this app is off, every connection that does not name its app is refused. "
+    if target.rescope is None:
+        return reason + _update_by_hand(target, entries)
+    return reason + "Update the entry to fix this" + (", or switch the app off." if enabled else ".")
+
+
 def _kind_status(client: Client, kind: str) -> dict[str, Any]:
     if kind == "observe" and client.observe is None:
         return {"supported": False, "reason": client.observe_unavailable}
@@ -900,16 +1441,29 @@ def _kind_status(client: Client, kind: str) -> dict[str, Any]:
     except writer.ConfigConflict as exc:
         installed, error = False, str(exc)
     enabled = is_enabled(client.id, kind)
+    problem = _target_problem(target) if installed else None
+    unscoped = _target_unscoped(target)
+    works = (installed and not problem) or any(not entry.problem for entry in unscoped)
     status = {
         "supported": True,
-        "installed": installed,
+        "installed": installed or bool(unscoped),
         "enabled": enabled,
-        "on": installed and enabled,
+        # An entry whose Python or launcher is gone cannot start: never "on".
+        # One that does not name the app does start, and can read.
+        "on": works and enabled,
         "path": str(target.path()),
     }
     if error:
         status["error"] = error
-    if installed and enabled:
+    if unscoped:
+        status["needs_repair"] = True
+        status["repair_reason"] = _unscoped_reason(target, unscoped, enabled)
+        if target.rescope is not None:
+            status["can_update"] = True
+    elif problem:
+        status["needs_repair"] = True
+        status["repair_reason"] = problem + " Turn it on again to repair it."
+    if works and enabled:
         restart = _restart_needed(client.id, kind, target)
         if restart:
             status["restart_needed"] = restart
@@ -942,6 +1496,23 @@ def _kinds_for(client: Client, kinds: tuple[str, ...]) -> list[str]:
     return [k for k in kinds if not (k == "observe" and client.observe is None)]
 
 
+def _rescope_after_off(target: Target, unscoped: list[Unscoped], *, remove: bool) -> dict[str, Any]:
+    """Fix or delete an app's unnamed entries once it is switched off."""
+    if not unscoped:
+        return {}
+    if target.rescope is None:
+        result: dict[str, Any] = {"message": _update_by_hand(target, unscoped)}
+    else:
+        try:
+            result = target.rescope(remove)
+        except (writer.ConfigConflict, OSError) as exc:
+            result = {"message": f"The saved entry could not be updated ({exc}). {_update_by_hand(target, unscoped)}"}
+    if any(entry.client for entry in unscoped):
+        # It sent another app's id, so the running server stops only on restart.
+        result["takes_effect"] = target.applies
+    return result
+
+
 def change(client_id: str, action: str, kinds: tuple[str, ...] = KINDS) -> dict[str, Any]:
     """Apply on/off/remove to one client. Raises KeyError / ValueError / ConfigConflict."""
     if client_id not in CLIENTS:
@@ -957,18 +1528,44 @@ def change(client_id: str, action: str, kinds: tuple[str, ...] = KINDS) -> dict[
     changes: dict[str, Any] = {}
     for kind in selected:
         target = _target(client, kind)
+        unscoped = _target_unscoped(target)
+        if action == "on" and unscoped and target.rescope is None:
+            raise writer.ConfigConflict(_update_by_hand(target, unscoped))
+        if any(not entry.client for entry in unscoped):
+            # Recorded even for "on": switching off later must also cover a
+            # server the app started before its entry was updated.
+            _record_unscoped(client.id)
         if action == "on":
             result = {"backup": None}
-            if not target.installed():
-                result = target.install()
+            if unscoped:
+                result = target.rescope(False)
+                result["takes_effect"] = target.applies
+                _record_install(client.id, kind)
+            installed = target.installed()
+            problem = _target_problem(target) if installed else None
+            if not installed or problem:
+                # An existing entry that can no longer start is repaired, not
+                # treated as already set up.
+                backup, replaced = result["backup"], result.get("replaced_entries")
+                result = (target.repair or target.install)() if problem else target.install()
+                if replaced:
+                    result.update(backup=backup, replaced_entries=replaced)
+                if problem:
+                    result["repaired"] = problem
                 result["takes_effect"] = target.applies
                 _record_install(client.id, kind)
             _write_switch(client.id, kind, True)
         elif action == "off":
+            # The switch comes first: it must hold even if the file cannot be changed.
             _write_switch(client.id, kind, False)
-            result = {"takes_effect": "immediately"}
+            result = {"takes_effect": "immediately", **_rescope_after_off(target, unscoped, remove=False)}
         else:
+            if unscoped:
+                _write_switch(client.id, kind, False)
+            replaced = _rescope_after_off(target, unscoped, remove=True)
             result = target.remove()
+            if replaced:
+                result = {**result, **replaced, "backup": replaced.get("backup") or result.get("backup")}
             _write_switch(client.id, kind, False)
         changes[kind] = result
     return {"action": action, "changes": changes, **client_status(client.id)}
@@ -992,7 +1589,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Connect AI clients to OpenWorkGraph and switch them on/off. Prints JSON.",
         epilog="For local model discovery and diagnostics: owg_connect.py local-model --help",
     )
-    parser.add_argument("action", choices=["list", "setup", "bootstrap", "on", "off", "remove"])
+    parser.add_argument("action", choices=["list", "setup", "bootstrap", "on", "off", "remove", "repair-runtime"])
     parser.add_argument("client_pos", nargs="?", choices=sorted(CLIENTS))
     parser.add_argument("--client", dest="client_opt", choices=sorted(CLIENTS),
                         help="known local client id")
@@ -1016,6 +1613,14 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("list does not take setup-routing arguments")
         print(json.dumps(list_connections(), indent=2))
         return 0
+
+    if args.action == "repair-runtime":
+        if any((args.client_pos, args.client_opt, args.self_route, args.local, args.remote, args.name,
+                args.allow_source, args.mcp, args.observe)):
+            parser.error("repair-runtime takes no other arguments")
+        result = repair_runtime_paths()
+        print(json.dumps(result, indent=2))
+        return 2 if result["errors"] else 0
 
     if args.client_pos and args.client_opt and args.client_pos != args.client_opt:
         parser.error("client was supplied twice with different values")

@@ -27,8 +27,8 @@ const {spawn}=require('node:child_process'),{tmpdir}=require('node:os'),path=req
   await page.locator('#stats').waitFor();
   await page.locator('nav button[data-tab=insights]').click();
   await page.locator('#insightReload').click();
-  // No evidence yet: coverage says so without an exact count below the minimum.
-  await page.locator('#insightSummary').filter({hasText:'Evidence from fewer than 3 reported identities'}).waitFor();
+  // No evidence yet: coverage says so, naming the default minimum of 5, without an exact count below the minimum.
+  await page.locator('#insightSummary').filter({hasText:'Evidence from fewer than 5 reported identities'}).waitFor();
   await page.locator('#teamInsightSummary').filter({hasText:/team/i}).waitFor();
   assert.doesNotMatch(await page.locator('#teamInsightSummary').textContent(),/unavailable/);
   assert.equal(await page.locator('#teamInsightCards .card').count(),0);

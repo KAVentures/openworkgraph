@@ -17,7 +17,7 @@ mkdir -p "$PKG" "$STAGE"
 # it inside the user-facing launcher. This avoids a second Finder/Gatekeeper hop
 # through a hidden sibling directory after the ZIP is downloaded.
 rsync -a \
-  --exclude '.git/' \
+  --exclude '.git' --exclude '.env' --exclude '.env.*' --exclude 'logs/' \
   --exclude '.github/' \
   --exclude '.venv/' \
   --exclude '.runtime/' \
@@ -28,7 +28,7 @@ rsync -a \
   --exclude 'tests/' \
   --exclude 'evals/' \
   --exclude 'scripts/' \
-  --exclude 'config.json' \
+  --exclude 'config.json' --exclude 'config.json.last-good' --exclude '.config.json.lock' --exclude '.config-*.tmp' \
   "$ROOT/" "$STAGE/"
 
 # Preserve the historical installed payload surface while keeping source helpers
@@ -61,6 +61,10 @@ if [ -n "$BUILD_SHA" ]; then
 fi
 
 tar -czf "$PAYLOAD_ARCHIVE" -C "$STAGE" .
+# Portable verification stops before Finder packaging and code signing.
+if [ "${1:-}" = "--payload-only" ]; then
+  exit 0
+fi
 
 cat > "$LAUNCHER" <<'EOF'
 #!/bin/bash

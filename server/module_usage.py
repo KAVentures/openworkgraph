@@ -28,6 +28,14 @@ _V2_TABLES = {("table", "module_usage"), ("table", "mcp_usage")}
 _V3_TABLES = _V2_TABLES | {("table", "dashboard_usage")}
 
 
+_V4_TABLES = _V3_TABLES | {("table", "dashboard_utility")}
+_UTILITY_SCHEMA = (
+    "CREATE TABLE dashboard_utility (module TEXT PRIMARY KEY NOT NULL, "
+    "helpful INTEGER NOT NULL DEFAULT 0 CHECK(helpful >= 0), "
+    "unhelpful INTEGER NOT NULL DEFAULT 0 CHECK(unhelpful >= 0))"
+)
+
+
 def configured_db() -> Path | None:
     value = os.environ.get(ENV)
     if not value:
@@ -43,7 +51,7 @@ def _private_regular_file(path: Path) -> bool:
     return info.st_nlink == 1 and (os.name != "posix" or info.st_mode & 0o077 == 0)
 
 
-def _check_database(conn: sqlite3.Connection, *, migrate: bool = False) -> bool:
+def _check_database(conn: sqlite3.Connection, *, migrate: bool = False) -> int:
     if conn.execute("PRAGMA application_id").fetchone()[0] != _APPLICATION_ID:
         raise ValueError("not a dedicated OWG usage database")
     # Refuse unrelated tables/triggers/views, even if an application ID was copied.
@@ -51,16 +59,19 @@ def _check_database(conn: sqlite3.Connection, *, migrate: bool = False) -> bool:
     if actual == _V2_TABLES:
         if migrate:
             conn.execute(_SCHEMA[2])
-            return True
-        return False
+            return 3
+        return 2
+    if actual == _V4_TABLES:
+        return 4
     if actual != _V3_TABLES:
         raise ValueError("unexpected usage database schema")
-    return True
+    return 3
 
 
 def _record(kind: str, key: object, db: Path | None) -> bool:
     allowed = {"module": MODULE_KEYS, "mcp": MCP_TOOLS,
-               "dashboard": DASHBOARD_MODULE_KEYS}[kind]
+               "dashboard": DASHBOARD_MODULE_KEYS, "helpful": DASHBOARD_MODULE_KEYS,
+               "unhelpful": DASHBOARD_MODULE_KEYS}[kind]
     if type(key) is not str or key not in allowed:
         return False
     path = db if db is not None else configured_db()
@@ -87,17 +98,21 @@ def _record(kind: str, key: object, db: Path | None) -> bool:
                     for statement in _SCHEMA:
                         conn.execute(statement)
                     conn.execute(f"PRAGMA application_id = {_APPLICATION_ID}")
-                _check_database(conn, migrate=True)
-                # SQL identifiers are constants, not input.
-                table, column = {
-                    "module": ("module_usage", "module"),
-                    "mcp": ("mcp_usage", "tool"),
-                    "dashboard": ("dashboard_usage", "module"),
+                version = _check_database(conn, migrate=True)
+                # All SQL identifiers come from this fixed mapping.
+                table, column, counter = {
+                    "module": ("module_usage", "module", "requests"),
+                    "mcp": ("mcp_usage", "tool", "requests"),
+                    "dashboard": ("dashboard_usage", "module", "requests"),
+                    "helpful": ("dashboard_utility", "module", "helpful"),
+                    "unhelpful": ("dashboard_utility", "module", "unhelpful"),
                 }[kind]
+                if table == "dashboard_utility" and version < 4:
+                    conn.execute(_UTILITY_SCHEMA)
                 conn.execute(
-                    f"INSERT INTO {table}({column}, requests) VALUES (?, 1) "
-                    f"ON CONFLICT({column}) DO UPDATE SET requests = "
-                    "CASE WHEN requests < ? THEN requests + 1 ELSE requests END",
+                    f"INSERT INTO {table}({column}, {counter}) VALUES (?, 1) "
+                    f"ON CONFLICT({column}) DO UPDATE SET {counter} = "
+                    f"CASE WHEN {counter} < ? THEN {counter} + 1 ELSE {counter} END",
                     (key, _MAX_COUNT),
                 )
         return True
@@ -120,11 +135,18 @@ def record_dashboard_interaction(module: object, *, db: Path | None = None) -> b
     return _record("dashboard", module, db)
 
 
+def record_dashboard_utility(module: object, rating: object) -> bool:
+    """Only explicit feedback to the configured opt-in database."""
+    if type(rating) is not str or rating not in ("helpful", "unhelpful"):
+        return False
+    return _record(rating, module, None)
+
+
 def snapshot(path: Path) -> dict:
     if not _private_regular_file(path):
         raise ValueError("an existing private local counter file is required")
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
-        has_dashboard = _check_database(conn)
+        version = _check_database(conn)
         counts = {
             key: value
             for key, value in conn.execute("SELECT module, requests FROM module_usage ORDER BY module")
@@ -139,8 +161,16 @@ def snapshot(path: Path) -> dict:
             key: value
             for key, value in conn.execute("SELECT module, requests FROM dashboard_usage ORDER BY module")
             if key in DASHBOARD_MODULE_KEYS and type(value) is int and value >= 0
-        } if has_dashboard else {}
-    return {"schema": "owg.module-usage.v3",
+        } if version >= 3 else {}
+        utility = {
+            key: {"helpful": yes, "unhelpful": no}
+            for key, yes, no in conn.execute(
+                "SELECT module, helpful, unhelpful FROM dashboard_utility ORDER BY module"
+            )
+            if key in DASHBOARD_MODULE_KEYS and all(type(n) is int and n >= 0 for n in (yes, no))
+        } if version >= 4 else {}
+    return {"schema": "owg.module-usage.v4" if version >= 4 else "owg.module-usage.v3",
+            **({"reported_dashboard_utility": utility} if version >= 4 else {}),
             "metric": "successful_local_api_requests", "counts": counts,
             "reported_successful_mcp_calls": mcp_counts,
             "reported_dashboard_interactions": dashboard_counts}

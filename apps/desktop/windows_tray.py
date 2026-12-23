@@ -80,6 +80,30 @@ def _configure_runtime_root() -> Path:
     return ROOT
 
 
+def _repair_connections_in_background() -> None:
+    """Re-point AI app connections an upgrade left on a removed interpreter.
+
+    The setup program also does this right after installing; repeating it at
+    start covers machine-wide installs (whose connections are per user) and
+    silent upgrades. It only rewrites this installation's own entries whose
+    interpreter no longer exists, and never blocks the tray.
+    """
+    script = ROOT / "owg_connect.py"
+    if not script.is_file():
+        return
+    try:
+        subprocess.Popen(
+            [sys.executable, str(script), "repair-runtime"],
+            cwd=str(ROOT),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except Exception:
+        pass
+
+
 def _image() -> Image.Image:
     image = Image.new("RGBA", (64, 64), (28, 36, 32, 255))
     draw = ImageDraw.Draw(image)
@@ -202,6 +226,7 @@ def main() -> int:
         raise SystemExit("windows_tray.py is Windows-only")
     _SHUTTING_DOWN.clear()
     _configure_runtime_root()
+    _repair_connections_in_background()
     launched_in_background = "--background" in sys.argv[1:]
     _start_child(open_dashboard=not launched_in_background)
     menu = pystray.Menu(

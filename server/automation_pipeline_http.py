@@ -17,8 +17,8 @@ def _require_dashboard(request: Request) -> None:
         raise HTTPException(403, "Local dashboard session required for the automation pipeline")
 
 
-async def _json(request: Request) -> Any:
-    return await read_json_body(request, "request", limit=32768)
+async def _json(request: Request, limit: int = 32768) -> Any:
+    return await read_json_body(request, "request", limit=limit)
 
 
 def _respond(operation: Callable[..., Any], *args: Any) -> JSONResponse:
