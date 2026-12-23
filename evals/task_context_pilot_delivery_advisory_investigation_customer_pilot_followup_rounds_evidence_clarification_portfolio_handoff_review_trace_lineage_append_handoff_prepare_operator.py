@@ -19,6 +19,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff as handoff
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_analysis as analysis
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-append-analysis-preparation.v1'
 PIN = 'advisory_customer_pilot_clarification_append_analysis_preparation_sha256'
@@ -100,6 +101,7 @@ def project(context, context_pin, handoff_package_pin, raw, expected, maximum):
     return files, receipt
 
 
+@replay.unchanged_sources
 def _material(args, handoff_root, handoff_package_pin, raw_path, raw_pin, maximum, extras=()):
     require(len(args) == 7 and matrix.pin(handoff_package_pin) and matrix.pin(raw_pin),
             'Exact original scope, handoff and raw response bindings required')

@@ -15,6 +15,7 @@ import re
 from . import checkpoint_evidence_partial_lineage as partial_lineage
 
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_bundle_operator as bundle
+from . import task_context_pilot_replay as replay
 
 evidence = bundle.evidence
 structural = bundle.structural
@@ -502,6 +503,7 @@ def verify_files(files, expected):
     return result
 
 
+@replay.unchanged_sources
 def _material(root, expected, *, confirmed=False, extras=()):
     """Read verified exact bundle bytes and provide a final custody check."""
     require(confirmed is True, 'Explicit local offline evidence bundle verification required')

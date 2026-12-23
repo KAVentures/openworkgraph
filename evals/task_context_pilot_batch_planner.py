@@ -18,6 +18,7 @@ from . import task_context_pilot_source_cohort as source
 from . import task_context_pilot_suite_batch as sb
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 SPEC = 'openworkgraph.task-context-batch-planner-spec.v1'
 PLAN = 'openworkgraph.task-context-batch-planner-preview.v1'
@@ -268,6 +269,7 @@ def _load(path):
     return collector.decode(batch._private_bytes(path, ws.MAX_JSON))
 
 
+@replay.unchanged_sources
 def _verify_export(roots, frozen, pin, directory, proposed_pin, export_pin, *,
                    member_verifier, source_inputs=None, options=None, confirmed=False):
     """Verify an existing exchange before import, including exact request files.

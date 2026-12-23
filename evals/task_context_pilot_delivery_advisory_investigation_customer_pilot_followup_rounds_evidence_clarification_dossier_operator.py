@@ -18,6 +18,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_dossier as dossier
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_dossier_render as render
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 LIMITS = {render.HTML: render.MAX_HTML_BYTES, render.JSON: dossier.MAX_BYTES,
           render.RECEIPT: render.MAX_RECEIPT_BYTES}
@@ -70,6 +71,7 @@ def spec_retain(*args, target, expected, verify=False, confirmed=False):
     return receipt
 
 
+@replay.unchanged_sources
 def _material(args, trace_path, trace_spec_pin, trace_pin, spec_path, spec_pin, extras=()):
     raw, spec = source._read_canonical(spec_path, spec_pin, dossier.MAX_SPEC_BYTES)
     context, trace_raw = _context(args, trace_path, trace_spec_pin, trace_pin, [spec_path, *extras])

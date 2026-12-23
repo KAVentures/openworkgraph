@@ -19,6 +19,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_questions as questions
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_analysis as analysis
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-returned-evidence-analysis-import.v1'
 PIN = 'advisory_returned_evidence_analysis_import_sha256'
@@ -72,6 +73,7 @@ def project(value, expected, question_package_pin, schema_pin, blank_pin, raw, r
     return files, receipt, validation
 
 
+@replay.unchanged_sources
 def _material(args, question_root, question_pin, raw_path, raw_pin, maximum, extras=(), *, include_originals=False):
     require(isinstance(args, (list, tuple)) and len(args) == 6 and matrix.pin(question_pin)
             and matrix.pin(raw_pin), 'Complete exact original question and raw model response required')

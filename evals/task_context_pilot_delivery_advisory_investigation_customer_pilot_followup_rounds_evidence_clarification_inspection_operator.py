@@ -13,11 +13,13 @@ from . import task_context_pilot_delivery_advisory_investigation_worklist_client
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_dossier_operator as dossierop
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_inspection as inspection
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 require = matrix.require
 canonical = matrix.canonical
 
 
+@replay.unchanged_sources
 def _material(args, maximum, extras=()):
     context, spec, pin = dossierop._material(*args, extras=extras)
     return inspection._package(context, spec, pin, maximum)

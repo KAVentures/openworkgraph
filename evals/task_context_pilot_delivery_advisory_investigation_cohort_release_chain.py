@@ -10,6 +10,7 @@ from copy import deepcopy
 from . import task_context_pilot_delivery_advisory_investigation_cohort as cohort
 from . import task_context_pilot_delivery_advisory_investigation_cohort_release_context as context
 from . import task_context_pilot_delivery_advisory_investigation_pair_delta as pair
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-release-context-chain.v1'
 PIN = 'advisory_release_context_chain_sha256'
@@ -27,6 +28,7 @@ def stage(plan, files, receipt, expected):
     return (plan, files, receipt, expected)
 
 
+@replay.unchanged_sources
 def _material(report, source_pin, value):
     require(isinstance(value, (tuple, list)) and len(value) == 4,
             'Complete retained release context stage required')

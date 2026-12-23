@@ -18,6 +18,7 @@ from . import task_context_pilot_delivery_advisory_investigation_worklist_client
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_operator as handoffop
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_review_operator as reviewop
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 PREFIX = material.PREFIX + '-excerpt'
 SCOPE = PREFIX + '-scope.v1'
@@ -244,6 +245,7 @@ def project(receipt, receipt_pin, files, scope, scope_pin, maximum):
     return output, result
 
 
+@replay.unchanged_sources
 def _material(args, material_root, receipt_pin, scope_path, scope_pin, maximum, extras=()):
     require(isinstance(args, (tuple, list)) and len(args) == 6 and matrix.pin(receipt_pin),
             'Complete original material retention bindings required')

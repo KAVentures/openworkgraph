@@ -20,6 +20,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup_analysis as plan
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_request_review as review
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 CHOICES = 'openworkgraph.delivery-advisory-followup-request-review-choices.v1'
 INSPECTION = 'openworkgraph.delivery-advisory-followup-request-review-inspection-package.v1'
@@ -44,6 +45,7 @@ digest = matrix.digest
 canonical = matrix.canonical
 
 
+@replay.unchanged_sources
 def _material(args, import_root, import_pin, extras=()):
     require(isinstance(args, (tuple, list)) and len(args) == 6 and matrix.pin(import_pin),
             'Exact complete original evidence plan import bindings required')

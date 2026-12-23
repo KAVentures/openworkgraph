@@ -24,6 +24,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
 from . import task_context_pilot_batch as storage
 from . import task_context_pilot_workspace as ws
+from . import task_context_pilot_replay as replay
 
 PREFIX = followup.PREFIX + '-material'
 INDEX = PREFIX + '-index.v1'
@@ -233,6 +234,7 @@ def project(summary, summary_pin, index_pin, descriptors, raw, maximum):
     return files, receipt
 
 
+@replay.unchanged_sources
 def _material(return_args, summary_path, summary_pin, index_path, index_pin, maximum, extras=()):
     require(isinstance(return_args, (tuple, list)) and len(return_args) == 5
             and matrix.pin(summary_pin) and matrix.pin(index_pin),

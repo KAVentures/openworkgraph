@@ -18,6 +18,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_review as review
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_reviewed_claim_evaluation_response as response
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-reviewed-claim-evaluation-package.v1'
 PIN = 'advisory_reviewed_claim_evaluation_package_sha256'
@@ -37,6 +38,7 @@ digest = matrix.digest
 canonical = matrix.canonical
 
 
+@replay.unchanged_sources
 def _material(args, result_root, result_pin, extras=()):
     require(isinstance(args, (tuple, list)) and len(args) == 6 and matrix.pin(result_pin),
             'Exact complete retained comparison review result required')

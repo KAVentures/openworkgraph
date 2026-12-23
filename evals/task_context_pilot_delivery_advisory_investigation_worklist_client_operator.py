@@ -18,6 +18,7 @@ from . import task_context_pilot_delivery_advisory_investigation_worklist_exchan
 from . import task_context_pilot_delivery_advisory_investigation_worklist_exchange_operator as retained
 from . import task_context_pilot_delivery_advisory_review_handoff as handoff
 from . import task_context_pilot_delivery_advisory_review_client as client
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-worklist-client-result.v1'
 ATTEMPT = 'openworkgraph.delivery-advisory-worklist-client-attempt.v1'
@@ -59,6 +60,7 @@ def _json(path, maximum):
     return raw, value
 
 
+@replay.unchanged_sources
 def _material(source, endpoint, model, max_tokens, max_handoff_bytes, additional=()):
     require(isinstance(source, (tuple, list)) and len(source) == 4,
             'Exact retained scope and exchange source required')
@@ -163,6 +165,7 @@ def _receipt(source, request, approval_pin, attempt, transport_receipt, response
                          'execution_authorized': False}, PIN)
 
 
+@replay.unchanged_sources
 def _review(source, request_root, approval_path, root, response_pin):
     return retained._review_material(*source, root / RESPONSE, response_pin, target=root / RETURN_REPORT,
                                     additional=(request_root, approval_path))[0]

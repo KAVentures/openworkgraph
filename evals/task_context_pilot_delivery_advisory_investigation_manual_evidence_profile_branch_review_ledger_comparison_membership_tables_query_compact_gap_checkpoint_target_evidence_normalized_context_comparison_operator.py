@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import checkpoint_evidence_context_comparison as comparison
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_normalized_context_integrity_operator as integrity
+from . import task_context_pilot_replay as replay
 
 normalized = integrity.normalized
 single = integrity.single
@@ -134,6 +135,7 @@ def project(left_files, left_expected, left_integrity_pin,
     return _build(left, right, relation, kind, filter_name, offset, limit, maximum)
 
 
+@replay.unchanged_sources
 def _material(binding, extras):
     root, expected, integrity_pin, retained = binding
     require(matrix.pin(integrity_pin), 'Independent normalized context integrity digest required')

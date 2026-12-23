@@ -20,6 +20,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup as followup
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup_analysis as plan
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-append-followup-evidence-plan-import.v1'
 PIN = 'advisory_customer_pilot_clarification_append_followup_evidence_plan_import_sha256'
@@ -78,6 +79,7 @@ def project(worklist, expected, worklist_package_pin, schema_pin, worksheet_pin,
     return files, receipt, validation
 
 
+@replay.unchanged_sources
 def _material(args, worklist_root, worklist_package_pin, raw_path, raw_pin, maximum, extras=(), *, include_originals=False):
     require(isinstance(args, (list, tuple)) and len(args) == 6 and matrix.pin(worklist_package_pin)
             and matrix.pin(raw_pin), 'Complete exact original worklist and raw model response required')

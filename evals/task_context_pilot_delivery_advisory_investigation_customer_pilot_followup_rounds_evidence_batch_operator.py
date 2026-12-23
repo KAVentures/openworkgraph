@@ -17,6 +17,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence as evidence
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_batch as batch
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-rounds-evidence-batch-package.v1'
 PIN = 'advisory_customer_pilot_rounds_evidence_batch_package_sha256'
@@ -32,6 +33,7 @@ def packet_name(ordinal):
     return 'packet-' + str(matrix.integer(ordinal, 1, batch.MAX_PACKETS)).zfill(2) + '.json'
 
 
+@replay.unchanged_sources
 def _material(base, round_index, round_index_pin, rounds_pin, queue_pin, spec_path, spec_pin, extras=()):
     raw, spec = source._read_canonical(spec_path, spec_pin, batch.MAX_SPEC_BYTES)
     original, report, value = evidenceop._context(base, round_index, round_index_pin, rounds_pin,

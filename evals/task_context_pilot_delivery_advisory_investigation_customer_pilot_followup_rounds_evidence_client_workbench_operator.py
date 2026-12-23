@@ -9,12 +9,14 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence as evidence
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_client_workbench as workbench
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 LIMITS = {workbench.HTML: workbench.MAX_HTML_BYTES, workbench.RECEIPT: workbench.MAX_RECEIPT_BYTES}
 require = matrix.require
 canonical = matrix.canonical
 
 
+@replay.unchanged_sources
 def _material(path, pin, maximum, target=None):
     if target is not None:
         operator._separate([Path(path), Path(target)])

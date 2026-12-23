@@ -15,6 +15,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_supplement_intake as intake
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_review as review
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 NOTE_SPEC = 'openworkgraph.delivery-advisory-customer-pilot-clarification-reason-index.v1'
 CHANGE_SPEC = 'openworkgraph.delivery-advisory-customer-pilot-clarification-amendment.v1'
@@ -210,6 +211,7 @@ def reason_index_retain(*args, target, expected, extras=(), verify=False, confir
     return receipt
 
 
+@replay.unchanged_sources
 def _material(args, intake_pin, declaration_path, declaration_pin, index_path, index_pin, extras=()):
     raw, declared = source._read_canonical(declaration_path, declaration_pin, review.MAX_BYTES)
     index_raw, value = source._read_canonical(index_path, index_pin, INDEX_LIMIT)

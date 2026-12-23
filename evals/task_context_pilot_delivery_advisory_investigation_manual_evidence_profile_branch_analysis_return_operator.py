@@ -21,6 +21,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
 from . import task_context_pilot_batch as storage
 from . import task_context_pilot_workspace as ws
+from . import task_context_pilot_replay as replay
 
 FORMAT = handoff.PREFIX + '-return-package.v1'
 PIN = 'branch_followup_analysis_return_sha256'
@@ -266,6 +267,7 @@ def project(receipt, receipt_pin, files, raw, raw_pin, maximum):
     return output, result
 
 
+@replay.unchanged_sources
 def _material(args, handoff_root, receipt_pin, response_path, raw_pin, maximum, extras=()):
     require(isinstance(args, (tuple, list)) and len(args) == 6 and matrix.pin(receipt_pin)
             and matrix.pin(raw_pin), 'Complete original handoff and response bindings required')

@@ -9,11 +9,13 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup as followup
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_revision as revision
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 require = matrix.require
 canonical = matrix.canonical
 
 
+@replay.unchanged_sources
 def _material(earlier_index, earlier_pin, later_index, later_pin, earlier_followup_pin,
               later_followup_pin, target=None):
     raw_before, before = source._read_canonical(earlier_index, earlier_pin, historyop.MAX_INDEX_BYTES)

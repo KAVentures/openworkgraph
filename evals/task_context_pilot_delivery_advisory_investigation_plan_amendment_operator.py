@@ -10,6 +10,7 @@ from . import task_context_pilot_delivery_advisory_investigation_operator as ope
 from . import task_context_pilot_delivery_advisory_investigation_plan as planning
 from . import task_context_pilot_delivery_advisory_investigation_release_plan_operator as release_cli
 from . import task_context_pilot_delivery_advisory_investigation_plan_amendment as amendment
+from . import task_context_pilot_replay as replay
 
 require = ab.require
 canonical = amendment.canonical
@@ -34,6 +35,7 @@ def _plan(source, source_pin, retained):
     return raw, operator._report(report_path, report_pin, result, planning.PIN)
 
 
+@replay.unchanged_sources
 def _material(human_source, previous, current, additional=()):
     require(isinstance(human_source, (tuple, list)) and len(human_source) == 3,
             'Complete original human review custody required')

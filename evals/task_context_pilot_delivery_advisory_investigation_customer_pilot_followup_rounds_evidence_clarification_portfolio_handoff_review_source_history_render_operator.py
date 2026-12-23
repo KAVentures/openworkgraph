@@ -9,6 +9,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_operator as historyop
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_render as render
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-source-history-review-reproduction.v1'
 PIN = 'advisory_customer_pilot_clarification_source_history_review_reproduction_sha256'
@@ -51,6 +52,7 @@ def scope_retain(args, expected, transitions, jobs, mode, *, current=None, targe
     return receipt
 
 
+@replay.unchanged_sources
 def _material(args, current, expected, scope_path, scope_pin, maximum, extras=()):
     path = Path(scope_path)
     raw, spec = source._read_canonical(path, scope_pin, render.MAX_SPEC_BYTES)

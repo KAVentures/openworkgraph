@@ -22,6 +22,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_batch as batch
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_progress as progress
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-trace-reauthor-package.v1'
 PIN = 'advisory_customer_pilot_clarification_trace_reauthor_package_sha256'
@@ -208,6 +209,7 @@ def _package(status, spec, spec_pin, result, new_spec, new_batch, products, by_j
     return files, trace_files, trace_limits, receipt
 
 
+@replay.unchanged_sources
 def _material(args, current, history_pin, old_spec_path, old_spec_pin, old_root, old_trace_pin, old_maximum,
               selection_path, selection_pin, root, maximum, trace_maximum):
     path = Path(selection_path)

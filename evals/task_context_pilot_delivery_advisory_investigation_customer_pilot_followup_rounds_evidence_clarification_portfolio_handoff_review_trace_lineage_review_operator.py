@@ -21,6 +21,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_review_render as render
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision as decision
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-lineage-decision-package.v1'
 PIN = 'advisory_customer_pilot_clarification_lineage_decision_package_sha256'
@@ -78,6 +79,7 @@ def scope_retain(*args, current=None, latest=None, target, expected, verify=Fals
     return receipt
 
 
+@replay.unchanged_sources
 def _review(args, current, latest, scope_path, scope_pin, maximum, extras=()):
     path = Path(scope_path)
     raw, scope = _read(path, scope_pin, review.MAX_SCOPE_BYTES)

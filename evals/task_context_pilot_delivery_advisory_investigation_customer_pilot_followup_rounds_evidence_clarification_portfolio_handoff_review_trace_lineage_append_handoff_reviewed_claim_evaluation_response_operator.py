@@ -13,6 +13,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_reviewed_claim_evaluation as evaluation
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_reviewed_claim_evaluation_response as response
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 FORMAT = 'openworkgraph.delivery-advisory-reviewed-claim-evaluation-import.v1'
 PIN = 'advisory_reviewed_claim_evaluation_import_sha256'
@@ -63,6 +64,7 @@ def project(value, expected, evaluation_package_pin, schema_pin, blank_pin, raw,
     return files, receipt, validation
 
 
+@replay.unchanged_sources
 def _material(args, evaluation_root, evaluation_pin, raw_path, raw_pin, maximum, extras=()):
     require(isinstance(args, (tuple, list)) and len(args) == 6 and matrix.pin(evaluation_pin)
             and matrix.pin(raw_pin), 'Complete exact retained evaluation handoff and raw response required')

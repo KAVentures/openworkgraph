@@ -17,6 +17,7 @@ from . import task_context_pilot_delivery_advisory_investigation_manual_evidence
 from . import task_context_pilot_delivery_advisory_investigation_operator as operator
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_review_operator as reviewop
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 PREFIX = provenance.PREFIX + '-inspection'
 ROSTER = PREFIX + '-roster.v1'
@@ -375,6 +376,7 @@ def project(report, report_pin, value, roster_pin, choices, choices_pin):
     }, PIN)
 
 
+@replay.unchanged_sources
 def _material(args, report_path, report_pin, extras=()):
     require(isinstance(args, (tuple, list)) and len(args) == 4 and matrix.pin(report_pin),
             'Exact retained quote provenance bindings required')

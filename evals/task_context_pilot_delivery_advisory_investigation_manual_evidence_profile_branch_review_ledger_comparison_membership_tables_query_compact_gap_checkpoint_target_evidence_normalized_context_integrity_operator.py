@@ -9,6 +9,7 @@ remain assertions; the original bundle-backed verify is stronger.
 from pathlib import Path
 
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_normalized_context_operator as normalized
+from . import task_context_pilot_replay as replay
 
 integrity = normalized.integrity
 bundle = normalized.bundle
@@ -267,6 +268,7 @@ def verify_files(files, expected):
     return _checked(files, expected)[3]
 
 
+@replay.unchanged_sources
 def _material(root, expected, *, confirmed=False, extras=()):
     require(confirmed is True, 'Explicit local offline normalized context inspection required')
     root = single.clientop._root(Path(root), verify=True)

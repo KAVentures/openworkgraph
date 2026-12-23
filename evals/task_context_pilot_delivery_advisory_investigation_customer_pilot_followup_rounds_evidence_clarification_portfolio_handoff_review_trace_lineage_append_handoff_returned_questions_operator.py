@@ -19,6 +19,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_questions as questions
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_analysis as analysis
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
+from . import task_context_pilot_replay as replay
 
 CHOICES = 'openworkgraph.delivery-advisory-returned-evidence-question-choices.v1'
 FORMAT = 'openworkgraph.delivery-advisory-returned-evidence-question-package.v1'
@@ -39,6 +40,7 @@ digest = matrix.digest
 canonical = matrix.canonical
 
 
+@replay.unchanged_sources
 def _material(args, evidence_root, evidence_pin, extras=()):
     require(isinstance(args, (list, tuple)) and len(args) == 6 and matrix.pin(evidence_pin),
             'Exact complete original returned evidence handoff bindings required')

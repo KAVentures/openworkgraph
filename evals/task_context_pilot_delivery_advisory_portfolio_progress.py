@@ -21,6 +21,7 @@ from . import task_context_pilot_delivery_advisory_registration as registration
 from . import task_context_pilot_gate as gate
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
+from . import task_context_pilot_replay as replay
 
 PATCH = 'openworkgraph.delivery-advisory-portfolio-progress-patch.v1'
 FORMAT = 'openworkgraph.delivery-advisory-portfolio-progress.v1'
@@ -91,6 +92,7 @@ def _chain_rows(declared, review):
     return rows
 
 
+@replay.unchanged_sources
 def _review(row, source_pin):
     return registration.read_descriptor(comparison._path(row['review_descriptor']),
                                         row['review_descriptor_sha256'], source_pin)['packet_review']
