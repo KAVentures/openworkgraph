@@ -8,7 +8,6 @@ import os
 import sys
 import tempfile
 import threading
-from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
