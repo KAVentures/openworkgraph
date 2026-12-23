@@ -793,4 +793,6 @@ def run_scheduled(profile_id,revision):
             return "paused:rest_profile_changed",0.0
         if error.code=="no_new_checkpoint_window":
             return "skipped_no_new_window",0.0
+        if error.code=="historical_run_requires_completion_or_reconciliation":
+            return "skipped_historical_reconciliation",0.0
         return "failed:"+error.code,float(error.retry_after)
