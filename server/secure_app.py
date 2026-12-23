@@ -32,7 +32,8 @@ from .main import DASHBOARD, app
 from .export_window import selection
 from urllib.parse import urlencode
 
-COLLECTOR_ROUTES = {("POST", "/v1/events"), ("POST", "/v1/heartbeat")}
+COLLECTOR_ROUTES = {("POST", "/v1/events"), ("POST", "/v1/heartbeat"),
+                    ("POST", "/v1/captured-content")}
 BROWSER_ROUTES = {
     ("GET", "/v1/browser-context"),
     ("POST", "/v1/browser-events"),
@@ -565,7 +566,7 @@ async def local_capability_guard(request: Request, call_next):
     # enable ambient recording or widen AI access. These changes require
     # a real dashboard session. Ignoring the "ai" header is insufficient:
     # non-browser callers can simply omit it.
-    if method == "POST" and path in {"/v1/work-text/policy", "/v1/ai-access"}:
+    if method == "POST" and path in {"/v1/work-text/policy", "/v1/ai-access", "/v1/captured-content/policy"}:
         if not _dashboard_authenticated(request):
             # Preserve 401 for anonymous/cookie-only callers, while making it
             # explicit that an API/MCP bearer lacks this privilege.
@@ -838,12 +839,14 @@ from .core_module_registry import EVIDENCE_MODULES, evidence_router_modules  # n
 include_core_routers(app, EVIDENCE_MODULES, evidence_router_modules())
 from .core_module_registry import (  # noqa: E402
     CORE_MODULES, SOURCE_MODULES, DECLARATION_MODULES,
+    CAPTURED_CONTENT_MODULES, captured_content_router_modules,
     source_router_modules, declaration_router_modules, validate_core_manifests,
 )
 validate_core_manifests(CORE_MODULES)
 include_core_routers(app, SOURCE_MODULES, source_router_modules())
 # Explicit local human-reviewed Open Work declarations; no MCP/AI bearer rights.
 include_core_routers(app, DECLARATION_MODULES, declaration_router_modules())
+include_core_routers(app, CAPTURED_CONTENT_MODULES, captured_content_router_modules())
 from .module_registry import ModuleRegistry, parse_disabled_modules  # noqa: E402
 from .module_composition import LEGACY_LOCAL_ROUTERS, local_router_modules  # noqa: E402
 

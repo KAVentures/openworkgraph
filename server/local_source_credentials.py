@@ -46,7 +46,8 @@ def _serialized(fn):
 
 
 class _MacKeychain:
-    def __init__(self) -> None:
+    def __init__(self, service: str = _SERVICE) -> None:
+        self.service = service
         path = ctypes.util.find_library("Security")
         if not path:
             raise SourceCredentialError("macOS Keychain is unavailable")
@@ -88,7 +89,7 @@ class _MacKeychain:
         self.release.restype = None
 
     def _lookup(self, account: str, *, with_password: bool) -> tuple[int, Any, Any, int]:
-        service = _SERVICE.encode("utf-8")
+        service = self.service.encode("utf-8")
         name = account.encode("ascii")
         item = ctypes.c_void_p()
         length = ctypes.c_uint32()
@@ -123,7 +124,7 @@ class _MacKeychain:
         buffer = ctypes.create_string_buffer(password)
         try:
             if status == -25300:
-                service = _SERVICE.encode("utf-8")
+                service = self.service.encode("utf-8")
                 name = account.encode("ascii")
                 code = self.add(
                     None, len(service), service, len(name), name,
@@ -152,7 +153,8 @@ class _MacKeychain:
 
 
 class _WindowsCredentialManager:
-    def __init__(self) -> None:
+    def __init__(self, service: str = _SERVICE) -> None:
+        self.service = service
         try:
             import win32cred  # type: ignore
         except ImportError as exc:
@@ -160,7 +162,7 @@ class _WindowsCredentialManager:
         self.api = win32cred
 
     def _target(self, account: str) -> str:
-        return _SERVICE + ":" + account
+        return self.service + ":" + account
 
     def read(self, account: str) -> str | None:
         try:
@@ -199,13 +201,13 @@ class _WindowsCredentialManager:
                 raise SourceCredentialError("Windows Credential Manager refused credential removal") from None
 
 
-def _vault() -> _MacKeychain | _WindowsCredentialManager:
+def _vault(service: str = _SERVICE) -> _MacKeychain | _WindowsCredentialManager:
     system = platform.system()
     try:
         if system == "Darwin":
-            return _MacKeychain()
+            return _MacKeychain(service)
         if system == "Windows":
-            return _WindowsCredentialManager()
+            return _WindowsCredentialManager(service)
     except (OSError, AttributeError, TypeError):
         raise SourceCredentialError("Native OS credential store is unavailable") from None
     raise SourceCredentialError("Native credential storage is not supported on this operating system")
