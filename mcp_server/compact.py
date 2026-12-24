@@ -18,6 +18,7 @@ from .continuity import (
 from .trace_folding import VISIT, fold_visits
 from gateway.name_check import TIME_WORDS, ascii_part, name_check, named_words
 from .day_timeline import day_timeline, days_summary
+from .goal_windows import goal_windows, related
 from .goal_period import EMPTY_PERIOD_HINT, day_words, days_covered, named_period, period_hint
 from .local_time import bound, on_local_clock, parse
 from .plain_recording import ENOUGH_CHARS, READS, PlainRecording
@@ -1246,8 +1247,14 @@ def get_goal_context(
     until: str | None = None,
     event_limit: int = 400,
     seen_event_ids: list[str] | None = None,
+    related_words: list[str] | None = None,
 ) -> dict[str, Any]:
     """Find authorized work relevant to a goal (not verified task identity).
+
+    Titles are matched by word, not by meaning, and people name files differently from how they talk about the work. So
+    put up to 8 other words in ``related_words``: synonyms, the languages this person works in, tools, files, sites or names
+    it may involve. ``windows`` then lists every matching window and what was often open beside it: use what you learn there in a
+    second call.
 
     OpenWorkGraph knows what was open and when, not what a document says. For a figure, date or reason written in a
     file, find and read the file itself with your file tools.
@@ -1280,11 +1287,15 @@ def get_goal_context(
         raise ToolError("goal must contain 4 to 500 characters")
     if scope not in {"current", "all"}:
         raise ToolError("scope must be current or all")
+    try:
+        others = related(related_words)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from None
     name = "get_goal_context"
     core._begin(name)
     since, until = day_words(since, until)
     since, until = bound(since), bound(until, end=True)
-    from gateway.goal_context import _capture_gaps, _goal_terms, _terms, build_goal_context
+    from gateway.goal_context import _capture_gaps, _goal_terms, _match, _terms, build_goal_context
     bounded = _bounded(event_limit, maximum=500)
     # A local goal must not silently inspect the OLDEST 400 events of a
     # multi-day history. Also search short goal keywords across the granted
@@ -1293,6 +1304,7 @@ def get_goal_context(
     terms, _hints = _goal_terms(goal)
     keywords = _goal_keywords(goal, terms, _terms(goal))
     specific = keywords[:_MAX_KEYWORDS]
+    looked_for = terms | _terms(" ".join(others))
 
     read: dict[tuple[str, str], dict[str, Any]] = {}
 
@@ -1329,6 +1341,8 @@ def get_goal_context(
         if searched := isinstance(exceptions, dict):
             consider(exceptions)
         by_word = [lookup(bounded // 2, word) for word in specific]
+        for word in others:
+            lookup(bounded // 4, word)
         # A common word alone fills its page with recent rows; together with a second word it reaches far back.
         if by_word and by_word[0].get("has_more"):
             for word in specific[1:]:
@@ -1337,6 +1351,7 @@ def get_goal_context(
             found = build_goal_context(
                 goal, _visits_for_goal(evidence), max_examples=_bounded(max_examples, maximum=8),
                 source_limit_reached=incomplete, seen_event_ids=seen_event_ids,
+                related_words=others,
             )
         except ValueError as exc:
             raise ToolError(str(exc)) from None
@@ -1350,6 +1365,10 @@ def get_goal_context(
             budget["more_omitted_exceptions_via"] = {
                 "tool": "get_workflow_trace", "exceptions_only": True, "scope": selected_scope,
                 **{key: value for key, value in (("since", since), ("until", until)) if value}}
+        found["windows"] = goal_windows(
+            evidence, lambda title: _match(looked_for, title),
+            lambda start, end: list(secure_runtime.secure_get("/v1/workflow-trace", _trace_params(
+                limit=300, scope=selected_scope, since=start.isoformat(), until=end.isoformat(), order="oldest")).get("rows") or []))
         return found, len(evidence)
 
     result, considered = search(scope)
@@ -1387,7 +1406,7 @@ def get_goal_context(
                                               "history. If the answer is written in a document, read the document")
     result["retrieval_strategy"] = "newest_first_plus_authorized_keyword_windows"
     result["keyword_windows_tried"] = len(specific)
-    result["keywords_searched"] = specific
+    result["keywords_searched"] = [*specific, *others]
     result["keywords_not_searched"] = keywords[_MAX_KEYWORDS:]
     result["coverage"]["rows_considered"] = considered
     result["source"] = "authorized_local_canonical_workflow_trace"
@@ -1408,7 +1427,7 @@ def get_goal_context(
             "No title shares words with the goal, but the days asked for are shown. They can answer what was open and "
             "when. If the question is about something else, say that it is not known.")}
         result.pop("no_relevant_match_means", None)
-    result = {**outside, **checked, **timeline, **result}
+    result = {**outside, **checked, **timeline, "windows": result.pop("windows"), **result}
     drafts = drafts_for(secure_runtime.secure_get, goal, secure_runtime._client_id())
     if since or until or "days_covered" in timeline:
         drafts.pop("other_jobs_seen", None)  # a question about a certain time is not a job to take over

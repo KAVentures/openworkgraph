@@ -43,6 +43,24 @@ On average 41% of the events shown belonged to the project, against 13% for even
 words, and a project's name is often not in any title: "Driving licence" was done in German. People also forgot to
 switch projects, so some marks are wrong.
 
+**The same with an AI doing the searching.** Eight fresh Claude workers each got one or two people's OpenWorkGraph and 3 calls per project,
+and had to name up to 8 windows that belong to it. Half had the version before `related_words` and `windows`, half the version with
+them; they were not told which. The 18 projects were picked by rule: the most windows used almost only for that project. A window
+is right if at least half of its events were marked with the project.
+
+| | Before | After |
+| --- | --- | --- |
+| Right windows, of those named | 103 of 130 (79%) | 114 of 140 (81%) |
+| Projects with no right window | 2 of 18 | **0 of 18** |
+| Projects' own windows named, of 135 | 25 | 30 |
+| Calls used, of 54 | 52 | 47 |
+
+More right windows for 6 projects, fewer for 1 (p = 0.125), one run each: a sign, not proof. The clearest gain is a course done in
+German that was not found at all before. A capable AI already made up for much of the word matching by searching again. The scoring
+rules were written before the answers were seen; afterwards browser names were cut from titles and repeats counted once, for both
+versions. Without that it is 101 of 131 against 114 of 140, and 3 projects against 0. In the version tested, the window list came later in the
+reply.
+
 **Size and speed.** The plain recording of one person's month or two is 6,600 to 650,000 characters. The busiest does not fit in one
 conversation, so an AI should read some days, not everything. The slowest answer took 10 seconds, on a busy computer.
 

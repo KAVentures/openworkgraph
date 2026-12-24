@@ -238,6 +238,8 @@ def test_reading_one_page_again_and_again_is_no_job(brief):
     ("Post - SAP - Google Chrome", "Post - SAP"), ("Post - SAP - Google Chrome - Anna", "Post - SAP"),
     ("(3) Song - YouTube - Google Chrome", "Song - YouTube"), ("Orders — Mozilla Firefox", "Orders"),
     ("Mail - Personal - Microsoft\u200b Edge", "Mail"), ("Orders and 3 more pages - Work - Microsoft\u200b Edge", "Orders"),
+    ("Mail - PERSON_C93A05 - Outlook and 2 more pages - Work - PERSON_A2CC6C", "Mail - PERSON_C93A05 - Outlook"),
+    ("Mail - PERSON_C93A05", "Mail - PERSON_C93A05"),
     ("Orders", "Orders"), ("Tips for Google Chrome", "Tips for Google Chrome"), ("How to - Safari - Apple Support", "How to - Safari - Apple Support"),
     ("Rice and 3 more recipes - Google Chrome", "Rice and 3 more recipes"), ("", ""),
 ])

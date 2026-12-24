@@ -53,6 +53,17 @@ unapproved local browser text are sent by this tool.
 5. Use authorized live source-system connectors to inspect actual files,
    business rules, tool capabilities and current state before implementing.
 
+## Related words and windows (local MCP)
+
+Titles are matched by word. A person who says "Vehicle Vibrations Course" may have its files under "Fahrzeugschwingungen", and
+OpenWorkGraph cannot know that the two are one thing. The connected AI can, so `get_goal_context` takes up to 8 `related_words`:
+synonyms, other languages, tools, files, sites or names. They count like the goal's own words and use the same access, history and
+redaction rules. Words joined in a file name (`Offer_Contoso_v2.docx`) are matched one by one.
+
+`windows` lists every window whose title matched (`matching`, with the number of days and the last one) and what was open within
+8 minutes of the best matches on at least two occasions (`often_open_nearby`). The second list shows what this person calls
+things. It is not proof of the same work.
+
 ## Cross-app transitions
 
 Each example carries `app_transitions`: the consecutive app changes among its events in time order

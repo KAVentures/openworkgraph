@@ -70,6 +70,8 @@ def normalized_browser_title(title: str) -> str:
 _BROWSER_SUFFIX = re.compile(
     r"\s[-–—]\s(?:(?:Google Chrome|Chromium)(?:\s[-–—]\s[^-–—]{1,40})?"
     r"|(?:(?:Personal|Work|Profile \d+)\s[-–—]\s)?Microsoft Edge(?: Beta| Dev| Canary)?"
+    # Next to a person's name the redaction takes "Microsoft Edge" for another one.
+    r"|(?:Personal|Work|Profile \d+)\s[-–—]\sPERSON_[0-9A-F]{6}"
     r"|(?:Mozilla )?Firefox|Safari|Brave|Opera|Vivaldi)$", re.I)
 _MORE_TABS = re.compile(r"\s(?:and|und|och|et|y|en) \d+ [^\W\d]+(?: [^\W\d]+)?$", re.I)
 _INVISIBLE = re.compile("[\u200b-\u200f\u2060\ufeff]")
@@ -83,6 +85,6 @@ def page_title(title: str) -> str:
     """
     value = _INVISIBLE.sub("", title or "").replace("\u00a0", " ").strip()
     page = _BROWSER_SUFFIX.sub("", value)
-    if page != value and value.casefold().endswith(("edge", "beta", "dev", "canary")):
+    if page != value and not value.casefold().endswith(("chrome", "chromium", "firefox", "safari", "brave", "opera", "vivaldi")):
         page = _MORE_TABS.sub("", page)
     return normalized_browser_title(page)
