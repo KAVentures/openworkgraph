@@ -77,6 +77,7 @@ def test_grading():
     ('<think>{"steps": ["P01"]}</think> {"steps": ["P07 Excel", "P02"], "ask": []}', {"steps": ["P07", "P02"], "ask": []}),
     ('Here: {"steps": []}', {"steps": [], "ask": []}),
     ('{"steps": ["Post it"], "ask": "P01"}', {"steps": ["Post it"], "ask": []}),
+    ('<think>maybe {"steps": ["P01"]}', None),  # cut off while thinking
     ("I would open the mail.", None), ("", None),
 ])
 def test_only_a_readable_plan_counts(text, expected):

@@ -24,7 +24,7 @@ OFFICES = {"property": PROPERTY, "school": SCHOOL, "museum": MUSEUM, "workshop":
 
 def parse_plan(text: str) -> dict[str, list[str]] | None:
     """The last JSON object with steps, or None when there is no readable plan."""
-    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.DOTALL)
+    text = re.sub(r"<think>.*?(?:</think>|$)", "", text or "", flags=re.DOTALL)
     for match in reversed(list(re.finditer(r"\{[^{}]*\}", text, flags=re.DOTALL))):
         try:
             value = json.loads(match[0])

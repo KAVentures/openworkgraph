@@ -102,6 +102,7 @@ async def run(args: argparse.Namespace) -> None:
         "model": args.model, "office": args.office, "runtime": args.runtime, "owg_commit": commit, "temperature": 0,
         "max_tool_calls": MAX_TOOL_CALLS, "max_result_chars": MAX_RESULT_CHARS, "events": len(world.events),
         "arms": {arm: list(ARMS[arm]) for arm in args.arms.split(",")}, "system_suffix": args.system_suffix,
+        "answer_tokens": args.answer_tokens,
         **{f"{name}_sha256": hashlib.sha256((here / f"{name}.py").read_bytes()).hexdigest() for name in ("office", "school", "museum", "workshop", "run", "grade")},
     }, indent=2) + "\n"
     runs, saved, done = args.out / "runs.jsonl", args.out / "manifest.json", set()
@@ -118,7 +119,8 @@ async def run(args: argparse.Namespace) -> None:
         with runs.open("a", encoding="utf-8") as out:
             for index, (task, arm) in enumerate(plan, 1):
                 talk = await converse(client, args.model, system_prompt(office, task, arm, from_server(mcp, arm)) + args.system_suffix, task.prompt,
-                                      DRIVE_TOOLS + [catalog[name] for name in ARMS[arm]], world, mcp)
+                                      DRIVE_TOOLS + [catalog[name] for name in ARMS[arm]], world, mcp,
+                                      answer_tokens=args.answer_tokens)
                 talk.pop("returned")
                 row = {"task_id": task.id, "kind": task.kind, "arm": arm, "plan": parse_plan(talk["raw_final"]), **talk}
                 out.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -135,6 +137,7 @@ def main() -> None:
     parser.add_argument("--model", default="")
     parser.add_argument("--runtime", default="")
     parser.add_argument("--system-suffix", default="", help='added to the system prompt, e.g. " /no_think" for Qwen3')
+    parser.add_argument("--answer-tokens", type=int, default=700, help="most tokens a turn, more when the model thinks first")
     parser.add_argument("--arms", default=",".join(ARMS))
     parser.add_argument("--owg-root", type=Path, default=ROOT, help="checkout whose OpenWorkGraph is tested")
     parser.add_argument("--resume", action="store_true")
