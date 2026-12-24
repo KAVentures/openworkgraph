@@ -232,7 +232,7 @@
     panel.innerHTML = `
       <div class="card pv-intro">
         <div class="pv-shield" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 2.5 4.5 5.5v5.7c0 4.6 3.1 8.7 7.5 10.3 4.4-1.6 7.5-5.7 7.5-10.3V5.5L12 2.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m8.6 12.1 2.3 2.3 4.6-4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-        <div><h2>Your privacy</h2><div class="muted">Your evidence is stored locally by default. If you connect an organization, permitted structural evidence can be shared with its Gateway. Optional cloud work-text sharing below is a separate personal-account choice that uploads redacted excerpts. Names, email addresses, phone numbers and personal numbers are filtered before storage. Typing is not captured by default; optional browser work-text capture can save visible drafts after you turn it on below. Password fields are excluded. Copied text and meeting transcripts are saved only if you turn them on below.</div></div>
+        <div><h2>Your privacy</h2><div class="muted">Your evidence is stored locally by default. If you connect an organization, permitted structural evidence can be shared with its Gateway. Optional cloud work-text sharing below is a separate personal-account choice that uploads redacted excerpts. Names, email addresses, phone numbers and personal numbers are filtered before storage. Typing is not captured by default; optional browser work-text capture can save visible drafts after you turn it on below. Password fields are excluded. Copied text, meeting transcripts and desktop app text are saved only if you turn them on below.</div></div>
       </div>
 
       <div class="card">
@@ -308,17 +308,21 @@
       </div>
 
       <div class="card" id="pvCaptured">
-        <h2>Copied text and meeting transcripts</h2>
-        <div class="muted">Off by default. OpenWorkGraph reads your clipboard only while the first switch is on, and listens only during a meeting you start yourself. What it saves is encrypted, stays on this computer, is never sent to an organization or put in exports and backups, and stops when recording is paused. Apps and words under Never record are skipped, and text that looks like a password or key is refused, but filters can miss private information.</div>
+        <h2>Copied text, meeting transcripts and desktop app text</h2>
+        <div class="muted">Off by default. OpenWorkGraph reads your clipboard only while the first switch is on, listens only during a meeting you start yourself, and reads the text in windows only in apps you choose. What it saves is encrypted, stays on this computer, is never sent to an organization or put in exports and backups, and stops when recording is paused. Apps and words under Never record are skipped, and text that looks like a password or key is refused, but filters can miss private information.</div>
         ${capturedRows('clipboard', 'Save text I copy', 'Saves the text of each copy, with the app and window title. Copies marked private by a password manager are skipped before their text is read. Images and files are not saved.')}
         ${capturedRows('transcript', 'Save meeting transcripts', 'Saves written text from meetings you choose to transcribe, not sound. Speech becomes text on this computer. Tell everyone in the meeting first.')}
         <div class="pv-row pv-sub" id="pvMeeting" style="display:none">
           <div><h3>Transcribe a meeting</h3><div class="muted" id="pvMeetingState" role="status" aria-live="polite"></div></div>
           <div class="pv-control"><select id="pvMeetingModel" aria-label="Speech model"></select><button type="button" id="pvMeetingGo">Open meeting window</button></div>
         </div>
+        ${capturedRows('window_text', 'Save text in desktop apps', 'Saves the text shown in windows of the apps you tick below, including what is typed in fields. Password fields and every other app are left alone. Mac and Windows only. Web pages have their own switch.')}
+        <fieldset class="pv-row pv-sub" id="pvWindowApps" style="display:none;border:0;margin:0">
+          <div><legend style="font-weight:600;padding:0">Read only these apps</legend><div id="pvWindowAppList"></div></div>
+        </fieldset>
         <div class="muted" id="pvCapturedKey" role="status" aria-live="polite"></div>
         <div style="margin-top:10px"><button type="button" class="secondary" id="pvCapturedShow">Show what is saved</button></div>
-        <div id="pvCapturedItems" role="region" aria-label="Saved copied text and transcripts"></div>
+        <div id="pvCapturedItems" role="region" aria-label="Saved copied text, transcripts and desktop app text"></div>
       </div>
 
       <div class="card" id="pvNeverRecord">
@@ -1679,7 +1683,7 @@
 
   // ------------------------------------------------------ Copied text and transcripts
 
-  const CAPTURED = {clipboard: 'copied text', transcript: 'transcripts'};
+  const CAPTURED = {clipboard: 'copied text', transcript: 'transcripts', window_text: 'desktop app text'};
   const KEEP_HOURS = [[1, '1 hour'], [24, '24 hours'], [72, '3 days'], [168, '7 days'], [720, '30 days']];
 
   function capturedRows(kind, title, text) {
@@ -1708,12 +1712,33 @@
         keep.value = hours;
       }
       const count = row.querySelector('[data-captured-count]');
-      if (count) count.textContent = chosen?.enabled ? [`On. ${Number(state.counts?.[kind] || 0)} saved.`, kind === 'clipboard' && state.clipboard_status?.detail].filter(Boolean).join(' ') : '';
+      if (count) count.textContent = chosen?.enabled ? [`On. ${Number(state.counts?.[kind] || 0)} saved.`, state[`${kind}_status`]?.detail].filter(Boolean).join(' ') : '';
     });
+    renderWindowApps(state);
     const key = $('#pvCapturedKey');
     if (key) key.textContent = state && state.key_storage !== 'none' ? state.key_protection : '';
     const show = $('#pvCapturedShow');
     if (show) show.disabled = !state || !Object.keys(CAPTURED).some(kind => state.counts?.[kind]);
+  }
+
+  function renderWindowApps(state) {
+    const box = $('#pvWindowApps'), chosen = state?.window_text;
+    if (!box) return;
+    box.style.display = chosen?.enabled ? '' : 'none';
+    if (!chosen?.enabled) return;
+    const names = [...new Set([...chosen.apps, ...(state.app_choices || [])])];
+    $('#pvWindowAppList').replaceChildren(...names.map(name => {
+      const label = document.createElement('label'), tick = document.createElement('input');
+      label.style.cssText = 'display:block;margin:6px 0'; tick.type = 'checkbox'; tick.checked = chosen.apps.includes(name);
+      tick.onchange = () => {
+        const now = privacy.captured.window_text.apps;
+        saveCaptured('window_text', {apps: tick.checked ? [...now, name] : now.filter(app => app !== name)});
+      };
+      label.append(tick, ' ' + name);
+      return label;
+    }));
+    if (!names.length) $('#pvWindowAppList').textContent = 'Apps appear here after you have used them while OpenWorkGraph records.';
+    else if (!chosen.apps.length) $('#pvWindowAppList').append('Nothing is read until you tick an app.');
   }
 
   let meetingTimer = 0;
