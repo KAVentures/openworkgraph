@@ -114,6 +114,13 @@ jobs:
           printf 'preserve-me\n' > "$INSTALL/data/live/desktop-installer-smoke.txt"
           launch_demo second
           grep -q 'preserve-me' "$INSTALL/data/live/desktop-installer-smoke.txt"
+      - name: Check that speech recognition downloads and loads on request
+        env:
+          OWG_MEETING_MODELS: ${{ runner.temp }}/owg-meeting/models
+        run: |
+          set -euo pipefail
+          cd dist/OpenWorkGraph.app/Contents/Resources/openworkgraph
+          "./$(tr -d '\r\n' < EMBEDDED_PYTHON.txt)" -B -c "from collector.meeting import parts; assert not parts.ready() and parts.files(); parts.download(); parts.activate(); import av, ctranslate2, faster_whisper, onnxruntime, sounddevice; print('speech recognition', parts.installed())"
       - name: Upload macOS build artifact
         uses: actions/upload-artifact@v4
         with:
@@ -240,6 +247,18 @@ jobs:
           }
           Launch-Demo "first"
           Launch-Demo "second"
+
+      - name: Check that speech recognition downloads and loads on request
+        shell: powershell
+        env:
+          OWG_MEETING_MODELS: ${{ runner.temp }}\owg-meeting\models
+        run: |
+          $ErrorActionPreference = "Stop"
+          $Payload = Join-Path $env:RUNNER_TEMP "owg-installed\.openworkgraph-src"
+          $Pythonw = Join-Path $Payload (Get-Content (Join-Path $Payload "EMBEDDED_PYTHONW.txt") -Raw).Trim()
+          Set-Location $Payload
+          & (Join-Path (Split-Path $Pythonw -Parent) "python.exe") -B -c "from collector.meeting import parts; assert not parts.ready() and parts.files(); parts.download(); parts.activate(); import av, ctranslate2, faster_whisper, onnxruntime, sounddevice; print('speech recognition', parts.installed())"
+          if ($LASTEXITCODE -ne 0) { throw "Speech recognition did not load" }
 
       - name: Smoke-test machine-wide enterprise installer and per-user mirror
         shell: powershell
@@ -506,6 +525,18 @@ jobs:
           ## OpenWorkGraph ${TAG}
 
           OpenWorkGraph is local-first, open-source context infrastructure for how human and AI-agent work actually happens.
+
+          ### v0.124: your AI learns how you work
+
+          - **Your AI learns how you work:** a newly connected AI can ask one question in your browser. If you say yes, it gets a short briefing on your apps, routines and unfinished work. AI access stays off until you do.
+          - **Corrections are remembered:** rules you tell your AI, and procedures you have saved, come up again when they fit the task. OWG drafts procedures from repeated work, and you confirm or reject each draft.
+          - **Earned freedom:** an AI starts by preparing a job for your approval. After enough good results you can let it do that one job alone, and take that back at any time.
+          - **Settings only you can widen:** history access, history length and Full detail for AI apps can only be changed in the signed-in dashboard, not with the local API key.
+          - **Linux:** a per-user installer, with window titles on X11 and, after extra setup, on Wayland.
+          - **Copied text and meeting transcripts:** two separate choices, both off by default. Sound is never saved. Speech recognition is downloaded only if you turn transcripts on.
+          - **Process analysis for agents:** AI apps can find and use OWG's process and task analyses directly, and get shorter answers about current work.
+          - **Privacy fixes:** closes gaps in never-record lists and hides more personal names in window titles.
+          - **Known limits:** installers are not signed yet. The new setup page and meeting transcription have not been tried by hand on macOS or Windows.
 
           ### v0.123.1: consented browser text and hosted fidelity
 

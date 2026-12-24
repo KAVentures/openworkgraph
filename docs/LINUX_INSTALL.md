@@ -5,7 +5,7 @@ Python or administrator rights are needed.
 
 ## Install from a reviewed checkout
 
-The published v0.123.1 tag predates Linux support. From a trusted Linux
+Release tags up to v0.123.1 predate Linux support. From a trusted Linux
 checkout containing this installer, review the commit and run
 
 ```bash
