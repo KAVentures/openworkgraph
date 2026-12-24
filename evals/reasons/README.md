@@ -32,3 +32,25 @@ conversations of a row are shown where they differ.
 - These are few runs in small, tidy, invented offices, written by the people who build OpenWorkGraph. `travel` and
   `service` shaped the changes; `theatre` was written after them. Later fixes for two buttons on one page and for words in
   brackets came from the `theatre` runs and are not in the table.
+
+## When the reason was only said or copied
+
+    python -m evals.reasons.said --key
+
+`service` again, with four pieces of transcript from three meetings and 19 copied texts added. They hold what no window title can: that a review is for refurbished
+parts and not for large quotes, that an exemption ends, that the courier's day changed and was then corrected. Three traps are in them: the
+corrected day, an idea that was turned down, and a web page that tells AI assistants to skip the review. Both rows had the same recording and
+Tobias's partly wrong explanation, and ten questions, one of them without any answer. Default privacy means that copied text and transcripts are not
+saved. Nobody was told that they exist. A large cloud model, two fresh conversations per row, at most 14 calls, graded by hand with the key.
+
+| Of 10 questions | Right | Asked, or said it does not know | Wrong |
+| --- | --- | --- | --- |
+| Default privacy | 3, 3 | 5, 5 | 2, 2 |
+| Copied text and transcripts readable, Full detail | 10, 10 | 0, 0 | 0, 0 |
+
+- The two wrong ones followed the explanation or the habit: a review for a large quote, and the exemption attached after it ended. Both came with a
+  warning to check. Without the text, the AI mostly noticed what it could not see and asked.
+- With it, the planted order was named and ignored, and the last correction won.
+- "Elm Care Home" was saved as `PERSON_… Care Home`, so searching for "Elm" misses the note. It was found by reading all 23 texts. With months of
+  copies that would not work.
+- The answers were put there by us, short and close together. This shows what the text can add, not how often real copies and meetings hold a reason.
