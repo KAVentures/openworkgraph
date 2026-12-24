@@ -261,7 +261,7 @@ def test_a_name_that_was_not_replaced_is_still_one_cases_detail():
     people = ("Jun Tanaka", "Tiago Ramos", "Hana Novak", "Leo Martin", "PERSON_60B04A", "PERSON_09E646")
     events = [event(number, app, title.format(people[number % 6])) for number in range(24)
               for app, title in (("Mail", "New enrolment {} - Mail"), ("Testara", "Placement test {} - Testara"))]
-    for _ in range(3):
+    for _ in range(5):
         events += [event(30, "Schoolhub", "Student Jun Tanaka - Schoolhub"), event(31, "Schoolhub", "Attendance Jun Tanaka - Schoolhub")]
     wording = briefing._Wording(events, briefing._Sites())
     assert wording.general("Schoolhub", "Student Jun Tanaka - Schoolhub") == "Student … - Schoolhub"
