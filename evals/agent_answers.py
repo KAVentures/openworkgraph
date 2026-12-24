@@ -205,7 +205,7 @@ async def _first_day(agent: _Agent, truth: dict[str, Any], check: Any) -> None:
     seen = {job["name"]: (job["times_seen"], [step["app"] for step in job["steps"]]) for job in jobs}
     check("an untaught AI is told exactly the two recurring jobs", len(jobs) == 2, seen or brief)
     for name, apps in (("invoice", ["Gmail", "sap.example-corp.com", "Microsoft Excel", "sap.example-corp.com", "Gmail"]),
-                       ("lead", ["linkedin.com", "Salesforce", "Gmail"])):
+                       ("lead", ["linkedin.com", "Salesforce", "Gmail", "Salesforce"])):
         planted = truth["workflow_counts"][name]
         check(f"the {name} job has the right steps in order, seen about the right number of times",
               any(found == apps and 0.7 * planted <= times <= 1.1 * planted for times, found in seen.values()), (planted, seen))
