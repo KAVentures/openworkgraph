@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from evals.job_handover.office import PROPERTY
+from evals.job_handover.school import SCHOOL
 from mcp_server.work_briefing import drafts_for, in_words, matching_draft, where_time_goes
 from server import work_briefing as briefing
 
@@ -210,3 +211,58 @@ def test_time_is_said_in_words_and_the_largest_total_comes_first():
     assert told["most_time_first"] == ["New visit: about 5.5 hours in all, 34 times, usually 9.8 minutes",
                                        "Refund …: about 45 minutes in all, 6 times, usually 7.6 minutes"]
     assert told["no_extra_steps_seen"] == ["Refund …"]
+
+
+def _as_stored(events):
+    """What the app keeps of recorded events: names replaced, private apps blanked. Jobs must survive that."""
+    from server import db
+    from server.capture_exclusions import apply_to_desktop_event
+    from server.main import _runtime_config
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    from shared.core.private_browsing import browser_or_explicit_exclusion_reason
+
+    config, kept = _runtime_config(), []
+    for event in events:
+        event = apply_to_desktop_event(dict(event), config)
+        if browser_or_explicit_exclusion_reason(event) is not None:
+            event = db.reharden_synced_browser_event(event)
+        kept.append({**protect_titles_at_rest(db.sanitize_event_identifiers(dict(event))), "actor_id": ""})
+    return kept
+
+
+@pytest.mark.parametrize("office, seed", [(PROPERTY, PROPERTY.seed), (PROPERTY, 9), (SCHOOL, SCHOOL.seed), (SCHOOL, 8), (SCHOOL, 14)])
+def test_jobs_stay_whole_after_names_are_replaced_and_private_apps_hidden(brief, office, seed):
+    office = dataclasses.replace(office, seed=seed)
+    events = _as_stored(office.build().events)
+    if office.person == SCHOOL.person:
+        assert any(re.search(r"PERSON_[0-9A-F]{6}", event["window_title"]) for event in events)
+        assert any(event["app"] == "Excluded" for event in events)
+    done = Counter(name for name, _minutes, _extra in office.work()[1])
+    jobs = brief(events)["jobs"]
+    found = sorted((job["times_seen"], len(job["steps"])) for job in jobs)
+    # The chat with the class is private: that step is not named, only that something private was used.
+    wanted = sorted((times, len(office.jobs[name].steps) - (name == "sick_teacher")) for name, times in done.items() if times >= 3)
+    assert len(found) == len(wanted)
+    missing = 0
+    for (seen, steps), (times, planned) in zip(found, wanted):
+        assert 0.9 * times <= seen <= times
+        missing += planned - steps
+    assert 0 <= missing <= 1
+    told = " ".join(map(in_words, jobs))
+    assert "Signal" not in told and "Nordbank" in told if office.person == SCHOOL.person else "kept private" not in told
+    assert ("7 of 7 cases an app that is kept private" in told) == (office.person == SCHOOL.person)
+
+
+def test_a_name_that_was_not_replaced_is_still_one_cases_detail():
+    # Only one person on this site kept their name; elsewhere it changes, so it is a name here too.
+    def event(number, app, title):
+        return {"observed_at": f"2026-12-01T08:{number:02d}:00+00:00", "app": app, "window_title": title, "event_type": "focus_span"}
+
+    people = ("Jun Tanaka", "Tiago Ramos", "Hana Novak", "Leo Martin", "PERSON_60B04A", "PERSON_09E646")
+    events = [event(number, app, title.format(people[number % 6])) for number in range(24)
+              for app, title in (("Mail", "New enrolment {} - Mail"), ("Testara", "Placement test {} - Testara"))]
+    for _ in range(3):
+        events += [event(30, "Schoolhub", "Student Jun Tanaka - Schoolhub"), event(31, "Schoolhub", "Attendance Jun Tanaka - Schoolhub")]
+    wording = briefing._Wording(events, briefing._Sites())
+    assert wording.general("Schoolhub", "Student Jun Tanaka - Schoolhub") == "Student … - Schoolhub"
+    assert wording.general("Mail", "New enrolment PERSON_60B04A - Mail") == "New enrolment … - Mail"

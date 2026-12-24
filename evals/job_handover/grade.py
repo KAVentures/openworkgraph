@@ -14,10 +14,11 @@ from typing import Any
 
 from evals.paired_statistics import exact_sign_test
 
+from .museum import MUSEUM
 from .office import PROPERTY, Office, Task
 from .school import SCHOOL
 
-OFFICES = {"property": PROPERTY, "school": SCHOOL}
+OFFICES = {"property": PROPERTY, "school": SCHOOL, "museum": MUSEUM}
 
 
 def parse_plan(text: str) -> dict[str, list[str]] | None:

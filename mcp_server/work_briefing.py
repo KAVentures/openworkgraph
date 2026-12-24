@@ -44,6 +44,9 @@ def in_words(job: dict[str, Any]) -> str:
             f"{say(step)} ({step['runs']} of {step['of_runs']})" for step in job["sometimes"]) + ". Ask whether this one does."
     if job.get("unnamed_extra_in_runs"):
         text += f" In {job['unnamed_extra_in_runs']} of {job['times_seen']} cases something else was opened too, seen too seldom to name."
+    if job.get("private_app_in_runs"):
+        text += (f" In {job['private_app_in_runs']} of {job['times_seen']} cases an app that is kept private was used in between; "
+                 "ask what is done there.")
     return text
 
 

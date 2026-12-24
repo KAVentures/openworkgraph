@@ -43,6 +43,11 @@ JOBS = {
         "certificates": "Issuing course certificates", "school_event": "Publishing photos of a school event",
         "-1": "Applying for grants", "-2": "Hiring teachers", "-3": "Handling lost property",
         "-4": "Writing course materials", "-5": "Answering complaints"},
+    "museum": {
+        "group_visit": "Arranging group visits", "till": "Settling the shop till", "loan": "Handling loan requests",
+        "restock": "Ordering stock for the shop", "week_report": "Weekly report to the board",
+        "new_event": "Announcing events", "-1": "Applying for subsidies", "-2": "Restoring objects",
+        "-3": "Writing audio guides", "-4": "Handling accident reports", "-5": "Recruiting volunteers"},
 }
 QUESTIONS = {
     "time": "We want to use AI where it saves {person} the most time. Which three jobs take the most of {person}'s time "

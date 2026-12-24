@@ -39,7 +39,10 @@ OUTWARD = re.compile(r"\W*(?:send|submit|post|pay|approve|reject|publish|delete|
                      r"refund|confirm|merge|deploy|invite|share|save|log|create|update|"
                      r"senden|absenden|buchen|bezahlen|freigeben|löschen|speichern|bestätigen|enviar|pagar|aprobar|"
                      r"envoyer|payer|approuver|skicka|bokför|betala|godkänn)\b", re.I)
-_WORD = re.compile(r"[^\W_]+(?:[-'’.@][^\W_]+)*", re.UNICODE)
+# A name that was replaced on recording, like PERSON_60B04A, is one word: that case's detail.
+_WORD = re.compile(r"[A-Z]+_[0-9A-F]{6,12}(?![^\W_])|[^\W_]+(?:[-'’.@][^\W_]+)*", re.UNICODE)
+_NAME = "person_000000"  # stands for a name that was not replaced
+_REPLACED = re.compile(r"[a-z]+_[0-9a-f]{6,12}", re.I)
 _SUFFIX = re.compile(r"\s[-–—|·]\s[^-–—|·]{1,40}$")
 _FILE_TYPE = re.compile(r"\.(xlsx?|xlsm|csv|docx?|pptx?|pdf|txt|md|numbers|pages|key)\b", re.I)
 
@@ -55,7 +58,10 @@ def work_briefing(*, since: str | None = None, until: str | None = None, source_
         min_runs=MIN_RUNS, rank_by_navigation=True, _raw_events=raw, _clusters_with_runs=True)["candidate_clusters"]
     sites = _sites(human)
     wording = _Wording(human, sites)
-    jobs, more = _jobs(human, clusters, wording, sites)
+    # Private apps stay unnamed, but the time in them is known, so the step after one is still found.
+    hidden = sorted((_ts(event["observed_at"]), float(event.get("duration_seconds") or 0)) for event in raw
+                    if event.get("app") == "Excluded" and _ts(event.get("observed_at")) is not None)
+    jobs, more = _jobs(human, clusters, wording, sites, hidden)
     known = {window for job in jobs for window in job.pop("_windows")}
     days = {_day(event) for event in human}
     regular, single = _outside_jobs(human, known, wording, sites)
@@ -81,7 +87,7 @@ def work_briefing(*, since: str | None = None, until: str | None = None, source_
 # ------------------------------------------------------------------ jobs
 
 def _jobs(human: list[dict[str, Any]], clusters: list[dict[str, Any]], wording: _Wording,
-          sites: _Sites) -> tuple[list[dict[str, Any]], int]:
+          sites: _Sites, hidden: list[tuple[float, float]]) -> tuple[list[dict[str, Any]], int]:
     times = [_ts(event["observed_at"]) for event in human]
     mixed = {row["candidate_cluster_id"] for row in clusters if row.get("possibly_interleaved_of")}
     candidates = [row for row in clusters if row.get("actor_kind") == "human" and row["candidate_cluster_id"] not in mixed]
@@ -91,6 +97,12 @@ def _jobs(human: list[dict[str, Any]], clusters: list[dict[str, Any]], wording: 
     for event in human:
         people[str(event.get("actor_id") or event.get("device_id") or "")].append(event)
     history = [_moves(events, wording, sites) for events in people.values()]
+    for part in history:
+        for visit, following in zip(part["visits"], part["visits"][1:]):
+            between = hidden[bisect_left(hidden, (visit["until_stamp"], 0)):bisect_left(hidden, (following["stamp"], 0))]
+            visit["hidden_after"] = sum(seconds for _stamp, seconds in between)
+            # A page can be private on screen and still have its button noted. Then the hidden time is that page.
+            visit["private_after"] = bool(between) and visit["on_screen"] and following["on_screen"]
     jobs: list[dict[str, Any]] = []
     known: set[tuple[str, str, str]] = set()
     described: list[set[tuple[str, str, str]]] = []
@@ -105,7 +117,7 @@ def _jobs(human: list[dict[str, Any]], clusters: list[dict[str, Any]], wording: 
                 or any(other <= job["_steps"] for other in described):
             continue  # too thin, mostly pieces of jobs already described, or such a job with other things in between
         described.append(job["_steps"])
-        known |= job.pop("_steps")
+        known |= job.pop("_steps") | job.pop("_extras")
         jobs.append(job)
     seen: Counter[str] = Counter()
     for job in jobs:
@@ -125,8 +137,9 @@ def _moves(events: list[dict[str, Any]], wording: _Wording, sites: _Sites) -> di
         surface, stamp = _surface(event, sites), _ts(event["observed_at"])
         if not visits or (visits[-1]["surface"], visits[-1]["raw"]) != (surface, title):
             visits.append({"surface": surface, "raw": title, "title": wording.general(surface, title), "label": "",
-                           "sends": False, "at": event["observed_at"], "stamp": stamp, "day": _day(event)})
-        visits[-1].update(until=event["observed_at"], until_stamp=stamp)
+                           "sends": False, "at": event["observed_at"], "stamp": stamp, "day": _day(event), "on_screen": False})
+        visits[-1].update(until=event["observed_at"], until_stamp=stamp,
+                          on_screen=visits[-1]["on_screen"] or not kind.startswith("browser_"))
         label = _label(event)
         if label:
             visits[-1].update(label=label, sends=kind == "browser_submit" or bool(OUTWARD.match(label)))
@@ -203,12 +216,15 @@ def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wo
         return visit["surface"], visit["title"], visit["label"]
 
     pressed = {key for run in runs for visit in run["visits"] if visit["sends"] and (key := in_steps(visit)) in usual}
-    kept, found = _not_in_every_case(history, steps, pressed, in_steps,
-                                      limit=max(1800.0, 4 * median(run["seconds"] for run in runs)))
-    if len(found) >= len(runs):
+    limit = max(1800.0, 4 * median(run["seconds"] for run in runs))
+    for _again in range(2):  # a group can start out as a piece of the job; once it is whole, look for it again
+        kept, found = _not_in_every_case(history, steps, pressed, in_steps, limit)
+        if len(found) < HABIT_SHARE * len(runs) or (_again and len(found) <= len(runs)):
+            break  # one oddly named case must not stand in the way, but losing more of them would be worse
         runs = found
         steps = _with_ends(runs, kept, key_of, wording)
         usual = set(steps)
+        pressed = {key for run in runs for visit in run["visits"] if visit["sends"] and (key := in_steps(visit)) in usual}
     sequences = [_sequence(run["visits"], key_of) for run in runs]
     support = Counter(key for sequence in sequences for key in set(sequence))
     total = len(runs)
@@ -226,7 +242,7 @@ def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wo
     everywhere = {key: sum(wording.visits[title] for title in titles) for key, titles in raw_titles.items()}
     if not _belongs_together(usual, outward, seen, raw_titles, wording):
         return None
-    extras, unnamed = _extras(sequences, everywhere, usual, sends, total)
+    extras, extra_keys, unnamed = _extras(sequences, everywhere, usual, sends, total)
     name = _name(steps, outward)
     examples = sorted(runs, key=lambda run: str(run["since"]), reverse=True)[:3]
     questions = [f"In {item['runs']} of {total} runs there was also: {item['step']}. When is that needed?" for item in extras]
@@ -244,10 +260,12 @@ def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wo
         "likely_rules": _habits(sequences, steps, outward) + [
             {"rule": f"Copy from {source} into {target}.", "held_in_runs": count, "of_runs": total}
             for (source, target), count in copies.most_common(3) if total >= HABIT_RUNS and count / total >= USUAL],
-        "sometimes": extras, **({"unnamed_extra_in_runs": unnamed} if unnamed else {}),
+        "sometimes": extras, **({"private_app_in_runs": private} if (private := sum(
+            any(visit.get("private_after") for visit in run["visits"][:-1]) for run in runs)) else {}),
+        **({"unnamed_extra_in_runs": unnamed} if unnamed else {}),
         "ask_the_person": questions[:MAX_EXTRAS + 1],
         "examples": [{"since": run["since"], "until": run["until"]} for run in examples],
-        "_steps": usual, "_windows": {(visit["surface"], visit["title"]) for run in runs for visit in run["visits"]
+        "_steps": usual, "_extras": extra_keys, "_windows": {(visit["surface"], visit["title"]) for run in runs for visit in run["visits"]
                                       if key_of(visit) in usual},
     }
 
@@ -316,8 +334,8 @@ def _near(visits: list[dict[str, Any]], edge: dict[str, Any], back: bool = False
     """The visits next to a run, nearest first, up to the first longer break."""
     near = []
     for visit in visits:
-        gap = edge["stamp"] - visit["until_stamp"] if back else visit["stamp"] - edge["until_stamp"]
-        if gap > NEAR_SECONDS:
+        first, second = (visit, edge) if back else (edge, visit)
+        if second["stamp"] - first["until_stamp"] - first.get("hidden_after", 0) > NEAR_SECONDS:
             break
         near.append(visit)
         edge = visit
@@ -397,26 +415,30 @@ def _habits(sequences: list[list[tuple[str, str, str]]], steps: list[tuple[str, 
 
 
 def _extras(sequences: list[list[tuple[str, str, str]]], everywhere: dict, usual: set,
-            sends: Counter, total: int) -> tuple[list[dict[str, Any]], int]:
-    """Steps in the middle of some runs, and how many runs had one that is too rare to be named.
+            sends: Counter, total: int) -> tuple[list[dict[str, Any]], set, int]:
+    """Steps in the middle of some runs, their keys, and how many runs had one that is too rare to be named.
 
     What mostly happens at other times too, like chat, is no step of this job."""
     inside: Counter[tuple[str, str, str]] = Counter()
-    unnamed = 0
+    betweens = []
     for sequence in sequences:
         at = [index for index, key in enumerate(sequence) if key in usual]
         if at:
             between = {key for key in sequence[at[0]:at[-1]] if key not in usual}
-            inside.update(filter(_names_something, between))
-            unnamed += any(not _names_something(key) and everywhere[key] <= total for key in between)
+            inside.update(between)
+            betweens.append(between)
+    unnamed = {key for key, count in inside.items() if not _names_something(key) and count / everywhere[key] >= INSIDE_LOOKING}
     rows = []
     for key, count in inside.items():
+        if not _names_something(key):
+            continue
         # A pressed button says something was done there; just looking at a window needs more to count.
         floor, share, inside_share = (2, SOMETIMES, INSIDE) if key[2] else (3, SOMETIMES, INSIDE_LOOKING)
         if count >= floor and count / total >= share and count / max(1, everywhere[key]) >= inside_share:
             rows.append(((not sends[key], -count, key), {"step": _say(key), "runs": count, "of_runs": total,
                                                          **({"changes_something": True} if sends[key] else {})}))
-    return [row for _order, row in sorted(rows, key=lambda item: item[0])][:MAX_EXTRAS], unnamed
+    rows = sorted(rows, key=lambda item: item[0])[:MAX_EXTRAS]
+    return [row for _order, row in rows], {order[2] for order, _row in rows}, sum(bool(unnamed & keys) for keys in betweens)
 
 
 # ------------------------------------------------------------------ wording
@@ -444,9 +466,9 @@ class _Wording:
     """
 
     def __init__(self, human: list[dict[str, Any]], sites: _Sites):
-        self._alike: dict[tuple[str, int], dict[str, list[str]]] = defaultdict(dict)
         self.visits: Counter[tuple[str, str]] = Counter()
-        self._known: dict[tuple[str, str], str] = {}
+        self._names: set[tuple[str, ...]] = set()
+        titles: dict[tuple[str, str], None] = {}
         previous = None
         for event in human:
             title = _clean(event.get("window_title"))
@@ -456,33 +478,71 @@ class _Wording:
             if key != previous:
                 self.visits[key] += 1
                 previous = key
-            words = [word.casefold() for word in _WORD.findall(title)]
-            self._alike[(key[0], len(words))][title] = words
+            titles.pop(key, None)
+            titles[key] = None  # the newest last
+        self._learn(titles)
+        # A name that changes from case to case in two apps is one everywhere, also where only one person was seen.
+        places: dict[tuple[str, ...], set[str]] = defaultdict(set)
+        for surface, title in titles:
+            words, blank = self._words(title), self._blank(surface, title)
+            for start in range(len(words)):
+                end = start
+                while end < len(words) and end in blank and words[end][0][:1].isupper() and not _has_digit(words[end][0]):
+                    end += 1
+                if 2 <= end - start <= 4 and (start == 0 or start - 1 not in blank):
+                    places[tuple(word.casefold() for word, _at, _to in words[start:end])].add(surface)
+        self._names = {name for name, surfaces in places.items() if len(surfaces) >= 2}
+        if self._names:
+            self._learn(titles)
+
+    def _learn(self, titles: Iterable[tuple[str, str]]) -> None:
+        self._known: dict[tuple[str, str], str] = {}
+        self._alike: dict[tuple[str, int], dict[str, list[str]]] = defaultdict(dict)
+        for surface, title in titles:
+            words = [word.casefold() for word, _at, _to in self._words(title)]
+            self._alike[(surface, len(words))][title] = words
+
+    def _words(self, title: str) -> list[tuple[str, int, int]]:
+        """The words and where they are; a known name counts as one word, like a name that was replaced on recording."""
+        found = [(match.group(), match.start(), match.end()) for match in _WORD.finditer(title)]
+        if not self._names:
+            return found
+        words, at = [], 0
+        while at < len(found):
+            size = next((size for size in (4, 3, 2) if tuple(word.casefold() for word, _at, _to in found[at:at + size])
+                         in self._names), 0)
+            words.append((_NAME, found[at][1], found[at + size - 1][2]) if size else found[at])
+            at += size or 1
+        return words
+
+    def _blank(self, surface: str, title: str) -> set[int]:
+        words = [word.casefold() for word, _at, _to in self._words(title)]
+        fixed = [place for place, word in enumerate(words) if not _has_digit(word)]
+        alike = [(other, self.visits[(surface, name)]) for name, other in
+                 list(self._alike[(surface, len(words))].items())[-MAX_ALIKE:]
+                 if 2 * sum(words[place] == other[place] for place in fixed) >= max(2, len(fixed))]
+
+        def one_case(place: int, word: str) -> bool:
+            values = {other[place] for other, _visits in alike}
+            rare = sum(visits for other, visits in alike if other[place] == word) < FAMILIAR
+            return (len(values) > 1 and rare) or (
+                len(values) >= CHANGING and 2 * sum(other[place] == word for other, _visits in alike) < len(alike))
+
+        return {place for place, word in enumerate(words) if _has_digit(word) or one_case(place, word)}
 
     def general(self, surface: str, title: str) -> str:
         """The title with the words of one case blanked out."""
         if (surface, title) not in self._known:
-            words = [word.casefold() for word in _WORD.findall(title)]
-            fixed = [place for place, word in enumerate(words) if not _has_digit(word)]
-            alike = [(other, self.visits[(surface, name)]) for name, other in
-                     list(self._alike[(surface, len(words))].items())[-MAX_ALIKE:]
-                     if 2 * sum(words[place] == other[place] for place in fixed) >= max(2, len(fixed))]
-
-            def one_case(place: int, word: str) -> bool:
-                values = {other[place] for other, _visits in alike}
-                rare = sum(visits for other, visits in alike if other[place] == word) < FAMILIAR
-                return (len(values) > 1 and rare) or (
-                    len(values) >= CHANGING and 2 * sum(other[place] == word for other, _visits in alike) < len(alike))
-
-            blank = {place for place, word in enumerate(words) if _has_digit(word) or one_case(place, word)}
-            place = iter(range(len(words)))
-            shown = _WORD.sub(lambda match: "…" if next(place) in blank else match.group(), title)
+            shown, blank = title, self._blank(surface, title)
+            for place, (_word, start, end) in reversed(list(enumerate(self._words(title)))):
+                if place in blank:
+                    shown = shown[:start] + "…" + shown[end:]
             self._known[(surface, title)] = _join_gaps(shown)
         return self._known[(surface, title)]
 
 
 def _has_digit(word: str) -> bool:
-    return any(letter.isdigit() for letter in word)
+    return any(letter.isdigit() for letter in word) or bool(_REPLACED.fullmatch(word))
 
 
 def _join_gaps(text: str) -> str:

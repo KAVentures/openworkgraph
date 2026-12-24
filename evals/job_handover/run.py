@@ -96,7 +96,7 @@ async def run(args: argparse.Namespace) -> None:
         "model": args.model, "office": args.office, "runtime": args.runtime, "owg_commit": commit, "temperature": 0,
         "max_tool_calls": MAX_TOOL_CALLS, "max_result_chars": MAX_RESULT_CHARS, "events": len(world.events),
         "arms": {arm: list(ARMS[arm]) for arm in args.arms.split(",")}, "system_suffix": args.system_suffix,
-        **{f"{name}_sha256": hashlib.sha256((here / f"{name}.py").read_bytes()).hexdigest() for name in ("office", "school", "run", "grade")},
+        **{f"{name}_sha256": hashlib.sha256((here / f"{name}.py").read_bytes()).hexdigest() for name in ("office", "school", "museum", "run", "grade")},
     }, indent=2) + "\n"
     runs, saved, done = args.out / "runs.jsonl", args.out / "manifest.json", set()
     if args.resume:

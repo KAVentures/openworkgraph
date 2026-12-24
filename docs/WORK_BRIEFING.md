@@ -54,6 +54,8 @@ receives, valid for 10 minutes. This cannot stop a program that already controls
   joined. A "sometimes" step can also be an interruption, which is why it is a question.
 - An outside name can still appear when it is the same in every run, for example a job done for one customer. Names are
   replaced by placeholders at the redacted detail level, as everywhere else.
+- A private app, such as a personal messenger, is never named. The draft only says in how many cases one was used in
+  between, so the AI can ask what is done there.
 - If a job's main window gets a new name, it counts as a new draft.
 - A step right before or after a job is included when it comes with most runs and is mostly used there. An occasional step
   needs 5 visits before its window is named.
