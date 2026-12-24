@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-RELEASE_VERSION="0.123.1"
-URL="${OWG_INSTALL_URL:-https://github.com/KAVentures/openworkgraph/releases/download/v${RELEASE_VERSION}/OpenWorkGraph-macOS.zip}"
+# Main builds are published without a new version number, so a version in this address would fetch an old one.
+URL="${OWG_INSTALL_URL:-https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-macOS.zip}"
 MODE="${OWG_INSTALL_MODE:-observe}"
 if [ "$MODE" != "observe" ] && [ "$MODE" != "demo" ]; then
   echo "OWG_INSTALL_MODE must be observe or demo." >&2
@@ -14,7 +14,7 @@ cleanup() { rm -rf "$TMP"; }
 trap cleanup EXIT
 
 ZIP="$TMP/OpenWorkGraph-macOS.zip"
-echo "Downloading OpenWorkGraph v$RELEASE_VERSION for macOS..."
+echo "Downloading the latest OpenWorkGraph for macOS..."
 if [ -n "${OWG_INSTALL_ZIP_PATH:-}" ]; then
   cp "$OWG_INSTALL_ZIP_PATH" "$ZIP"
 else

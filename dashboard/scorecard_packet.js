@@ -108,5 +108,6 @@
     $('score').addEventListener('click', score);
     $('download').addEventListener('click', download);
     $('clear').addEventListener('click', reset);
+    if ($('packet').files.length) choose();  // chosen before this script ran
   });
 })();
