@@ -24,7 +24,7 @@ it "Orders", and OpenWorkGraph took that for two steps. The invented offices gav
 | --- | --- | --- |
 | One page taken for a job (seen 476, 202 and 5 times) | 3 | 0 |
 | Going back and forth between a program and its tools or ChatGPT (seen 20 and 173 times) | 1 | 2 |
-| Playing a video (seen 3 times) | not noted | 1 |
+| Playing a video (seen 3 times) | 0 | 1 |
 
 The two in the middle row really happened, but they are ways of working rather than jobs with a result. Five people got no draft. That
 seems right for research, study and job hunting, but nobody marked repeated jobs in this data, so missed ones cannot be counted.
