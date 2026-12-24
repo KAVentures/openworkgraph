@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from evals.job_handover.office import PROPERTY
+from evals.job_handover.wholesale import WHOLESALE
 from mcp_server.work_briefing import drafts_for, matching_draft
 from server import work_briefing as briefing
 
@@ -171,3 +172,31 @@ def test_a_request_in_other_words_still_shows_the_persons_jobs(brief):
     # "New" and "order" are in many requests; one such word does not make a job fit.
     assert ask("Please order new smoke alarms")[0] is None
     assert drafts_for(lambda _path, _params: {"jobs": []}, "Post the invoice") == {}
+
+
+@pytest.mark.parametrize("seed", [WHOLESALE.seed, 2, 3, 4, 5, 6])
+def test_two_sends_in_one_job_and_two_jobs_in_the_same_programs(brief, seed):
+    """Taking an order saves it and then confirms it: grouping cuts it in two, and the first piece looked like two jobs
+    at once. Changing prices uses the same programs as taking an order, and was filed under it."""
+    office = dataclasses.replace(WHOLESALE, seed=seed)
+    events = office.build().events
+    done = Counter((event["metadata"].get("target") or {}).get("label") for event in events)
+    jobs = brief(events)["jobs"]
+    assert [job["times_seen"] for job in jobs] == sorted((job["times_seen"] for job in jobs), reverse=True)
+
+    def buttons(job):
+        return [step["step"].split(" → ")[-1].strip("“”") for step in job["steps"]]
+
+    order = [job for job in jobs if "Save order" in buttons(job)]
+    prices = [job for job in jobs if "Publish prices" in buttons(job)]
+    refund = [job for job in jobs if "Send credit note" in buttons(job)]
+    assert (len(order), len(refund)) == (1, 1)
+    # Six times in four weeks is little: with some schedules it is missing or lacks its first step, but it is never double.
+    assert len(prices) == 1 if seed == WHOLESALE.seed else len(prices) <= 1
+    assert buttons(order[0])[1:] == ["Open account", "Stock on hand.xlsx - Excel", "Save order", "Send confirmation"]
+    assert [item["step"].split(" → ")[-1] for item in order[0]["sometimes"]] == ["“Request release”"]
+    assert buttons(refund[0]) == ["Open return", "Download note", "Send credit note", "Close return"]
+    assert [item["step"].split(" → ")[-1] for item in refund[0]["sometimes"]] == ["“Ask for approval”"]
+    for job in prices:
+        assert buttons(job)[-3:] == ["Purchase prices.xlsx - Excel", "Margins.xlsx - Excel", "Publish prices"]
+        assert job["times_seen"] <= done["Publish prices"]

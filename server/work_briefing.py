@@ -84,28 +84,45 @@ def _jobs(human: list[dict[str, Any]], clusters: list[dict[str, Any]], wording: 
           sites: dict[str, str]) -> tuple[list[dict[str, Any]], int]:
     times = [_ts(event["observed_at"]) for event in human]
     mixed = {row["candidate_cluster_id"] for row in clusters if row.get("possibly_interleaved_of")}
-    candidates = [row for row in clusters if row.get("actor_kind") == "human" and row["candidate_cluster_id"] not in mixed]
-    # The most repeated comes first, so a piece of a job is compared with the whole job and not the other way round.
+    candidates = [row for row in clusters if row.get("actor_kind") == "human"]
     candidates.sort(key=lambda row: (-int(row["execution_count"]), str(row["candidate_cluster_id"])))
     people: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for event in human:
         people[str(event.get("actor_id") or event.get("device_id") or "")].append(event)
     history = [_moves(events, wording, sites) for events in people.values()]
-    jobs: list[dict[str, Any]] = []
+    drafts: list[tuple[bool, dict[str, Any]]] = []
     known: set[tuple[str, str, str]] = set()
     described: list[set[tuple[str, str, str]]] = []
     for row in candidates:
-        interleaved = set(row.get("possibly_interleaved_execution_ids") or [])
+        interleaved = set() if row["candidate_cluster_id"] in mixed else set(row.get("possibly_interleaved_execution_ids") or [])
         runs = [run for run in row["_runs"] if run.get("execution_id") not in interleaved]
         parts = [_moves([event for event in human[bisect_left(times, _ts(run["started_at"]) - 0.001):
                                                   bisect_right(times, _ts(run["ended_at"]) + 0.001)]
                          if _event_matches_execution(event, run)], wording, sites) for run in runs]
-        job = _job(parts, history, wording)
-        if job is None or 2 * len(job["_steps"] & known) >= len(job["_steps"]) \
-                or any(other <= job["_steps"] for other in described):
-            continue  # too thin, mostly pieces of jobs already described, or such a job with other things in between
-        described.append(job["_steps"])
-        known |= job.pop("_steps")
+        while job := _job(parts, history, wording):
+            # Runs are grouped by the programs they use, so one group can hold two jobs: mail, sheet, website is both
+            # taking an order and changing a price. The runs that share at most one window with this job may be another.
+            others = [run for run in parts
+                      if len({(visit["surface"], visit["title"]) for visit in run["visits"]} & job["_windows"]) < 2]
+            if 0 < len(others) < len(parts):  # without them its steps and counts are its own
+                job = _job([run for run in parts if run not in others], history, wording) or job
+            drafts.append((row["candidate_cluster_id"] in mixed, job))
+            if len(others) == len(parts):
+                break
+            parts = others
+    # The most repeated and then the fullest comes first, so a piece of a job is compared with the whole job and not the
+    # other way round. What may be two jobs done at the same time is only a hint: if it is, those two were seen more often
+    # and it is dropped. If not, it is a job of its own, such as one with two buttons that send something.
+    drafts.sort(key=lambda item: (-item[1]["times_seen"], item[0], -len(item[1]["_steps"])))
+    jobs: list[dict[str, Any]] = []
+    for _mixed, job in drafts:
+        steps = job.pop("_steps")
+        # Only looking at a window where another job presses something is a piece of that job too.
+        pieces = {step for step in steps if step in known or (not step[2] and step[:2] in {key[:2] for key in known})}
+        if 2 * len(pieces) >= len(steps) or any(other <= steps for other in described):
+            continue  # mostly pieces of jobs already described, or such a job with other things in between
+        described.append(steps)
+        known |= steps
         jobs.append(job)
     seen: Counter[str] = Counter()
     for job in jobs:
