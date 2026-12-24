@@ -494,6 +494,9 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
     oauth_meta = _oauth_meta(required_scope)
     server = MCPServer(
         "OpenWorkGraph",
+        # The hosted tools never change while running. An app that listens for changes would hold a
+        # request, and a paid machine, open until the platform cuts it off, then start again.
+        subscriptions=False,
         instructions=(
             "OpenWorkGraph retrieves user-authorized, previously observed work evidence, not business truth. "
             "A user need not say OpenWorkGraph by name: relevant requests include 'pick up where I left off', "
