@@ -27,7 +27,7 @@ from evals.local_value.world import NOW
 
 from .grade import OFFICES
 from .office import Office
-from .run import ARMS, connected
+from .run import ARMS, connected, from_server
 
 # What the jobs are called on the list, and jobs that would be normal there but that this person never did.
 JOBS = {
@@ -133,7 +133,7 @@ async def run(args: argparse.Namespace) -> None:
                 catalog = await tool_catalog(mcp)
                 for question, text in QUESTIONS.items():
                     for arm in args.arms.split(","):
-                        talk = await converse(client, args.model, system_prompt(name, office) + args.system_suffix,
+                        talk = await converse(client, args.model, system_prompt(name, office) + from_server(mcp, arm) + args.system_suffix,
                                               text.replace("{person}", office.person),
                                               DRIVE_TOOLS + [catalog[tool] for tool in ARMS[arm]], world, mcp)
                         talk.pop("returned")

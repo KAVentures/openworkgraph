@@ -34,6 +34,7 @@ from evals.local_value.world import NOW, World
 from .grade import OFFICES, parse_plan
 from .office import Office, Task
 
+MAX_INSTRUCTIONS = 2_000  # some apps pass on no more than this
 OWG_TOOLS = ("get_goal_context", "get_work_briefing", "get_workflow_trace")
 ARMS = {"control": (), "owg": OWG_TOOLS, "told": ()}
 SYSTEM = (
@@ -48,10 +49,10 @@ SYSTEM = (
 )
 
 
-def system_prompt(office: Office, task: Task, arm: str) -> str:
+def system_prompt(office: Office, task: Task, arm: str, instructions: str = "") -> str:
     places = "\n".join(f"{number} {office.describe(key)}" for number, key in office.menu().items())
     told = f"\n{office.person} explained this job to you: {office.jobs[task.job].told}" if arm == "told" else ""
-    return SYSTEM.replace("{person}", office.person).replace("{place}", office.place).replace("{places}", places) + told
+    return SYSTEM.replace("{person}", office.person).replace("{place}", office.place).replace("{places}", places) + told + instructions
 
 
 def planned(office: Office, arms: list[str]) -> list[tuple[Task, str]]:
@@ -66,8 +67,13 @@ async def connected(world: World, root: Path):
     with tempfile.TemporaryDirectory(prefix="owg-job-handover-") as folder, owg_server(world, Path(folder), root) as env:
         params = StdioServerParameters(command=sys.executable, cwd=str(root), env=env, args=connector_args(root))
         async with stdio_client(params) as (read, write), ClientSession(read, write) as mcp:
-            await mcp.initialize()
+            mcp.owg_instructions = (await mcp.initialize()).instructions or ""
             yield mcp
+
+
+def from_server(mcp: ClientSession, arm: str) -> str:
+    """What OpenWorkGraph tells every AI app that connects. An app passes it on to the model, so the runs do too."""
+    return f"\nInstructions from the connected OpenWorkGraph server:\n{mcp.owg_instructions[:MAX_INSTRUCTIONS]}" if ARMS[arm] else ""
 
 
 async def show_drafts(office: Office, root: Path) -> None:
@@ -111,7 +117,7 @@ async def run(args: argparse.Namespace) -> None:
         catalog = await tool_catalog(mcp)
         with runs.open("a", encoding="utf-8") as out:
             for index, (task, arm) in enumerate(plan, 1):
-                talk = await converse(client, args.model, system_prompt(office, task, arm) + args.system_suffix, task.prompt,
+                talk = await converse(client, args.model, system_prompt(office, task, arm, from_server(mcp, arm)) + args.system_suffix, task.prompt,
                                       DRIVE_TOOLS + [catalog[name] for name in ARMS[arm]], world, mcp)
                 talk.pop("returned")
                 row = {"task_id": task.id, "kind": task.kind, "arm": arm, "plan": parse_plan(talk["raw_final"]), **talk}
