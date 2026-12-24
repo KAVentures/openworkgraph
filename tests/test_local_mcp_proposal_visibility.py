@@ -45,7 +45,7 @@ with TestClient(app) as c:
     assert c.get('/v1/ai-access',headers=CHECK).headers[VIS]==first.headers[VIS]
     # The marker follows effective policy, including phrase changes at the
     # same detail level. The private phrase is never returned by this endpoint.
-    saved=c.post('/v1/ai-context',headers=H,json={"always_redact":["Private Fixture Phrase"]})
+    saved=c.post('/v1/ai-context',headers=PERSON,json={"always_redact":["Private Fixture Phrase"]})
     assert saved.status_code==200,saved.text
     changed=c.get('/v1/ai-access',headers=CHECK)
     assert changed.status_code==200 and changed.headers[LEVEL]=="redacted"
@@ -440,7 +440,7 @@ from server import ai_context, workflow_evidence_routes
 VIS="X-OpenWorkGraph-Proposal-Visibility"
 CHECK={**AI,VIS:"check"}
 with TestClient(app) as c:
-    settings=c.post('/v1/ai-context',headers=H,json={"detail":"full"})
+    settings=c.post('/v1/ai-context',headers=PERSON,json={"detail":"full"})
     assert settings.status_code==200,settings.text
     with patch.object(workflow_evidence_routes,"build_workflow_evidence",
                       side_effect=ValueError("private-fixture")):

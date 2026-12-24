@@ -73,12 +73,12 @@ def test_local_proposal_roundtrip_actual_stdio_and_history_grant(tmp_path):
         dashboard = {"Authorization": f"OWG-Session {login.json()['session']}"}
         retention = httpx.put(base + "/v1/history-policy",
                               json={"human_mode": "forever", "agent_mode": "forever", "onboarding_complete": True},
-                              headers=headers)
+                              headers=dashboard)
         assert retention.status_code == 200, retention.text
         inserted = httpx.post(base + "/v1/events", json={"events": _fixture_events(now)}, headers=headers)
         assert inserted.status_code == 200, inserted.text
         assert httpx.post(base + "/v1/ai-access", json={"enabled": True}, headers=dashboard).json()["enabled"]
-        grant = httpx.post(base + "/v1/history/ai-access", headers=headers,
+        grant = httpx.post(base + "/v1/history/ai-access", headers=dashboard,
                           json={"mode": "selected_range", "since": since, "until": until, "expires_minutes": 60})
         assert grant.status_code == 200, grant.text
         assert grant.json()["access"]["mode"] == "selected_range"
@@ -145,7 +145,7 @@ def test_local_proposal_roundtrip_actual_stdio_and_history_grant(tmp_path):
                     # Current recording started after all fixture observations.
                     # Revoking the historical grant must not reuse the previous
                     # proposal's broader window, even while general AI is on.
-                    revoked = httpx.post(base + "/v1/history/ai-access", headers=headers,
+                    revoked = httpx.post(base + "/v1/history/ai-access", headers=dashboard,
                                          json={"mode": "off"})
                     assert revoked.status_code == 200, revoked.text
                     await call(review_args, error=True)

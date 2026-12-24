@@ -68,7 +68,34 @@ def test_a_match_in_the_current_recording_is_not_widened(owg):
     goal = compact.get_goal_context("Continue the budget sheet")
     assert _ids(goal) == ["new"] and goal["scope_used"] == "current"
     assert "scope_hint" not in goal
+    owg["traces"].clear()
+    compact.get_goal_context("budget xlsx")  # every word found: no need to look further
     assert {t["scope"] for t in owg["traces"]} == {"current"}
+
+
+def test_one_shared_word_today_does_not_hide_older_work_that_shares_them_all(owg):
+    owg["rows"].append({**NEW, "event_id": "weak", "window_title": "Kestrel checklist.docx - Word"})
+    goal = compact.get_goal_context("Kestrel incident timeline")
+    assert goal["scope_used"] == "all" and "matched more of the goal" in goal["scope_hint"]
+    assert goal["examples"][0]["anchor_event_id"].startswith("old-")
+    owg["grant"] = {"mode": "off"}  # not shared: only today's weaker match may be seen
+    goal = compact.get_goal_context("Kestrel incident timeline")
+    assert _ids(goal) == ["new", "weak"] and goal["scope_used"] == "current"
+
+
+def test_a_guessed_moment_says_which_history_was_searched_instead(owg):
+    guess = {"since": "2026-12-18T16:00:00+00:00", "until": "2026-12-18T16:30:00+00:00"}
+    assert "from any time" in compact.get_goal_context("Budget", **guess)["outside_dates"]["means"]
+    owg["grant"] = {"mode": "off"}
+    assert "current recording" in compact.get_goal_context("Budget", **guess)["outside_dates"]["means"]
+
+
+def test_a_day_shown_in_order_is_not_called_no_match(owg):
+    result = compact.get_goal_context("start of the day", since="2026-12-18", until="2026-12-18")
+    assert result["day_timeline"]["days"] and result["status"] == "see_days_shown"
+    assert "Answer from them" in result["status_means"] and "no_relevant_match_means" not in result
+    empty = compact.get_goal_context("start of the day", since="2026-12-10", until="2026-12-10")
+    assert empty["status"] == "no_recorded_evidence" or empty["status"] == "no_relevant_match"
 
 
 @pytest.mark.parametrize("call", [

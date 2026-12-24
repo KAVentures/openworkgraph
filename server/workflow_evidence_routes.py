@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StrictBool
 
+from . import job_freedom, learning_access
 from .main import ROOT
 from .process_mining_csv import MAX_BYTES as MAX_PROCESS_CSV_BYTES, ProcessMiningCSVError, mine_csv_events
 from .process_agent_starter import MAX_REQUEST_BYTES as MAX_STARTER_BYTES, AgentStarterError, build_agent_starter
@@ -843,6 +844,106 @@ def save_workflow_knowledge(request: KnowledgeWrite) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+from shared.remembered_rules import RuleWrite, save_rule
+from .work_briefing import work_briefing
+
+
+@router.get("/v1/workflow-evidence/briefing")
+def get_work_briefing(since: str | None = None, until: str | None = None) -> dict[str, Any]:
+    """Drafts of how the person works. One they reviewed is left out: what they saved replaces it."""
+    from shared.history_policy import active_ai_history_access, retention_for_kind
+    try:
+        result = work_briefing(since=since, until=until)
+    except (TypeError, ValueError, WorkflowEvidenceError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc) or "invalid briefing query") from exc
+    drafts, reviewed = [], []
+    for job in result["jobs"]:
+        saved = _knowledge.list("local", job["draft_id"], 1)["workflows"]
+        if saved:
+            reviewed.append({"workflow_id": job["draft_id"], "title": saved[0]["title"]})
+        else:
+            drafts.append(job)
+    setup = []
+    if str(retention_for_kind("human").get("mode") or "ephemeral") == "ephemeral":
+        setup.append("OpenWorkGraph keeps only the current recording, so it cannot learn over days.")
+    if active_ai_history_access().get("mode") != "all_saved":
+        setup.append("AI apps may not read all saved history, so they get a briefing from only part of it.")
+    return {**result, "jobs": drafts, "already_reviewed": reviewed,
+            "setup": {"complete": not setup, "the_person_can_change": setup,
+                      **({"next": "Tell the person, and call ask_to_learn_how_i_work to show them one question."}
+                         if setup else {})}}
+
+
+class LearningAsk(BaseModel):
+    client: str = Field(default="", max_length=80, pattern=r"^[a-zA-Z0-9_.-]*$")
+
+
+class LearningCode(BaseModel):
+    code: str = Field(max_length=200)
+
+
+class LearningAnswer(LearningCode):
+    allow: StrictBool
+
+
+@router.post("/v1/learning-access/ask")
+def ask_for_learning_access(request: LearningAsk, http: Request) -> dict[str, Any]:
+    """Opens the question in the person's browser. The caller never learns the code that answers it."""
+    return learning_access.ask(str(http.base_url), request.client)
+
+
+@router.post("/v1/learning-access/open")
+def open_learning_access(http: Request) -> dict[str, Any]:
+    """The same question from the dashboard, where the person is already signed in."""
+    scheme, _, session = str(http.headers.get("authorization") or "").partition(" ")
+    if scheme.lower() != "owg-session" or not dashboard_session_valid(session.strip()):
+        raise HTTPException(status_code=403, detail="Open this question from the OpenWorkGraph dashboard.")
+    return {"needed": bool(learning_access.changes()), "url": learning_access.new_question(str(http.base_url))}
+
+
+@router.get("/learning-access", include_in_schema=False)
+def learning_access_page() -> Response:
+    return FileResponse(ROOT / "dashboard" / "learning_access.html", media_type="text/html", headers={
+        "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; "
+                                   "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
+
+
+@router.get("/learning-access.js", include_in_schema=False)
+def learning_access_script() -> Response:
+    return FileResponse(ROOT / "dashboard" / "learning_access.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/learning-access/question", include_in_schema=False)
+def read_learning_question(request: LearningCode) -> dict[str, Any]:
+    found = learning_access.question(request.code)
+    if found is None:
+        raise HTTPException(status_code=410, detail="This question has expired.")
+    return found
+
+
+@router.post("/learning-access/answer", include_in_schema=False)
+def answer_learning_question(request: LearningAnswer) -> dict[str, Any]:
+    if not learning_access.answer(request.code, request.allow):
+        raise HTTPException(status_code=410, detail="This question has expired.")
+    return {"status": "saved"}
+
+
+@router.post("/v1/workflow-knowledge/rule")
+def save_remembered_rule(request: RuleWrite) -> dict[str, Any]:
+    try:
+        return save_rule(_knowledge, "local", request)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/saved-knowledge.js")
+def saved_knowledge_script() -> Response:
+    return FileResponse(ROOT / "dashboard" / "saved_knowledge.js", media_type="application/javascript")
+
+
 class KnowledgeForget(BaseModel):
     workflow_id: str
 
@@ -850,9 +951,29 @@ class KnowledgeForget(BaseModel):
 @router.post("/v1/workflow-knowledge/forget")
 def forget_workflow_knowledge(request: KnowledgeForget) -> dict[str, Any]:
     try:
-        return _knowledge.forget("local", request.workflow_id)
+        result = _knowledge.forget("local", request.workflow_id)
     except ValueError as exc:
         raise HTTPException(409,str(exc)) from None
+    job_freedom.forget(request.workflow_id)
+    return result
+
+
+@router.get("/v1/job-freedom")
+def get_job_freedom(client: str | None = Query(default=None, max_length=80)) -> dict[str, Any]:
+    return job_freedom.states(client)
+
+
+@router.post("/v1/job-freedom/result")
+def record_job_result(request: job_freedom.JobResult) -> dict[str, Any]:
+    return job_freedom.record_result(request)
+
+
+@router.post("/v1/job-freedom/level")
+def set_job_freedom(request: job_freedom.FreedomChange) -> dict[str, Any]:
+    try:
+        return job_freedom.change(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 # Versioned process designs reuse workflow_knowledge and its owner boundary.
 from pydantic import ValidationError

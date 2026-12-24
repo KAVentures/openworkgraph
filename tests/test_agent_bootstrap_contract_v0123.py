@@ -307,17 +307,85 @@ def test_unknown_local_agent_gets_generic_descriptor_not_another_clients_config(
     assert not (home / ".codex" / "config.toml").exists()
 
 
-def test_explicit_local_linux_does_not_offer_mac_or_windows_installer(home, monkeypatch):
+def test_explicit_local_linux_offers_only_the_linux_installer_of_a_git_checkout(home, monkeypatch, tmp_path):
     monkeypatch.setattr(connections, "_find_installed_runtime", lambda: None)
     monkeypatch.setattr(connections.sys, "platform", "linux")
+    source = tmp_path / "clone"
+    installer = source / "platform" / "distribution" / "installers" / "install_linux.sh"
+    installer.parent.mkdir(parents=True)
+    installer.write_text("", encoding="utf-8")
+    monkeypatch.setattr(connections, "__file__", str(source / "server" / "connections.py"))
 
+    # A downloaded archive has no commit to install.
     result = connections.setup_self(local=True, name="custom-agent")
-
     assert result["status"] == "unsupported_local_platform"
-    assert result["environment"] == "local"
     assert result["writes_performed"] is False
-    assert result["platform"] == "linux"
-    assert "macOS and Windows" in result["reason"]
+    assert "clone the repository with Git" in result["instruction"]
+
+    (source / ".git").mkdir()
+    result = connections.setup_self(local=True, name="custom-agent")
+    assert result["status"] == "needs_install"
+    assert result["writes_performed"] is False
+    assert result["install"]["command"] == ["/bin/bash", str(installer), "--from-checkout"]
+
+
+def test_linux_runtime_is_found_where_its_installer_puts_it(home, monkeypatch, tmp_path):
+    monkeypatch.setattr(connections.sys, "platform", "linux")
+    for name in ("OWG_LINUX_INSTALL_DIR", "XDG_DATA_HOME"):
+        monkeypatch.delenv(name, raising=False)
+    assert connections._installed_root_candidates() == [home / ".local" / "share" / "openworkgraph"]
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+    assert connections._installed_root_candidates() == [tmp_path / "xdg" / "openworkgraph"]
+    monkeypatch.setenv("OWG_LINUX_INSTALL_DIR", str(tmp_path / "chosen"))
+    assert connections._installed_root_candidates() == [tmp_path / "chosen"]
+
+
+def test_linux_never_starts_recording_without_the_persons_approval(home, monkeypatch):
+    monkeypatch.setattr(agent_bootstrap.sys, "platform", "linux")
+    monkeypatch.setattr(agent_bootstrap, "_health", lambda *_: {"ok": False})
+    touched = []
+    monkeypatch.setattr(agent_bootstrap, "_install_if_needed",
+                        lambda: touched.append("install") or {"ok": False, "status": "install_failed"})
+
+    result = agent_bootstrap.run(local=True, client_id="codex")
+    assert result["status"] == "needs_user_action"
+    assert [action["kind"] for action in result["user_actions"]] == ["recording_consent"]
+    assert result["writes_performed"] is False
+    assert touched == []
+
+    assert agent_bootstrap.run(local=True, client_id="codex", recording_approved=True)["status"] == "install_failed"
+    assert touched == ["install"]
+
+
+def test_approved_linux_install_records_real_work_instead_of_opening_the_demo(monkeypatch, tmp_path):
+    command = ["/bin/bash", "install_linux.sh", "--from-checkout"]
+    monkeypatch.setattr(connections, "_find_installed_runtime", lambda: None)
+    monkeypatch.setattr(connections, "_install_instruction", lambda: {"platform": "linux", "command": command})
+    launches = []
+
+    class Failed:
+        def poll(self):
+            return 1
+
+    def launch(given, *, cwd=None, env=None):
+        launches.append((given, env["OWG_INSTALL_MODE"]))
+        return {"pid": 1, "log": "log", "_process": Failed()}
+
+    monkeypatch.setattr(agent_bootstrap, "_launch_background", launch)
+    assert agent_bootstrap._install_if_needed()["status"] == "install_failed"
+    assert launches == [(command, "observe")]
+
+
+def test_bootstrap_says_when_the_running_app_only_has_invented_demo_work(home, tmp_path, monkeypatch):
+    _stub_bootstrap_runtime(tmp_path, monkeypatch)
+    monkeypatch.setattr(agent_bootstrap, "_connect_known", lambda *_: {"ok": True, "result": {}})
+    monkeypatch.setattr(agent_bootstrap, "_permission_state", lambda *_: {"ok": True, "missing": []})
+    monkeypatch.setattr(agent_bootstrap, "_access_and_context_probe",
+                        lambda *_: {"enabled": True, "probe": {"ok": True}})
+    for mode, synthetic in (("demo", True), ("observe", False)):
+        monkeypatch.setattr(agent_bootstrap, "_start_if_needed", lambda *_, mode=mode: {
+            "ok": True, "health": {"ok": True, "payload": {"status": "ok", "mode": mode}}})
+        assert agent_bootstrap.run(local=True, client_id="codex")["data_is_synthetic_demo"] is synthetic
 
 
 def test_setup_from_checkout_never_writes_when_install_is_missing(home, monkeypatch):
@@ -483,6 +551,9 @@ def test_agent_instruction_contract_is_short_safe_and_canonical():
     assert "copy/cut/paste occurrence and linkage (never clipboard values)" in agents
     assert "get_current_work_context" in agents
     assert "Do **not** call OpenWorkGraph for ordinary coding" in agents
+    assert "--recording-approved" in agents and "Never add that flag without their yes" in agents
+    assert "list_process_analyses" in agents and "run_process_analysis" in agents
+    assert "## Changing the OpenWorkGraph code" in agents
     assert "AGENTS.md" in claude and "AGENTS.md" in gemini
 
 

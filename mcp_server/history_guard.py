@@ -134,7 +134,8 @@ def install_history_guard(runtime_module: Any) -> None:
                 raise ToolError("The requested history range is outside the saved-history range you allowed.")
             return result
         if not use_current_when_off:
-            raise ToolError("Saved-history AI access is OFF. Grant a date range in OpenWorkGraph History first.")
+            raise ToolError("Saved-history AI access is OFF. Tell the person, then call ask_to_learn_how_i_work if it is listed, "
+                            "or ask them to allow it in OpenWorkGraph History.")
         start = current_start()
         if not start:
             raise ToolError("OpenWorkGraph could not establish the current recording boundary; saved-history access remains off.")

@@ -49,12 +49,12 @@ def test_persisted_reviewed_knowledge_discovery_and_task_context(tmp_path):
         login = httpx.post(base + "/v1/dashboard-session", json={"bootstrap": "knowledge-acceptance"})
         assert login.status_code == 200, login.text
         dashboard = {"Authorization": f"OWG-Session {login.json()['session']}"}
-        retention = httpx.put(base + "/v1/history-policy", headers=headers,
+        retention = httpx.put(base + "/v1/history-policy", headers=dashboard,
             json={"human_mode": "forever", "agent_mode": "forever", "onboarding_complete": True})
         assert retention.status_code == 200, retention.text
         assert httpx.post(base + "/v1/events", headers=headers, json={"events": _events(now)}).status_code == 200
         assert httpx.post(base + "/v1/ai-access", headers=dashboard, json={"enabled": True}).json()["enabled"] is True
-        lease = httpx.post(base + "/v1/history/ai-access", headers=headers,
+        lease = httpx.post(base + "/v1/history/ai-access", headers=dashboard,
             json={"mode": "all_saved", "expires_minutes": 60})
         assert lease.status_code == 200, lease.text
         marker = "QuartzConfidential"

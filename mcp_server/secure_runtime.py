@@ -422,7 +422,11 @@ def authorize_tool(tool_name: str, *, proposal_visibility: bool = False) -> tupl
             'entry was added by hand, first add "--client", "<app name>" after launcher.py in that entry. '
             "To allow the app that was switched off, turn it on in the OpenWorkGraph dashboard (Connect tab)."
         )
-    raise ToolError("OpenWorkGraph AI access is OFF. Enable AI access in the local dashboard for this run.")
+    raise ToolError(
+        "OpenWorkGraph AI access is OFF. If ask_to_learn_how_i_work is listed, tell the person that one question will open "
+        "in their browser, then call it. Otherwise ask them to turn on AI access in the OpenWorkGraph dashboard (Connect tab). "
+        "Only the person may turn it on."
+    )
 
 
 def authorize_proposal_release(tool_name: str, level: str, marker: str, effective_params: dict[str, Any]) -> None:

@@ -238,12 +238,14 @@ When a trace call has `since`, the local reply starts with `days_covered`, which
 
 When the current recording has no match and no `since` was given, `get_workflow_trace` and `get_goal_context` search
 the saved history the person shares with AI apps, and `scope_hint` says so. If saved history is not shared, nothing
-older is read, and the hint says that earlier work may exist but cannot be seen.
+older is read, and the hint says that earlier work may exist but cannot be seen. `get_goal_context` also searches it when
+the current recording shares only some of the goal's words, and uses it when a title there shares more of them.
 
 Goal search matches words, so a question about a time ("which file was I in yesterday?") often matches nothing. When
 the goal names a day or week in English and no dates were given, the local reply starts with its `day_timeline` or
 `days_summary`. If that cannot be read in full, `named_period` holds the `get_workflow_trace` call instead. Whole
-days given as `since` and `until` are answered the same way. If only part of a day was given and nothing matches in it,
+days given as `since` and `until` are answered the same way. When no title shares a word with the goal but the days are shown,
+`status` is `see_days_shown`. If only part of a day was given and nothing matches in it,
 all dates are searched and `outside_dates` says so first: agents often send a guessed moment. When no
 period is named, `around_best_match`
 shows what was open just before and after the best match, which often answers "what did I do after that call?". Both

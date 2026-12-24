@@ -106,6 +106,11 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def connector_args(root: Path) -> list[str]:
+    """The connector of the version under test, living on the synthetic world's date."""
+    return [str(Path(__file__).with_name("connector.py")), str(root), "--client", "other_mcp"]
+
+
 @contextlib.contextmanager
 def owg_server(world: World, directory: Path, root: Path = ROOT):
     """The real local service, holding only the synthetic events."""
@@ -236,7 +241,7 @@ async def run(args: argparse.Namespace) -> None:
     plan = [(task, arm) for task, arm in plan if (task.id, arm) not in done]
     with tempfile.TemporaryDirectory(prefix="owg-local-value-") as folder, owg_server(world, Path(folder), root) as env:
         params = StdioServerParameters(command=sys.executable, cwd=str(root), env=env,
-                                       args=[str(root / "mcp_server" / "launcher.py"), "--client", "other_mcp"])
+                                       args=connector_args(root))
         async with stdio_client(params) as (r, w), ClientSession(r, w) as mcp, \
                 httpx.AsyncClient(base_url=args.model_url, timeout=1800) as client:
             await mcp.initialize()

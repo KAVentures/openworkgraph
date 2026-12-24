@@ -29,7 +29,7 @@ New local installations start with AI access OFF until the person turns it on (a
 
 Connected clients also expose a static `openworkgraph://index` MCP resource. It is the small navigation/front-door document: it tells the AI which existing tool to use for continuity, current changes, history, canonical evidence, reviewed knowledge, agent runs and automation questions, while restating the evidence/authorization rules. It contains no user work evidence and does not expand access.
 
-New dashboard-generated MCP configurations, the Claude MCP bundle and the on-demand local HTTP MCP bridge use this 22-tool compact surface:
+New dashboard-generated MCP configurations, the Claude MCP bundle and the on-demand local HTTP MCP bridge use this 29-tool compact surface:
 
 ```text
 get_current_work_context
@@ -45,6 +45,11 @@ get_record_graph
 get_workflow_knowledge
 save_workflow_knowledge
 forget_workflow_knowledge
+remember_rule
+get_work_briefing
+ask_to_learn_how_i_work
+record_job_result
+set_job_freedom
 get_task_context
 how_did_similar_runs_go
 get_agent_runs
@@ -53,6 +58,8 @@ get_playbooks
 get_automation_capabilities
 read_evidence_file
 get_opted_in_work_text
+list_process_analyses
+run_process_analysis
 get_captured_content
 ```
 
@@ -359,8 +366,9 @@ Configure your MCP client to launch that command. The adapter only exposes what 
 ### Compact transport composition and optional ownership
 
 The compact stdio and loopback HTTP launchers share one first-party
-composition root (`mcp_server/compact_composition.py`). The 22-tool default
-menu and the legacy launchers are unchanged. The dependency-free catalog
+composition root (`mcp_server/compact_composition.py`). The 29-tool default
+menu includes `list_process_analyses` and `run_process_analysis`, which reach the shared
+process analyses without listing each one. The legacy launchers are unchanged. The dependency-free catalog
 in `shared/compact_mcp_catalog.py` records three optional groups:
 experimental governance (2 tools), experimental Open Work (5 tools) and
 shared process intelligence (64 tools). Process intelligence's tools
@@ -394,8 +402,8 @@ historical process tools. The other fixed profiles are:
 | monitoring | 12 | Signal preview and process trends |
 | case-review | 11 | Authorized case review |
 
-The 22-tool default with sharing off remains unchanged; the starter profile
-adds only eight tools (30 total without other experimental groups).
+With sharing off, the default has 29 tools; the starter profile
+adds only eight tools (37 total without other experimental groups).
 `openworkgraph://index` links to `openworkgraph://process-tool-index`, which
 lists the actual advertised tools and available operator profile choices.
 Unadvertised tools are not registered or callable; switching profiles needs

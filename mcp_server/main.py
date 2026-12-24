@@ -7,7 +7,7 @@ import httpx
 from mcp.server import MCPServer
 
 from server.context_exporter import AI_DATA_DICTIONARY_MD
-from .security import protect_observed_payload, protect_reviewed_knowledge_payload
+from .security import SavedKnowledge, protect_observed_payload, protect_reviewed_knowledge_payload
 
 API_URL = os.getenv("WORKFLOW_OBSERVER_API", "http://127.0.0.1:8787").rstrip("/")
 mcp = MCPServer("OpenWorkGraph")
@@ -40,7 +40,13 @@ def _begin(tool_name: str) -> None:
 
 
 def _finish(tool_name: str, data: Any) -> dict[str, Any]:
+    reviewed = data.get("saved_knowledge") if isinstance(data, dict) else None
+    # Only our own code can make this type, so captured text can never claim to be the person's rules.
+    if isinstance(reviewed, SavedKnowledge):
+        data = {key: value for key, value in data.items() if key != "saved_knowledge"}
     protected = protect_observed_payload(data)
+    if isinstance(reviewed, SavedKnowledge):
+        protected["saved_knowledge"] = protect_reviewed_knowledge_payload(dict(reviewed))
     detail = _detail_level()
     if detail:
         # Tell the AI what it is looking at: "redacted" (people/identifiers are

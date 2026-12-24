@@ -1253,6 +1253,7 @@ def list_workflow_evidence_candidates(
     semantic_links: bool = False,
     describe_executions: bool = False,
     _raw_events: list[dict[str, Any]] | None = None,
+    _clusters_with_runs: bool = False,
 ) -> dict[str, Any]:
     """``label_topics`` is the user's opt-in to let linking read captured titles/labels.
 
@@ -1308,6 +1309,7 @@ def list_workflow_evidence_candidates(
         min_cluster_quality=min_cluster_quality,
         rank_by_navigation=rank_by_navigation,
         include_transition_maps=include_transition_maps,
+        **({"include_runs": True} if _clusters_with_runs else {}),
     )
     def _eligible_cluster(row: dict[str, Any]) -> bool:
         if float(row.get("cluster_quality") or 0) < min_cluster_quality:
@@ -1336,6 +1338,9 @@ def list_workflow_evidence_candidates(
         ))
     _flag_possible_interleaving(candidate_clusters, projected_runs)
     _flag_possible_fragments(candidate_clusters, projected_runs)
+    if _clusters_with_runs:
+        # For the local work briefing, which reads every run of a group and nothing else.
+        return {"candidate_clusters": candidate_clusters}
     qualifying_ids = {eid for row in candidate_clusters
                       for eid in row.get("execution_ids") or []}
     items: list[dict[str, Any]] = []

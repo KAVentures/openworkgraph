@@ -143,8 +143,8 @@ def size(value: Any) -> int:
 class Owg:
     """One isolated service plus one MCP session; every call is timed and measured."""
 
-    def __init__(self, session: ClientSession, http: httpx.Client) -> None:
-        self.session, self.http = session, http
+    def __init__(self, session: ClientSession, http: httpx.Client, person: dict[str, str]) -> None:
+        self.session, self.http, self.person = session, http, person  # person: the dashboard's sign-in
         self.calls: list[dict[str, Any]] = []
 
     async def call(self, tool: str, **arguments: Any) -> dict[str, Any]:
@@ -191,16 +191,17 @@ async def running_owg(folder: Path):
                     raise RuntimeError("the isolated service did not start")
                 await asyncio.sleep(0.1)
             opened = http.post("/v1/dashboard-session", json={"bootstrap": "synthetic"}).json()["session"]
+            person = {"Authorization": f"OWG-Session {opened}"}
             http.put("/v1/history-policy", json={"human_mode": "forever", "agent_mode": "forever",
-                                                 "onboarding_complete": True}).raise_for_status()
-            http.post("/v1/ai-access", json={"enabled": True},
-                      headers={"Authorization": f"OWG-Session {opened}"}).raise_for_status()
-            http.post("/v1/history/ai-access", json={"mode": "all_saved", "expires_minutes": 60}).raise_for_status()
+                                                 "onboarding_complete": True}, headers=person).raise_for_status()
+            http.post("/v1/ai-access", json={"enabled": True}, headers=person).raise_for_status()
+            http.post("/v1/history/ai-access", json={"mode": "all_saved", "expires_minutes": 60},
+                      headers=person).raise_for_status()
             server = StdioServerParameters(command=sys.executable, args=["-m", "mcp_server.compact_stdio"],
                                            cwd=str(ROOT), env=env)
             async with stdio_client(server, errlog=quiet) as (read, write), ClientSession(read, write) as session:
                 await session.initialize()
-                yield Owg(session, http)
+                yield Owg(session, http, person)
     finally:
         service.terminate()
         service.wait(timeout=10)

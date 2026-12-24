@@ -26,6 +26,9 @@ _STOP_TOKENS = {
     "renewal", "pricing", "price", "customer", "account", "contract", "quote",
     "invoice", "issue", "ticket", "project", "review", "update", "request",
     "order", "report", "task", "case",
+    # Linking words join unrelated titles ("Invoice 12 from A", "Invoice 13 from B"). Shorter ones never count.
+    "about", "after", "before", "have", "into", "over", "their", "then", "there", "these",
+    "were", "when", "where", "which", "will",
     # Words on buttons and links. Two titles that both say "Open" have nothing in common.
     "open", "close", "save", "send", "reply", "forward", "edit", "create", "delete", "remove", "search", "share",
     "copy", "paste", "submit", "cancel", "confirm", "select", "view", "show", "download", "upload", "print",

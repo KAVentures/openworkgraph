@@ -31,9 +31,10 @@ import server.enterprise_app, server.evidence_delete_routes, server.v0571_polish
 import server.work_profile_routes, server.browser_signal_routes, server.agent_dashboard_control_plane
 import server.dashboard_privacy
 from server.secure_app import app
-from server.local_auth import ensure_api_token
+from server.local_auth import create_dashboard_session, ensure_api_token
 H={'Authorization':f'Bearer {ensure_api_token()}'}
 AI={**H,'X-OpenWorkGraph-Context':'ai'}
+PERSON={'Authorization':f'OWG-Session {create_dashboard_session()}'}
 now=datetime.now(timezone.utc)
 people=['Anna Svensson','Erik Lindqvist','Sara Ek','Johan Berg','Maria Johansson','Priya Patel']
 templates=['Re: Contract for {p} - Gmail','Faktura {n} från {p} - Outlook','Chat with {p} | Microsoft Teams',

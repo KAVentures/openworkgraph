@@ -239,3 +239,19 @@ def test_summary_counts_failed_runs_and_refuses_missing_pairs():
     assert result["paired"]["goal_vs_control:history"]["only_goal"] == 12
     with pytest.raises(ValueError):
         summarize(rows[1:])
+
+
+def test_the_connector_under_test_lives_on_the_worlds_date():
+    from datetime import UTC, date
+    from subprocess import run
+    import sys
+
+    from evals.local_value.run import ROOT, connector_args
+
+    code = ("import mcp_server.goal_period as period\nfrom evals.local_value import connector\n"
+            "from evals.local_value.world import NOW\nassert connector.live_at(NOW)\n"
+            "print(period.named_period('yesterday')[0], isinstance(NOW, period.datetime))")
+    done = run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True,
+               env={"PYTHONPATH": str(ROOT), "PATH": "", "TZ": "UTC"})
+    assert done.stdout.split() == [str(date(2026, 12, 17)), "True"] and NOW.tzinfo is UTC
+    assert connector_args(ROOT)[0].endswith("connector.py")

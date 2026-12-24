@@ -24,6 +24,7 @@ later revoked until that restart.
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -160,23 +161,16 @@ def agent_tag_cases(log_id: str, spec: Any) -> dict[str, Any]:
 MAX_PSEUDONYM_CASES = 200_000
 
 
-def _resolve_ai_case_ids(log_id: str, case_type: Any, case_ids: Any) -> tuple[Any, int, int]:
-    """Map the pseudonymous case IDs an agent saw back to cases, locally and without revealing them.
-
-    At the redacted AI-context detail level agents only ever see pseudonyms (for example CASE_ID_A40E30).
-    Each case ID of the log is redacted the same way and matched; a pseudonym that matches several cases
-    is not used. At full detail, or outside an AI request, IDs are used as given.
-    """
-    if not isinstance(case_ids, list) or not case_ids or not all(isinstance(c, str) for c in case_ids):
-        return case_ids, 0, 0
+def _agent_sees_pseudonyms() -> bool:
     try:
         from . import ai_context
-        redacted = ai_context.ai_request_active() and ai_context.effective_detail()["detail_level"] == ai_context.DETAIL_REDACTED
+        return ai_context.ai_request_active() and ai_context.effective_detail()["detail_level"] == ai_context.DETAIL_REDACTED
     except Exception:
-        redacted = True  # fail closed: never treat agent input as real identifiers when unsure
-    if not redacted:
-        return case_ids, 0, 0
+        return True  # fail closed: never treat agent input as real identifiers when unsure
 
+
+def _cases_by_pseudonym(log_id: str, case_type: Any) -> dict[str, list[str]]:
+    """Each case ID of the log, redacted the way an answer to an agent redacts it."""
     def run(conn):
         rows = conn.execute(f"SELECT DISTINCT case_id FROM ce ORDER BY 1 LIMIT {MAX_PSEUDONYM_CASES + 1}").fetchall()
         if len(rows) > MAX_PSEUDONYM_CASES:
@@ -186,10 +180,42 @@ def _resolve_ai_case_ids(log_id: str, case_type: Any, case_ids: Any) -> tuple[An
 
     real = workspace._query(log_id, case_type if isinstance(case_type, str) else None, run)["case_ids"]
     from . import ai_context
-    tokens = ai_context.redact_contextually([{"case_id": c} for c in real])
     by_token: dict[str, list[str]] = {}
-    for cid, item in zip(real, tokens):
+    for cid, item in zip(real, ai_context.redact_contextually([{"case_id": c} for c in real])):
         by_token.setdefault(str(item.get("case_id")).casefold(), []).append(cid)
+    return by_token
+
+
+_PSEUDONYM = re.compile(r"[A-Z][A-Z_]*_[0-9A-F]{6}", re.I)
+
+
+def _named_case(log_id: str, case_type: str | None, case_id: Any) -> Any:
+    """The case an agent means, when it repeats a case ID from an earlier answer.
+
+    Those answers hold pseudonyms, so without this an agent could list the slowest cases and open none of
+    them. Anything else is used as given: the person may have named the case themselves.
+    """
+    if not isinstance(case_id, str) or not _PSEUDONYM.fullmatch(case_id.strip()) or not _agent_sees_pseudonyms():
+        return case_id
+    hits = _cases_by_pseudonym(log_id, case_type).get(case_id.strip().casefold(), [])
+    if len(hits) > 1:
+        raise EventLogWorkspaceError("this shortened case ID stands for several cases of this log; ask the person "
+                                     "for the case's own ID")
+    return hits[0] if hits else case_id
+
+
+def _resolve_ai_case_ids(log_id: str, case_type: Any, case_ids: Any) -> tuple[Any, int, int]:
+    """Map the pseudonymous case IDs an agent saw back to cases, locally and without revealing them.
+
+    At the redacted AI-context detail level agents only ever see pseudonyms (for example CASE_ID_A40E30).
+    Each case ID of the log is redacted the same way and matched; a pseudonym that matches several cases
+    is not used. At full detail, or outside an AI request, IDs are used as given.
+    """
+    if not isinstance(case_ids, list) or not case_ids or not all(isinstance(c, str) for c in case_ids):
+        return case_ids, 0, 0
+    if not _agent_sees_pseudonyms():
+        return case_ids, 0, 0
+    by_token = _cases_by_pseudonym(log_id, case_type)
     resolved, ambiguous, unknown = [], 0, 0
     for supplied in case_ids:
         hits = by_token.get(supplied.strip().casefold(), [])
@@ -262,11 +288,13 @@ def shared_logs() -> dict[str, Any]:
             counts = {log_id: conn.execute("""SELECT object_type, count(*) FROM objects WHERE log_id = ?
                 GROUP BY 1 ORDER BY 1 LIMIT 20""", [log_id]).fetchall() for log_id, *_ in rows}
             types = {log_id: [t for t, _ in found] for log_id, found in counts.items()}
+            defaults = {log_id: workspace._case_type(conn, log_id, None) for log_id in types if types[log_id]}
             taggable = {r[0] for r in conn.execute("SELECT log_id FROM event_log_agent_tag_grants").fetchall()}
         finally:
             conn.close()
     return {"format": FORMAT, "logs": [{"log_id": i, "name": n, "level": lv, "events": e, "objects": o,
-                                        "case_notions": types[i], "agents_may_tag_cases": i in taggable,
+                                        "case_notions": types[i], "default_case_notion": defaults.get(i),
+                                        "agents_may_tag_cases": i in taggable,
                                         "case_notions_too_small_for_aggregates": [] if lv == "cases" else [
                                             t for t, c in counts[i] if c < AGENT_MIN_FILTERED_CASES]}
                      for i, n, lv, e, o in rows],
@@ -385,6 +413,29 @@ def compare_cohorts(log_id: str, first: Any, second: Any, case_type: str | None 
             "format": FORMAT, "log_id": log_id}
 
 
+
+def _other_case_notions(log_id: str, used: str) -> dict[str, Any]:
+    """What each other case type of an object-centric log would show, so the default is not taken for the whole
+    process: deliveries, invoices and payments may hold steps that no item ever sees."""
+    def run(conn):
+        return {"_rows": conn.execute("""SELECT o.object_type, count(DISTINCT o.object_id),
+                  count(DISTINCT e.activity) FROM objects o
+                JOIN event_objects eo ON eo.log_id = o.log_id AND eo.object_id = o.object_id
+                JOIN events e ON e.log_id = eo.log_id AND e.event_id = eo.event_id
+                WHERE o.log_id = ? GROUP BY 1 ORDER BY 3 DESC, 2 DESC, 1 LIMIT 20""", [log_id]).fetchall()}
+    rows = workspace._query(log_id, used, run)["_rows"]
+    seen = next((activities for notion, _, activities in rows if notion == used), 0)
+    others = [{"case_type": notion, "activities": activities, "cases": cases}
+              for notion, cases, activities in rows if notion != used and cases >= AGENT_MIN_FILTERED_CASES]
+    wider = [o["case_type"] for o in others if o["activities"] > seen]
+    if not others:
+        return {}
+    return {"other_case_notions": others, "case_notion_note": (
+        f"This briefing follows each {used} and sees only the {seen} activities recorded for it. " + (
+            f"{', '.join(wider)} covers more of the process: ask again with that case_type before concluding where "
+            "time goes or that nothing is open." if wider else "Pass case_type to follow another one."))}
+
+
 def brief(log_id: str, case_type: str | None = None, sla_hours: float | None = None,
           case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """One bounded briefing for an agent starting on a log: the overview, how well the discovered model fits
@@ -394,7 +445,8 @@ def brief(log_id: str, case_type: str | None = None, sla_hours: float | None = N
     chosen = _model_case_filter(log_id, case_type, case_filter)
     head = (overview_for_cases(log_id, chosen, case_type, sla_hours) if chosen
             else overview(log_id, case_type, sla_hours))
-    result: dict[str, Any] = {"format": FORMAT, "log_id": log_id, **head}
+    result: dict[str, Any] = {"format": FORMAT, "log_id": log_id, **head,
+                              **_other_case_notions(log_id, head["case_notion"])}
     if chosen:
         result["case_filter"] = chosen
     parts_unavailable: dict[str, str] = {}
@@ -465,7 +517,7 @@ def root_cause(log_id: str, outcome: str, case_type: str | None = None, hours: f
 def explain_case(log_id: str, case_id: str, case_type: str | None = None) -> dict[str, Any]:
     require(log_id, "cases")
     from . import event_log_case_explain as case_explain
-    spec: dict[str, Any] = {"case_id": case_id}
+    spec: dict[str, Any] = {"case_id": _named_case(log_id, case_type, case_id)}
     if case_type:
         spec["case_type"] = case_type
     return {"format": FORMAT, "log_id": log_id, **case_explain.explain(log_id, spec)}
@@ -1333,7 +1385,7 @@ def case_alignment(log_id: str, case_id: str, case_type: str | None = None, nois
     """One case's optimal alignment on the discovered net (cases level only)."""
     require(log_id, "cases")
     from . import event_log_alignments as al
-    return {**al.case_alignment(log_id, case_id, case_type, noise=max(0.0, min(float(noise), 0.95))),
+    return {**al.case_alignment(log_id, _named_case(log_id, case_type, case_id), case_type, noise=max(0.0, min(float(noise), 0.95))),
             "format": FORMAT, "log_id": log_id}
 
 
@@ -1510,7 +1562,8 @@ def compare_cases(log_id: str, case_a: str, case_b: str, case_type: str | None =
     """Two cases side by side (cases level only)."""
     require(log_id, "cases")
     from . import event_log_case_compare as cc
-    return {**cc.compare_cases(log_id, case_a, case_b, case_type), "format": FORMAT, "log_id": log_id}
+    return {**cc.compare_cases(log_id, _named_case(log_id, case_type, case_a),
+                                _named_case(log_id, case_type, case_b), case_type), "format": FORMAT, "log_id": log_id}
 
 
 def activity_profile(log_id: str, activity: str, case_type: str | None = None,
@@ -1759,7 +1812,7 @@ def similar_cases(log_id: str, case_id: str, case_type: str | None = None, limit
     """The recorded cases whose path is closest to case_id (cases level only)."""
     require(log_id, "cases")
     from . import event_log_similar_cases as sim
-    return {**sim.similar_cases(log_id, case_id, case_type, limit=max(1, min(int(limit), 50))),
+    return {**sim.similar_cases(log_id, _named_case(log_id, case_type, case_id), case_type, limit=max(1, min(int(limit), 50))),
             "format": FORMAT, "log_id": log_id}
 
 

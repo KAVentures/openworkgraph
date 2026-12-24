@@ -20,6 +20,8 @@ from gateway.name_check import TIME_WORDS, ascii_part, name_check, named_words
 from .day_timeline import day_timeline, days_summary
 from .goal_period import EMPTY_PERIOD_HINT, day_words, days_covered, named_period, period_hint
 from .local_time import bound, on_local_clock, parse
+from .saved_knowledge import relevant_knowledge
+from .work_briefing import matching_draft
 from .trace_overview import MAX_READS, ROWS_PER_READ, long_enough, window_overview
 
 
@@ -528,6 +530,19 @@ def _timeline_for_goal(goal: str, result: dict[str, Any], since: str | None, unt
         return {}  # the search result stands on its own
 
 
+def _best_match(result: dict[str, Any]) -> int:
+    """How many of the goal's own words the best example's title holds."""
+    return max((len(example["relevance"]["matched_goal_words"]) for example in result.get("examples") or []), default=0)
+
+
+def _words_missing(result: dict[str, Any]) -> bool:
+    return any(example["relevance"]["unmatched_goal_words"] for example in (result.get("examples") or [])[:1])
+
+
+def _shows_work(timeline: dict[str, Any]) -> bool:
+    return bool((timeline.get("day_timeline") or {}).get("days") or timeline.get("days_summary"))
+
+
 def _saved_history_is_off() -> bool:
     try:
         access = secure_runtime.secure_get("/v1/history/ai-access").get("access")
@@ -786,6 +801,8 @@ def get_current_work_context(
     compatibility. Use get_workflow_trace first when reconstructing what happened;
     continuity context helps locate candidate resources but does not replace the
     canonical chronology.
+
+    saved_knowledge holds rules and procedures the person confirmed that fit this work: follow those.
 
     capture_status says whether the desktop and browser recorders are
     currently recording; when they are not, missing recent evidence is not evidence of no work.
@@ -1188,7 +1205,15 @@ def get_current_work_context(
     # Check before preparation/audit and again afterward: either can take
     # time and must not extend the validity of earlier endpoint responses.
     require_unchanged_overview_history(history_fence, secure_runtime.secure_get)
-    protected = core._finish(name, on_local_clock(overview))
+    saved = None
+    if cursor in (None, ""):
+        shown = [*list(trace.get("rows") or []), *list(overview["continuity_context"].get("resources") or [])]
+        saved = relevant_knowledge(secure_runtime.secure_get, *(
+            item.get("window_title") or item.get("display_hint") for item in shown if isinstance(item, dict)),
+            client=secure_runtime._client_id())
+    # Saved rules join after the clock change: it rebuilds dicts, which would lose their type.
+    overview = on_local_clock(overview)
+    protected = core._finish(name, {**overview, "saved_knowledge": saved} if saved else overview)
     require_unchanged_overview_history(history_fence, secure_runtime.secure_get)
     return protected
 
@@ -1228,6 +1253,9 @@ def get_goal_context(
     out unless the person named a time: if part of a day has no match, all
     dates are searched and ``outside_dates`` says so.
     ``name_check`` says when a named thing is not recorded, or only in message or invitation titles.
+    ``saved_knowledge`` holds rules and procedures the person confirmed that fit the goal: follow those.
+    ``drafted_procedure`` is how this job usually went, counted from recorded work and not confirmed by the person.
+    ``freedom`` on either says whether to show the person the result first or do the job alone.
     """
     if not isinstance(goal, str) or not 4 <= len(goal.strip()) <= 500:
         raise ToolError("goal must contain 4 to 500 characters")
@@ -1323,6 +1351,16 @@ def get_goal_context(
         if found:
             result, considered, scope_used = wider, wider_considered, "all"
         result["scope_hint"] = _scope_hint(found=found)
+    elif scope == "current" and not since and _words_missing(result):
+        # Today's file that shares one word must not hide last week's meeting that shares them all.
+        wider, wider_considered = search("all")
+        if _best_match(wider) > _best_match(result):
+            result, considered, scope_used = wider, wider_considered, "all"
+            result["scope_hint"] = ("Earlier work matched more of the goal than the current recording did, so saved "
+                                    "history the person shares with AI apps is included. Check observed_at.")
+    if outside and scope_used == "current" and _saved_history_is_off():
+        outside["outside_dates"]["means"] = ("Nothing matched between these times. What follows is from the rest of the "
+                                             "current recording: check when each thing happened.")
     if result.get("status") == "no_synced_evidence":  # the hosted wording; nothing is synced to this computer
         result["status"] = "no_recorded_evidence"
     if "no_relevant_match_means" in result:
@@ -1345,8 +1383,17 @@ def get_goal_context(
     timeline = _timeline_for_goal(goal, {**checked, **result}, since, until, scope_used)
     if "days_covered" not in timeline and not since and not until and (hint := period_hint(goal)):
         timeline = {"named_period": hint, **timeline}
+    if result["status"] in {"no_relevant_match", "no_recorded_evidence"} and _shows_work(timeline):
+        # "No match" beside a full day reads as "nothing known". Only the goal's words are missing from the titles.
+        result = {**result, "status": "see_days_shown", "status_means": (
+            "No title shares words with the goal, but the days asked for are shown in order. Answer from them.")}
+        result.pop("no_relevant_match_means", None)
     result = {**outside, **checked, **timeline, **result}
-    return core._finish(name, on_local_clock(result))
+    if draft := matching_draft(secure_runtime.secure_get, goal, secure_runtime._client_id()):
+        result = {**result, "drafted_procedure": draft}
+    result = on_local_clock(result)
+    saved = relevant_knowledge(secure_runtime.secure_get, goal, client=secure_runtime._client_id())
+    return core._finish(name, {**result, "saved_knowledge": saved} if saved else result)
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
@@ -1362,8 +1409,11 @@ def search_work(
     until: str | None = None,
     seen_event_ids: list[str] | None = None,
     detail: str = "compact",
+    order: str = "newest",
 ) -> dict[str, Any]:
     """Search captured text lexically, using concrete terms, synonyms, and dates.
+
+    Matches come newest first; order='oldest' starts from the earliest. A cursor keeps its own order.
 
     A row matches when every word of the query occurs in it, in any order; put "words in quotes" to keep them
     together. Fewer words find more, and there is no OR: search synonyms one at a time.
@@ -1392,7 +1442,7 @@ def search_work(
         since, until = day_words(since, until)
         since, until = bound(since), bound(until, end=True)
         params = _trace_params(query=query or None, app_name=app_name, session_id=session_id, cursor=cursor,
-                               limit=limit, scope=scope, since=since, until=until)
+                               limit=limit, scope=scope, since=since, until=until, order=order)
         if detail == "rich":
             result = secure_runtime.secure_get("/v1/workflow-trace", params)
         else:

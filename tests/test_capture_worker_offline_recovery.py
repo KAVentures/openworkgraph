@@ -31,7 +31,14 @@ from collector import main as base
 from collector.outbox import EventOutbox
 from collector.platform import ActiveWindow
 from shared.capture_control import set_state
-from server.local_auth import ensure_api_token
+from server.local_auth import ensure_api_token, ensure_dashboard_reopen_token
+
+
+def person(base_url):
+    opened = httpx.post(base_url + "/v1/dashboard-session/reopen", timeout=10,
+                        headers={"Authorization": f"Bearer {ensure_dashboard_reopen_token()}"})
+    return {"Authorization": f"OWG-Session {opened.json()['session']}"}
+
 
 first = ActiveWindow(app="Browser", title="Supplier comparison") if phase == "recover_new" else ActiveWindow(
     app="Notes", title="Quarterly plan review")
@@ -75,7 +82,7 @@ def recover():
         result["onboarding"] = httpx.put(
             f"http://127.0.0.1:{port}/v1/history-policy",
             json={"human_mode": "forever", "agent_mode": "forever", "onboarding_complete": True},
-            headers={"Authorization": f"Bearer {ensure_api_token()}"}, timeout=10,
+            headers=person(f"http://127.0.0.1:{port}"), timeout=10,
         ).status_code
         deadline = time.time() + 60
         while time.time() < deadline and queued():
@@ -111,7 +118,7 @@ elif phase == "delete":
         auth = {"Authorization": f"Bearer {ensure_api_token()}"}
         httpx.put(f"http://127.0.0.1:{port}/v1/history-policy",
                   json={"human_mode": "forever", "agent_mode": "forever", "onboarding_complete": True},
-                  headers=auth, timeout=10).raise_for_status()
+                  headers=person(f"http://127.0.0.1:{port}"), timeout=10).raise_for_status()
         deleted = httpx.post(f"http://127.0.0.1:{port}/v1/evidence/delete", headers=auth, timeout=60,
                              json={"since": sys.argv[4], "until": sys.argv[5]})
         print(json.dumps({"status": deleted.status_code, "queued_after_delete": queued()}))
