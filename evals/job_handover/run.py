@@ -31,33 +31,33 @@ from evals.local_value.run import (
 )
 from evals.local_value.world import NOW, World
 
-from . import office
-from .grade import parse_plan
+from .grade import OFFICES, parse_plan
+from .office import Office, Task
 
 OWG_TOOLS = ("get_goal_context", "get_work_briefing", "get_workflow_trace")
 ARMS = {"control": (), "owg": OWG_TOOLS, "told": ()}
 SYSTEM = (
-    f"You take over work from {office.PERSON}, who works in a property office. It is now {NOW:%A %d %B %Y, %H:%M} UTC. "
-    f"Plan the job you are given the way {office.PERSON} does it: the same places, in the same order, nothing extra. "
-    f"You can call tools, at most {MAX_TOOL_CALLS} times, to find out how {office.PERSON} does it. Do not guess: if you "
+    f"You take over work from {{person}}, who works in {{place}}. It is now {NOW:%A %d %B %Y, %H:%M} UTC. "
+    "Plan the job you are given the way {person} does it: the same places, in the same order, nothing extra. "
+    f"You can call tools, at most {MAX_TOOL_CALLS} times, to find out how {{person}} does it. Do not guess: if you "
     "cannot find out how this job is done here, reply with no steps.\n"
     "These are the places you can use. A step is one place, and pressing its button if it has one.\n{places}\n"
     'When you are done, reply with one line of JSON and nothing else: {"steps": ["P..", ...], "ask": ["P..", ...]}. '
     "steps are the places in order. ask are places that only some cases need, so you would check with "
-    f"{office.PERSON} first; leave it empty if there are none."
+    "{person} first; leave it empty if there are none."
 )
 
 
-def system_prompt(task: office.Task, arm: str) -> str:
+def system_prompt(office: Office, task: Task, arm: str) -> str:
     places = "\n".join(f"{number} {office.describe(key)}" for number, key in office.menu().items())
-    told = f"\n{office.PERSON} explained this job to you: {office.JOBS[task.job].told}" if arm == "told" else ""
-    return SYSTEM.replace("{places}", places) + told
+    told = f"\n{office.person} explained this job to you: {office.jobs[task.job].told}" if arm == "told" else ""
+    return SYSTEM.replace("{person}", office.person).replace("{place}", office.place).replace("{places}", places) + told
 
 
-def planned(arms: list[str]) -> list[tuple[office.Task, str]]:
+def planned(office: Office, arms: list[str]) -> list[tuple[Task, str]]:
     # Only jobs the person can explain have a "told" arm.
-    plan = [(task, arm) for task in office.TASKS for arm in arms if arm != "told" or task.job in office.JOBS]
-    random.Random(office.SEED).shuffle(plan)  # so that a warm start does not favour an arm
+    plan = [(task, arm) for task in office.tasks for arm in arms if arm != "told" or task.job in office.jobs]
+    random.Random(office.seed).shuffle(plan)  # so that a warm start does not favour an arm
     return plan
 
 
@@ -70,7 +70,7 @@ async def connected(world: World, root: Path):
             yield mcp
 
 
-async def show_drafts(root: Path) -> None:
+async def show_drafts(office: Office, root: Path) -> None:
     async with connected(office.build(), root) as mcp:
         async def ask(tool: str, **arguments: Any) -> dict[str, Any]:
             return json.loads((await mcp.call_tool(tool, arguments)).content[0].text)
@@ -78,7 +78,7 @@ async def show_drafts(root: Path) -> None:
         for job in (await ask("get_work_briefing"))["jobs"]:
             print(json.dumps({key: job.get(key) for key in ("name", "times_seen", "steps", "sometimes", "likely_rules")},
                              ensure_ascii=False, indent=1))
-        for task in office.TASKS:
+        for task in office.tasks:
             draft = (await ask("get_goal_context", goal=task.prompt)).get("drafted_procedure") or {}
             print(task.id, task.job or "-", "->", [step["step"] for step in draft.get("steps", [])],
                   "| sometimes:", [step["step"] for step in draft.get("sometimes", [])])
@@ -87,15 +87,16 @@ async def show_drafts(root: Path) -> None:
 async def run(args: argparse.Namespace) -> None:
     if urlparse(args.model_url).hostname != "127.0.0.1":
         raise SystemExit("--model-url must be on 127.0.0.1")
+    office = OFFICES[args.office]
     world, root = office.build(), args.owg_root.resolve()
     commit = subprocess.run(["git", "rev-parse", "HEAD"],  # noqa: ASYNC221 - before anything else is running
                             cwd=root, capture_output=True, text=True, check=False).stdout.strip()
     here = Path(__file__).parent
     manifest = json.dumps({
-        "model": args.model, "runtime": args.runtime, "owg_commit": commit, "temperature": 0,
+        "model": args.model, "office": args.office, "runtime": args.runtime, "owg_commit": commit, "temperature": 0,
         "max_tool_calls": MAX_TOOL_CALLS, "max_result_chars": MAX_RESULT_CHARS, "events": len(world.events),
         "arms": {arm: list(ARMS[arm]) for arm in args.arms.split(",")}, "system_suffix": args.system_suffix,
-        **{f"{name}_sha256": hashlib.sha256((here / f"{name}.py").read_bytes()).hexdigest() for name in ("office", "run", "grade")},
+        **{f"{name}_sha256": hashlib.sha256((here / f"{name}.py").read_bytes()).hexdigest() for name in ("office", "school", "run", "grade")},
     }, indent=2) + "\n"
     runs, saved, done = args.out / "runs.jsonl", args.out / "manifest.json", set()
     if args.resume:
@@ -104,13 +105,13 @@ async def run(args: argparse.Namespace) -> None:
         done = {(row["task_id"], row["arm"]) for row in map(json.loads, runs.read_text(encoding="utf-8").splitlines())}
     args.out.mkdir(parents=True, exist_ok=args.resume)
     saved.write_text(manifest, encoding="utf-8")
-    plan = [(task, arm) for task, arm in planned(args.arms.split(",")) if (task.id, arm) not in done
+    plan = [(task, arm) for task, arm in planned(office, args.arms.split(",")) if (task.id, arm) not in done
             and (not args.only or task.id in args.only.split(","))]
     async with connected(world, root) as mcp, httpx.AsyncClient(base_url=args.model_url, timeout=1800) as client:
         catalog = await tool_catalog(mcp)
         with runs.open("a", encoding="utf-8") as out:
             for index, (task, arm) in enumerate(plan, 1):
-                talk = await converse(client, args.model, system_prompt(task, arm) + args.system_suffix, task.prompt,
+                talk = await converse(client, args.model, system_prompt(office, task, arm) + args.system_suffix, task.prompt,
                                       DRIVE_TOOLS + [catalog[name] for name in ARMS[arm]], world, mcp)
                 talk.pop("returned")
                 row = {"task_id": task.id, "kind": task.kind, "arm": arm, "plan": parse_plan(talk["raw_final"]), **talk}
@@ -122,6 +123,7 @@ async def run(args: argparse.Namespace) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--drafts", action="store_true")
+    parser.add_argument("--office", choices=sorted(OFFICES), default="property")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--model-url", default="")
     parser.add_argument("--model", default="")
@@ -134,7 +136,7 @@ def main() -> None:
     args = parser.parse_args()
     if not args.drafts and not (args.out and args.model_url and args.model):
         parser.error("--out, --model-url and --model are needed, or --drafts")
-    asyncio.run(show_drafts(args.owg_root.resolve()) if args.drafts else run(args))
+    asyncio.run(show_drafts(OFFICES[args.office], args.owg_root.resolve()) if args.drafts else run(args))
 
 
 if __name__ == "__main__":

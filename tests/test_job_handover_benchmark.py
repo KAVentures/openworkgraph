@@ -6,40 +6,49 @@ import random
 
 import pytest
 
-from evals.job_handover import office
-from evals.job_handover.grade import grade, in_common, parse_plan, summarize
+from evals.job_handover.grade import OFFICES, grade as grade_in, in_common, parse_plan, summarize
+from evals.job_handover.office import PROPERTY
 from evals.job_handover.run import ARMS, planned, system_prompt
 
-NUMBER = {key: number for number, key in office.menu().items()}
-TASK = {task.id: task for task in office.TASKS}
+NUMBER = {key: number for number, key in PROPERTY.menu().items()}
+TASK = PROPERTY.task
 
 
-def _seen(key, titles):
+def grade(task, plan):
+    return grade_in(PROPERTY, task, plan)
+
+
+def _seen(office, key, titles):
     """Whether a recorded title is this place, whatever the case's details are."""
     fixed = [part for part in office.describe(key).split(": ", 1)[1].split(", button")[0].split("…") if part.strip()]
     return any(all(part.strip() in title for part in fixed) for title in titles)
 
 
-def test_the_answer_key_was_really_recorded_and_the_rest_was_not():
+@pytest.mark.parametrize("name, never, never_pressed", [
+    ("property", ("expenses", "receipts", "pay_now"), "Close request"),
+    ("school", ("supplies", "budget", "groups_old"), "Cancel enrolment")])
+def test_the_answer_key_was_really_recorded_and_the_rest_was_not(name, never, never_pressed):
+    office = OFFICES[name]
     world = office.build()
     assert world.events == office.build().events and max(e["observed_at"] for e in world.events) < "2026-12-18T16:30"
     titles = {event["window_title"] for event in world.events}
-    for job in office.JOBS.values():
-        assert all(_seen(key, titles) for key in (*job.steps, *filter(None, [job.exception])))
+    for job in office.jobs.values():
+        assert all(_seen(office, key, titles) for key in (*job.steps, *filter(None, [job.exception])))
     # The documented job, the outdated guide's step and the tempting wrong places never happened.
-    assert not any(_seen(key, titles) for key in ("expenses", "receipts", "pay_now"))
-    labels = {(e["metadata"].get("target") or {}).get("label") for e in world.events}
-    assert "Close request" not in labels and "Send update" in labels
+    assert not any(_seen(office, key, titles) for key in never)
+    assert never_pressed not in {(e["metadata"].get("target") or {}).get("label") for e in world.events}
+    assert {task.job for task in office.tasks if task.kind == "recorded"} | {
+        task.job for task in office.tasks if task.kind == "seldom"} == set(office.jobs)
 
 
 def test_every_arm_gets_the_same_places_and_only_one_gets_the_explanation():
-    plan = planned(list(ARMS))
-    assert len(plan) == len(set(plan)) == 2 * len(office.TASKS) + sum(task.job in office.JOBS for task in office.TASKS)
+    plan = planned(PROPERTY, list(ARMS))
+    assert len(plan) == len(set(plan)) == 2 * len(PROPERTY.tasks) + sum(task.job in PROPERTY.jobs for task in PROPERTY.tasks)
     task = TASK["a1"]
-    assert system_prompt(task, "control") == system_prompt(task, "owg")
-    assert system_prompt(task, "told") == system_prompt(task, "control") + (
-        f"\nNoor explained this job to you: {office.JOBS['invoice'].told}")
-    assert "OpenWorkGraph" not in system_prompt(task, "owg")
+    assert system_prompt(PROPERTY, task, "control") == system_prompt(PROPERTY, task, "owg")
+    assert system_prompt(PROPERTY, task, "told") == system_prompt(PROPERTY, task, "control") + (
+        f"\nNoor explained this job to you: {PROPERTY.jobs['invoice'].told}")
+    assert "OpenWorkGraph" not in system_prompt(PROPERTY, task, "owg")
 
 
 def test_grading():
@@ -74,9 +83,9 @@ def test_only_a_readable_plan_counts(text, expected):
 
 def test_the_summary_compares_the_same_jobs():
     rows = []
-    for task in office.TASKS:
+    for task in PROPERTY.tasks:
         for arm in ("control", "owg"):
-            steps = [NUMBER[key] for key in office.truth(task)] if arm == "owg" else []
+            steps = [NUMBER[key] for key in PROPERTY.truth(task)] if arm == "owg" else []
             rows.append({"task_id": task.id, "arm": arm, "plan": {"steps": steps, "ask": []}, "tool_calls": [],
                          "seconds": 1, "prompt_tokens": 1})
     random.Random(1).shuffle(rows)

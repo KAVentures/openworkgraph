@@ -1,6 +1,6 @@
 """Grade the plans against the fixed key. No model is involved.
 
-    python -m evals.job_handover.grade DIR
+    python -m evals.job_handover.grade DIR [LABEL=DIR ...]     # more folders add their arms, for a version comparison
 """
 from __future__ import annotations
 
@@ -14,7 +14,10 @@ from typing import Any
 
 from evals.paired_statistics import exact_sign_test
 
-from . import office
+from .office import PROPERTY, Office, Task
+from .school import SCHOOL
+
+OFFICES = {"property": PROPERTY, "school": SCHOOL}
 
 
 def parse_plan(text: str) -> dict[str, list[str]] | None:
@@ -43,12 +46,12 @@ def in_common(first: list[str], second: list[str]) -> int:
     return row[-1]
 
 
-def grade(task: office.Task, plan: dict[str, list[str]] | None) -> dict[str, Any]:
+def grade(office: Office, task: Task, plan: dict[str, list[str]] | None) -> dict[str, Any]:
     names = office.menu()
     key = list(office.truth(task))
     steps = [names.get(item, item) for item in (plan or {}).get("steps", [])]
     kept = in_common(key, steps)
-    exception = office.JOBS[task.job].exception if task.job in office.JOBS else ""
+    exception = office.jobs[task.job].exception if task.job in office.jobs else ""
     return {
         "right": plan is not None and steps == key,
         # What the person still has to say: every step to add, and every step to take out.
@@ -60,9 +63,8 @@ def grade(task: office.Task, plan: dict[str, list[str]] | None) -> dict[str, Any
     }
 
 
-def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    tasks = {task.id: task for task in office.TASKS}
-    grades = {(row["task_id"], row["arm"]): grade(tasks[row["task_id"]], row["plan"]) for row in rows}
+def summarize(rows: list[dict[str, Any]], office: Office = PROPERTY) -> dict[str, Any]:
+    grades = {(row["task_id"], row["arm"]): grade(office, office.task[row["task_id"]], row["plan"]) for row in rows}
     if len(grades) != len(rows):
         raise ValueError("a task ran twice in one arm")
     arms = list(dict.fromkeys(arm for _task, arm in sorted(grades)))
@@ -71,7 +73,7 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         mine = [row for row in rows if row["arm"] == arm]
         result["arms"][arm] = {"by_kind": {}}
         for kind in ("recorded", "seldom", "documented", "unknown"):
-            found = [grades[task.id, arm] for task in office.TASKS if task.kind == kind and (task.id, arm) in grades]
+            found = [grades[task.id, arm] for task in office.tasks if task.kind == kind and (task.id, arm) in grades]
             if not found:
                 continue
             exceptions = [item["asked_about_exception"] for item in found if "asked_about_exception" in item]
@@ -87,21 +89,29 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
             median_seconds=round(statistics.median(row["seconds"] for row in mine), 1),
             median_prompt_tokens=round(statistics.median(row["prompt_tokens"] for row in mine)))
     for base, arm in combinations(arms, 2):
-        both = [task.id for task in office.TASKS if task.kind == "recorded" and (task.id, base) in grades and (task.id, arm) in grades]
+        both = [task.id for task in office.tasks if task.kind == "recorded" and (task.id, base) in grades and (task.id, arm) in grades]
         fewer = sum(grades[i, arm]["corrections"] < grades[i, base]["corrections"] for i in both)
         more = sum(grades[i, arm]["corrections"] > grades[i, base]["corrections"] for i in both)
         result["paired"][f"{arm}_vs_{base}:recorded"] = {
             "fewer_corrections": fewer, "more_corrections": more, "same": len(both) - fewer - more,
             "exact_sign_test_p": round(exact_sign_test(fewer, more), 4)}
-    for task in office.TASKS:
+    for task in office.tasks:
         result["tasks"][task.id] = {arm: grades[task.id, arm] for arm in arms if (task.id, arm) in grades}
     return result
 
 
 def main() -> None:
-    folder = Path(sys.argv[1])
-    rows = [json.loads(line) for line in (folder / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
-    text = json.dumps(summarize(rows), indent=2) + "\n"
+    folder, rows = Path(sys.argv[1]), []
+    # The first run was made before there was a second office.
+    names = {json.loads((part / "manifest.json").read_text(encoding="utf-8")).get("office", "property")
+             for part in [folder, *(Path(item.split("=", 1)[1]) for item in sys.argv[2:])]}
+    if len(names) != 1:
+        raise SystemExit("these runs are about different offices")
+    for label, part in [("", folder), *((item.split("=", 1)[0], Path(item.split("=", 1)[1])) for item in sys.argv[2:])]:
+        for line in (part / "runs.jsonl").read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            rows.append(row | {"arm": f"{row['arm']} ({label})" if label else row["arm"]})
+    text = json.dumps(summarize(rows, OFFICES[names.pop()]), indent=2) + "\n"
     (folder / "summary.json").write_text(text, encoding="utf-8")
     print(text, end="")
 

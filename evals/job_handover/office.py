@@ -1,4 +1,4 @@
-"""An invented property office: how one person does their jobs, and jobs handed to an AI.
+"""Invented workplaces: how one person does their jobs, and jobs handed to an AI. This module holds the first.
 
 Everything here is made up. The same table produces the recorded events OpenWorkGraph receives and the answer key,
 so the key never depends on what OpenWorkGraph returned.
@@ -6,7 +6,8 @@ so the key never depends on what OpenWorkGraph returned.
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -130,24 +131,6 @@ TASKS = [
 ]
 
 
-def truth(task: Task) -> tuple[str, ...]:
-    return DOCUMENTED.get(task.job) or (JOBS[task.job].steps if task.job else ())
-
-
-def menu(seed: int = SEED) -> dict[str, str]:
-    """Shuffled numbers for the places, so that neither a number nor its position says anything."""
-    keys = sorted(PLACES)
-    random.Random(seed).shuffle(keys)
-    return {f"P{number:02d}": key for number, key in enumerate(keys, 1)}
-
-
-def describe(key: str) -> str:
-    app, window, button, _site = PLACES[key]
-    for detail in ("{n}", "{supplier}", "{tenant}", "{flat}"):
-        window = window.replace(detail, "…")
-    return f"{app}: {window}" + (f", button “{button}”" if button else "")
-
-
 SUPPLIERS = ("Brannigan Roofing", "Oakline Plumbing", "Corbel Electric", "Tidewell Cleaning", "Marlow Lifts", "Ashby Paints")
 TENANTS = ("Petra Holm", "Imran Said", "Lucas Meyer", "Dalia Nour", "Greta Lind", "Omar Reyes", "Sofia Brandt",
            "Henrik Vos", "Amara Cole", "Yusuf Demir")
@@ -155,72 +138,121 @@ NOISE = (("Slack", "general - Slack"), ("Slack", "Bea - Slack"), (MAIL, "Inbox -
          (WEB, "News - Morning Post"), (WEB, "Bus times - City Transit"), (XL, "Office phone list.xlsx - Excel"))
 
 
-def build(seed: int = SEED) -> World:
-    rng = random.Random(seed)
-    world = World(files={name: {"modified": day, "modified_by": who, "text": text}
-                         for name, (day, who, text) in FILES.items()})
-    number = 4100
 
-    def add(at: datetime, app: str, title: str, kind: str, seconds: float, source: str, metadata: dict[str, Any]) -> None:
-        world.events.append({
-            "event_id": f"job-{len(world.events):05d}", "observed_at": at.isoformat().replace("+00:00", "Z"),
-            "device_id": "bench-device", "sensor_id": f"bench-{source}", "source": source,
-            "session_id": f"day-{at:%Y-%m-%d}", "app": app, "window_title": title, "event_type": kind,
-            "duration_seconds": round(seconds, 1), "metadata": {"source": source, **metadata}})
+@dataclass(frozen=True)
+class Office:
+    person: str
+    place: str
+    places: dict[str, tuple[str, str, str, str]]
+    jobs: dict[str, Job]
+    documented: dict[str, tuple[str, ...]]
+    files: dict[str, tuple[str, str, str]]
+    tasks: list[Task]
+    details: dict[str, Callable[[random.Random], str]]  # what changes from case to case
+    noise: tuple[tuple[str, str], ...]
+    looking: frozenset[str]  # buttons that only open or fetch something
+    # How often: per day (least, most), every third day (which one), on Fridays, or on two given days.
+    daily: dict[str, tuple[int, int]]
+    third_day: dict[str, int]
+    fridays: tuple[str, ...]
+    seldom: dict[str, tuple[int, int]]
+    seed: int = SEED
+    task: dict[str, Task] = field(init=False)
 
-    def look(at: datetime, app: str, title: str, seconds: float, button: str = "", site: str = "") -> datetime:
-        end = at + timedelta(seconds=seconds)
-        when = at
-        while when < end:
-            part = min(CHECKPOINT_SECONDS, (end - when).total_seconds())
-            add(when, app, title, "focus_span", part, "desktop", {
-                "activity": {"keypress_count": rng.randint(0, 120), "click_count": rng.randint(0, 4),
-                             "scroll_count": rng.randint(0, 2), "engaged_seconds": round(part * rng.uniform(0.6, 1), 1)},
-                "privacy": {"key_identities": False, "typed_values": False}})
-            when += timedelta(seconds=part)
-        if button:
-            sends = button not in {"Open request", "Open application", "Open supplier", "Download report", "Export", "Check cover"}
-            add(at + timedelta(seconds=seconds * 0.8), app, title, "browser_submit" if sends else "browser_click", 0,
-                "browser_extension", {"action": "submit" if sends else "click",
-                                      "page": {"origin": f"https://{site}", "hostname": site, "pathname": "/", "title": title},
-                                      "target": {"tag": "button", "role": "button", "label": button}})
-        return end + timedelta(seconds=rng.randint(1, 4))
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "task", {task.id: task for task in self.tasks})
 
-    def pause(at: datetime, chance: float) -> datetime:
-        if rng.random() < chance:
-            at = look(at, *rng.choice(NOISE), rng.randint(10, 70))
-        return at
+    def truth(self, task: Task) -> tuple[str, ...]:
+        return self.documented.get(task.job) or (self.jobs[task.job].steps if task.job else ())
 
-    def do(at: datetime, name: str) -> datetime:
-        nonlocal number
-        number += rng.randint(1, 9)
-        job = JOBS[name]
-        case = {"n": number, "supplier": rng.choice(SUPPLIERS), "tenant": rng.choice(TENANTS),
-                "flat": f"{rng.randint(1, 12)}{rng.choice('ABCD')}"}
-        steps = list(job.steps)
-        if job.exception and rng.random() < job.share:
-            steps.insert(steps.index(job.after) + 1, job.exception)
-        for key in steps:
-            app, window, button, site = PLACES[key]
-            at = pause(look(at, app, window.format(**case), rng.randint(35, 170), button, site), 0.12)
-        return at
+    def menu(self) -> dict[str, str]:
+        """Shuffled numbers for the places, so that neither a number nor its position says anything."""
+        keys = sorted(self.places)
+        random.Random(self.seed).shuffle(keys)
+        return {f"P{number:02d}": key for number, key in enumerate(keys, 1)}
 
-    day, days = TODAY, []
-    while len(days) < WORKDAYS:
-        if day.weekday() < 5:
-            days.append(day)
-        day -= timedelta(days=1)
-    for index, day in enumerate(reversed(days)):
-        plan = ["invoice"] * rng.randint(1, 2) + ["repair"] * rng.randint(1, 2)
-        plan += ["move_in"] * (index % 3 == 1) + ["deposit_back"] * (index % 3 == 2)
-        plan += ["arrears_report"] * (day.weekday() == 4) + ["new_contractor"] * (index in {6, 13})
-        rng.shuffle(plan)
-        at = day + timedelta(hours=8, minutes=rng.randint(20, 50))
-        for name in plan:
-            at = pause(pause(do(at, name), 0.8), 0.5) + timedelta(minutes=rng.choice((3, 8, 20, 45)))
-            if at.hour == 12:
-                at = at.replace(hour=13, minute=5)
-        if at > day + timedelta(hours=NOW.hour, minutes=NOW.minute):
-            raise ValueError("the working day is too long for the benchmark's clock")
-    world.events.sort(key=lambda event: (event["observed_at"], event["event_id"]))
-    return world
+    def describe(self, key: str) -> str:
+        app, window, button, _site = self.places[key]
+        for detail in ("n", *self.details):
+            window = window.replace("{" + detail + "}", "…")
+        return f"{app}: {window}" + (f", button “{button}”" if button else "")
+
+    def build(self) -> World:
+        rng = random.Random(self.seed)
+        world = World(files={name: {"modified": day, "modified_by": who, "text": text}
+                             for name, (day, who, text) in self.files.items()})
+        number = 4100
+
+        def add(at: datetime, app: str, title: str, kind: str, seconds: float, source: str, metadata: dict[str, Any]) -> None:
+            world.events.append({
+                "event_id": f"job-{len(world.events):05d}", "observed_at": at.isoformat().replace("+00:00", "Z"),
+                "device_id": "bench-device", "sensor_id": f"bench-{source}", "source": source,
+                "session_id": f"day-{at:%Y-%m-%d}", "app": app, "window_title": title, "event_type": kind,
+                "duration_seconds": round(seconds, 1), "metadata": {"source": source, **metadata}})
+
+        def look(at: datetime, app: str, title: str, seconds: float, button: str = "", site: str = "") -> datetime:
+            end = at + timedelta(seconds=seconds)
+            when = at
+            while when < end:
+                part = min(CHECKPOINT_SECONDS, (end - when).total_seconds())
+                add(when, app, title, "focus_span", part, "desktop", {
+                    "activity": {"keypress_count": rng.randint(0, 120), "click_count": rng.randint(0, 4),
+                                 "scroll_count": rng.randint(0, 2), "engaged_seconds": round(part * rng.uniform(0.6, 1), 1)},
+                    "privacy": {"key_identities": False, "typed_values": False}})
+                when += timedelta(seconds=part)
+            if button:
+                sends = button not in self.looking
+                add(at + timedelta(seconds=seconds * 0.8), app, title, "browser_submit" if sends else "browser_click", 0,
+                    "browser_extension", {"action": "submit" if sends else "click",
+                                          "page": {"origin": f"https://{site}", "hostname": site, "pathname": "/", "title": title},
+                                          "target": {"tag": "button", "role": "button", "label": button}})
+            return end + timedelta(seconds=rng.randint(1, 4))
+
+        def pause(at: datetime, chance: float) -> datetime:
+            if rng.random() < chance:
+                at = look(at, *rng.choice(self.noise), rng.randint(10, 70))
+            return at
+
+        def do(at: datetime, name: str) -> datetime:
+            nonlocal number
+            number += rng.randint(1, 9)
+            job = self.jobs[name]
+            case = {"n": number, **{name: pick(rng) for name, pick in self.details.items()}}
+            steps = list(job.steps)
+            if job.exception and rng.random() < job.share:
+                steps.insert(steps.index(job.after) + 1, job.exception)
+            for key in steps:
+                app, window, button, site = self.places[key]
+                at = pause(look(at, app, window.format(**case), rng.randint(35, 170), button, site), 0.12)
+            return at
+
+        day, days = TODAY, []
+        while len(days) < WORKDAYS:
+            if day.weekday() < 5:
+                days.append(day)
+            day -= timedelta(days=1)
+        for index, day in enumerate(reversed(days)):
+            plan = [name for name, (least, most) in self.daily.items() for _ in range(rng.randint(least, most))]
+            plan += [name for name, which in self.third_day.items() if index % 3 == which]
+            plan += [name for name in self.fridays if day.weekday() == 4]
+            plan += [name for name, when in self.seldom.items() if index in when]
+            rng.shuffle(plan)
+            at = day + timedelta(hours=8, minutes=rng.randint(20, 50))
+            for name in plan:
+                at = pause(pause(do(at, name), 0.8), 0.5) + timedelta(minutes=rng.choice((3, 8, 20, 45)))
+                if at.hour == 12:
+                    at = at.replace(hour=13, minute=5)
+            if at > day + timedelta(hours=NOW.hour, minutes=NOW.minute):
+                raise ValueError("the working day is too long for the benchmark's clock")
+        world.events.sort(key=lambda event: (event["observed_at"], event["event_id"]))
+        return world
+
+
+PROPERTY = Office(
+    person=PERSON, place="a property office", places=PLACES, jobs=JOBS, documented=DOCUMENTED, files=FILES, tasks=TASKS,
+    details={"supplier": lambda rng: rng.choice(SUPPLIERS), "tenant": lambda rng: rng.choice(TENANTS),
+             "flat": lambda rng: f"{rng.randint(1, 12)}{rng.choice('ABCD')}"},
+    noise=NOISE,
+    looking=frozenset({"Open request", "Open application", "Open supplier", "Download report", "Export", "Check cover"}),
+    daily={"invoice": (1, 2), "repair": (1, 2)}, third_day={"move_in": 1, "deposit_back": 2},
+    fridays=("arrears_report",), seldom={"new_contractor": (6, 13)})
