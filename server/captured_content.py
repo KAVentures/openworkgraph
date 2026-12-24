@@ -1,7 +1,6 @@
-"""Opt-in captured content: clipboard text and meeting transcripts, encrypted and kept apart.
+"""Opt-in captured content: clipboard text, meeting transcripts and text in desktop apps, encrypted and kept apart.
 
-The clipboard and meeting processes send text here. Nothing in this module reads a clipboard or a
-microphone, and nothing here writes to the event store, outbox, Gateway or exports.
+Their own processes send the text here. Nothing in this module reads a clipboard, a microphone or a window, and nothing here writes to the event store, outbox, Gateway or exports.
 Text, app and title are encrypted with AES-256-GCM; only the kind and the times are readable.
 """
 from __future__ import annotations
@@ -16,17 +15,20 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from collector.clipboard.supervise import STATUS_NAME, WINDOW_STATUS_NAME
+
 from .db import DATA_DIR
 from .work_text_capture import _SECRETS, _SENSITIVE_TITLE, _mask_urls, _save_atomic
 
 _DB = DATA_DIR / "captured_content.db"
 _POLICY = DATA_DIR / "captured_content_policy.json"
 _LOCK = threading.RLock()
-KINDS = ("clipboard", "transcript")
-MAX_CHARS = {"clipboard": 20_000, "transcript": 4_000}
-DEFAULT_HOURS = {"clipboard": 24, "transcript": 7 * 24}
+KINDS = ("clipboard", "transcript", "window_text")
+MAX_CHARS = {"clipboard": 20_000, "transcript": 4_000, "window_text": 8_000}
+DEFAULT_HOURS = {"clipboard": 24, "transcript": 7 * 24, "window_text": 24}
 MAX_HOURS = 30 * 24
 MAX_ITEMS = 5_000  # per kind
+MAX_APPS = 50
 MAX_SPAN = timedelta(hours=12)
 CLOCK_SKEW = timedelta(minutes=2)
 _FIELDS = {"kind", "text", "started_at", "ended_at", "source_app", "source_title"}
@@ -37,6 +39,9 @@ ACKNOWLEDGEMENTS = {
                   "people's messages and private information, and filters can miss some of it."),
     "transcript": ("Save written transcripts of conversations I choose to record, encrypted on this computer. "
                    "I will tell everyone taking part, and get their agreement where the law requires it."),
+    "window_text": ("Save the text shown in the windows of apps I choose, encrypted on this computer. That includes what "
+                    "is typed in fields and other people's information, such as customers or patients. Filters can miss "
+                    "some of it. I am allowed to save this."),
 }
 
 
@@ -84,7 +89,25 @@ def _kind_policy(kind: str, value: Any) -> dict[str, Any]:
     if not isinstance(hours, int) or isinstance(hours, bool) or not 1 <= hours <= MAX_HOURS:
         hours = DEFAULT_HOURS[kind]
     return {"enabled": enabled, "ai_read_enabled": enabled and value.get("ai_read_enabled") is True,
-            "retention_hours": hours, "acknowledged": enabled}
+            "retention_hours": hours, "acknowledged": enabled,
+            **({"apps": _apps(value.get("apps")) if enabled else []} if kind == "window_text" else {})}
+
+
+def _apps(value: Any) -> list[str]:
+    """The apps the person chose. Nothing is read in any other app. Pages in a browser have their own switch."""
+    from shared.core.browser_utils import is_browser_app
+    names = [name.strip() for name in value if isinstance(name, str)] if isinstance(value, list) else []
+    return list({name.casefold(): name for name in names if 0 < len(name) <= 240 and not is_browser_app(name)}.values())[:MAX_APPS]
+
+
+def app_choices() -> list[str]:
+    """Desktop apps seen in the last 14 days, most used first, without the ones that are never recorded."""
+    from .db import connect
+    since = (_now() - timedelta(days=14)).isoformat()
+    with connect() as db:
+        rows = db.execute("SELECT app FROM events WHERE observed_at >= ? AND app != '' GROUP BY app "
+                          "ORDER BY COUNT(*) DESC LIMIT 200", (since,)).fetchall()
+    return _apps([row[0] for row in rows if row[0] not in {"Unknown", "Excluded"} and not _never_record(row[0], "")])
 
 
 def get_policy() -> dict[str, dict[str, Any]]:
@@ -97,20 +120,23 @@ def get_policy() -> dict[str, dict[str, Any]]:
 
 
 def set_policy(payload: Any) -> dict[str, dict[str, Any]]:
-    """Change one or both kinds. Turning a kind off deletes everything it saved."""
+    """Change one or more kinds. Turning a kind off deletes everything it saved."""
     if not isinstance(payload, dict) or not payload or set(payload) - set(KINDS):
-        raise ValueError("Expected settings for clipboard or transcript")
+        raise ValueError("Expected settings for " + ", ".join(KINDS))
     with _LOCK:
         previous = get_policy()
         chosen = dict(previous)
         for kind, change in payload.items():
             if not isinstance(change, dict) or set(change) - set(previous[kind]):
                 raise ValueError("Unknown captured-content setting")
-            if any(not isinstance(change[key], bool) for key in set(change) - {"retention_hours"}):
+            if any(not isinstance(change[key], bool) for key in set(change) - {"retention_hours", "apps"}):
                 raise ValueError("Expected true or false")
             hours = change.get("retention_hours", 1)
             if not isinstance(hours, int) or isinstance(hours, bool) or not 1 <= hours <= MAX_HOURS:
                 raise ValueError(f"retention_hours must be a whole number from 1 to {MAX_HOURS}")
+            apps = change.get("apps", [])
+            if not isinstance(apps, list) or len(_apps(apps)) != len(apps):
+                raise ValueError(f"apps must be at most {MAX_APPS} different desktop apps. Browsers cannot be chosen")
             merged = {**previous[kind], **change}
             if merged["enabled"] and not merged["acknowledged"]:
                 raise Declined("not_acknowledged", "Read and accept what will be saved first")
@@ -135,7 +161,7 @@ def recording() -> bool:
     return read_state().get("state") == "recording"
 
 
-def policy_reply() -> dict[str, Any]:
+def policy_reply(*, choices: bool = False) -> dict[str, Any]:
     storage = key_storage()
     protection = {
         "keychain": "The encryption key is in your system's credential store.",
@@ -147,14 +173,14 @@ def policy_reply() -> dict[str, Any]:
     return {**get_policy(), "acknowledgements": dict(ACKNOWLEDGEMENTS), "limits": dict(MAX_CHARS),
             "max_retention_hours": MAX_HOURS, "recording": recording(), "counts": counts(),
             "key_storage": storage, "key_protection": protection,
-            "clipboard_status": _clipboard_status(), "shared_with_gateway": False}
+            "clipboard_status": _reader_status(STATUS_NAME), "window_text_status": _reader_status(WINDOW_STATUS_NAME),
+            **({"app_choices": app_choices()} if choices else {}), "shared_with_gateway": False}
 
 
-def _clipboard_status() -> dict[str, str]:
-    """How the clipboard process is doing, as it or the launcher last wrote. Never holds content."""
-    from collector.clipboard.supervise import STATUS_NAME
+def _reader_status(name: str) -> dict[str, str]:
+    """How a reading process is doing, as it or the launcher last wrote. Never holds content."""
     try:
-        found = json.loads((DATA_DIR / STATUS_NAME).read_text(encoding="utf-8"))
+        found = json.loads((DATA_DIR / name).read_text(encoding="utf-8"))
         return {"state": str(found["state"]), "detail": str(found["detail"])[:300]}
     except (OSError, ValueError, KeyError, TypeError):
         return {"state": "stopped", "detail": ""}
@@ -270,7 +296,7 @@ def key_storage() -> str:
 
 
 def forget_everything() -> None:
-    """Turn both kinds off and delete all saved content and its key. Used by uninstall."""
+    """Turn every kind off and delete all saved content and its key. Used by uninstall."""
     with _LOCK:
         set_policy({kind: {"enabled": False} for kind in KINDS})
 
@@ -324,7 +350,7 @@ def _delete(where: str, values: tuple = ()) -> int:
 
 def _known(kind: str) -> str:
     if kind not in KINDS:
-        raise ValueError("kind must be clipboard or transcript")
+        raise ValueError("kind must be " + " or ".join(KINDS))
     return kind
 
 
@@ -403,6 +429,8 @@ def _check_allowed(kind: str, app: str, title: str, start: datetime, end: dateti
     from shared.history_policy import prepare_recordable_event
     if not get_policy()[kind]["enabled"]:
         raise Declined("disabled", f"Saving {kind} content is off")
+    if kind == "window_text" and app.casefold() not in {name.casefold() for name in get_policy()[kind]["apps"]}:
+        raise Declined("app_not_chosen", "This app was not chosen")
     state = read_state()
     if state.get("state") != "recording" or any(timestamp_is_skipped(_text(t), state=state) for t in (start, end)):
         raise Declined("paused", "Recording is paused")

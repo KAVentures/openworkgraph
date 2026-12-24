@@ -69,7 +69,7 @@ def item(kind="clipboard", minutes_ago=1, **more):
 def refused(store, payload):
     with pytest.raises(store.Declined) as caught:
         store.ingest(payload)
-    assert store.counts() == {"clipboard": 0, "transcript": 0}
+    assert store.counts() == {"clipboard": 0, "transcript": 0, "window_text": 0}
     return caught.value.reason
 
 
@@ -77,6 +77,8 @@ def test_everything_is_off_by_default_and_needs_an_acknowledgement(store):
     assert store.get_policy() == {
         "clipboard": {"enabled": False, "ai_read_enabled": False, "retention_hours": 24, "acknowledged": False},
         "transcript": {"enabled": False, "ai_read_enabled": False, "retention_hours": 168, "acknowledged": False},
+        "window_text": {"enabled": False, "ai_read_enabled": False, "retention_hours": 24, "acknowledged": False,
+                        "apps": []},
     }
     assert refused(store, item()) == "disabled"
     with pytest.raises(store.Declined):
@@ -173,7 +175,7 @@ def test_oversized_text_is_refused_not_cut(store):
         with pytest.raises(ValueError):
             store.ingest(item(kind, text=words[:limit] + "x"))
         store.ingest(item(kind, text=words[:limit - 1] + "x"))
-    assert store.counts() == {"clipboard": 1, "transcript": 1}
+    assert store.counts() == {"clipboard": 1, "transcript": 1, "window_text": 0}
 
 
 @pytest.mark.parametrize("change", [
@@ -246,7 +248,7 @@ def test_turning_a_kind_off_deletes_what_it_saved_and_only_that(store):
     on(store), on(store, "transcript")
     store.ingest(item()), store.ingest(item("transcript"))
     store.set_policy({"clipboard": {"enabled": False}})
-    assert store.counts() == {"clipboard": 0, "transcript": 1}
+    assert store.counts() == {"clipboard": 0, "transcript": 1, "window_text": 0}
     assert store.get_policy()["clipboard"]["acknowledged"] is False  # asked again next time
     store.set_policy({"transcript": {"enabled": False}})
     assert not store._DB.exists() and not key_files(store)
@@ -314,7 +316,8 @@ with TestClient(app) as c:
     assert c.get(policy).status_code == 401
     assert c.post(url, json=clip, headers=token).status_code == 403
     start = c.get(policy, headers=token).json()
-    assert start["clipboard"]["enabled"] is start["transcript"]["enabled"] is False
+    assert start["clipboard"]["enabled"] is start["transcript"]["enabled"] is start["window_text"]["enabled"] is False
+    assert "app_choices" not in start and c.get(policy, headers=owner).json()["app_choices"] == []
     grant = {"clipboard": {"enabled": True, "acknowledged": True}}
     assert c.post(policy, json=grant, headers=token).status_code == 403
     assert c.post(policy, json=grant, headers=ai).status_code == 403
