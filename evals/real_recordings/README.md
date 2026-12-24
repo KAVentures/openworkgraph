@@ -61,6 +61,28 @@ rules were written before the answers were seen; afterwards browser names were c
 versions. Without that it is 101 of 131 against 114 of 140, and 3 projects against 0. In the version tested, the window list came later in the
 reply.
 
+**With reasons, and with and without OpenWorkGraph.** The version that also says when an extra step is needed read the same 59,996 events:
+nothing failed, no draft was a single page, and the slowest answer took 13 seconds. It drafts three jobs again. One changed from a five-step loop
+seen 20 times to moving between two windows of the same program 80 times, which is still a way of working and not a job. The project table above
+becomes 14, 12, 11 and 4.
+
+Then the last 30% of each person's days was hidden, and Claude workers had to prepare the work on the 15 projects of six people that go on in
+that part (at least 100 events before, 60 after). Another worker played the person: from the earlier events it typed 40 to 90 words per project,
+with file names, which is better than most people would explain. One worker per half of the projects and per row, at most 3 calls per project. Right
+means that it was used for that project in the hidden days; day and hours come from the person's own marks (hours within 0.5 or a factor of 1.5).
+
+| | Files and pages to reopen, right of named | Projects with none right | Programs and sites, right of named | Last day worked on it, right / wrong / unknown | Hours in two weeks |
+| --- | --- | --- | --- | --- | --- |
+| Typed explanation only | 9 of 20 (45%) | 10 of 15 | 39 of 53 (74%) | 0 / 0 / 15 | 0 / 0 / 15 |
+| OpenWorkGraph and the project's name | 21 of 29 (72%) | 7 of 15 | 37 of 40 (93%) | 7 / 5 / 3 | 7 / 3 / 5 |
+| Both | 25 of 43 (58%) | **4 of 15** | 52 of 62 (84%) | **11** / 4 / 0 | **11** / 4 / 0 |
+
+Both against typed only: more right files for 8 projects, fewer for none (p = 0.008), but also more wrong ones, 18 against 11. The rules were written
+first; afterwards some names were matched more loosely, the same for all rows ("Windows Photos" is "Photos"). Without that, typed only has 6 of 20 and
+32 of 53, OpenWorkGraph 36 of 40 and both 47 of 62. Every wrong day but one was at most 2 days off, in the row with both. A project name such as
+"Reviewer" or "New Proposals" that is in no title finds nothing without an explanation. Reading cost about 10,000 tokens per project
+with OpenWorkGraph and a few hundred without. This is about knowing where the work was left, not about doing it well.
+
 **Size and speed.** The plain recording of one person's month or two is 6,600 to 650,000 characters. The busiest does not fit in one
 conversation, so an AI should read some days, not everything. The slowest answer took 10 seconds, on a busy computer.
 
