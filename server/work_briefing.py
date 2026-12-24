@@ -32,6 +32,7 @@ HABIT_RUNS, HABIT_SHARE = 5, 0.9  # a habit needs this many runs, and holds in a
 SAME_WORDING = 0.4  # a word seen in this share of runs is part of the job; the rest is that case's detail
 CHANGING, MAX_ALIKE = 4, 200  # different words in one place that make it a detail; titles compared for that
 FAMILIAR = 5  # visits before a word that has alternatives counts as wording at all
+WEEKLY = 4  # enough visits if its button is on no other page: once a week, for a month
 MAX_JOBS, MAX_STEPS, MAX_EXTRAS = 6, 12, 4
 NEAR_SECONDS, NEAR_VISITS = 120.0, 8  # how far beyond a run its first and last steps are looked for
 REGULAR_SECONDS, REGULAR_DAYS = 300, 3
@@ -170,9 +171,9 @@ def _same_page(history: list[dict[str, Any]]) -> dict[tuple[str, str], str]:
                 titles[(visit["surface"], visit["label"])].add(visit["title"])
     same: dict[tuple[str, str], str] = {}
     for (surface, _label_), found in titles.items():
-        words = {title: Counter(word.casefold() for word in _WORD.findall(title)) for title in found if "…" in title}
+        words = {title: Counter(word.casefold() for word in _WORD.findall(title)) for title in found}
         for title, mine in words.items():
-            shorter = [other for other, theirs in words.items() if len(theirs) >= 2 and theirs < mine]
+            shorter = [other for other, theirs in words.items() if "…" in other and len(theirs) >= 2 and theirs < mine]
             if shorter:
                 same[(surface, title)] = min(shorter, key=lambda other: (sum(words[other].values()), other))
     return same
@@ -197,6 +198,8 @@ def _moves(events: list[dict[str, Any]], wording: _Wording, sites: dict[str, str
         visits[-1].update(until=event["observed_at"], until_stamp=stamp)
         label = _label(event)
         if label:
+            if visits[-1]["label"] not in ("", label):  # a second button on the same page is a step of its own
+                visits.append({**visits[-1], "at": event["observed_at"], "stamp": stamp})
             visits[-1].update(label=label, sends=kind == "browser_submit" or bool(OUTWARD.match(label)))
     copy_times = [(_ts(paste["observed_at"]), pair) for source, paste in _directional_clipboard_pairs(events)
                   if (pair := (_surface(source, sites), _surface(paste, sites)))[0] != pair[1]]
@@ -244,13 +247,20 @@ def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wo
     steps = sorted(usual, key=lambda key: (place[key], key))
     # The groups hold similar runs only, so a run with an exception in it is usually missing. Now that the steps are
     # known, look for them everywhere.
+    pressed_on: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for part in history:
+        for visit in part["visits"]:
+            if visit["label"]:
+                pressed_on[(visit["surface"], visit["label"])].add(visit["title"])
     in_steps, visited = key_of, Counter((visit["surface"], visit["title"]) for part in history for visit in part["visits"])
 
     def key_of(visit: dict[str, Any]) -> tuple[str, str, str]:
         """An occasional step in an app the job uses anyway is too rare for its words to count as the job's own.
         A window known from the whole history keeps its name, or nobody could tell which step it is."""
         key = in_steps(visit)
-        if key in usual or visited[(visit["surface"], visit["title"])] < MIN_RUNS:
+        # The same button on differently named pages means the name is one case's, such as "Contoso lead".
+        enough = WEEKLY if len(pressed_on[(visit["surface"], visit["label"])]) == 1 else FAMILIAR
+        if key in usual or visited[(visit["surface"], visit["title"])] < enough:
             return key
         return visit["surface"], visit["title"], visit["label"]
 
@@ -579,7 +589,7 @@ def _has_digit(word: str) -> bool:
 
 
 def _join_gaps(text: str) -> str:
-    return re.sub(r"…(?:[^\w…]*…)+", "…", text).strip()
+    return re.sub(r"…(?:[^\w…]*…)+[)\]”]*", "…", text).strip()
 
 
 def _shared_words(runs: Iterable[Iterable[tuple[str, str]]]) -> dict[str, set[str]]:

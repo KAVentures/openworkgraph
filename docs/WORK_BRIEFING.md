@@ -5,6 +5,10 @@ colleague would pick up in the first days:
 
 - **Jobs:** work seen at least 3 times on 2 days, with its usual steps, how often each step was seen, what was checked
   before something was sent or submitted, and steps that only happen sometimes.
+- **When an occasional step is needed:** always the same few customers, a word in a title, a weekday, a name not seen
+  before, or something looked up too late. If nothing recorded explains it, the draft says so and the AI asks you.
+- **What could be better:** checks that sometimes come only after sending, cases that wait for days, copying between
+  programs and the total time per job.
 - **Open questions:** what watching cannot tell, such as when an occasional step is needed.
 - **Regular documents** and longer recent work that belongs to no job.
 - **What you confirmed:** your rules and procedures. They win over a draft.
@@ -17,7 +21,8 @@ AI is told to say so when a request is none of them. It is left out of questions
 
 Drafts are counted from recorded windows and buttons by fixed rules. No AI model is used, and drafts are worked out again
 on every read, so nothing is stored. Words that change from case to case, such as a customer or an invoice number, are
-shown as `…`.
+shown as `…`. The exception is a step needed only for the same few customers: they are named, or shown as placeholders
+where your settings hide names.
 
 Under **Connect AI → What your AI remembers → How you seem to work** you can confirm a draft or say it is not how you
 work. You can also do this in a chat. Your answer is saved like any procedure and replaces the draft. Delete it to get
@@ -48,7 +53,9 @@ receives, valid for 10 minutes. This cannot stop a program that already controls
 
 ## Limits
 
-- It shows what was done, not why. A bad habit looks like a good one, and a rare exception may be missing.
+- It shows what was done. A reason it gives is only what went together in the recording, so the AI should ask whether it
+  is right. An amount, a phone call or a decision in someone's head is not recorded.
+- A bad habit looks like a good one, and a rare exception may be missing.
 - A step seen before is not permission to do it again. `changes_something` marks buttons that look like sending or
   saving; an unmarked step may change something too.
 - Counts are minimums. Unusual or unfinished runs are left out, and two jobs worked at the same time can be missed or
@@ -57,7 +64,7 @@ receives, valid for 10 minutes. This cannot stop a program that already controls
   replaced by placeholders at the redacted detail level, as everywhere else.
 - If a job's main window gets a new name, it counts as a new draft.
 - A step right before or after a job is included when it comes with most runs and is mostly used there. An occasional step
-  needs 5 visits before its window is named.
+  needs 4 or 5 visits before its window is named.
 - A job done about six times a month can be missed or lack its first step. A long pause without the computer, such as a
   phone call, can cut a job short.
 - Work done less than 3 times gets no draft. It is still in the trace.
