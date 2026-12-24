@@ -69,7 +69,7 @@ fi
 find "$RUNTIME_ROOT" -maxdepth 1 -type l -delete
 
 pushd "$PAYLOAD" >/dev/null
-uv pip install --python "$PYTHON" --system --break-system-packages --link-mode copy ".[desktop]"
+uv pip install --python "$PYTHON" --system --break-system-packages --link-mode copy .
 "$PYTHON" - <<'PY'
 import fastapi, mcp
 import server.secure_app, collector.main

@@ -113,16 +113,16 @@ case "$PACKAGE_STATE" in
   legacy)
     echo "Updating OpenWorkGraph's private package identity…"
     "$UV_BIN" pip uninstall --python .venv/bin/python workflow-observer
-    "$UV_BIN" pip install --python .venv/bin/python --reinstall-package openworkgraph -e ".[desktop]"
+    "$UV_BIN" pip install --python .venv/bin/python --reinstall-package openworkgraph -e .
     ;;
   missing)
     echo "Installing OpenWorkGraph dependencies…"
-    "$UV_BIN" pip install --python .venv/bin/python -e ".[desktop]"
+    "$UV_BIN" pip install --python .venv/bin/python -e .
     ;;
   current)
     if [ ! -f "$DEPS_STAMP" ] || [ "$(cat "$DEPS_STAMP")" != "$DEPS_HASH" ]; then
       echo "Updating OpenWorkGraph dependencies…"
-      "$UV_BIN" pip install --python .venv/bin/python -e ".[desktop]"
+      "$UV_BIN" pip install --python .venv/bin/python -e .
     fi
     ;;
   *) echo "Unexpected package identity state; refusing to start." >&2; exit 2 ;;

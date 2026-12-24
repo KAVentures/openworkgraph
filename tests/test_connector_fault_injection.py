@@ -198,6 +198,8 @@ def test_killed_process_neither_loses_nor_repeats_events(source, tmp_path, monke
     code = f'''
 import os, httpx
 from server import enterprise_rest_feed as rest, event_log_workspace as workspace
+# On Windows os._exit still unloads libraries under DuckDB's running threads, which can crash; os.kill ends it at once.
+die = (lambda: os.kill(os.getpid(), 42)) if os.name == "nt" else (lambda: os._exit(42))
 if {when!r} == "before_commit":
     # Events are appended and the new checkpoint is written, inside the still open transaction.
     put = rest._put
@@ -205,13 +207,13 @@ if {when!r} == "before_commit":
         put(conn, value)
         if value["checkpoint"]:
             assert conn.execute("SELECT count(*) FROM events").fetchone()[0] == 7
-            os._exit(42)
+            die()
     rest._put = kill
 else:
     load = workspace.import_log
     def kill(*args, **kwargs):
         load(*args, **kwargs)
-        os._exit(42)
+        die()
     workspace.import_log = kill
 class Loopback(httpx.HTTPTransport):
     def handle_request(self, request):
@@ -220,7 +222,7 @@ class Loopback(httpx.HTTPTransport):
 rest.run({p["profile_id"]!r}, 1, confirm_reads=True, confirm_retention=True,
          client_factory=lambda **kw: httpx.Client(transport=Loopback(), **kw))
 '''
-    child = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120,
+    child = subprocess.run([sys.executable, "-X", "faulthandler", "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120,
                            env={**os.environ, "PYTHONPATH": str(ROOT), "WORKFLOW_OBSERVER_DATA": str(tmp_path)})
     assert child.returncode == 42, child.stderr
     if when == "after_commit":
