@@ -81,7 +81,7 @@ def work_briefing(*, since: str | None = None, until: str | None = None, source_
 # ------------------------------------------------------------------ jobs
 
 def _jobs(human: list[dict[str, Any]], clusters: list[dict[str, Any]], wording: _Wording,
-          sites: dict[str, str]) -> tuple[list[dict[str, Any]], int]:
+          sites: _Sites) -> tuple[list[dict[str, Any]], int]:
     times = [_ts(event["observed_at"]) for event in human]
     mixed = {row["candidate_cluster_id"] for row in clusters if row.get("possibly_interleaved_of")}
     candidates = [row for row in clusters if row.get("actor_kind") == "human" and row["candidate_cluster_id"] not in mixed]
@@ -115,7 +115,7 @@ def _jobs(human: list[dict[str, Any]], clusters: list[dict[str, Any]], wording: 
     return jobs[:MAX_JOBS], max(0, len(jobs) - MAX_JOBS)
 
 
-def _moves(events: list[dict[str, Any]], wording: _Wording, sites: dict[str, str]) -> dict[str, Any]:
+def _moves(events: list[dict[str, Any]], wording: _Wording, sites: _Sites) -> dict[str, Any]:
     """The windows visited in order, each with the last thing pressed in it."""
     visits: list[dict[str, Any]] = []
     for event in events:
@@ -138,18 +138,29 @@ def _moves(events: list[dict[str, Any]], wording: _Wording, sites: dict[str, str
             "seconds": _ts(events[-1]["observed_at"]) - _ts(events[0]["observed_at"]) if events else 0}
 
 
-def _sites(events: list[dict[str, Any]]) -> dict[str, str]:
+class _Sites(dict):
+    """The site by window title, and each event's place once it was worked out."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.places: dict[int, str] = {}  # by id(): the events live as long as one briefing takes
+
+
+def _sites(events: list[dict[str, Any]]) -> _Sites:
     """Which site a browser window showed: only the browser extension's own events know it."""
-    found: dict[str, str] = {}
+    found = _Sites()
     for event in events:
         if str(event.get("event_type") or "").startswith("browser_"):
             found.setdefault(str(event.get("window_title") or ""), _surface_for_event(event))
     return found
 
 
-def _surface(event: dict[str, Any], sites: dict[str, str]) -> str:
-    return sites.get(str(event.get("window_title") or ""), _surface_for_event(event)) \
-        if is_browser_app(str(event.get("app") or "")) else _surface_for_event(event)
+def _surface(event: dict[str, Any], sites: _Sites) -> str:
+    place = sites.places.get(id(event))
+    if place is None:
+        place = sites.get(str(event.get("window_title") or "")) if is_browser_app(str(event.get("app") or "")) else None
+        place = sites.places[id(event)] = _surface_for_event(event) if place is None else place
+    return place
 
 
 def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wording) -> dict[str, Any] | None:
@@ -159,12 +170,18 @@ def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wo
     window_words = _shared_words(((visit["surface"], visit["title"]) for visit in run["visits"]) for run in runs)
     label_words = _shared_words(((visit["surface"], visit["label"]) for visit in run["visits"]) for run in runs)
 
+    keys: dict[tuple[str, str, str], tuple[str, str, str]] = {}
+
     def key_of(visit: dict[str, Any]) -> tuple[str, str, str]:
         surface = visit["surface"]
+        asked = surface, visit["title"], visit["label"]
+        if asked in keys:
+            return keys[asked]
         # An app the grouped runs never used has no wording of its own yet; the whole history gives it one.
         window = _pattern(visit["title"], window_words[surface]) if surface in window_words else visit["title"]
         label = _pattern(visit["label"], label_words[surface]) if surface in label_words else visit["label"]
-        return surface, window, label
+        keys[asked] = surface, window, label
+        return keys[asked]
 
     sequences = [_sequence(run["visits"], key_of) for run in runs]
     support = Counter(key for sequence in sequences for key in set(sequence))
@@ -186,11 +203,11 @@ def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wo
         return visit["surface"], visit["title"], visit["label"]
 
     pressed = {key for run in runs for visit in run["visits"] if visit["sends"] and (key := in_steps(visit)) in usual}
-    steps, found = _not_in_every_case(history, steps, pressed, in_steps,
+    kept, found = _not_in_every_case(history, steps, pressed, in_steps,
                                       limit=max(1800.0, 4 * median(run["seconds"] for run in runs)))
     if len(found) >= len(runs):
         runs = found
-        steps = _with_ends(runs, steps, key_of, wording)
+        steps = _with_ends(runs, kept, key_of, wording)
         usual = set(steps)
     sequences = [_sequence(run["visits"], key_of) for run in runs]
     support = Counter(key for sequence in sequences for key in set(sequence))
@@ -426,7 +443,7 @@ class _Wording:
     that keeps changing holds a customer, a number or a name. Within one small job that would look constant.
     """
 
-    def __init__(self, human: list[dict[str, Any]], sites: dict[str, str]):
+    def __init__(self, human: list[dict[str, Any]], sites: _Sites):
         self._alike: dict[tuple[str, int], dict[str, list[str]]] = defaultdict(dict)
         self.visits: Counter[tuple[str, str]] = Counter()
         self._known: dict[tuple[str, str], str] = {}
@@ -446,10 +463,10 @@ class _Wording:
         """The title with the words of one case blanked out."""
         if (surface, title) not in self._known:
             words = [word.casefold() for word in _WORD.findall(title)]
-            fixed = sum(not _has_digit(word) for word in words)
+            fixed = [place for place, word in enumerate(words) if not _has_digit(word)]
             alike = [(other, self.visits[(surface, name)]) for name, other in
                      list(self._alike[(surface, len(words))].items())[-MAX_ALIKE:]
-                     if 2 * sum(a == b and not _has_digit(a) for a, b in zip(words, other)) >= max(2, fixed)]
+                     if 2 * sum(words[place] == other[place] for place in fixed) >= max(2, len(fixed))]
 
             def one_case(place: int, word: str) -> bool:
                 values = {other[place] for other, _visits in alike}
@@ -524,7 +541,7 @@ def _last(sequence: list, key: Any) -> int:
 # ------------------------------------------------------------------ everything else
 
 def _outside_jobs(human: list[dict[str, Any]], known: set[tuple[str, str]], wording: _Wording,
-                  sites: dict[str, str]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+                  sites: _Sites) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Documents worked on again and again, and longer recent work that belongs to no recurring job."""
     seconds: dict[str, Counter[str]] = defaultdict(Counter)
     apps: dict[str, Counter[str]] = defaultdict(Counter)
@@ -556,7 +573,7 @@ def _outside_jobs(human: list[dict[str, Any]], known: set[tuple[str, str]], word
     return regular[:6], single[:5]
 
 
-def _main_apps(human: list[dict[str, Any]], sites: dict[str, str]) -> list[dict[str, Any]]:
+def _main_apps(human: list[dict[str, Any]], sites: _Sites) -> list[dict[str, Any]]:
     spent: Counter[str] = Counter()
     for event in human:
         spent[_surface(event, sites)] += max(0.0, float(event.get("duration_seconds") or 0))
