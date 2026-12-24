@@ -52,7 +52,8 @@ def create_conversation_mcp(db, settings: HumanAccessSettings, verifier: Any):
     if not settings.mcp_oauth_scope:
         raise ValueError("Remote MCP requires OWG_GATEWAY_MCP_OAUTH_SCOPE for delegated access tokens")
     token_verifier = DelegatedTokenVerifier(settings, verifier)
-    mcp = MCPServer("OpenWorkGraph", token_verifier=token_verifier,
+    # Its tools never change while running, so no app needs to hold a request open to hear about changes.
+    mcp = MCPServer("OpenWorkGraph", token_verifier=token_verifier, subscriptions=False,
                     auth=AuthSettings(issuer_url=settings.issuer, resource_server_url=url,
                                       required_scopes=[settings.mcp_oauth_scope], validate_token_resource=False),
                     instructions="""OpenWorkGraph supplies background work evidence for your conversation with the person.
