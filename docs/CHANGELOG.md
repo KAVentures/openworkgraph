@@ -1,5 +1,21 @@
 # OpenWorkGraph changelog
 
+# OpenWorkGraph v0.124.0
+
+This release is about an AI that learns how you work soon after you connect it. It contains everything merged since v0.123.1.
+
+- **Your AI learns how you work:** a newly connected AI can ask one question in your browser. If you say yes, it gets a short briefing on your apps, routines and unfinished work. AI access stays off until you do.
+- **Corrections are remembered:** rules you tell your AI, and procedures you have saved, come up again when they fit the task. OWG drafts procedures from repeated work, and you confirm or reject each draft.
+- **Earned freedom:** an AI starts by preparing a job for your approval. After enough good results you can let it do that one job alone, and take that back at any time.
+- **Settings only you can widen:** history access, history length and Full detail for AI apps can only be changed in the signed-in dashboard, not with the local API key.
+- **Linux:** a per-user installer, with window titles on X11 and, after extra setup, on Wayland.
+- **Copied text and meeting transcripts:** two separate choices, both off by default. Sound is never saved. Speech recognition is downloaded only if you turn transcripts on.
+- **Process analysis for agents:** AI apps can find and use OWG's process and task analyses directly, and get shorter answers about current work.
+- **Privacy fixes:** closes gaps in never-record lists and hides more personal names in window titles.
+- **Known limits:** installers are not signed yet. The new setup page and meeting transcription have not been tried by hand on macOS or Windows.
+
+---
+
 # OpenWorkGraph v0.123.1
 
 This patch ships the tested changes merged after the v0.123.0 desktop release. Existing release assets remain immutable; download the new installer and reload the matching browser sensor.

@@ -2,7 +2,7 @@
   "name": "openworkgraph-cloud",
   "displayName": "OpenWorkGraph (Cloud)",
   "description": "Give Claude continuity from your own previously observed work through OpenWorkGraph's secure, read-only cloud MCP. Supports implicit work-history lookups and optional opt-in work text.",
-  "version": "0.123.1",
+  "version": "0.124.0",
   "author": {
     "name": "Kinvectum"
   },

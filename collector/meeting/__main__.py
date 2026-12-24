@@ -6,17 +6,19 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import models
+from . import models, parts
 from .audio import ComputerSound, Microphone
 from .client import DEFAULT_SERVER, NOTICE, Client, Unavailable
 from .session import DEFAULT_MINUTES, MAX_MINUTES
 
 
 def get_model(name: str, *, yes: bool) -> int:
-    if models.installed(name):
+    if models.installed(name) and parts.ready():
         print(f"The {name} model is already in {models.folder() / name}")
         return 0
     print(models.describe(name))
+    if engine := parts.missing_bytes():
+        print(f"Also needed once: {engine / 1e6:.0f} MB of speech recognition from https://pypi.org")
     if not yes and input("Download it now? [y/N] ").strip().lower() not in {"y", "yes"}:
         print("Nothing was downloaded.")
         return 1
@@ -25,7 +27,10 @@ def get_model(name: str, *, yes: bool) -> int:
         print(f"\r{done / 1e6:.0f} of {total / 1e6:.0f} MB", end="", flush=True)
 
     try:
-        place = models.download(name, progress=progress if sys.stdout.isatty() else lambda *_: None)
+        show = progress if sys.stdout.isatty() else lambda *_: None
+        if not parts.ready():
+            parts.download(progress=show)
+        place = models.installed(name) or models.download(name, progress=show)
     except models.ModelError as exc:
         print(f"\n{exc}", file=sys.stderr)
         return 1
@@ -66,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(str(exc))
     except Unavailable:
         parser.error(NOTICE)
+    parts.activate()
     try:
         import tkinter
 

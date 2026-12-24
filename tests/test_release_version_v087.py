@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_VERSION = "0.123.1"
+EXPECTED_VERSION = "0.124.0"
 
 
 def test_release_version_sources_are_aligned():
@@ -48,6 +48,7 @@ def test_release_notes_are_current_and_version_driven():
     assert "telemetry actually observed" in workflow
     assert "Custom harnesses" in workflow
     assert "First useful reconstruction" in workflow
+    assert "### v0.124: your AI learns how you work" in workflow
     assert "### v0.123.1: consented browser text and hosted fidelity" in workflow
     assert "### v0.123: personal ChatGPT connection" in workflow
     assert "Explicit local approval" in workflow
