@@ -61,6 +61,9 @@ class Job:
     after: str = ""  # the step it follows
     share: float = 0.0
     told: str = ""  # the person's own explanation, for the arm that gets one
+    partly: str = ""  # the explanation people really give: what ``forgot`` names is not in it
+    forgot: tuple[str, ...] = ()
+    over: int = 0  # the reason for the exception: only cases above this amount need it. No window shows the amount
 
 
 JOBS = {
@@ -157,6 +160,7 @@ class Office:
     fridays: tuple[str, ...]
     seldom: dict[str, tuple[int, int]]
     seed: int = SEED
+    unseen: frozenset[str] = frozenset()  # places no computer sees, such as a phone call: done, but never recorded
     task: dict[str, Task] = field(init=False)
 
     def __post_init__(self) -> None:
@@ -219,9 +223,12 @@ class Office:
             job = self.jobs[name]
             case = {"n": number, **{name: pick(rng) for name, pick in self.details.items()}}
             steps = list(job.steps)
-            if job.exception and rng.random() < job.share:
+            if job.exception and (rng.randint(100, 10_000) > job.over if job.over else rng.random() < job.share):
                 steps.insert(steps.index(job.after) + 1, job.exception)
             for key in steps:
+                if key in self.unseen:
+                    at += timedelta(seconds=rng.randint(60, 240))
+                    continue
                 app, window, button, site = self.places[key]
                 at = pause(look(at, app, window.format(**case), rng.randint(35, 170), button, site), 0.12)
             return at

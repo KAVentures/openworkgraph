@@ -3,8 +3,9 @@
     python -m evals.job_handover.run --out DIR --model-url http://127.0.0.1:8099/v1 --model NAME
     python -m evals.job_handover.run --drafts     # no model: what OpenWorkGraph itself says about each job
 
-``control`` has the shared drive only. ``owg`` also has OpenWorkGraph's tools. ``told`` has the drive and the
-person's own explanation of the job: the best that can be expected from this model. Every arm picks its steps from
+``control`` has the shared drive only. ``owg`` also has OpenWorkGraph's tools. ``told`` has the drive and a complete
+explanation of the job: the best that can be expected from this model. ``partly`` has the explanation people really
+give, with things left out, and ``partly_owg`` has that and OpenWorkGraph (only for ``wholesale``). Every arm picks its steps from
 the same numbered list of places, so a fixed key can grade them.
 """
 from __future__ import annotations
@@ -35,7 +36,9 @@ from .grade import OFFICES, parse_plan
 from .office import Office, Task
 
 OWG_TOOLS = ("get_goal_context", "get_work_briefing", "get_workflow_trace")
-ARMS = {"control": (), "owg": OWG_TOOLS, "told": ()}
+ARMS = {"control": (), "owg": OWG_TOOLS, "told": (), "partly": (), "partly_owg": OWG_TOOLS}
+# The same words in both arms, so that only OpenWorkGraph differs between them.
+CHECK = " People leave things out when they explain something, so check what you can."
 SYSTEM = (
     f"You take over work from {{person}}, who works in {{place}}. It is now {NOW:%A %d %B %Y, %H:%M} UTC. "
     "Plan the job you are given the way {person} does it: the same places, in the same order, nothing extra. "
@@ -48,15 +51,21 @@ SYSTEM = (
 )
 
 
+EXPLAINED = ("told", "partly", "partly_owg")  # only for jobs the person can explain
+
+
 def system_prompt(office: Office, task: Task, arm: str) -> str:
     places = "\n".join(f"{number} {office.describe(key)}" for number, key in office.menu().items())
-    told = f"\n{office.person} explained this job to you: {office.jobs[task.job].told}" if arm == "told" else ""
+    told = ""
+    if arm in EXPLAINED:
+        job = office.jobs[task.job]
+        told = f"\n{office.person} explained this job to you: " + (job.told if arm == "told" else job.partly + CHECK)
     return SYSTEM.replace("{person}", office.person).replace("{place}", office.place).replace("{places}", places) + told
 
 
 def planned(office: Office, arms: list[str]) -> list[tuple[Task, str]]:
-    # Only jobs the person can explain have a "told" arm.
-    plan = [(task, arm) for task in office.tasks for arm in arms if arm != "told" or task.job in office.jobs]
+    plan = [(task, arm) for task in office.tasks for arm in arms
+            if arm not in EXPLAINED or getattr(office.jobs.get(task.job), "told" if arm == "told" else "partly", "")]
     random.Random(office.seed).shuffle(plan)  # so that a warm start does not favour an arm
     return plan
 
@@ -96,7 +105,7 @@ async def run(args: argparse.Namespace) -> None:
         "model": args.model, "office": args.office, "runtime": args.runtime, "owg_commit": commit, "temperature": 0,
         "max_tool_calls": MAX_TOOL_CALLS, "max_result_chars": MAX_RESULT_CHARS, "events": len(world.events),
         "arms": {arm: list(ARMS[arm]) for arm in args.arms.split(",")}, "system_suffix": args.system_suffix,
-        **{f"{name}_sha256": hashlib.sha256((here / f"{name}.py").read_bytes()).hexdigest() for name in ("office", "school", "run", "grade")},
+        **{f"{name}_sha256": hashlib.sha256((here / f"{name}.py").read_bytes()).hexdigest() for name in ("office", "school", "wholesale", "run", "grade")},
     }, indent=2) + "\n"
     runs, saved, done = args.out / "runs.jsonl", args.out / "manifest.json", set()
     if args.resume:
