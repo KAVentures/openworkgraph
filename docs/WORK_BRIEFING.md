@@ -9,7 +9,9 @@ colleague would pick up in the first days:
 - **Regular documents** and longer recent work that belongs to no job.
 - **What you confirmed:** your rules and procedures. They win over a draft.
 
-`get_goal_context` also returns the draft that fits the task, as `drafted_procedure`.
+`get_goal_context` also returns the draft that shares words with the task, as `drafted_procedure`. Shared words are not
+meaning: "post the bill" and "Post invoice" are the same job. So `other_jobs_seen` lists the other jobs in short, and the
+AI is told to say so when a request is none of them. It is left out of questions about a certain time.
 
 ## Drafts, not rules
 
@@ -47,4 +49,7 @@ receives, valid for 10 minutes. This cannot stop a program that already controls
 - An outside name can still appear when it is the same in every run, for example a job done for one customer. Names are
   replaced by placeholders at the redacted detail level, as everywhere else.
 - If a job's main window gets a new name, it counts as a new draft.
+- A step right before or after a job is included when it comes with most runs and is mostly used there. An occasional step
+  needs 5 visits before its window is named.
+- Work done less than 3 times gets no draft. It is still in the trace.
 - It reads the newest 25,000 events. The hosted ChatGPT connection does not include it.

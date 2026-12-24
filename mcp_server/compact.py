@@ -21,7 +21,7 @@ from .day_timeline import day_timeline, days_summary
 from .goal_period import EMPTY_PERIOD_HINT, day_words, days_covered, named_period, period_hint
 from .local_time import bound, on_local_clock, parse
 from .saved_knowledge import relevant_knowledge
-from .work_briefing import matching_draft
+from .work_briefing import drafts_for
 from .trace_overview import MAX_READS, ROWS_PER_READ, long_enough, window_overview
 
 
@@ -1255,6 +1255,7 @@ def get_goal_context(
     ``name_check`` says when a named thing is not recorded, or only in message or invitation titles.
     ``saved_knowledge`` holds rules and procedures the person confirmed that fit the goal: follow those.
     ``drafted_procedure`` is how this job usually went, counted from recorded work and not confirmed by the person.
+    ``other_jobs_seen`` names their other recurring jobs: use the one the goal means in other words, if any.
     ``freedom`` on either says whether to show the person the result first or do the job alone.
     """
     if not isinstance(goal, str) or not 4 <= len(goal.strip()) <= 500:
@@ -1390,8 +1391,10 @@ def get_goal_context(
             "when. If the question is about something else, say that it is not known.")}
         result.pop("no_relevant_match_means", None)
     result = {**outside, **checked, **timeline, **result}
-    if draft := matching_draft(secure_runtime.secure_get, goal, secure_runtime._client_id()):
-        result = {**result, "drafted_procedure": draft}
+    drafts = drafts_for(secure_runtime.secure_get, goal, secure_runtime._client_id())
+    if since or until or "days_covered" in timeline:
+        drafts.pop("other_jobs_seen", None)  # a question about a certain time is not a job to take over
+    result = {**result, **drafts}
     result = on_local_clock(result)
     saved = relevant_knowledge(secure_runtime.secure_get, goal, client=secure_runtime._client_id())
     return core._finish(name, {**result, "saved_knowledge": saved} if saved else result)
