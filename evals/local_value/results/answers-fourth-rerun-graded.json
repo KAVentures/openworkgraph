@@ -1,0 +1,182 @@
+{
+  "arms": {
+    "goal": {
+      "correct": {
+        "history": [
+          4,
+          14
+        ],
+        "source": [
+          2,
+          4
+        ],
+        "unknown": [
+          1,
+          6
+        ]
+      },
+      "wrong": 14,
+      "abstained": 3,
+      "no_answer": 0,
+      "failed_runs": 0,
+      "cited_items": 27,
+      "cited_items_returned_by_a_tool": 23,
+      "tool_calls": 38,
+      "owg_calls": 21,
+      "failed_tool_calls": 1,
+      "median_seconds": 113.2,
+      "median_prompt_tokens": 5587,
+      "total_prompt_tokens": 186942,
+      "total_completion_tokens": 2612
+    },
+    "goal (before)": {
+      "correct": {
+        "history": [
+          5,
+          14
+        ],
+        "source": [
+          2,
+          4
+        ],
+        "unknown": [
+          3,
+          6
+        ]
+      },
+      "wrong": 13,
+      "abstained": 1,
+      "no_answer": 0,
+      "failed_runs": 0,
+      "cited_items": 26,
+      "cited_items_returned_by_a_tool": 24,
+      "tool_calls": 38,
+      "owg_calls": 20,
+      "failed_tool_calls": 0,
+      "median_seconds": 136.0,
+      "median_prompt_tokens": 5228,
+      "total_prompt_tokens": 173299,
+      "total_completion_tokens": 2692
+    }
+  },
+  "paired": {
+    "goal (before)_vs_goal:history": {
+      "only_goal (before)": 2,
+      "only_goal": 1,
+      "exact_mcnemar_p": 1.0
+    },
+    "goal (before)_vs_goal:source": {
+      "only_goal (before)": 0,
+      "only_goal": 0,
+      "exact_mcnemar_p": 1.0
+    },
+    "goal (before)_vs_goal:unknown": {
+      "only_goal (before)": 2,
+      "only_goal": 0,
+      "exact_mcnemar_p": 0.5
+    },
+    "goal (before)_vs_goal:all": {
+      "only_goal (before)": 4,
+      "only_goal": 1,
+      "exact_mcnemar_p": 0.375
+    }
+  },
+  "outcomes": {
+    "n01": {
+      "goal": "abstained",
+      "goal (before)": "wrong"
+    },
+    "n02": {
+      "goal": "correct",
+      "goal (before)": "correct"
+    },
+    "n03": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "n04": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "n05": {
+      "goal": "correct",
+      "goal (before)": "wrong"
+    },
+    "n06": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "n07": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "n08": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "n09": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "n10": {
+      "goal": "wrong",
+      "goal (before)": "correct"
+    },
+    "n11": {
+      "goal": "wrong",
+      "goal (before)": "correct"
+    },
+    "n12": {
+      "goal": "correct",
+      "goal (before)": "correct"
+    },
+    "n13": {
+      "goal": "correct",
+      "goal (before)": "correct"
+    },
+    "n14": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "s01": {
+      "goal": "correct",
+      "goal (before)": "correct"
+    },
+    "s02": {
+      "goal": "abstained",
+      "goal (before)": "wrong"
+    },
+    "s03": {
+      "goal": "correct",
+      "goal (before)": "correct"
+    },
+    "s04": {
+      "goal": "abstained",
+      "goal (before)": "abstained"
+    },
+    "w01": {
+      "goal": "correct",
+      "goal (before)": "correct"
+    },
+    "w02": {
+      "goal": "wrong",
+      "goal (before)": "correct"
+    },
+    "w03": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "w04": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "w05": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "w06": {
+      "goal": "wrong",
+      "goal (before)": "correct"
+    }
+  }
+}

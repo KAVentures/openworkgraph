@@ -32,6 +32,7 @@ SAME_WORDING = 0.4  # a word seen in this share of runs is part of the job; the 
 CHANGING, MAX_ALIKE = 4, 200  # different words in one place that make it a detail; titles compared for that
 FAMILIAR = 5  # visits before a word that has alternatives counts as wording at all
 MAX_JOBS, MAX_STEPS, MAX_EXTRAS = 6, 12, 4
+NEAR_SECONDS, NEAR_VISITS = 120.0, 4  # how far beyond a run its first and last steps are looked for
 REGULAR_SECONDS, REGULAR_DAYS = 300, 3
 # The first word of a button. Other languages are partly covered, so an unmarked step may still change something.
 OUTWARD = re.compile(r"\W*(?:send|submit|post|pay|approve|reject|publish|delete|remove|place|transfer|book|sign|release|"
@@ -174,10 +175,23 @@ def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wo
     steps = sorted(usual, key=lambda key: (place[key], key))
     # The groups hold similar runs only, so a run with an exception in it is usually missing. Now that the steps are
     # known, look for them everywhere.
-    found = _occurrences(history, steps, key_of, limit=max(1800.0, 4 * median(run["seconds"] for run in runs)))
-    if len(found) > len(runs):
-        runs, sequences = found, [_sequence(run["visits"], key_of) for run in found]
-        support = Counter(key for sequence in sequences for key in set(sequence))
+    in_steps, visited = key_of, Counter((visit["surface"], visit["title"]) for part in history for visit in part["visits"])
+
+    def key_of(visit: dict[str, Any]) -> tuple[str, str, str]:
+        """An occasional step in an app the job uses anyway is too rare for its words to count as the job's own.
+        A window known from the whole history keeps its name, or nobody could tell which step it is."""
+        key = in_steps(visit)
+        if key in usual or visited[(visit["surface"], visit["title"])] < FAMILIAR:
+            return key
+        return visit["surface"], visit["title"], visit["label"]
+
+    found = _occurrences(history, steps, in_steps, limit=max(1800.0, 4 * median(run["seconds"] for run in runs)))
+    if len(found) >= len(runs):
+        runs = found
+        steps = _with_ends(runs, steps, key_of, wording)
+        usual.update(steps)
+    sequences = [_sequence(run["visits"], key_of) for run in runs]
+    support = Counter(key for sequence in sequences for key in set(sequence))
     total = len(runs)
     sends: Counter[tuple[str, str, str]] = Counter()
     seen: Counter[tuple[str, str, str]] = Counter()
@@ -191,6 +205,8 @@ def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wo
     outward = [key for key in steps if 2 * sends[key] >= seen[key] > 0]
     copies = Counter(pair for run in runs for pair in run["copies"])
     everywhere = {key: sum(wording.visits[title] for title in titles) for key, titles in raw_titles.items()}
+    if not _belongs_together(usual, outward, seen, raw_titles, wording):
+        return None
     extras = _extras(sequences, everywhere, usual, sends, total)
     name = _name(steps, outward)
     examples = sorted(runs, key=lambda run: str(run["since"]), reverse=True)[:3]
@@ -248,9 +264,71 @@ def _occurrences(history: list[dict[str, Any]], steps: list[tuple[str, str, str]
             found.append({"visits": part, "day": part[0]["day"], "since": part[0]["at"], "until": part[-1]["until"],
                           "seconds": part[-1]["until_stamp"] - part[0]["stamp"],
                           "copies": {pair for stamp, pair in stretch["copy_times"]
-                                     if part[0]["stamp"] <= stamp <= part[-1]["until_stamp"]}})
+                                     if part[0]["stamp"] <= stamp <= part[-1]["until_stamp"]},
+                          "before": _near(visits[max(0, start - NEAR_VISITS):start][::-1], part[0], back=True),
+                          "after": _near(visits[end + 1:end + 1 + NEAR_VISITS], part[-1])})
             start = end + 1
     return found
+
+
+def _near(visits: list[dict[str, Any]], edge: dict[str, Any], back: bool = False) -> list[dict[str, Any]]:
+    """The visits next to a run, nearest first, up to the first longer break."""
+    near = []
+    for visit in visits:
+        gap = edge["stamp"] - visit["until_stamp"] if back else visit["stamp"] - edge["until_stamp"]
+        if gap > NEAR_SECONDS:
+            break
+        near.append(visit)
+        edge = visit
+    return near
+
+
+def _with_ends(runs: list[dict[str, Any]], steps: list[tuple[str, str, str]], key_of: Any,
+               wording: _Wording) -> list[tuple[str, str, str]]:
+    """Add what nearly always comes right before or after, such as noting it in a list once it was sent.
+
+    Grouping cuts a job where something is submitted. A window mostly used at other times, like chat, is not added."""
+    first, last = [], []
+    for side, added in (("before", first), ("after", last)):
+        places: dict[tuple[str, str, str], list[int]] = defaultdict(list)
+        titles: dict[tuple[str, str, str], set[tuple[str, str]]] = defaultdict(set)
+        for run in runs:
+            nearest: dict[tuple[str, str, str], int] = {}
+            for index, visit in enumerate(run[side]):
+                key = key_of(visit)
+                if key not in steps and _names_something(key):
+                    nearest.setdefault(key, index)
+                    titles[key].add((visit["surface"], visit["raw"]))
+            for key, index in nearest.items():
+                places[key].append(index)
+        for key, found in places.items():
+            held = len(found)
+            if held / len(runs) >= USUAL and held / max(1, sum(wording.visits[title] for title in titles[key])) >= INSIDE:
+                added.append((median(found), key))
+        added.sort()
+        known = {key for _place, key in added}
+        for run in runs:
+            reach = max((index for index, visit in enumerate(run[side]) if key_of(visit) in known), default=-1) + 1
+            extra = run[side][:reach]
+            if extra:
+                run["visits"] = extra[::-1] + run["visits"] if side == "before" else run["visits"] + extra
+                run.update(since=run["visits"][0]["at"], until=run["visits"][-1]["until"],
+                           seconds=run["visits"][-1]["until_stamp"] - run["visits"][0]["stamp"])
+    return [key for _place, key in reversed(first)] + steps + [key for _place, key in last]
+
+
+def _belongs_together(usual: set, outward: list, seen: Counter, raw_titles: dict, wording: _Wording) -> bool:
+    """Whether at least two windows, or one where something is sent, are mostly used for this.
+
+    Calendar, inbox and chat follow each other all day without being a job."""
+    visits: Counter[tuple[str, str]] = Counter()
+    titles: dict[tuple[str, str], set[tuple[str, str]]] = defaultdict(set)
+    for key in usual:
+        visits[key[:2]] += seen[key]
+        titles[key[:2]] |= raw_titles[key]
+    own = {window for window, count in visits.items()
+           if count / max(1, sum(wording.visits[title] for title in titles[window])) >= INSIDE}
+    return len(own) >= 2 or any(key[:2] in own for key in outward)
 
 
 def _habits(sequences: list[list[tuple[str, str, str]]], steps: list[tuple[str, str, str]],
@@ -281,7 +359,7 @@ def _extras(sequences: list[list[tuple[str, str, str]]], everywhere: dict, usual
     for sequence in sequences:
         at = [index for index, key in enumerate(sequence) if key in usual]
         if at:
-            inside.update({key for key in sequence[at[0]:at[-1]] if key not in usual and _WORD.search(key[1])})
+            inside.update({key for key in sequence[at[0]:at[-1]] if key not in usual and _names_something(key)})
     rows = []
     for key, count in inside.items():
         # A pressed button says something was done there; just looking at a window needs more to count.
@@ -381,6 +459,11 @@ def _pattern(text: str, shared: set[str]) -> str:
     shown = _WORD.sub(lambda match: match.group() if match.group().casefold() in shared else "…", text)
     shown = _join_gaps(shown)
     return shown if _WORD.search(shown) else ""
+
+
+def _names_something(key: tuple[str, str, str]) -> bool:
+    """“… - Excel” says only which app it was, unless a button says more."""
+    return bool(key[2] or _WORD.search(_FILE_TYPE.sub("", _SUFFIX.sub("", key[1]))))
 
 
 def _say(key: tuple[str, str, str]) -> str:

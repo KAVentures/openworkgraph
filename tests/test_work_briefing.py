@@ -1,11 +1,16 @@
 """The first-day briefing, on invented work it was not tuned on: a support desk with names, chat and German windows."""
+import dataclasses
+import itertools
 import json
 import random
+import re
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from mcp_server.work_briefing import matching_draft
+from evals.job_handover.office import PROPERTY
+from mcp_server.work_briefing import drafts_for, matching_draft
 from server import work_briefing as briefing
 
 NAMES = ("Anna Berg", "Tom Fischer", "Lea Kurz", "Jonas Wolf", "Mia Lang", "Paul Roth", "Ida Sommer")
@@ -127,3 +132,42 @@ def test_a_goal_gets_only_the_draft_that_fits(brief):
     def broken(*_):
         raise RuntimeError("down")
     assert matching_draft(broken, "Answer the open ticket") is None
+
+
+@pytest.mark.parametrize("seed", [PROPERTY.seed, 1, 2, 3, 4, 5])
+def test_whole_jobs_are_found_with_their_exceptions(brief, seed):
+    office = dataclasses.replace(PROPERTY, seed=seed)
+    events = office.build().events
+    jobs = brief(events)["jobs"]
+
+    def place(step):
+        """Which place of the invented office a step names: the fixed words of its window, and its button."""
+        window, _, button = step.partition(" → ")
+        return [key for key, (_app, title, label, _site) in office.places.items() if label == button.strip("“”")
+                and all(part.split(".docx")[0].strip() in window for part in re.split(r"\{\w+\}", title))]
+
+    # Whole, also when the last step follows the one that sends something, and nothing that is no job.
+    drafted = {tuple(key for step in job["steps"] for key in place(step["step"])): job for job in jobs}
+    assert set(drafted) == {job.steps for name, job in office.jobs.items() if name != "new_contractor"}
+    visits = Counter(title for title, _group in itertools.groupby(event["window_title"] for event in events))
+    for job in office.jobs.values():
+        sometimes = [place(step["step"]) for step in drafted.get(job.steps, {}).get("sometimes", [])]
+        assert [] not in sometimes  # every one can be recognised
+        if job.exception and visits[office.places[job.exception][1]] >= 5:  # a rarer name could be one case's detail
+            assert [job.exception] in sometimes
+
+
+def test_a_request_in_other_words_still_shows_the_persons_jobs(brief):
+    jobs = brief(PROPERTY.build().events)["jobs"]
+
+    def ask(goal):
+        found = drafts_for(lambda _path, _params: {"jobs": jobs}, goal)
+        return found.get("drafted_procedure", {}).get("name"), found["other_jobs_seen"]
+
+    name, others = ask("Accounts say the bill from Oakline Plumbing still has to be posted")
+    assert name is None and len(others["jobs"]) == len(jobs) and "say so" in others["means"]
+    name, others = ask("Tenant Petra Holm sent a new repair request. Please handle the request.")
+    assert name == "New visit" and len(others["jobs"]) == len(jobs) - 1
+    # "New" and "order" are in many requests; one such word does not make a job fit.
+    assert ask("Please order new smoke alarms")[0] is None
+    assert drafts_for(lambda _path, _params: {"jobs": []}, "Post the invoice") == {}

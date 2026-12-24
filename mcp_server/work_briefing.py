@@ -20,22 +20,47 @@ _HOW_TO_USE = (
 )
 
 
+# Words any request holds. They say nothing about which job is meant.
+_ANY_JOB = {"new", "open", "send", "save", "create", "update", "edit", "work", "job", "file", "list", "handle", "today"}
+
+
 def matching_draft(get: Any, goal: str, client: str = "") -> dict[str, Any] | None:
     """The drafted job that fits a goal, or None. Never takes the goal's own answer down."""
+    return drafts_for(get, goal, client).get("drafted_procedure")
+
+
+def drafts_for(get: Any, goal: str, client: str = "") -> dict[str, Any]:
+    """The draft that shares words with a goal, and the person's other jobs in short.
+
+    "Post the bill" and "Post invoice" are the same job, but only the reader can tell. So the others are always named."""
     from gateway.goal_context import _match, _terms
 
     try:
         jobs = get(_PATH, {})["jobs"]
     except Exception:
-        return None
-    words = _terms(goal)
-    ranked = sorted(((_match(words, job["name"]), _match(words, " ".join(step["step"] for step in job["steps"])),
-                      -number) for number, job in enumerate(jobs)), reverse=True)
-    if not ranked or not (ranked[0][0] or ranked[0][1] >= 2):
-        return None
-    draft = {**jobs[-ranked[0][2]], "how_to_use": _HOW_TO_USE}
-    add_freedom(get, client, [draft], "draft_id")
-    return draft
+        return {}
+    words = _terms(goal) - _ANY_JOB
+    # The most different words first, then the job's name: one word of a name can be a coincidence.
+    ranked = sorted(((_match(words, " ".join([job["name"], *(step["step"] for step in job["steps"])])),
+                      _match(words, job["name"]), -number) for number, job in enumerate(jobs)), reverse=True)
+    chosen = -ranked[0][2] if ranked and (ranked[0][0] >= 2 or ranked[0][1]) else None
+    found: dict[str, Any] = {}
+    if chosen is not None:
+        draft = {**jobs[chosen], "matched_by": "shared words, not meaning: check that this is the job asked for",
+                 "how_to_use": _HOW_TO_USE}
+        add_freedom(get, client, [draft], "draft_id")
+        found["drafted_procedure"] = draft
+    others = [{"draft_id": job["draft_id"], "times_seen": job["times_seen"],
+               "steps": [step["step"] for step in job["steps"]],
+               **({"sometimes": [step["step"] for step in job["sometimes"]]} if job.get("sometimes") else {})}
+              for number, job in enumerate(jobs) if number != chosen]
+    if others:
+        found["other_jobs_seen"] = {
+            "jobs": others,
+            "means": ("This person's other recurring jobs. If the goal is one of these in other words, follow that one; "
+                      "get_work_briefing has the details. If it is none of the jobs shown, how they do it is not known: "
+                      "say so and do not fit another job to it.")}
+    return found
 
 
 _ANSWERS = {
@@ -89,4 +114,4 @@ def register_work_briefing(mcp: Any, runtime_module: Any) -> None:
         return {**found, "what_to_do": _ANSWERS.get(found.get("status"), "Ask the person to open OpenWorkGraph.")}
 
 
-__all__ = ["matching_draft", "register_work_briefing"]
+__all__ = ["drafts_for", "matching_draft", "register_work_briefing"]

@@ -76,3 +76,19 @@ def test_goal_search_shows_a_named_day_or_week(monkeypatch):
     assert list(given)[:2] == ["days_covered", "day_timeline"]  # a day given as dates is answered like a named one
     assert "named_period" not in compact.get_goal_context("Which file was I in yesterday?", since="2026-12-01")
     assert "named_period" not in compact.get_goal_context("Prepare the supplier audit")
+
+
+def test_no_tool_text_holds_a_real_date_a_model_could_copy():
+    # A small model answered "this morning" by asking for the example date in the tool's own description.
+    import asyncio
+    import json
+    import re
+
+    from mcp_server import compact
+
+    dated = re.compile(r"\b20\d\d-\d\d-\d\d|\b\d{1,2} (?:January|February|March|April|May|June|July|August|"
+                       r"September|October|November|December)\b")
+    tools = asyncio.run(compact.mcp.list_tools())
+    assert "get_workflow_trace" in {tool.name for tool in tools}
+    assert not {tool.name: found for tool in tools
+                if (found := dated.findall(json.dumps(tool.model_dump(mode="json"), ensure_ascii=False)))}
