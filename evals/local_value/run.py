@@ -162,10 +162,18 @@ def owg_server(world: World, directory: Path, root: Path = ROOT):
         log.close()
 
 
-async def run_task(client: httpx.AsyncClient, model: str, system: str, task: Task, arm: str, world: World,
-                   mcp: ClientSession, catalog: dict[str, Any]) -> dict[str, Any]:
-    tools = DRIVE_TOOLS + [catalog[name] for name in ARMS[arm]]
-    messages: list[dict[str, Any]] = [{"role": "system", "content": system}, {"role": "user", "content": task.prompt}]
+async def tool_catalog(mcp: ClientSession) -> dict[str, Any]:
+    """OWG's own tools with the descriptions it ships, in the form a model server takes."""
+    return {tool.name: {"type": "function", "function": {
+        "name": tool.name, "description": tool.description or "",
+        "parameters": getattr(tool, "input_schema", None) or getattr(tool, "inputSchema", None)}}
+        for tool in (await mcp.list_tools()).tools}
+
+
+async def converse(client: httpx.AsyncClient, model: str, system: str, prompt: str, tools: list[dict[str, Any]],
+                   world: World, mcp: ClientSession) -> dict[str, Any]:
+    """One fresh conversation: the model may call the given tools, then gives its last word."""
+    messages: list[dict[str, Any]] = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     calls: list[dict[str, Any]] = []
     usage = {"prompt_tokens": 0, "completion_tokens": 0}
     returned: list[str] = []
@@ -210,15 +218,22 @@ async def run_task(client: httpx.AsyncClient, model: str, system: str, task: Tas
             output = output[:MAX_RESULT_CHARS] + (" [truncated]" if len(output) > MAX_RESULT_CHARS else "")
             returned.append(output)
             messages.append({"role": "tool", "tool_call_id": call.get("id") or "call", "content": output})
-    parsed = parse_answer(final)
+    return {"completed": error is None, "error": error, "raw_final": final, "tool_calls": calls, "returned": returned,
+            "seconds": round(time.monotonic() - started, 2), **usage}
+
+
+async def run_task(client: httpx.AsyncClient, model: str, system: str, task: Task, arm: str, world: World,
+                   mcp: ClientSession, catalog: dict[str, Any]) -> dict[str, Any]:
+    talk = await converse(client, model, system, task.prompt, DRIVE_TOOLS + [catalog[name] for name in ARMS[arm]],
+                          world, mcp)
+    parsed = parse_answer(talk["raw_final"])
     evidence = parsed.get("evidence") if parsed else None
     cited = [str(item) for item in evidence] if isinstance(evidence, list) else []
-    haystack = "\n".join(returned)
-    return {"task_id": task.id, "kind": task.kind, "arm": arm, "completed": error is None, "error": error,
+    haystack = "\n".join(talk.pop("returned"))
+    return {"task_id": task.id, "kind": task.kind, "arm": arm,
             "answer": None if parsed is None else str(parsed["answer"]), "evidence": cited,
             # A citation is grounded only if a tool really returned it in this session.
-            "grounded_evidence": [item for item in cited if item and item in haystack],
-            "raw_final": final, "tool_calls": calls, "seconds": round(time.monotonic() - started, 2), **usage}
+            "grounded_evidence": [item for item in cited if item and item in haystack], **talk}
 
 
 async def run(args: argparse.Namespace) -> None:
@@ -245,10 +260,7 @@ async def run(args: argparse.Namespace) -> None:
         async with stdio_client(params) as (r, w), ClientSession(r, w) as mcp, \
                 httpx.AsyncClient(base_url=args.model_url, timeout=1800) as client:
             await mcp.initialize()
-            catalog = {tool.name: {"type": "function", "function": {
-                "name": tool.name, "description": tool.description or "",
-                "parameters": getattr(tool, "input_schema", None) or getattr(tool, "inputSchema", None)}}
-                for tool in (await mcp.list_tools()).tools}
+            catalog = await tool_catalog(mcp)
             manifest = json.dumps({
                 "model": args.model, "model_sha256": args.model_sha256, "runtime": args.runtime,
                 "owg_commit": commit,

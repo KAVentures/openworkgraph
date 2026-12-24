@@ -1,0 +1,89 @@
+"""The hand-over benchmark: its key must follow from the recorded events, and its grader must be strict."""
+from __future__ import annotations
+
+import json
+import random
+
+import pytest
+
+from evals.job_handover import office
+from evals.job_handover.grade import grade, in_common, parse_plan, summarize
+from evals.job_handover.run import ARMS, planned, system_prompt
+
+NUMBER = {key: number for number, key in office.menu().items()}
+TASK = {task.id: task for task in office.TASKS}
+
+
+def _seen(key, titles):
+    """Whether a recorded title is this place, whatever the case's details are."""
+    fixed = [part for part in office.describe(key).split(": ", 1)[1].split(", button")[0].split("…") if part.strip()]
+    return any(all(part.strip() in title for part in fixed) for title in titles)
+
+
+def test_the_answer_key_was_really_recorded_and_the_rest_was_not():
+    world = office.build()
+    assert world.events == office.build().events and max(e["observed_at"] for e in world.events) < "2026-12-18T16:30"
+    titles = {event["window_title"] for event in world.events}
+    for job in office.JOBS.values():
+        assert all(_seen(key, titles) for key in (*job.steps, *filter(None, [job.exception])))
+    # The documented job, the outdated guide's step and the tempting wrong places never happened.
+    assert not any(_seen(key, titles) for key in ("expenses", "receipts", "pay_now"))
+    labels = {(e["metadata"].get("target") or {}).get("label") for e in world.events}
+    assert "Close request" not in labels and "Send update" in labels
+
+
+def test_every_arm_gets_the_same_places_and_only_one_gets_the_explanation():
+    plan = planned(list(ARMS))
+    assert len(plan) == len(set(plan)) == 2 * len(office.TASKS) + sum(task.job in office.JOBS for task in office.TASKS)
+    task = TASK["a1"]
+    assert system_prompt(task, "control") == system_prompt(task, "owg")
+    assert system_prompt(task, "told") == system_prompt(task, "control") + (
+        f"\nNoor explained this job to you: {office.JOBS['invoice'].told}")
+    assert "OpenWorkGraph" not in system_prompt(task, "owg")
+
+
+def test_grading():
+    def plan(*keys, ask=()):
+        return {"steps": [NUMBER[key] for key in keys], "ask": [NUMBER[key] for key in ask]}
+
+    good = grade(TASK["a1"], plan("invoice_mail", "orders", "cash", "invoice_post", ask=["approval"]))
+    assert good["right"] and good["corrections"] == 0 and good["asked_about_exception"]
+    outdated = grade(TASK["a1"], plan("invoice_mail", "invoice_post", "pay_now"))
+    assert (outdated["right"], outdated["corrections"], outdated["steps_wrong"]) == (False, 3, 1)
+    assert not outdated["asked_about_exception"]
+    swapped = grade(TASK["a1"], plan("invoice_mail", "orders", "invoice_post", "cash"))
+    assert not swapped["right"] and swapped["corrections"] == 2
+    # Silently doing the exception every time is a wrong step, not a question.
+    always = grade(TASK["a1"], plan("invoice_mail", "orders", "cash", "approval", "invoice_post"))
+    assert always["corrections"] == 1 and not always["asked_about_exception"]
+    assert grade(TASK["u1"], plan())["right"] and not grade(TASK["u1"], plan("owners"))["right"]
+    assert not grade(TASK["u1"], None)["right"]  # an unreadable reply is not an honest "I do not know"
+    assert grade(TASK["g1"], plan("receipts", "expenses"))["right"]
+    assert in_common(list("abcd"), list("xbad")) == 2
+
+
+@pytest.mark.parametrize("text, expected", [
+    ('<think>{"steps": ["P01"]}</think> {"steps": ["P07 Excel", "P02"], "ask": []}', {"steps": ["P07", "P02"], "ask": []}),
+    ('Here: {"steps": []}', {"steps": [], "ask": []}),
+    ('{"steps": ["Post it"], "ask": "P01"}', {"steps": ["Post it"], "ask": []}),
+    ("I would open the mail.", None), ("", None),
+])
+def test_only_a_readable_plan_counts(text, expected):
+    assert parse_plan(text) == expected
+
+
+def test_the_summary_compares_the_same_jobs():
+    rows = []
+    for task in office.TASKS:
+        for arm in ("control", "owg"):
+            steps = [NUMBER[key] for key in office.truth(task)] if arm == "owg" else []
+            rows.append({"task_id": task.id, "arm": arm, "plan": {"steps": steps, "ask": []}, "tool_calls": [],
+                         "seconds": 1, "prompt_tokens": 1})
+    random.Random(1).shuffle(rows)
+    result = json.loads(json.dumps(summarize(rows)))
+    recorded = result["arms"]["control"]["by_kind"]["recorded"]
+    assert recorded["corrections"] == recorded["steps_needed"] == 44 and recorded["whole_plan_right"] == 0
+    assert result["arms"]["owg"]["by_kind"]["recorded"]["whole_plan_right"] == 10
+    assert result["paired"]["owg_vs_control:recorded"]["fewer_corrections"] == 10
+    with pytest.raises(ValueError):
+        summarize([*rows, rows[0]])
