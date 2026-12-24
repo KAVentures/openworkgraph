@@ -220,7 +220,7 @@ added-up `duration_seconds` and `rows_merged`. `limit` and `returned` count thes
 neither are rows about different resources or rows more than ten minutes apart. To see every recorded row, ask for the
 visit's period with `detail="rich"`.
 
-`detail="plain"` returns the period as text in `recording`: one line per visit with its time, app, window title and the
+`detail="plain"` returns the period as short lines of text in `recording`: one per visit with its time, app, window title and the
 buttons pressed, under a line for each day. Nothing is grouped, ranked or left out except clipboard events, the
 titles' extra words (120 characters are kept) and more than six buttons in one visit, which are counted. A reply stops
 after about 16,000 characters or 6,000 recorded rows; follow `next_cursor` for the rest. `query`, `limit` and

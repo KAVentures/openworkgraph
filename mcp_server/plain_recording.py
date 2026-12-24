@@ -79,7 +79,7 @@ class PlainRecording:
                 buttons.append(label)
                 self.chars += len(label) + 3
 
-    def text(self) -> str:
+    def lines(self) -> list[str]:
         lines = []
         for day, visits in self._days:
             lines.append(day)
@@ -87,10 +87,11 @@ class PlainRecording:
                 shown = "".join(f" [{label}]" for label in visit["buttons"][:MAX_BUTTONS])
                 more = len(visit["buttons"]) - MAX_BUTTONS
                 lines.append(visit["text"] + shown + (f" [and {more} more]" if more > 0 else ""))
-        return "\n".join(lines)
+        return lines
 
     def reply(self) -> dict[str, Any]:
-        return {"recording": self.text(), "times": f"the person's local time, {zone(self._first)}", "means": MEANS}
+        # One text per line: the reply's safety check shortens a long text and withholds a whole text over one odd title.
+        return {"recording": self.lines(), "times": f"the person's local time, {zone(self._first)}", "means": MEANS}
 
 
 __all__ = ["ENOUGH_CHARS", "PlainRecording", "READS"]

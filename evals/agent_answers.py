@@ -228,7 +228,7 @@ async def _first_day(agent: _Agent, truth: dict[str, Any], check: Any) -> None:
     check("the draft comes with a matching task", draft.get("draft_id") and draft.get("draft_id") == invoice.get("draft_id"), draft)
     example = (invoice.get("examples") or [{}])[0]
     plain = await agent.ask("get_workflow_trace", since=example.get("since"), until=example.get("until"), detail="plain", scope="all")
-    text = plain.get("recording", "")
+    text = "\n".join(plain.get("recording", []))
     places = [text.find(part) for part in ("[Open invoice email]", "[Search purchase order]", "Invoice tracker.xlsx",
                                            "[Post invoice]", "[Send reply]")]
     check("the plain recording of one example shows every step in order", -1 not in places and places == sorted(places), text)
