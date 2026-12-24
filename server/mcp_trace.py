@@ -13,6 +13,12 @@ from shared.exception_hint import STEMS, looks_exceptional
 from .db import connect
 
 _SEARCHED = ("COALESCE(app,'')", "COALESCE(window_title,'')", "event_type", "metadata_json")
+# What a timeline is made of. Clicks and scrolls outnumber everything else on a busy day, and the stretch
+# of time they happened in already has a row of its own.
+_ONLY = {
+    "time": "event_type NOT LIKE 'agent\\_%' ESCAPE '\\' AND (duration_seconds > 0 OR event_type = 'browser_submit')",
+    "agents": "event_type LIKE 'agent\\_%' ESCAPE '\\'",
+}
 _REDACTED_TOKEN_RE = re.compile(r"^(?:PERSON|EMAIL|PHONE|PERSONNUMMER|ID)_[0-9A-F]{4,}$", re.I)
 
 
@@ -54,6 +60,7 @@ def _filter_clauses(
     app_name: str | None,
     session_id: str | None,
     exceptions_only: bool = False,
+    only: str | None = None,
 ) -> tuple[list[str], list[Any]]:
     clauses = ["julianday(observed_at) <= julianday(?)"]
     params: list[Any] = [snapshot_until]
@@ -77,6 +84,8 @@ def _filter_clauses(
         clause, likes = _any_field_like(STEMS)
         clauses.append(clause)
         params.extend(likes)
+    if only:
+        clauses.append(f"({_ONLY[only]})")
     return clauses, params
 
 
@@ -121,6 +130,7 @@ def workflow_trace(
     order: str = "oldest",
     exceptions_only: bool = False,
     with_exceptions: int = 0,
+    only: str | None = None,
 ) -> dict[str, Any]:
     """Return a stable page of canonical rich local evidence.
 
@@ -140,7 +150,10 @@ def workflow_trace(
     ``shared.exception_hint`` marks: words and recorded status, not judgement.
     ``with_exceptions`` adds up to that many of those rows from the whole window
     to a first page that does not reach the end of it.
+    ``only="time"`` keeps rows that took time and submitted forms; ``only="agents"`` keeps AI agents' rows.
     """
+    if only and only not in _ONLY:
+        raise ValueError("only must be time or agents")
     page_limit = max(1, min(int(limit), 500))
     if order not in {"oldest", "newest"}:
         raise ValueError("order must be oldest or newest")
@@ -159,6 +172,7 @@ def workflow_trace(
         except Exception:
             after_id = 0
         exceptions_only = bool(state.get("exceptions_only"))
+        only = state.get("only") if state.get("only") in _ONLY else None
         rows_read = state.get("rows_read")  # absent in a cursor from before this was recorded
         rows_read = rows_read if isinstance(rows_read, int) else None
         effective_scope = str(state.get("scope") or "current")
@@ -204,6 +218,7 @@ def workflow_trace(
         app_name=effective_app,
         session_id=effective_session,
         exceptions_only=exceptions_only,
+        only=only,
     )
 
     def passed(row: Any) -> bool:
@@ -271,6 +286,7 @@ def workflow_trace(
             "after_id": last.get("id"),
             **({} if rows_read is None else {"rows_read": rows_read + len(rows)}),
             **({"exceptions_only": True} if exceptions_only else {}),
+            **({"only": only} if only else {}),
         })
 
     return {
@@ -289,6 +305,7 @@ def workflow_trace(
         "query_applied": bool(effective_query),
         "query_words": words,
         "exceptions_only": exceptions_only,
+        **({"only": only} if only else {}),
         "query_mode": "redacted_token" if token_query else ("stored_evidence" if effective_query else None),
         "app_filter": effective_app,
         "session_id": effective_session,

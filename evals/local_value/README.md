@@ -42,6 +42,7 @@ result in that same run.
   **development data**. A run on it was stopped after 16 of 72 answers. Those
   answers were read and OWG was changed because of them, so its results show
   nothing about the improved OWG.
+- `--set fresh` and `--set fourth` are a third and fourth set, described with their results below.
 - `--set holdout` (`holdout.py`, committed in `09cdcc228`) has another person,
   other files and 24 other questions. It is the set to compare versions on.
 
@@ -122,6 +123,73 @@ words as dates. That is not part of these results, and this set can no longer te
 have been read.
 
 The answers, settings and grades are in `results/answers-holdout-*`.
+
+## Third set: did the day timeline help?
+
+**No, not by itself.** Another person and 28 other questions, more of them about days and order, one run each, same
+model, finished 2026-12-23. "Before" is `120ec93f3`; "after" is `485146d06`, the first version with `day_timeline`.
+
+| Correct answers | Without OWG | Goal search and trace, before | after |
+| --- | --- | --- | --- |
+| history (14) | 2 | 6 | **7** |
+| source (6) | **4** | 3 | 2 |
+| unknown (8) | **3** | 2 | 2 |
+| All (28) | 9 | **11** | **11** |
+| Wrong claims | **9** | 14 | 11 |
+| Said it could not tell, though an answer existed | 6 | **3** | 6 |
+| No answer | 4 | 0 | 0 |
+| Median prompt tokens | **1,391** | 10,571 | 5,044 |
+
+- No difference in correct answers is statistically reliable (after against no OWG: p = 0.75).
+- The replies cost the model half as many tokens as before, with the same number of right answers.
+- **Questions about what a document says went worse with OWG than without.** The model asked OWG, which knows titles
+  and times, found nothing and did not open the file.
+- Times are not compared: other work shared the CPU.
+- By our own reading, which is not blind, counting answers that say in other words that nothing was found gives 10
+  without OWG, 15 before and 14 after.
+- Before the change was made, a check without a model had shown that goal search found the right file for 3 of the 14
+  history questions here. The change itself was designed on the second set.
+- 14 of the "after" answers ran with a context window of 24,576 tokens and all others with 20,480. Every question
+  fit in both.
+
+**What went wrong most.** The model often sent a guessed moment, such as "now", as the dates, found nothing and gave
+up. A day sent as dates did not get its timeline. OWG has since been changed for both, and its tools now say that they
+do not know what a document says. This set can no longer test those changes, because its answers led to them. The
+fourth set (`fourth.py`) was written for that before anything was run on it.
+
+The answers, settings and grades are in `results/answers-fresh-*`.
+
+## Fourth set: do the later fixes help?
+
+**No reliable difference in correct answers; the replies cost about half as much.** Another person and 24 new
+questions, written before anything was run on them, one run each, same model, finished 2026-12-24. "Before" is
+`120ec93f3`; "after" is `6db676354`, with the timeline for a day sent as dates and for a guessed moment. There was no
+run without OWG.
+
+| Correct answers | Goal search and trace, before | after |
+| --- | --- | --- |
+| history (14) | 4 | **5** |
+| source (4) | 2 | 2 |
+| unknown (6) | 2 | **3** |
+| All (24) | 8 | **10** |
+| Wrong claims | 13 | 13 |
+| Said it could not tell, though an answer existed | 3 | **1** |
+| Failed tool calls | 4 | **0** |
+| Median prompt tokens | 9,690 | **5,228** |
+
+- 10 against 8 can easily be chance (p = 0.75). By our own reading, which is not blind, both answer 11 acceptably.
+- About half the questions are of the kind that was changed, so this set favours the "after" version if anything.
+- **In 5 of the 9 history questions that failed, the reply did contain the answer** (n05 to n09), checked by making the
+  same calls again. This small model misread it. Whether a stronger model reads it better has not been measured.
+- Two causes were in OWG and have been changed since. A reply could show a whole day and also say `no_relevant_match`
+  (n05, n06). And a file from today that shares one word with the question hid an older meeting that shares them all
+  (n04). Those changes came from these answers, so this set can no longer test them.
+
+The answers, settings and grades are in `results/answers-fourth-*`.
+
+**The date.** The connector works out "yesterday" from the computer's date, but the questions are asked on 18 December
+2026. For the results of the third and fourth sets that date was set by hand in each version under test. `connector.py`
+now does it, so the benchmark gives the same dates on any day.
 
 ## Run it
 

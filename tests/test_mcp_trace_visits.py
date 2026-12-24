@@ -118,6 +118,39 @@ def test_overview_comes_first_and_covers_more_than_the_page(day, monkeypatch):
     assert "period_overview" not in compact.get_workflow_trace(since="2026-12-17", query="File")
 
 
+def test_a_day_is_answered_with_its_timeline_and_single_rows_on_request(day):
+    reply = compact.get_workflow_trace(since="2026-12-17", until="2026-12-17")
+    [answer] = reply["day_timeline"]["days"]
+    assert len(answer["in_order"]) == 20 and answer["in_order"][0]["window_title"] == "File 0.docx - Word"
+    assert reply["rows"] == [] and reply["has_more"] is False and "limit=25" in reply["rows_left_out"]
+    asked = compact.get_workflow_trace(since="2026-12-17", until="2026-12-17", limit=25)
+    assert len(asked["rows"]) == 20 and "day_timeline" in asked and "rows_left_out" not in asked
+    assert "day_timeline" not in compact.get_workflow_trace(since="2026-12-17", until="2026-12-17", detail="rich")
+
+
+def test_goal_search_shows_what_was_open_next_to_the_match(day):
+    found = compact.get_goal_context("Continue with the file 7 document", scope="all")
+    near = [e["window_title"] for e in found["around_best_match"]["days"][0]["in_order"]]
+    assert len(near) <= 9 and found["examples"][0]["events"][0]["window_title"] in near
+
+
+def test_a_reply_says_that_saved_text_exists_without_quoting_it(day, monkeypatch):
+    trace, asked = compact.secure_runtime.secure_get, []
+
+    def server(path, params=None):
+        if path != "/v1/captured-content/ai":
+            return trace(path, params)
+        asked.append(params)
+        return {"counts": {"transcript": 2}, "at_most": 50}
+
+    monkeypatch.setattr(compact.secure_runtime, "secure_get", server)
+    for reply in (compact.get_workflow_trace(since="2026-12-17", until="2026-12-17"), compact.search_work(query="File")):
+        assert reply["captured_text"]["found"] == {"transcript": 2}
+        assert reply["captured_text"]["tool"] == "get_captured_content"
+    assert all(params["count_only"] is True for params in asked)
+    assert asked[0]["since"] == "2026-12-17T00:00:00+00:00" and asked[1]["query"] == "File"
+
+
 def test_rich_detail_is_every_recorded_row_in_one_request(day):
     page = compact.get_workflow_trace(since="2026-12-17", detail="rich", limit=40)
     assert len(page["rows"]) == 40 and "rows_merged" not in page["rows"][0]

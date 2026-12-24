@@ -22,15 +22,14 @@ from mcp.client.stdio import stdio_client
 
 from mcp_server.goal_period import named_period
 
-from .run import MAX_RESULT_CHARS, ROOT, SETS, owg_server
+from .run import MAX_RESULT_CHARS, ROOT, SETS, connector_args, owg_server
 from .world import TODAY
 
 
 async def check(question_set: str, root: Path) -> dict[str, dict[str, bool]]:
     data, found = SETS[question_set], {}
     with tempfile.TemporaryDirectory() as folder, owg_server(data.build(), Path(folder), root) as env:
-        server = StdioServerParameters(command=sys.executable, cwd=str(root), env=env, args=[
-            str(root / "mcp_server/launcher.py"), "--client", "other_mcp"])
+        server = StdioServerParameters(command=sys.executable, cwd=str(root), env=env, args=connector_args(root))
         async with stdio_client(server) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
             for task in (t for t in data.TASKS if t.kind == "history"):

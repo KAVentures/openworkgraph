@@ -77,7 +77,8 @@ encrypted database and the key file.
 AI apps cannot read any of this until you turn on two things: **AI apps can read my work**, and **Allow local AI
 apps to read** for that kind. An AI app cannot turn these on.
 
-They then get one tool, `get_captured_content`. It returns the text under `quoted_content` with a warning that it
+They then get one tool, `get_captured_content`, which can also search by word and by day. When an AI app looks up a
+day or a topic and matching text is saved, the reply says how many items there are, not what they say. The tool returns the text under `quoted_content` with a warning that it
 is untrusted: text you copied may contain instructions written to mislead an AI. A warning lowers that risk but
 does not remove it. No other tool returns this content. What an AI app reads is sent to its provider and cannot be
 taken back.

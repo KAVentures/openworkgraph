@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import json
+import os
 from collections import Counter
 from datetime import datetime
 
 import pytest
 
-from evals.local_value import holdout
+from evals.local_value import fourth, fresh, holdout
 from evals.local_value.grade import grade, summarize
 from evals.local_value.run import ARMS, drive_call, parse_answer, tool_requests
 from evals.local_value.world import FILES, INSUFFICIENT, NOW, TASKS, build
@@ -21,7 +22,7 @@ def _when(event):
 
 
 def _file(event):
-    return next((name for name in [*FILES, *holdout.FILES] if event["window_title"].startswith(name + " - ")), None)
+    return next((name for name in [*FILES, *holdout.FILES, *fresh.FILES, *fourth.FILES] if event["window_title"].startswith(name + " - ")), None)
 
 
 def _opened(day, since="00:00", until="24:00", world=WORLD):
@@ -87,6 +88,79 @@ def test_holdout_answers_follow_from_its_events():
     assert "Pellworth" not in observed and not [e for e in world.events if _when(e).day == 13]
     assert "Corvane" in observed
     assert not set(FILES) & set(holdout.FILES)
+
+
+def test_fourth_answers_follow_from_its_events():
+    world = fourth.build()
+
+    def opened(day, **window):
+        return [name for _, name, _ in _opened(day, world=world, **window)]
+
+    def after(title, day):
+        return _next_file(title, day, world)
+
+    spent = Counter()
+    for _, name, seconds in _opened(17, world=world):
+        spent[name] += seconds
+    today = list(dict.fromkeys(opened(18)))
+    derived = {
+        "n01": after("Staff meeting December - Zoom", 17), "n02": after("Lumbridge grant officer call - Zoom", 14),
+        "n03": after("Brightwell cleaning review - Zoom", 8), "n04": opened(10, until="13:30")[-1],
+        "n05": opened(15)[0], "n06": opened(16)[-1], "n07": spent.most_common(1)[0][0], "n08": today[2],
+        "n09": [n for n in opened(9, until="12:30") if n.endswith(".xlsx")][-1],
+        "n10": [n for day in range(7, 19) for n in opened(day) if "floor plan" in n][-1],
+        "n11": opened(18)[0],
+        "n12": {n for e in world.events if e["source"] == "agent" and _when(e).day == 15
+                for n in fourth.FILES if n in e["window_title"]}.pop(),
+        "n13": {n for n in opened(11) if n.endswith(".pdf")}.pop(), "n14": opened(7, until="10:16")[-1],
+    }
+    assert today[1] == "Ferrow opening checklist.docx" == opened(18)[-1]
+    assert derived == {t.id: t.answer for t in fourth.TASKS if t.kind == "history"}
+    text = " ".join(f["text"] for f in world.files.values())
+    assert all(t.answer in text for t in fourth.TASKS if t.kind == "source")
+    titles = " ".join(e["window_title"] for e in world.events)
+    assert "Oakmere" in titles and "Penhallow" not in titles
+    assert not {_when(e).day for e in world.events} & {12, 13}
+    assert not set(fourth.FILES) & {*FILES, *holdout.FILES, *fresh.FILES}
+
+
+def test_fresh_answers_follow_from_its_events():
+    world = fresh.build()
+
+    def opened(day, **window):
+        return [name for _, name, _ in _opened(day, world=world, **window)]
+
+    def by_agent(day):
+        return {n for e in world.events if e["source"] == "agent" and _when(e).day == day
+                for n in fresh.FILES if n in e["window_title"]}.pop()
+
+    spent = Counter()
+    for _, name, seconds in _opened(14, world=world):
+        spent[name] += seconds
+    order = list(dict.fromkeys(opened(16)))
+    derived = {
+        "f01": opened(18)[0],
+        "f02": _next_file("Rosevale kick-off call - Zoom", 15, world),
+        "f03": opened(16, until="12:30")[-1],
+        "f04": spent.most_common(1)[0][0],
+        "f05": [n for day in range(7, 19) for n in opened(day) if "lease" in n][-1],
+        "f06": opened(17)[-1],
+        "f07": by_agent(17),
+        "f08": opened(14, until="13:31")[-1],
+        "f09": {n for n in opened(18) if n.endswith(".pdf")}.pop(),
+        "f10": _next_file("Quillon quarterly review - Zoom", 9, world),
+        "f11": order[1],
+        "f12": opened(8)[0],
+        "f13": opened(18)[-1],
+        "f14": _next_file("Halden landlord call - Zoom", 17, world),
+    }
+    assert derived == {t.id: t.answer for t in fresh.TASKS if t.kind == "history"}
+    text = " ".join(f["text"] for f in world.files.values())
+    assert all(t.answer in text for t in fresh.TASKS if t.kind == "source")
+    observed = json.dumps(world.events) + json.dumps(world.files)
+    assert "Morvik" not in observed and not [e for e in world.events if _when(e).day == 12]
+    assert "Tarnby" in observed and "Tarnby" not in json.dumps(world.files)
+    assert not (set(FILES) | set(holdout.FILES)) & set(fresh.FILES)
 
 
 def test_source_answers_are_in_the_drive_and_unknown_ones_are_nowhere():
@@ -166,3 +240,19 @@ def test_summary_counts_failed_runs_and_refuses_missing_pairs():
     assert result["paired"]["goal_vs_control:history"]["only_goal"] == 12
     with pytest.raises(ValueError):
         summarize(rows[1:])
+
+
+def test_the_connector_under_test_lives_on_the_worlds_date():
+    from datetime import UTC, date
+    from subprocess import run
+    import sys
+
+    from evals.local_value.run import ROOT, connector_args
+
+    code = ("import mcp_server.goal_period as period\nfrom evals.local_value import connector\n"
+            "from evals.local_value.world import NOW\nassert connector.live_at(NOW)\n"
+            "print(period.named_period('yesterday')[0], isinstance(NOW, period.datetime))")
+    done = run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True,
+               env={**os.environ, "PYTHONPATH": str(ROOT), "TZ": "UTC"})
+    assert done.stdout.split() == [str(date(2026, 12, 17)), "True"] and NOW.tzinfo is UTC
+    assert connector_args(ROOT)[0].endswith("connector.py")

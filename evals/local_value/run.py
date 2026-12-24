@@ -33,12 +33,12 @@ from mcp.client.stdio import stdio_client
 
 from server.local_auth import ensure_api_token
 
-from . import holdout
+from . import fourth, fresh, holdout
 from . import world as first
 from .world import INSUFFICIENT, NOW, SEED, Task, World
 
 ROOT = Path(__file__).resolve().parents[2]
-SETS = {"first": first, "holdout": holdout}
+SETS = {"first": first, "holdout": holdout, "fresh": fresh, "fourth": fourth}
 ARMS = {"control": (), "raw": ("get_workflow_trace",), "goal": ("get_goal_context", "get_workflow_trace")}
 MAX_TOOL_CALLS = 6
 MAX_RESULT_CHARS = 14_000
@@ -104,6 +104,11 @@ def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return int(sock.getsockname()[1])
+
+
+def connector_args(root: Path) -> list[str]:
+    """The connector of the version under test, living on the synthetic world's date."""
+    return [str(Path(__file__).with_name("connector.py")), str(root), "--client", "other_mcp"]
 
 
 @contextlib.contextmanager
@@ -236,7 +241,7 @@ async def run(args: argparse.Namespace) -> None:
     plan = [(task, arm) for task, arm in plan if (task.id, arm) not in done]
     with tempfile.TemporaryDirectory(prefix="owg-local-value-") as folder, owg_server(world, Path(folder), root) as env:
         params = StdioServerParameters(command=sys.executable, cwd=str(root), env=env,
-                                       args=[str(root / "mcp_server" / "launcher.py"), "--client", "other_mcp"])
+                                       args=connector_args(root))
         async with stdio_client(params) as (r, w), ClientSession(r, w) as mcp, \
                 httpx.AsyncClient(base_url=args.model_url, timeout=1800) as client:
             await mcp.initialize()

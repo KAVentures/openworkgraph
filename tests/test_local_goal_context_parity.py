@@ -48,7 +48,7 @@ all_result = compact.get_goal_context(
     scope="all", since="2026-10-13T00:00:00Z",
 )
 assert all_result["scope_used"] == "all"
-assert calls[-1][1]["since"] == "2026-10-13T00:00:00Z"
+assert [c for c in calls if c[1].get("query")][-1][1]["since"] == "2026-10-13T00:00:00Z"
 before = len(calls)
 for bad in ("history", "week", "yesterday"):
     try:

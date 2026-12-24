@@ -1,13 +1,15 @@
 """Turn the day or week a question names into dates for the chronological trace.
 
 Goal search matches words in titles, so "which file was I in yesterday?" finds
-nothing by itself. English only, and UTC days like every OpenWorkGraph time.
+nothing by itself. English only. Days are the computer's local days.
 It suggests a call; it never reads anything.
 """
 from __future__ import annotations
 
 import re
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
+
+from .local_time import zone
 
 _DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
@@ -21,7 +23,7 @@ _ISO = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 
 def named_period(goal: str, today: date | None = None) -> tuple[date, date] | None:
     """First and last day a question names, or None when it names none that has started."""
-    today = today or datetime.now(UTC).date()
+    today = today or datetime.now().astimezone().date()
     text = " ".join(goal.lower().split())
     try:
         if iso := _ISO.search(text):
@@ -60,13 +62,14 @@ def days_covered(since: str | None, until: str | None) -> str | None:
             moment = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
         except ValueError:
             return None
-        day = moment.astimezone(UTC).date() if moment.tzinfo else moment.date()
+        day = moment.astimezone().date() if moment.tzinfo else moment.date()
         names.append(f"{_DAYS[day.weekday()].capitalize()} {day.isoformat()}")
     if not since:
         return None
+    clock = "UTC" if zone() == "UTC" else "local time"
     if not until:
-        return f"from {names[0]} (UTC)"
-    return f"{names[0]} (UTC)" if names[0] == names[1] else f"{names[0]} to {names[1]} (UTC)"
+        return f"from {names[0]} ({clock})"
+    return f"{names[0]} ({clock})" if names[0] == names[1] else f"{names[0]} to {names[1]} ({clock})"
 
 
 EMPTY_PERIOD_HINT = (
@@ -90,7 +93,7 @@ def period_hint(goal: str, today: date | None = None) -> dict[str, object] | Non
         return None
     return {
         "why": "Goal search matches words, not times. To see what happened then, make this call; "
-               "its period_overview adds up the whole period. Days are UTC.",
+               "its period_overview adds up the whole period. Days are " + ("UTC." if zone() == "UTC" else "local."),
         "tool": "get_workflow_trace",
         "arguments": {"since": period[0].isoformat(), "until": period[1].isoformat()},
     }

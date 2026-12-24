@@ -641,12 +641,15 @@ def get_workflow_trace(
     order: str = "oldest",
     exceptions_only: bool = False,
     with_exceptions: int = 0,
+    only: str | None = None,
 ):
     from .mcp_trace import workflow_trace
     from .privacy_pipeline import redact_for_display
     if order not in {"oldest", "newest"}:
         return _json_error("order must be oldest or newest", 422)
-    return redact_for_display(workflow_trace(since=since, until=until, cursor=cursor, limit=limit, scope=scope, query=query, app_name=app_name, session_id=session_id, order=order, exceptions_only=exceptions_only, with_exceptions=with_exceptions))
+    if only not in (None, "time", "agents"):
+        return _json_error("only must be time or agents", 422)
+    return redact_for_display(workflow_trace(only=only, since=since, until=until, cursor=cursor, limit=limit, scope=scope, query=query, app_name=app_name, session_id=session_id, order=order, exceptions_only=exceptions_only, with_exceptions=with_exceptions))
 
 
 @app.get("/v1/claude-mcpb")

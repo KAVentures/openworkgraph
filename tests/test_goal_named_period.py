@@ -60,16 +60,19 @@ def test_days_can_be_given_in_words(since, until, expected):
     assert day_words(since, until, TODAY) == expected
 
 
-def test_goal_search_offers_the_call_only_when_no_dates_were_given(monkeypatch):
+def test_goal_search_shows_a_named_day_or_week(monkeypatch):
     from mcp_server import compact
 
-    reads = []
     monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
     monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
     monkeypatch.setattr(compact.secure_runtime, "secure_get",
-                        lambda path, params=None: reads.append((path, params)) or {"rows": [], "has_more": False})
+                        lambda path, params=None: {"rows": [], "has_more": False})
     found = compact.get_goal_context("Which file was I in yesterday?", scope="all")
-    assert next(iter(found)) == "named_period" and found["named_period"]["tool"] == "get_workflow_trace"
-    assert all(not (params or {}).get("since") for _path, params in reads)
+    assert list(found)[:2] == ["days_covered", "day_timeline"] and found["day_timeline"]["days"] == []
+    assert "Nothing was recorded" in found["day_timeline"]["means"] and "named_period" not in found
+    week = compact.get_goal_context("Which cost plan did I look at last week?", scope="all")
+    assert "Monday" in week["days_covered"] and "Nothing was recorded" in week["day_timeline"]["means"]
+    given = compact.get_goal_context("Which file did I use?", since="yesterday", until="yesterday")
+    assert list(given)[:2] == ["days_covered", "day_timeline"]  # a day given as dates is answered like a named one
     assert "named_period" not in compact.get_goal_context("Which file was I in yesterday?", since="2026-12-01")
     assert "named_period" not in compact.get_goal_context("Prepare the supplier audit")
