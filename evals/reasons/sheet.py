@@ -17,7 +17,8 @@ from .office import OFFICES, RULES, Office
 
 OTHER_PLACES = {
     "travel": ("Hotel contracts - Tripdesk [Sign contract]", "Invoice … - Tripdesk [Send invoice]", "Client … - Tripdesk [Update client]"),
-    "service": ("Invoice … - Medifix [Send invoice]", "Test report … - Medifix [Save report]", "Device … - Medifix [Retire device]")}
+    "service": ("Invoice … - Medifix [Send invoice]", "Test report … - Medifix [Save report]", "Device … - Medifix [Retire device]"),
+    "theatre": ("Invoice … - Stagebook [Send invoice]", "Contract … - Stagebook [Cancel contract]", "Bar stock.xlsx")}
 
 
 def _shuffled(office: Office, items: Any, prefix: str) -> dict[str, Any]:

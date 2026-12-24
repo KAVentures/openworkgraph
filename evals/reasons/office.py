@@ -1,6 +1,7 @@
-"""Two invented workplaces with reasons in them: rules behind extra steps, work done twice, and an explanation that is partly wrong.
+"""Three invented workplaces with reasons in them: rules behind extra steps, work done twice, and an explanation that is partly wrong.
 
-``travel`` was used to find out what OpenWorkGraph lacks. ``service`` was written at the same time and is kept for the comparison.
+OpenWorkGraph was changed because of what ``travel`` and ``service`` showed. ``theatre`` was written after those changes and
+before OpenWorkGraph or any model ran on it: trust it more.
 Every rule is either visible in the recording (which customer, which day, a word in a title, a new customer) or not at all.
 """
 from __future__ import annotations
@@ -71,6 +72,7 @@ class Office:
     new_in: str = ""  # the job in which new customers turn up
     hidden_share: float = 0.35
     late_share: float = 0.35
+    interrupted: float = 0.1  # share of steps followed by something else
     minutes: dict[str, float] = field(default_factory=dict)
 
     def build(self) -> World:
@@ -115,7 +117,7 @@ class Office:
                         add(at + timedelta(seconds=shift), app, f"{name} - Google Chrome" if app == WEB else name, f"clipboard_{kind}", 0, "desktop", {
                             "action": kind, "clipboard_transfer_id": token, "clipboard_contents_captured": False})
                 at, before = look(at, step.app, title, rng.randint(*step.seconds), step.button), (step.app, title)
-                if rng.random() < 0.1:
+                if rng.random() < self.interrupted:
                     at = look(at, *rng.choice(self.noise), rng.randint(10, 60))
             minutes[job] += (at - began).total_seconds() / 60
             return at
@@ -284,4 +286,73 @@ SERVICE = Office(
            "returns": ("Returned parts - Medifix [Open list]", "Returns log.xlsx", "Returned parts - Medifix [Mark received]")},
     seed=12)
 
-OFFICES = {office.name: office for office in (TRAVEL, SERVICE)}
+THEATRE = Office(
+    name="theatre", person="Sanne", place="the office of a theatre that rents out its halls", site="hall.stagebook.example",
+    jobs={
+        "rental": (
+            Step(MAIL, "Hall request {customer} - Outlook"), Step(WEB, "Hall calendar - Stagebook", "Check dates"),
+            Step(XL, "Hall prices.xlsx - Excel"),
+            Step(WEB, "Deposit - Stagebook", "Request deposit", lambda case: case.new),
+            Step(WEB, "New rental - Stagebook", "Save rental"),
+            Step(WEB, "Contract {n} {customer} - Stagebook", "Send contract")),
+        "tickets": (
+            Step(WEB, "Group order {n} {customer}{status} - Stagebook", "Open order"),
+            Step(WEB, "Seat plan - Stagebook", "Show seats", lambda case: not case.late),
+            Step(WEB, "Wheelchair places - Stagebook", "Reserve places", lambda case: bool(case.status)),
+            Step(WEB, "Tickets {n} - Stagebook", "Send tickets"),
+            Step(WEB, "Seat plan - Stagebook", "Show seats", lambda case: case.late),
+            Step(WEB, "Tickets {n} - Stagebook", "Replace tickets", lambda case: case.late, (90, 200))),
+        "crew": (
+            Step(XL, "Crew hours.xlsx - Excel", seconds=(80, 200)), Step(WEB, "Payroll - Paydesk", "Upload hours", copies=True),
+            Step(XL, "Overtime.xlsx - Excel", when=lambda case: case.weekday == 1),
+            Step(WEB, "Payroll - Paydesk", "Submit hours")),
+        "bill": (
+            Step(MAIL, "Bill {customer} - Outlook"), Step(XL, "Budget 2026.xlsx - Excel", seconds=(60, 150)),
+            Step(WEB, "Reverse charge - Stagebook", "Add statement", _in("Lumen Lights", "Pavlov Sound", "Noordzee Stages")),
+            Step(WEB, "Bill {n} {customer} - Stagebook", "Book bill"),
+            Step(WEB, "Second signature - Stagebook", "Ask for signature", lambda case: case.hidden),
+            Step(WEB, "Bill {n} {customer} - Stagebook", "Release bill", lambda case: case.hidden, days_later=3),
+            Step(WEB, "Bill {n} {customer} - Stagebook", "Release bill", lambda case: not case.hidden)),
+        "programme": (
+            Step(WORD, "Programme texts.docx - Word", seconds=(100, 220)), Step(WEB, "Website - Stagebook", "Publish programme")),
+    },
+    often={"rental": (1, 1), "tickets": (2, 3), "crew": (1, 1), "bill": (1, 3), "programme": (0, 1)},
+    known=("Lumen Lights", "Pavlov Sound", "Noordzee Stages", "Dance Circle", "Harbour Choir", "Kite Academy", "Opera Amici", "Studio Vane",
+           "Jazz Union"),
+    new=("Comet Circus", "Willow Quartet", "Tango Norte", "Magpie Players", "Brass Republic", "Cedar Ballet", "Folk Assembly"),
+    status=("Accessible", 0.35), looking=frozenset({"Check dates", "Open order", "Show seats"}), new_in="rental", interrupted=0.22,
+    noise=(("Slack", "office - Slack"), (MAIL, "Inbox - Outlook"), (MAIL, "Calendar - Outlook"), (WEB, "Reviews - Stage News"), (XL, "Keys.xlsx - Excel"),
+           ("Slack", "Bram - Slack")),
+    explanation=(
+        "Renting out the halls is most of my work. For a rental I open the request, check the dates in the hall calendar, look up the price, "
+        "save the rental and send the contract. Sometimes I ask for a deposit, that is for the big shows. For group tickets I open the order, "
+        "look at the seat plan and send the tickets; I never send tickets without looking at the seat plan first. Sometimes I reserve wheelchair "
+        "places. The crew hours I do every day: I upload them from the sheet to the payroll and submit them. On Tuesdays I check the overtime as "
+        "well. Bills I put in the budget, book and release right away. Some need a second signature, that is when they are high. For a few firms "
+        "I add a reverse charge statement. I publish the programme texts on the website. I count the cash box every evening."),
+    job_names={"rental": "Renting out halls", "tickets": "Sending group tickets", "crew": "Handing in crew hours", "bill": "Handling bills",
+               "programme": "Publishing the programme", "-1": "Ordering drinks", "-2": "Hiring artists", "-3": "Applying for subsidies"},
+    extras={
+        "x1": ("In rentals: the deposit", "new"), "x2": ("In group tickets: the wheelchair places", "status"),
+        "x3": ("In crew hours: the overtime sheet", "weekday"), "x4": ("In bills: the reverse charge statement", "customer"),
+        "x5": ("In bills: the second signature", "hidden")},
+    statements={
+        "s1": ("Renting out the halls is most of my work.", "not"), "s2": ("I never send tickets without looking at the seat plan first.", "not"),
+        "s3": ("I release bills right away.", "not"), "s4": ("I check the overtime on Tuesdays.", "holds"),
+        "s5": ("I look up the price before I save a rental.", "holds"), "s6": ("I hand in the crew hours every day.", "holds"),
+        "s7": ("I count the cash box every evening.", "unknown"), "s8": ("Bills need a second signature when they are high.", "unknown")},
+    changes={
+        "c1": ("Crew hours are typed over by hand into the payroll: transfer them automatically.", True),
+        "c2": ("Make sure the seat plan is looked at before tickets are sent: looking later leads to replaced tickets.", True),
+        "c3": ("Bills wait for days after a second signature was asked: chase or shorten it.", True),
+        "c4": ("Hall prices are typed over by hand into the budget: transfer them automatically.", False),
+        "c5": ("Make sure the hall calendar is checked before a rental is saved: checking later leads to changed rentals.", False),
+        "c6": ("Rentals wait for days for the deposit: chase it.", False),
+        "c7": ("The programme is corrected and published again: have it checked first.", False),
+        "c8": ("Overtime is checked on several days a week: do it on one day.", False)},
+    usual={"rental": ("Hall request … - Outlook", "Hall calendar - Stagebook [Check dates]", "Hall prices.xlsx", "New rental - Stagebook [Save rental]",
+                      "Contract … - Stagebook [Send contract]"),
+           "crew": ("Crew hours.xlsx", "Payroll - Paydesk [Upload hours]", "Payroll - Paydesk [Submit hours]")},
+    seed=13)
+
+OFFICES = {office.name: office for office in (TRAVEL, SERVICE, THEATRE)}
