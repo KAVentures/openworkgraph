@@ -31,7 +31,7 @@ HABIT_RUNS, HABIT_SHARE = 5, 0.9  # a habit needs this many runs, and holds in a
 SAME_WORDING = 0.4  # a word seen in this share of runs is part of the job; the rest is that case's detail
 CHANGING, MAX_ALIKE = 4, 200  # different words in one place that make it a detail; titles compared for that
 FAMILIAR = 5  # visits before a word that has alternatives counts as wording at all
-MAX_JOBS, MAX_STEPS, MAX_EXTRAS = 6, 12, 4
+MAX_JOBS, MAX_STEPS, MAX_EXTRAS = 12, 12, 4
 NEAR_SECONDS, NEAR_VISITS = 120.0, 4  # how far beyond a run its first and last steps are looked for
 REGULAR_SECONDS, REGULAR_DAYS = 300, 3
 # The first word of a button. Other languages are partly covered, so an unmarked step may still change something.
@@ -185,11 +185,13 @@ def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wo
             return key
         return visit["surface"], visit["title"], visit["label"]
 
-    found = _occurrences(history, steps, in_steps, limit=max(1800.0, 4 * median(run["seconds"] for run in runs)))
+    pressed = {key for run in runs for visit in run["visits"] if visit["sends"] and (key := in_steps(visit)) in usual}
+    steps, found = _not_in_every_case(history, steps, pressed, in_steps,
+                                      limit=max(1800.0, 4 * median(run["seconds"] for run in runs)))
     if len(found) >= len(runs):
         runs = found
         steps = _with_ends(runs, steps, key_of, wording)
-        usual.update(steps)
+        usual = set(steps)
     sequences = [_sequence(run["visits"], key_of) for run in runs]
     support = Counter(key for sequence in sequences for key in set(sequence))
     total = len(runs)
@@ -207,7 +209,7 @@ def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wo
     everywhere = {key: sum(wording.visits[title] for title in titles) for key, titles in raw_titles.items()}
     if not _belongs_together(usual, outward, seen, raw_titles, wording):
         return None
-    extras = _extras(sequences, everywhere, usual, sends, total)
+    extras, unnamed = _extras(sequences, everywhere, usual, sends, total)
     name = _name(steps, outward)
     examples = sorted(runs, key=lambda run: str(run["since"]), reverse=True)[:3]
     questions = [f"In {item['runs']} of {total} runs there was also: {item['step']}. When is that needed?" for item in extras]
@@ -217,13 +219,15 @@ def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wo
         "draft_id": "job-" + hashlib.sha256(name.casefold().encode()).hexdigest()[:12], "name": name, "status": "draft",
         "times_seen": total, "days_seen": len({run["day"] for run in runs}), "last_seen": max(str(run["until"]) for run in runs),
         "typical_minutes": round(median(run["seconds"] for run in runs) / 60, 1),
+        # The usual length times the runs: one run left open over lunch must not decide where the time goes.
+        "about_total_minutes": round(total * median(run["seconds"] for run in runs) / 60),
         "steps": [{"step": _say(key), "app": key[0], "seen_in_runs": support[key],
                    **({"changes_something": True} if key in outward else {})} for key in steps[:MAX_STEPS]],
         **({"steps_not_shown": len(steps) - MAX_STEPS} if len(steps) > MAX_STEPS else {}),
         "likely_rules": _habits(sequences, steps, outward) + [
             {"rule": f"Copy from {source} into {target}.", "held_in_runs": count, "of_runs": total}
             for (source, target), count in copies.most_common(3) if total >= HABIT_RUNS and count / total >= USUAL],
-        "sometimes": extras,
+        "sometimes": extras, **({"unnamed_extra_in_runs": unnamed} if unnamed else {}),
         "ask_the_person": questions[:MAX_EXTRAS + 1],
         "examples": [{"since": run["since"], "until": run["until"]} for run in examples],
         "_steps": usual, "_windows": {(visit["surface"], visit["title"]) for run in runs for visit in run["visits"]
@@ -269,6 +273,26 @@ def _occurrences(history: list[dict[str, Any]], steps: list[tuple[str, str, str]
                           "after": _near(visits[end + 1:end + 1 + NEAR_VISITS], part[-1])})
             start = end + 1
     return found
+
+
+def _not_in_every_case(history: list[dict[str, Any]], steps: list[tuple[str, str, str]], pressed: set, key_of: Any,
+                       limit: float) -> tuple[list[tuple[str, str, str]], list[dict[str, Any]]]:
+    """The steps that hold for the job as a whole, and every run with them.
+
+    A group can hold just the cases that needed an extra step. Without that step many more cases are found, so it is an
+    exception. What is left must still say what the job is: three steps, and something sent if anything was."""
+    found = _occurrences(history, steps, key_of, limit)
+    while len(steps) > 3:
+        options = []
+        for step in steps:
+            rest = [key for key in steps if key != step]
+            if not pressed or pressed & set(rest):
+                options.append((len(more := _occurrences(history, rest, key_of, limit)), rest, more))
+        most, rest, more = max(options, key=lambda option: option[0], default=(0, [], []))
+        if len(found) >= USUAL * most:
+            break
+        steps, found = rest, more
+    return steps, found
 
 
 def _near(visits: list[dict[str, Any]], edge: dict[str, Any], back: bool = False) -> list[dict[str, Any]]:
@@ -328,6 +352,9 @@ def _belongs_together(usual: set, outward: list, seen: Counter, raw_titles: dict
         titles[key[:2]] |= raw_titles[key]
     own = {window for window, count in visits.items()
            if count / max(1, sum(wording.visits[title] for title in titles[window])) >= INSIDE}
+    if len(visits) == 2 and not outward:  # two windows opened one after the other are easily a coincidence
+        return all(seen_there / max(1, sum(wording.visits[title] for title in titles[window])) >= INSIDE_LOOKING
+                   for window, seen_there in visits.items())
     return len(own) >= 2 or any(key[:2] in own for key in outward)
 
 
@@ -353,13 +380,18 @@ def _habits(sequences: list[list[tuple[str, str, str]]], steps: list[tuple[str, 
 
 
 def _extras(sequences: list[list[tuple[str, str, str]]], everywhere: dict, usual: set,
-            sends: Counter, total: int) -> list[dict[str, Any]]:
-    """Steps in the middle of some runs. What mostly happens at other times too, like chat, is no step of this job."""
+            sends: Counter, total: int) -> tuple[list[dict[str, Any]], int]:
+    """Steps in the middle of some runs, and how many runs had one that is too rare to be named.
+
+    What mostly happens at other times too, like chat, is no step of this job."""
     inside: Counter[tuple[str, str, str]] = Counter()
+    unnamed = 0
     for sequence in sequences:
         at = [index for index, key in enumerate(sequence) if key in usual]
         if at:
-            inside.update({key for key in sequence[at[0]:at[-1]] if key not in usual and _names_something(key)})
+            between = {key for key in sequence[at[0]:at[-1]] if key not in usual}
+            inside.update(filter(_names_something, between))
+            unnamed += any(not _names_something(key) and everywhere[key] <= total for key in between)
     rows = []
     for key, count in inside.items():
         # A pressed button says something was done there; just looking at a window needs more to count.
@@ -367,7 +399,7 @@ def _extras(sequences: list[list[tuple[str, str, str]]], everywhere: dict, usual
         if count >= floor and count / total >= share and count / max(1, everywhere[key]) >= inside_share:
             rows.append(((not sends[key], -count, key), {"step": _say(key), "runs": count, "of_runs": total,
                                                          **({"changes_something": True} if sends[key] else {})}))
-    return [row for _order, row in sorted(rows, key=lambda item: item[0])][:MAX_EXTRAS]
+    return [row for _order, row in sorted(rows, key=lambda item: item[0])][:MAX_EXTRAS], unnamed
 
 
 # ------------------------------------------------------------------ wording

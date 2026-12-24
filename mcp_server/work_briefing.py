@@ -21,6 +21,7 @@ _HOW_TO_USE = (
 )
 
 
+_DETAILED = 6  # jobs whose counts and examples fit in one reply; all are said in short
 _NOT_LISTED = ("If the request is none of these jobs, how this person does it is not known. Say so, and do not fit another "
                "job's steps to it. The same job can have other words: “ring them back” is “Call customer”.")
 # A blank for one case's detail, also after a name was replaced by a placeholder.
@@ -41,7 +42,28 @@ def in_words(job: dict[str, Any]) -> str:
     if job.get("sometimes"):
         text += " Only some cases also need: " + "; ".join(
             f"{say(step)} ({step['runs']} of {step['of_runs']})" for step in job["sometimes"]) + ". Ask whether this one does."
+    if job.get("unnamed_extra_in_runs"):
+        text += f" In {job['unnamed_extra_in_runs']} of {job['times_seen']} cases something else was opened too, seen too seldom to name."
     return text
+
+
+def where_time_goes(jobs: list[dict[str, Any]], days: int) -> dict[str, Any]:
+    """What someone choosing where to use AI asks first: what costs the most time, and what always goes the same way."""
+    def name(job: dict[str, Any]) -> str:
+        return _BLANK.sub("…", job["name"])
+
+    def spent(job: dict[str, Any]) -> str:
+        minutes = job["about_total_minutes"]
+        return f"{minutes / 60:.1f} hours" if minutes >= 60 else f"{minutes} minutes"
+
+    ranked = sorted(jobs, key=lambda job: -job["about_total_minutes"])
+    return {
+        "most_time_first": [f"{name(job)}: about {spent(job)} in all, {job['times_seen']} times, usually "
+                            f"{job['typical_minutes']} minutes" for job in ranked],
+        "no_extra_steps_seen": [name(job) for job in ranked if not job["sometimes"] and not job.get("unnamed_extra_in_runs")],
+        "means": (f"Counted over {days} days with recorded work, from the first to the last window of each case. Jobs seen "
+                  "fewer than 3 times are missing. Time spent does not show that an AI can or may do a job: check the steps, "
+                  "what goes wrong if it is done badly, and ask the person.")}
 
 
 # Words any request holds. They say nothing about which job is meant.
@@ -102,7 +124,8 @@ def register_work_briefing(mcp: Any, runtime_module: Any) -> None:
     def get_work_briefing() -> dict[str, Any]:
         """How this person works: read this once when you first help them, like a new colleague's first-day briefing.
 
-        ``in_short`` says each recurring job in plain steps: enough to take one over. The rest is for checking.
+        ``in_short`` says each recurring job in plain steps: enough to take one over. ``where_time_goes``
+        ranks them by time: start there when asked where AI could help. The rest is for checking.
         Returns the recurring jobs seen in their recorded work, each with its usual steps, the checks made before
         something is sent or submitted, what only happens sometimes and what is still unclear, plus documents they
         return to regularly, longer recent work, and the rules and procedures they confirmed. The jobs are drafts
@@ -115,7 +138,12 @@ def register_work_briefing(mcp: Any, runtime_module: Any) -> None:
                                    *(item["title"] for item in result["already_reviewed"]),
                                    client=runtime_module._client_id())
         add_freedom(runtime_module.secure_get, runtime_module._client_id(), result["already_reviewed"], "workflow_id")
-        spoken = {"in_short": [in_words(job) for job in result["jobs"]], "if_not_listed": _NOT_LISTED} if result["jobs"] else {}
+        jobs = result["jobs"]
+        spoken = {"in_short": [in_words(job) for job in jobs], "if_not_listed": _NOT_LISTED,
+                  "where_time_goes": where_time_goes(jobs, result["based_on"]["active_days"])} if jobs else {}
+        if len(jobs) > _DETAILED:
+            result = {**result, "jobs": jobs[:_DETAILED],
+                      "details_left_out_for": f"{len(jobs) - _DETAILED} jobs; get_goal_context with the job's name has them"}
         return runtime_module.core._finish(name, {
             **spoken, **result, "how_to_use": _HOW_TO_USE, **({"saved_knowledge": saved} if saved else {})})
 

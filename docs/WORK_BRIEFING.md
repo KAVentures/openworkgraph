@@ -5,6 +5,9 @@ colleague would pick up in the first days:
 
 - **Jobs:** work seen at least 3 times on 2 days, with its usual steps, how often each step was seen, what was checked
   before something was sent or submitted, and steps that only happen sometimes.
+- **Where the time goes:** the jobs ranked by total time, and which never needed an extra step. A place to start when
+  deciding where AI could help. The total is the usual length times the number of cases. It does not show that an AI can
+  or may do the job.
 - **Open questions:** what watching cannot tell, such as when an occasional step is needed.
 - **Regular documents** and longer recent work that belongs to no job.
 - **What you confirmed:** your rules and procedures. They win over a draft.

@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from evals.job_handover.office import PROPERTY
-from mcp_server.work_briefing import drafts_for, in_words, matching_draft
+from mcp_server.work_briefing import drafts_for, in_words, matching_draft, where_time_goes
 from server import work_briefing as briefing
 
 NAMES = ("Anna Berg", "Tom Fischer", "Lea Kurz", "Jonas Wolf", "Mia Lang", "Paul Roth", "Ida Sommer")
@@ -180,4 +180,33 @@ def test_a_job_is_said_in_plain_steps():
     assert in_words(job) == (
         "Refund … (seen 6 times), in this order: 1. Deposit list.xlsx - Excel. 2. Refund … - Paylane, press “Send refund”. "
         "Only some cases also need: Approvals - Ledgerly, press “Request approval” (2 of 6). Ask whether this one does.")
+    assert in_words({**job, "sometimes": [], "unnamed_extra_in_runs": 2}).endswith(
+        "In 2 of 6 cases something else was opened too, seen too seldom to name.")
     assert in_words({**job, "sometimes": [], "steps_not_shown": 3}).endswith("press “Send refund”. And 3 more.")
+
+
+@pytest.mark.parametrize("seed", [PROPERTY.seed, *range(1, 13)])
+def test_where_the_time_goes_matches_the_recorded_work(brief, seed):
+    office = dataclasses.replace(PROPERTY, seed=seed)
+    spent, extra = Counter(), Counter()
+    for name, minutes, needed_more in office.work()[1]:
+        spent[name] += minutes
+        extra[name] += needed_more
+    jobs = brief(office.build().events)["jobs"]
+    main = {"New visit": "repair", "Post invoice": "invoice", "Refund": "deposit_back"}
+    found = {main[job["name"]]: job["about_total_minutes"] for job in jobs if job["name"] in main}
+    assert len(found) == 3
+    for name, minutes in found.items():
+        assert 0.7 * spent[name] <= minutes <= 1.3 * spent[name], (name, minutes, spent[name])
+    told = where_time_goes(jobs, 20)
+    assert len(told["most_time_first"]) == len(jobs)
+    assert {main[name] for name in told["no_extra_steps_seen"] if name in main} <= {name for name in spent if not extra[name]}
+
+
+def test_time_is_said_in_words_and_the_largest_total_comes_first():
+    small = {"name": "Refund PERSON_...", "about_total_minutes": 45, "times_seen": 6, "typical_minutes": 7.6, "sometimes": []}
+    large = {"name": "New visit", "about_total_minutes": 333, "times_seen": 34, "typical_minutes": 9.8, "sometimes": [{}]}
+    told = where_time_goes([small, large], 20)
+    assert told["most_time_first"] == ["New visit: about 5.5 hours in all, 34 times, usually 9.8 minutes",
+                                       "Refund …: about 45 minutes in all, 6 times, usually 7.6 minutes"]
+    assert told["no_extra_steps_seen"] == ["Refund …"]
