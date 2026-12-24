@@ -45,7 +45,7 @@ def test_the_answer_key_was_really_recorded_and_the_rest_was_not(name, never, ne
 
 def test_every_arm_gets_the_same_places_and_only_one_gets_the_explanation():
     plan = planned(PROPERTY, list(ARMS))
-    assert not {arm for _task, arm in plan} & {"partly", "partly_owg"}  # nobody forgets anything in this office
+    assert not {arm for _task, arm in plan} & {"partly", "partly_owg", "partly_log"}  # nobody forgets anything in this office
     assert len(plan) == len(set(plan)) == 2 * len(PROPERTY.tasks) + sum(task.job in PROPERTY.jobs for task in PROPERTY.tasks)
     task = TASK["a1"]
     assert system_prompt(PROPERTY, task, "control") == system_prompt(PROPERTY, task, "owg")
@@ -104,7 +104,7 @@ def test_the_summary_compares_the_same_jobs():
 def test_the_forgetful_explanations_leave_out_exactly_what_the_key_says():
     office = OFFICES["wholesale"]
     plan = planned(office, list(ARMS))
-    assert len(plan) == len(set(plan)) == 5 * len(office.tasks)
+    assert len(plan) == len(set(plan)) == 6 * len(office.tasks)
     for job in office.jobs.values():
         assert set(job.forgot) <= {*job.steps, job.exception} and (job.partly == job.told) == (not job.forgot)
         kept = job.partly.rstrip(".").replace(" and ", ", ").split(", ")
@@ -112,6 +112,10 @@ def test_the_forgetful_explanations_leave_out_exactly_what_the_key_says():
     task = office.task["a1"]
     partly, helped = (system_prompt(office, task, arm) for arm in ("partly", "partly_owg"))
     assert partly == helped and "stock on hand" not in partly.split("explained this job")[1]
+    # The plain recording holds every step of the job and interprets nothing.
+    log = system_prompt(office, task, "partly_log", office.build())
+    assert "Stock on hand.xlsx" in log.split("was recorded on")[1] and "[Request release]" in log
+    assert log.endswith(partly.split("\n")[-1])
     # The reason for an exception is a rule about the amount, and no window shows an amount.
     assert not any("amount" in json.dumps(event) for event in office.build().events)
 
