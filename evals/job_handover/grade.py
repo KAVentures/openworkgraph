@@ -17,8 +17,9 @@ from evals.paired_statistics import exact_sign_test
 from .museum import MUSEUM
 from .office import PROPERTY, Office, Task
 from .school import SCHOOL
+from .workshop import WORKSHOP
 
-OFFICES = {"property": PROPERTY, "school": SCHOOL, "museum": MUSEUM}
+OFFICES = {"property": PROPERTY, "school": SCHOOL, "museum": MUSEUM, "workshop": WORKSHOP}
 
 
 def parse_plan(text: str) -> dict[str, list[str]] | None:
