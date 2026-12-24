@@ -1524,9 +1524,9 @@ def get_workflow_trace(
     small model-context budget: consecutive rows about one window are merged into
     a ``window_visit``. Set detail='rich' for every full authorized row.
     Follow next_cursor until has_more is false when a whole period is requested.
-    For one day, send it as both since and until, in the words of the question: 'Monday', 'yesterday' or
-    '9 December'. OpenWorkGraph works out the date, so do not do that yourself. Times are the person's local
-    time: send '2026-12-16T15:00' without Z. A day is answered with ``day_timeline``, the day in order, and up to two
+    For one day, send it as both since and until, in the words of the question: 'today', 'yesterday',
+    'Monday', or a date as the question writes it. OpenWorkGraph works out the date, so do not do that yourself.
+    Times are the person's local time: send YYYY-MM-DDTHH:MM without Z. A day is answered with ``day_timeline``, the day in order, and up to two
     weeks with ``days_summary``; send
     limit=25 to get its single rows as well. ``period_overview``
     adds up time per window title for the whole period, beyond this page, and
