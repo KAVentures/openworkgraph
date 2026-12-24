@@ -57,7 +57,7 @@ def test_upgrade_refreshes_dependencies_only_when_pyproject_changes(tmp_path):
 
     # An install from before this check has no stamp: refresh once.
     assert _launch(install).returncode == 0
-    assert _uv_calls(install) == ["pip install --python .venv/bin/python -e .[desktop]"]
+    assert _uv_calls(install) == ["pip install --python .venv/bin/python -e ."]
     assert (install / ".venv" / ".owg-deps-stamp").exists()
 
     # A restart with unchanged dependencies does not reinstall.
@@ -87,9 +87,9 @@ def test_legacy_and_missing_installs_still_migrate_and_record_the_stamp(tmp_path
     legacy = _install(tmp_path / "legacy", state="legacy")
     assert _launch(legacy).returncode == 0
     assert _uv_calls(legacy) == ["pip uninstall --python .venv/bin/python workflow-observer",
-                                 "pip install --python .venv/bin/python --reinstall-package openworkgraph -e .[desktop]"]
+                                 "pip install --python .venv/bin/python --reinstall-package openworkgraph -e ."]
     missing = _install(tmp_path / "missing", state="missing")
     assert _launch(missing).returncode == 0
-    assert _uv_calls(missing) == ["pip install --python .venv/bin/python -e .[desktop]"]
+    assert _uv_calls(missing) == ["pip install --python .venv/bin/python -e ."]
     for install in (legacy, missing):
         assert (install / ".venv" / ".owg-deps-stamp").exists()

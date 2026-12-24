@@ -1,6 +1,6 @@
 [project]
 name = "openworkgraph"
-version = "0.123.1"
+version = "0.124.0"
 description = "Local-first work evidence, self-hosted organizational context gateway, REST API, and MCP access."
 requires-python = ">=3.11"
 license = {file = "LICENSE"}
@@ -29,7 +29,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Only the apps people install use these. The hosted services install the base set or "gateway".
+# Meeting transcription. The installed apps do not include these: collector/meeting/parts.py fetches the same files, pinned
+# in speech_parts.json, when someone turns transcription on. After a change here: python scripts/pin_speech_parts.py --write
 desktop = [
   "faster-whisper>=1.2.1,<2",
   "sounddevice>=0.5.3,<1",
@@ -56,6 +57,7 @@ where = ["."]
 # domain; Statistics Sweden 2022: CC0). See server/name_lexicon/README.md.
 server = ["name_lexicon/*.txt", "name_lexicon/README.md", "process_design_templates/*.txt"]
 shared = ["process_agent_templates/*.txt"]
+collector = ["meeting/speech_parts.json"]
 # Fixed offline advisory workbench script, embedded into locally generated HTML.
 evals = ["pilot_evidence_client_workbench.js", "pilot_clarification_worksheet.js", "pilot_comparison_review_workbench.js", "pilot_manual_evidence_profile_worksheet.js", "pilot_returned_comparison_review_workbench.js", "pilot_profile_branch_review_workbench.js", "pilot_profile_material_excerpt_workbench.js", "pilot_profile_material_mask_workbench.js", "pilot_profile_material_analysis_workbench.js", "pilot_profile_quote_inspection_workbench.js", "pilot_profile_quote_context_review_workbench.js", "pilot_profile_review_ledger_dashboard.js", "pilot_profile_review_ledger_comparison_dashboard.js", "pilot_manual_evidence_operation_worksheet.js"]
 # The enterprise Gateway serves these identity/admin shells. Every data/action

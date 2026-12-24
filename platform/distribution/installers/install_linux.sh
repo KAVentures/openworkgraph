@@ -7,7 +7,7 @@
 set -euo pipefail
 umask 077
 
-RELEASE_VERSION="0.123.1"
+RELEASE_VERSION="0.124.0"
 URL="${OWG_INSTALL_URL:-https://github.com/KAVentures/openworkgraph/archive/refs/tags/v${RELEASE_VERSION}.tar.gz}"
 MODE="${OWG_INSTALL_MODE:-demo}"
 if [ "$MODE" != "observe" ] && [ "$MODE" != "demo" ]; then

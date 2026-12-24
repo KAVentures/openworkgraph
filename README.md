@@ -1,10 +1,12 @@
 # OpenWorkGraph
 
-**Let your AI see how your work actually happened.**
+**Your AI remembers what you tell it. OpenWorkGraph shows it what you actually do.**
 
-OpenWorkGraph (OWG) runs on your computer and records which apps, pages and files you work in, in what order and for how long. You can look back at your day, find work you repeat, and let the AI apps you choose use that history.
+When you explain your work to an AI, you leave things out: the sheet you always check first, the step you do without thinking, the order you really do things in. OpenWorkGraph (OWG) catches those by recording how the work happens.
 
-It works without an account, and your history stays on your computer unless you choose to share it.
+It runs in the background on your computer and records which apps, pages and files you work in, in what order and for how long. Connect the AI apps you choose, say yes, and they can get a short briefing on how you work. It draws on your newest work each time, so you don't have to keep writing it all down.
+
+You can also look back at your own day and find work you repeat. OWG works without an account, and your history stays on your computer unless you choose to share it. An AI app you give access can read it and may send what it reads to its own provider.
 
 [![Tests](https://github.com/KAVentures/openworkgraph/actions/workflows/tests.yml/badge.svg)](https://github.com/KAVentures/openworkgraph/actions/workflows/tests.yml)
 [![Latest release](https://img.shields.io/github/v/release/KAVentures/openworkgraph)](https://github.com/KAVentures/openworkgraph/releases/latest)
@@ -21,8 +23,13 @@ It works without an account, and your history stays on your computer unless you 
 09:11  Gmail          reply sent
 ```
 
+Ask someone how they answer a customer request and they may say "I update Salesforce and reply". The recording also shows the pricing sheet they checked first.
+
 ## What you can do with it
 
+- **Onboard your AI.** Ask it to "learn how I work". It gets your main apps, the jobs you repeat with their usual steps, and longer recent work, plus questions to ask you about what it can't see. See [The first-day briefing](docs/WORK_BRIEFING.md).
+- **Correct it once.** Your AI can save a rule such as "check the PO number before posting", and OWG brings it up again when it fits the task, in any AI app you connect on that computer.
+- **Let it earn freedom.** Your AI starts by preparing a job for your approval. After enough good results it may ask to do that one job alone, and you can take that back at any time. See [Earned freedom](docs/JOB_FREEDOM.md).
 - **Pick up where you left off.** Ask your AI "What was I doing yesterday afternoon?" or "Which file did I use for this last time?"
 - **Find repeated work.** See candidate workflows, compare how each run went, and turn a reviewed one into a brief for an AI agent. See [Workflow Explorer](docs/WORKFLOW_EXPLORER.md).
 - **Follow your coding agents.** See the steps, tool calls, failures and timings of Claude Code, Codex, Cursor and others. See [Connecting AI apps](docs/CONNECTIONS.md).
@@ -30,7 +37,7 @@ It works without an account, and your history stays on your computer unless you 
 
 ## From recorded work to an AI skill
 
-OWG supplies the evidence; the AI you already use does the interpreting; you decide.
+The briefing is the quick way. This is the careful way, for one workflow you want to turn into a skill. OWG supplies the evidence; the AI you already use does the interpreting; you decide.
 
 1. **Record** normal work, then open the dashboard and choose **Turn recorded work into an AI skill**.
 2. **Pick a few real examples** and let OWG prepare them. It shows coverage gaps instead of filling them in.
@@ -52,7 +59,7 @@ The dashboard opens in your browser. If you close it, open it again from OpenWor
 
 ### Linux
 
-The v0.123.1 source tag is older than Linux support, so install from a checkout:
+Install from a checkout:
 
 ```bash
 git clone https://github.com/KAVentures/openworkgraph.git
@@ -95,7 +102,9 @@ To uninstall and delete your data, see the [uninstall check](docs/testing/nontec
 
 1. Open the **AI apps** tab in the dashboard and turn on **AI access**. It is off until you do.
 2. Turn on **Context** for the app you use: Claude Code, Claude Desktop, Codex, Cursor, VS Code with GitHub Copilot, Windsurf, Gemini CLI, GitHub Copilot CLI, Kiro or Amazon Q Developer.
-3. Restart that app and ask: *"What have I been working on today?"*
+3. Restart that app and tell it: *"Learn how I work."* A job shows up once OWG has seen it at least three times on two different days. Until then, try *"What have I been working on today?"*
+
+If something still needs your permission, such as reading your saved history, the AI can open one yes-or-no question in your browser. The page lists exactly what a yes changes. The AI is told to leave the answer to you.
 
 Other apps that support MCP can connect too. See [Connecting AI apps](docs/CONNECTIONS.md) and the [AI guide](docs/ai/guide.md).
 
@@ -113,7 +122,7 @@ Other apps that support MCP can connect too. See [Connecting AI apps](docs/CONNE
 | **If you turn it on, and only during meetings you start** (experimental) | [Written transcripts of meetings](docs/MEETING_TRANSCRIPTION.md), never the sound, encrypted on your computer |
 | **Never** | Individual keystrokes and password fields. Full screen capture still saves whatever is visible, and saving copied text can include a password that is not marked or recognized as one |
 
-In the **Privacy** tab you can also pause recording, list apps and sites that are never recorded, set how long history is kept (7 days until you choose) and delete past activity.
+In the **Privacy** tab you can also pause recording, list apps and sites that are never recorded, set how long history is kept (7 days until you choose, or 90 if you let your AI learn how you work) and delete past activity.
 
 Recording something does not share it. AI access, cloud sync and sharing with an organization are separate choices. Names, contact details and secrets that OWG detects are replaced with tokens before anything is stored, but detection can miss some. That does not apply to screenshots, which show everything except windows on your never-record list that OWG can locate.
 
@@ -132,7 +141,9 @@ See [Self-hosting](docs/SELF_HOSTING.md), the [Enterprise Deployment Kit](platfo
 ## Status and limits
 
 - **Its benefit is not proven yet.** The only check of whether AI answers get better is a [small synthetic one](evals/local_value/README.md), too small to settle it. No study with real users has been done.
-- **OWG records what happened, not why.** Two things done close together may be unrelated, and workflows it finds are suggestions to review. A past action is never permission to repeat it.
+- **OWG records what happened, not why.** Your explanations still matter. Two things done close together may be unrelated, and workflows it finds are suggestions to review. A past action is never permission to repeat it.
+- **Earned freedom is an agreement, not a lock.** The AI is told to follow it, but OWG does not block what an AI app does. Keep that app's own permission prompts on.
+- **The briefing, saved rules and earned freedom are personal.** They work on one person's computer. They are not shared through an organization's Gateway or available in the hosted ChatGPT and Claude connections.
 - **Installers are not signed**, and the browser sensor is not in the stores.
 - **Linux is newest.** Clicks and key counts are not recorded in desktop apps. Window titles on Wayland need extra setup, and screens can't be captured there.
 - **Local does not mean protected from everything.** Other software running under your user account may be able to read the data.

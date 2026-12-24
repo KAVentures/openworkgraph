@@ -337,15 +337,12 @@ from datetime import timedelta
 sys.path[:0] = [{str(ROOT / 'tests')!r}]
 from test_sap_o2c import FakeSap, T0
 from server import sap_o2c_sync as module
-def killed(data):      # the log write is complete, the configuration file is not
-    if os.name == "nt":
-        os.kill(os.getpid(), 42)      # TerminateProcess: no library runs exit code, which once crashed here
-    os._exit(42)
-module._write = killed
+# On Windows os._exit still unloads libraries under DuckDB's running threads, which can crash; os.kill ends it at once.
+die = (lambda: os.kill(os.getpid(), 42)) if os.name == "nt" else (lambda: os._exit(42))
+module._write = lambda data: die()      # the log write is complete, the configuration file is not
 module.run(fetch=FakeSap(extra_order=True), sleep=lambda s: None, now=T0 + timedelta(days=11))
 """
-    child = subprocess.run([sys.executable, "-X", "faulthandler", "-c", code], cwd=ROOT, capture_output=True,
-                           text=True, timeout=120,
+    child = subprocess.run([sys.executable, "-X", "faulthandler", "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120,
                            env={**os.environ, "PYTHONPATH": str(ROOT), "WORKFLOW_OBSERVER_DATA": str(tmp_path)})
     assert child.returncode == 42, child.stderr
     logs = workspace.list_logs()["logs"]

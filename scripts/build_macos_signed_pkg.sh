@@ -47,11 +47,12 @@ rm -f "$UNSIGNED" "$SIGNED" "$SIGNED.sha256" "$APP_ZIP"
 # embedded Python interpreter/dependencies therefore carry a Developer ID code
 # requirement instead of changing identity on each tester extraction.
 # The meeting window runs in the embedded Python, and the hardened runtime blocks the microphone without this.
+# Speech recognition is downloaded on request and signed by others, so library validation would refuse to load it.
 ENTITLEMENTS="$(mktemp)"
 cat > "$ENTITLEMENTS" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>com.apple.security.device.audio-input</key><true/></dict></plist>
+<plist version="1.0"><dict><key>com.apple.security.device.audio-input</key><true/><key>com.apple.security.cs.disable-library-validation</key><true/></dict></plist>
 PLIST
 while IFS= read -r -d '' file_path; do
   if /usr/bin/file -b "$file_path" | grep -q 'Mach-O'; then

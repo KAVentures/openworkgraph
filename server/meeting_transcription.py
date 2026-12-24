@@ -1,4 +1,4 @@
-"""Opens the meeting window and downloads its speech model, when the person asks for it in Privacy.
+"""Opens the meeting window and downloads what it needs, when the person asks for it in Privacy.
 
 The window is its own process, which ends soon after OpenWorkGraph does. It asks for consent before each session and shows that it is recording.
 Nothing here listens to anything.
@@ -25,9 +25,10 @@ _errors: Any = None
 
 
 def missing_part() -> str:
-    """What this installation lacks, or an empty text. Loads no engine."""
-    if any(importlib.util.find_spec(name) is None for name in ("faster_whisper", "sounddevice", "tkinter")):
-        return "This installation does not include speech recognition. Install OpenWorkGraph again to add it."
+    """What this computer lacks and OpenWorkGraph cannot download, or an empty text. Loads no engine."""
+    from collector.meeting import parts
+    if importlib.util.find_spec("tkinter") is None or not (parts.ready() or parts.files()):
+        return parts.UNSUPPORTED
     if sys.platform.startswith("linux"):
         from ctypes.util import find_library
         if not find_library("portaudio"):
@@ -36,14 +37,22 @@ def missing_part() -> str:
 
 
 def status() -> dict[str, Any]:
-    from collector.meeting import models
+    from collector.meeting import models, parts
+    engine = parts.missing_bytes()
+
+    def there(name: str) -> bool:
+        return models.installed(name) is not None
+
     with _LOCK:
         running = _window is not None and _window.poll() is None
         return {
             "missing": missing_part(), "window_open": running, "problem": "" if running else _problem(),
-            "models": [{"name": name, "label": LABELS[name], "megabytes": round(model.size / 1e6),
-                        "source": f"huggingface.co/{model.repository}", "license": model.license,
-                        "installed": models.installed(name) is not None} for name, model in models.MODELS.items()],
+            # "megabytes" is all there is to download: the model, and speech recognition itself the first time.
+            "models": [{"name": name, "label": LABELS[name],
+                        "megabytes": round(((0 if engine and there(name) else model.size) + engine) / 1e6),
+                        "source": f"huggingface.co/{model.repository}" + (" and pypi.org" if engine else ""),
+                        "license": model.license, "installed": there(name) and not engine}
+                       for name, model in models.MODELS.items()],
             "download": dict(_download) or None}
 
 
@@ -80,13 +89,19 @@ def start_download(name: Any) -> dict[str, Any]:
 
 
 def _fetch(name: str) -> None:
-    from collector.meeting import models
+    from collector.meeting import models, parts
+    before = 0
+    engine = parts.missing_bytes()
+    everything = engine + (models.MODELS[name].size if models.installed(name) is None else 0)
 
-    def progress(done: int, total: int) -> None:
-        _download.update(done=done, total=total)
+    def progress(done: int, _total: int) -> None:
+        _download.update(done=before + done, total=everything)
 
     error = ""
     try:
+        if engine:
+            parts.download(progress=progress)
+            before = engine
         if models.installed(name) is None:
             models.download(name, progress=progress)
     except models.ModelError as exc:
@@ -99,7 +114,7 @@ def _fetch(name: str) -> None:
 
 def open_window(name: Any, port: int) -> dict[str, Any]:
     global _window, _errors
-    from collector.meeting import models
+    from collector.meeting import models, parts
     name = _model(name)
     with _LOCK:
         if os.getenv("WORKFLOW_OBSERVER_MODE") == "demo":
@@ -108,7 +123,7 @@ def open_window(name: Any, port: int) -> dict[str, Any]:
             raise Declined("disabled", "Turn on meeting transcripts first")
         if missing := missing_part():
             raise Declined("missing", missing)
-        if models.installed(name) is None:
+        if models.installed(name) is None or not parts.ready():
             raise Declined("no_model", "Download the speech model first")
         if _window is None or _window.poll() is not None:
             if _errors is not None:
