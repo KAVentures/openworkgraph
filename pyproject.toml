@@ -37,6 +37,7 @@ desktop = [
 ]
 dev = ["pytest>=8,<9"]
 gateway = [
+  "mcp[cli]>=2.3,<3",  # 2.3 added subscriptions=False, which keeps idle apps from holding a request open
   "psycopg[binary]>=3.2,<4",
   "psycopg-pool>=3.2,<4",
   "PyJWT[crypto]>=2.10,<3",
