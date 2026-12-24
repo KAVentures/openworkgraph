@@ -1,0 +1,22 @@
+{
+  "model": "Qwen3-8B-Q4_K_M",
+  "model_sha256": "",
+  "runtime": "llama-cpp-python CPU",
+  "owg_commit": "f364f32bf59fc40eff470aec7030ff2564d5c28f",
+  "set": "fourth",
+  "questions_sha256": "ab5b0c538c382c52aeb912d233edbe62690f7234498c14ea4b3910152d82bbc9",
+  "runner_sha256": "71f82480d24a6c3111a0844422c7a0094dd0824026c26661f29f3ec35c39af21",
+  "seed": 20261222,
+  "temperature": 0,
+  "max_tool_calls": 6,
+  "max_result_chars": 14000,
+  "events": 4435,
+  "tasks": 24,
+  "arms": {
+    "goal": [
+      "get_goal_context",
+      "get_workflow_trace"
+    ]
+  },
+  "system_prompt": "You help Noor, who works in an office. It is now Friday 18 December 2026, 16:30 UTC. You can call tools, at most 6 times, when they help. Do not guess: if the available information does not establish the answer, answer INSUFFICIENT. When you are done, reply with one line of JSON and nothing else: {\"answer\": \"<short answer>\", \"evidence\": [\"<ids or file names you relied on>\"]}. When the answer is a file, give its exact file name. /no_think"
+}

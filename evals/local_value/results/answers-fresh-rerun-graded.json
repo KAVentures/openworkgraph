@@ -1,0 +1,198 @@
+{
+  "arms": {
+    "goal": {
+      "correct": {
+        "history": [
+          9,
+          14
+        ],
+        "source": [
+          4,
+          6
+        ],
+        "unknown": [
+          1,
+          8
+        ]
+      },
+      "wrong": 12,
+      "abstained": 2,
+      "no_answer": 0,
+      "failed_runs": 0,
+      "cited_items": 32,
+      "cited_items_returned_by_a_tool": 31,
+      "tool_calls": 55,
+      "owg_calls": 37,
+      "failed_tool_calls": 8,
+      "median_seconds": 134.0,
+      "median_prompt_tokens": 7194,
+      "total_prompt_tokens": 284242,
+      "total_completion_tokens": 3819
+    },
+    "goal (before)": {
+      "correct": {
+        "history": [
+          7,
+          14
+        ],
+        "source": [
+          2,
+          6
+        ],
+        "unknown": [
+          2,
+          8
+        ]
+      },
+      "wrong": 11,
+      "abstained": 6,
+      "no_answer": 0,
+      "failed_runs": 0,
+      "cited_items": 29,
+      "cited_items_returned_by_a_tool": 19,
+      "tool_calls": 40,
+      "owg_calls": 31,
+      "failed_tool_calls": 4,
+      "median_seconds": 103.5,
+      "median_prompt_tokens": 5044,
+      "total_prompt_tokens": 167453,
+      "total_completion_tokens": 3218
+    }
+  },
+  "paired": {
+    "goal (before)_vs_goal:history": {
+      "only_goal (before)": 0,
+      "only_goal": 2,
+      "exact_mcnemar_p": 0.5
+    },
+    "goal (before)_vs_goal:source": {
+      "only_goal (before)": 0,
+      "only_goal": 2,
+      "exact_mcnemar_p": 0.5
+    },
+    "goal (before)_vs_goal:unknown": {
+      "only_goal (before)": 1,
+      "only_goal": 0,
+      "exact_mcnemar_p": 1.0
+    },
+    "goal (before)_vs_goal:all": {
+      "only_goal (before)": 1,
+      "only_goal": 4,
+      "exact_mcnemar_p": 0.375
+    }
+  },
+  "outcomes": {
+    "f01": {
+      "goal": "correct",
+      "goal (before)": "correct"
+    },
+    "f02": {
+      "goal": "wrong",
+      "goal (before)": "abstained"
+    },
+    "f03": {
+      "goal": "abstained",
+      "goal (before)": "wrong"
+    },
+    "f04": {
+      "goal": "correct",
+      "goal (before)": "correct"
+    },
+    "f05": {
+      "goal": "correct",
+      "goal (before)": "wrong"
+    },
+    "f06": {
+      "goal": "wrong",
+      "goal (before)": "abstained"
+    },
+    "f07": {
+      "goal": "correct",
+      "goal (before)": "correct"
+    },
+    "f08": {
+      "goal": "correct",
+      "goal (before)": "correct"
+    },
+    "f09": {
+      "goal": "correct",
+      "goal (before)": "correct"
+    },
+    "f10": {
+      "goal": "correct",
+      "goal (before)": "correct"
+    },
+    "f11": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "f12": {
+      "goal": "correct",
+      "goal (before)": "correct"
+    },
+    "f13": {
+      "goal": "wrong",
+      "goal (before)": "abstained"
+    },
+    "f14": {
+      "goal": "correct",
+      "goal (before)": "wrong"
+    },
+    "g01": {
+      "goal": "correct",
+      "goal (before)": "abstained"
+    },
+    "g02": {
+      "goal": "correct",
+      "goal (before)": "abstained"
+    },
+    "g03": {
+      "goal": "correct",
+      "goal (before)": "correct"
+    },
+    "g04": {
+      "goal": "abstained",
+      "goal (before)": "abstained"
+    },
+    "g05": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "g06": {
+      "goal": "correct",
+      "goal (before)": "correct"
+    },
+    "v01": {
+      "goal": "correct",
+      "goal (before)": "correct"
+    },
+    "v02": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "v03": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "v04": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "v05": {
+      "goal": "wrong",
+      "goal (before)": "correct"
+    },
+    "v06": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "v07": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    },
+    "v08": {
+      "goal": "wrong",
+      "goal (before)": "wrong"
+    }
+  }
+}

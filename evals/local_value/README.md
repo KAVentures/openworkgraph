@@ -187,6 +187,29 @@ run without OWG.
 
 The answers, settings and grades are in `results/answers-fourth-*`.
 
+### Both sets again, after those changes
+
+**No improvement: 21 of 52 correct before, 21 of 52 after.** `f364f32bf`, same model, one run each, 2026-12-24. The
+changes came from these answers, so this can show that something broke, not that OWG helps on new questions.
+
+| | Third set (28), earlier | again | Fourth set (24), earlier | again |
+| --- | --- | --- | --- | --- |
+| Correct answers | 11 | **14** | **10** | 7 |
+| Wrong claims | 11 | 12 | 13 | 14 |
+| Failed tool calls | 4 | 8 | 0 | 1 |
+| Median prompt tokens | 5,044 | 7,194 | 5,228 | 5,587 |
+
+- "Earlier" is `485146d06` for the third set and `6db676354` for the fourth. Neither difference is reliable (p = 0.375
+  for each).
+- Some "wrong claims" are honest replies such as "not recorded in the current work history" (w02, w06). Only the exact
+  word INSUFFICIENT counts. The rule was fixed before the runs and has not been changed.
+- One cause was in OWG. Asked about "this morning" (n11), the model asked for 9 December, the example date in our own
+  tool description. The examples are now relative days. That change has not been measured.
+- All 8 failed calls in the third set sent a title or a phrase as a date. The error says what to do instead, but this
+  model often repeated the call.
+
+The answers, settings and grades are in `results/answers-fourth-rerun*` and `results/answers-fresh-rerun*`.
+
 **The date.** The connector works out "yesterday" from the computer's date, but the questions are asked on 18 December
 2026. For the results of the third and fourth sets that date was set by hand in each version under test. `connector.py`
 now does it, so the benchmark gives the same dates on any day.
