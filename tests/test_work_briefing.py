@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from evals.job_handover.office import PROPERTY
-from mcp_server.work_briefing import drafts_for, matching_draft
+from mcp_server.work_briefing import drafts_for, in_words, matching_draft
 from server import work_briefing as briefing
 
 NAMES = ("Anna Berg", "Tom Fischer", "Lea Kurz", "Jonas Wolf", "Mia Lang", "Paul Roth", "Ida Sommer")
@@ -165,9 +165,19 @@ def test_a_request_in_other_words_still_shows_the_persons_jobs(brief):
         return found.get("drafted_procedure", {}).get("name"), found["other_jobs_seen"]
 
     name, others = ask("Accounts say the bill from Oakline Plumbing still has to be posted")
-    assert name is None and len(others["jobs"]) == len(jobs) and "say so" in others["means"]
+    assert name is None and len(others["in_short"]) == len(jobs) and "Say so" in others["means"]
     name, others = ask("Tenant Petra Holm sent a new repair request. Please handle the request.")
-    assert name == "New visit" and len(others["jobs"]) == len(jobs) - 1
+    assert name == "New visit" and len(others["in_short"]) == len(jobs) - 1
     # "New" and "order" are in many requests; one such word does not make a job fit.
     assert ask("Please order new smoke alarms")[0] is None
     assert drafts_for(lambda _path, _params: {"jobs": []}, "Post the invoice") == {}
+
+
+def test_a_job_is_said_in_plain_steps():
+    step = {"step": "Refund ... PERSON_... - Paylane → “Send refund”", "app": "paylane.example", "seen_in_runs": 6}
+    job = {"name": "Refund PERSON_...", "times_seen": 6, "steps": [{"step": "Deposit list.xlsx - Excel"}, step],
+           "sometimes": [{"step": "Approvals - Ledgerly → “Request approval”", "runs": 2, "of_runs": 6}]}
+    assert in_words(job) == (
+        "Refund … (seen 6 times), in this order: 1. Deposit list.xlsx - Excel. 2. Refund … - Paylane, press “Send refund”. "
+        "Only some cases also need: Approvals - Ledgerly, press “Request approval” (2 of 6). Ask whether this one does.")
+    assert in_words({**job, "sometimes": [], "steps_not_shown": 3}).endswith("press “Send refund”. And 3 more.")

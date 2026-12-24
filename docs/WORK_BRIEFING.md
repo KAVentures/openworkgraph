@@ -9,8 +9,11 @@ colleague would pick up in the first days:
 - **Regular documents** and longer recent work that belongs to no job.
 - **What you confirmed:** your rules and procedures. They win over a draft.
 
+Both start with `in_short`: each job in plain numbered steps, the way a colleague would say it. The counts, times and
+examples after it are for checking.
+
 `get_goal_context` also returns the draft that shares words with the task, as `drafted_procedure`. Shared words are not
-meaning: "post the bill" and "Post invoice" are the same job. So `other_jobs_seen` lists the other jobs in short, and the
+meaning, and the same job can have quite other words. So `other_jobs_seen` lists the other jobs in short, and the
 AI is told to say so when a request is none of them. It is left out of questions about a certain time.
 
 ## Drafts, not rules
