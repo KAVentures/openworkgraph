@@ -1390,11 +1390,11 @@ def get_goal_context(
             "No title shares words with the goal, but the days asked for are shown. They can answer what was open and "
             "when. If the question is about something else, say that it is not known.")}
         result.pop("no_relevant_match_means", None)
-    result = {**outside, **checked, **timeline, **result}
     drafts = drafts_for(secure_runtime.secure_get, goal, secure_runtime._client_id())
-    if since or until or "days_covered" in timeline:
-        drafts.pop("other_jobs_seen", None)  # a question about a certain time is not a job to take over
-    result = {**result, **drafts}
+    if period_hint(goal):
+        drafts.pop("other_jobs_seen", None)  # a question about a certain day is not a job to take over
+    # How the job is done comes before the evidence for it: a reply can be cut off, or read only at the start.
+    result = {**outside, **checked, **timeline, **drafts, **result}
     result = on_local_clock(result)
     saved = relevant_knowledge(secure_runtime.secure_get, goal, client=secure_runtime._client_id())
     return core._finish(name, {**result, "saved_knowledge": saved} if saved else result)

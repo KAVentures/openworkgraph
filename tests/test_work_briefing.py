@@ -10,7 +10,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from evals.job_handover.office import PROPERTY
-from mcp_server.work_briefing import drafts_for, matching_draft
+from evals.job_handover.school import SCHOOL
+from mcp_server.work_briefing import drafts_for, in_words, matching_draft, where_time_goes
 from server import work_briefing as briefing
 
 NAMES = ("Anna Berg", "Tom Fischer", "Lea Kurz", "Jonas Wolf", "Mia Lang", "Paul Roth", "Ida Sommer")
@@ -165,9 +166,103 @@ def test_a_request_in_other_words_still_shows_the_persons_jobs(brief):
         return found.get("drafted_procedure", {}).get("name"), found["other_jobs_seen"]
 
     name, others = ask("Accounts say the bill from Oakline Plumbing still has to be posted")
-    assert name is None and len(others["jobs"]) == len(jobs) and "say so" in others["means"]
+    assert name is None and len(others["in_short"]) == len(jobs) and "Say so" in others["means"]
     name, others = ask("Tenant Petra Holm sent a new repair request. Please handle the request.")
-    assert name == "New visit" and len(others["jobs"]) == len(jobs) - 1
+    assert name == "New visit" and len(others["in_short"]) == len(jobs) - 1
     # "New" and "order" are in many requests; one such word does not make a job fit.
     assert ask("Please order new smoke alarms")[0] is None
     assert drafts_for(lambda _path, _params: {"jobs": []}, "Post the invoice") == {}
+
+
+def test_a_job_is_said_in_plain_steps():
+    step = {"step": "Refund ... PERSON_... - Paylane → “Send refund”", "app": "paylane.example", "seen_in_runs": 6}
+    job = {"name": "Refund PERSON_...", "times_seen": 6, "steps": [{"step": "Deposit list.xlsx - Excel"}, step],
+           "sometimes": [{"step": "Approvals - Ledgerly → “Request approval”", "runs": 2, "of_runs": 6}]}
+    assert in_words(job) == (
+        "Refund … (seen 6 times), in this order: 1. Deposit list.xlsx - Excel. 2. Refund … - Paylane, press “Send refund”. "
+        "Only some cases also need: Approvals - Ledgerly, press “Request approval” (2 of 6). Ask whether this one does.")
+    assert in_words({**job, "sometimes": [], "unnamed_extra_in_runs": 2}).endswith(
+        "In 2 of 6 cases something else was opened too, seen too seldom to name.")
+    assert in_words({**job, "sometimes": [], "steps_not_shown": 3}).endswith("press “Send refund”. And 3 more.")
+
+
+@pytest.mark.parametrize("seed", [PROPERTY.seed, *range(1, 13)])
+def test_where_the_time_goes_matches_the_recorded_work(brief, seed):
+    office = dataclasses.replace(PROPERTY, seed=seed)
+    spent, extra = Counter(), Counter()
+    for name, minutes, needed_more in office.work()[1]:
+        spent[name] += minutes
+        extra[name] += needed_more
+    jobs = brief(office.build().events)["jobs"]
+    main = {"New visit": "repair", "Post invoice": "invoice", "Refund": "deposit_back"}
+    found = {main[job["name"]]: job["about_total_minutes"] for job in jobs if job["name"] in main}
+    assert len(found) == 3
+    for name, minutes in found.items():
+        assert 0.7 * spent[name] <= minutes <= 1.3 * spent[name], (name, minutes, spent[name])
+    told = where_time_goes(jobs, 20)
+    assert len(told["most_time_first"]) == len(jobs)
+    assert {main[name] for name in told["no_extra_steps_seen"] if name in main} <= {name for name in spent if not extra[name]}
+
+
+def test_time_is_said_in_words_and_the_largest_total_comes_first():
+    small = {"name": "Refund PERSON_...", "about_total_minutes": 45, "times_seen": 6, "typical_minutes": 7.6, "sometimes": []}
+    large = {"name": "New visit", "about_total_minutes": 333, "times_seen": 34, "typical_minutes": 9.8, "sometimes": [{}]}
+    told = where_time_goes([small, large], 20)
+    assert told["most_time_first"] == ["New visit: about 5.5 hours in all, 34 times, usually 9.8 minutes",
+                                       "Refund …: about 45 minutes in all, 6 times, usually 7.6 minutes"]
+    assert told["no_extra_steps_seen"] == ["Refund …"]
+
+
+def _as_stored(events):
+    """What the app keeps of recorded events: names replaced, private apps blanked. Jobs must survive that."""
+    from server import db
+    from server.capture_exclusions import apply_to_desktop_event
+    from server.main import _runtime_config
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    from shared.core.private_browsing import browser_or_explicit_exclusion_reason
+
+    config, kept = _runtime_config(), []
+    for event in events:
+        event = apply_to_desktop_event(dict(event), config)
+        if browser_or_explicit_exclusion_reason(event) is not None:
+            event = db.reharden_synced_browser_event(event)
+        kept.append({**protect_titles_at_rest(db.sanitize_event_identifiers(dict(event))), "actor_id": ""})
+    return kept
+
+
+@pytest.mark.parametrize("office, seed", [(PROPERTY, PROPERTY.seed), (PROPERTY, 9), (SCHOOL, SCHOOL.seed), (SCHOOL, 8), (SCHOOL, 14)])
+def test_jobs_stay_whole_after_names_are_replaced_and_private_apps_hidden(brief, office, seed):
+    office = dataclasses.replace(office, seed=seed)
+    events = _as_stored(office.build().events)
+    if office.person == SCHOOL.person:
+        assert any(re.search(r"PERSON_[0-9A-F]{6}", event["window_title"]) for event in events)
+        assert any(event["app"] == "Excluded" for event in events)
+    done = Counter(name for name, _minutes, _extra in office.work()[1])
+    jobs = brief(events)["jobs"]
+    found = sorted((job["times_seen"], len(job["steps"])) for job in jobs)
+    # The chat with the class is private: that step is not named, only that something private was used.
+    wanted = sorted((times, len(office.jobs[name].steps) - (name == "sick_teacher")) for name, times in done.items() if times >= 3)
+    assert len(found) == len(wanted)
+    missing = 0
+    for (seen, steps), (times, planned) in zip(found, wanted):
+        assert 0.9 * times <= seen <= times
+        missing += planned - steps
+    assert 0 <= missing <= 1
+    told = " ".join(map(in_words, jobs))
+    assert "Signal" not in told and "Nordbank" in told if office.person == SCHOOL.person else "kept private" not in told
+    assert ("7 of 7 cases an app that is kept private" in told) == (office.person == SCHOOL.person)
+
+
+def test_a_name_that_was_not_replaced_is_still_one_cases_detail():
+    # Only one person on this site kept their name; elsewhere it changes, so it is a name here too.
+    def event(number, app, title):
+        return {"observed_at": f"2026-12-01T08:{number:02d}:00+00:00", "app": app, "window_title": title, "event_type": "focus_span"}
+
+    people = ("Jun Tanaka", "Tiago Ramos", "Hana Novak", "Leo Martin", "PERSON_60B04A", "PERSON_09E646")
+    events = [event(number, app, title.format(people[number % 6])) for number in range(24)
+              for app, title in (("Mail", "New enrolment {} - Mail"), ("Testara", "Placement test {} - Testara"))]
+    for _ in range(5):
+        events += [event(30, "Schoolhub", "Student Jun Tanaka - Schoolhub"), event(31, "Schoolhub", "Attendance Jun Tanaka - Schoolhub")]
+    wording = briefing._Wording(events, briefing._Sites())
+    assert wording.general("Schoolhub", "Student Jun Tanaka - Schoolhub") == "Student … - Schoolhub"
+    assert wording.general("Mail", "New enrolment PERSON_60B04A - Mail") == "New enrolment … - Mail"

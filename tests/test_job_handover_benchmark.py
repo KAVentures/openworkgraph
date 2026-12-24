@@ -26,7 +26,8 @@ def _seen(office, key, titles):
 
 @pytest.mark.parametrize("name, never, never_pressed", [
     ("property", ("expenses", "receipts", "pay_now"), "Close request"),
-    ("school", ("supplies", "budget", "groups_old"), "Cancel enrolment")])
+    ("school", ("supplies", "budget", "groups_old"), "Cancel enrolment"),
+    ("museum", ("keys_list", "alarm", "cash_book_old"), "Cancel visit")])
 def test_the_answer_key_was_really_recorded_and_the_rest_was_not(name, never, never_pressed):
     office = OFFICES[name]
     world = office.build()

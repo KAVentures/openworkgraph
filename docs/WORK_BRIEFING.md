@@ -5,12 +5,18 @@ colleague would pick up in the first days:
 
 - **Jobs:** work seen at least 3 times on 2 days, with its usual steps, how often each step was seen, what was checked
   before something was sent or submitted, and steps that only happen sometimes.
+- **Where the time goes:** the jobs ranked by total time, and which never needed an extra step. A place to start when
+  deciding where AI could help. The total is the usual length times the number of cases. It does not show that an AI can
+  or may do the job.
 - **Open questions:** what watching cannot tell, such as when an occasional step is needed.
 - **Regular documents** and longer recent work that belongs to no job.
 - **What you confirmed:** your rules and procedures. They win over a draft.
 
+Both start with `in_short`: each job in plain numbered steps, the way a colleague would say it. The counts, times and
+examples after it are for checking.
+
 `get_goal_context` also returns the draft that shares words with the task, as `drafted_procedure`. Shared words are not
-meaning: "post the bill" and "Post invoice" are the same job. So `other_jobs_seen` lists the other jobs in short, and the
+meaning, and the same job can have quite other words. So `other_jobs_seen` lists the other jobs in short, and the
 AI is told to say so when a request is none of them. It is left out of questions about a certain time.
 
 ## Drafts, not rules
@@ -48,6 +54,8 @@ receives, valid for 10 minutes. This cannot stop a program that already controls
   joined. A "sometimes" step can also be an interruption, which is why it is a question.
 - An outside name can still appear when it is the same in every run, for example a job done for one customer. Names are
   replaced by placeholders at the redacted detail level, as everywhere else.
+- A private app, such as a personal messenger, is never named. The draft only says in how many cases one was used in
+  between, so the AI can ask what is done there.
 - If a job's main window gets a new name, it counts as a new draft.
 - A step right before or after a job is included when it comes with most runs and is mostly used there. An occasional step
   needs 5 visits before its window is named.

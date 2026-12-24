@@ -59,7 +59,7 @@
   }
   function draft(job,reload,status){
     const box=el('section');box.style.margin='14px 0';
-    box.append(el('h4',job.name),el('p',`Seen ${job.times_seen} times on ${job.days_seen} days · usually ${job.typical_minutes} minutes`,'muted'));
+    box.append(el('h4',job.name),el('p',`Seen ${job.times_seen} times on ${job.days_seen} days · usually ${job.typical_minutes} minutes · about ${job.about_total_minutes>=60?`${(job.about_total_minutes/60).toFixed(1)} hours`:`${job.about_total_minutes} minutes`} in all`,'muted'));
     const steps=el('ol');job.steps.forEach(step=>steps.append(el('li',step.step)));box.append(steps);
     if(job.likely_rules.length){
       const more=el('details');more.append(el('summary','What you usually do first'));
