@@ -96,6 +96,12 @@ def _installed_root_candidates() -> list[Path]:
         # The offline/clickable installer keeps mutable source in this payload
         # subdirectory. The older ZIP bootstrap installs source at the root.
         candidates.extend([local / ".openworkgraph-src", local])
+    elif sys.platform.startswith("linux"):
+        # The same location START_ON_LINUX.sh and install_linux.sh use.
+        configured = str(os.getenv("OWG_LINUX_INSTALL_DIR") or "").strip()
+        data_home = str(os.getenv("XDG_DATA_HOME") or "").strip()
+        candidates.append(Path(configured) if configured else
+                          (Path(data_home) if data_home else home / ".local" / "share") / "openworkgraph")
 
     unique: list[Path] = []
     for candidate in candidates:
@@ -178,6 +184,17 @@ def _install_instruction() -> dict[str, Any]:
             ],
             "human_action": "Approve any Windows security/permission prompts shown by the installer.",
         }
+    if sys.platform.startswith("linux"):
+        # Published releases have no Linux package yet, so install the committed
+        # code of this checkout with the repository's own Linux installer.
+        source = Path(__file__).resolve().parents[1]
+        installer = source / "platform" / "distribution" / "installers" / "install_linux.sh"
+        if installer.is_file() and (source / ".git").exists():
+            return {
+                "platform": "linux",
+                "command": ["/bin/bash", str(installer), "--from-checkout"],
+                "human_action": "Install xdotool with the system package manager to record window titles on X11.",
+            }
     return {
         "platform": sys.platform,
         "command": [],
@@ -294,10 +311,11 @@ def setup_self(*, local: bool = False, remote: bool = False, name: str = "") -> 
                 "environment": "local",
                 "writes_performed": False,
                 "platform": install["platform"],
-                "reason": "The OpenWorkGraph desktop companion currently has official installers only for macOS and Windows.",
+                "reason": "No OpenWorkGraph installer is available for this platform from this copy of the code.",
                 "instruction": (
                     "Do not install the companion into a different remote machine. If this is truly the user's "
-                    "Linux workstation, local desktop capture is not supported yet."
+                    "Linux workstation, clone the repository with Git and rerun from that clone; a downloaded "
+                    "archive cannot identify which commit would be installed."
                 ),
             }
         return {
@@ -1604,6 +1622,8 @@ def main(argv: list[str] | None = None) -> int:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--mcp", action="store_true", help="only the MCP context connection")
     group.add_argument("--observe", action="store_true", help="only agent observation")
+    parser.add_argument("--recording-approved", action="store_true",
+                        help="Linux bootstrap only: the person explicitly agreed to start recording")
     parser.add_argument("--allow-source", action="store_true",
                         help="development only: allow setup to point MCP at this checkout")
     args = parser.parse_args(argv)
@@ -1644,6 +1664,7 @@ def main(argv: list[str] | None = None) -> int:
             client_id=client_id or "",
             self_route=bool(args.self_route),
             name=args.name,
+            recording_approved=args.recording_approved,
         )
         print(json.dumps(result, indent=2))
         return 0 if result.get("status") not in {"error", "install_failed", "install_not_detected", "connection_failed", "start_failed"} else 2

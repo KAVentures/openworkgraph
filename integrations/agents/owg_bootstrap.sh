@@ -11,6 +11,22 @@ else
   CONNECT="$ROOT/integrations/agents/owg_connect.py"
   INSTALLER="$ROOT/platform/distribution/installers/install.sh"
 fi
+
+if [ "$(uname -s)" = "Linux" ]; then
+  # The Python bootstrap needs only the standard library. It installs from this
+  # Git checkout and asks for recording approval first (--recording-approved).
+  LINUX_ROOT="${OWG_LINUX_INSTALL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/openworkgraph}"
+  for PYTHON in "$LINUX_ROOT/.venv/bin/python" "$(command -v python3 || true)"; do
+    if [ -n "$PYTHON" ] && [ -x "$PYTHON" ]; then
+      exec "$PYTHON" "$CONNECT" bootstrap --local "$@"
+    fi
+  done
+  echo "No Python 3 was found. Once the person agrees to start recording, run:" >&2
+  echo "  OWG_INSTALL_MODE=observe bash platform/distribution/installers/install_linux.sh --from-checkout" >&2
+  echo "It downloads a private Python. Then rerun this command." >&2
+  exit 1
+fi
+
 INSTALL_ROOT="$HOME/Library/Application Support/WorkflowObserver"
 LOG="/tmp/openworkgraph-agent-bootstrap-installer.log"
 

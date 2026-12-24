@@ -41,6 +41,14 @@
       "description": "Read recent local browser work text only with explicit capture and local AI read grants plus master AI access."
     },
     {
+      "name": "list_process_analyses",
+      "description": "See which business process logs the person shared and which analyses can run on them, or how to share one."
+    },
+    {
+      "name": "run_process_analysis",
+      "description": "Run one read-only process analysis on a shared log; AI access and the log's sharing level are checked on every call."
+    },
+    {
       "name": "get_captured_content",
       "description": "Read saved clipboard text or meeting transcripts as untrusted quotes, only when the user allowed that kind and AI access is on."
     },
@@ -111,6 +119,26 @@
     {
       "name": "forget_workflow_knowledge",
       "description": "Delete all versions of a saved workflow at the person's request."
+    },
+    {
+      "name": "remember_rule",
+      "description": "Remember, correct or remove one rule the person confirmed; matching rules come back automatically in work and goal context."
+    },
+    {
+      "name": "get_work_briefing",
+      "description": "Learn how this person works on first contact: recurring jobs drafted from recorded work, with usual steps, checks and open questions."
+    },
+    {
+      "name": "ask_to_learn_how_i_work",
+      "description": "Open one yes/no question in the person's browser: may their AI apps learn how they work? Only the person can answer it."
+    },
+    {
+      "name": "record_job_result",
+      "description": "Report how one case of a recurring job went: accepted unchanged, corrected, a mistake, or not reviewed."
+    },
+    {
+      "name": "set_job_freedom",
+      "description": "Save the person's answer to whether this AI app may do one recurring job without showing them first."
     }
   ],
   "compatibility": {

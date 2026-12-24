@@ -27,8 +27,9 @@ db.protect_existing_titles_in_background = lambda: None
 from fastapi.testclient import TestClient
 import server.enterprise_app, server.history_routes
 from server.secure_app import app
-from server.local_auth import ensure_api_token
+from server.local_auth import create_dashboard_session, ensure_api_token
 H = {"Authorization": f"Bearer {ensure_api_token()}"}
+PERSON = {"Authorization": f"OWG-Session {create_dashboard_session()}"}
 AI = {**H, "X-OpenWorkGraph-Context": "ai"}
 now = datetime.now(timezone.utc).isoformat()
 # A real upgrade already contains the unprotected v0.107 row *before* startup.
@@ -43,7 +44,7 @@ with TestClient(app) as c:
     assert not db.title_protection_complete()
 
     # 2. The person had chosen Full AI context.
-    assert c.post("/v1/ai-context", headers=H, json={"detail": "full"}).status_code == 200
+    assert c.post("/v1/ai-context", headers=PERSON, json={"detail": "full"}).status_code == 200
     state = c.get("/v1/ai-context", headers=H).json()
     assert state["user_setting"] == "full" and state["detail_level"] == "redacted" and state["migration_in_progress"] is True
 

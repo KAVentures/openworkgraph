@@ -72,7 +72,7 @@ def test_real_stdio_mcp_lists_tools_denies_then_reads_when_enabled(tmp_path):
     retention = httpx.put(
         base + "/v1/history-policy",
         json={"human_mode": "forever", "agent_mode": "forever", "onboarding_complete": True},
-        headers=headers,
+        headers=dashboard_headers,
     )
     assert retention.status_code == 200, retention.text
     event = {
@@ -139,7 +139,7 @@ def test_real_stdio_mcp_lists_tools_denies_then_reads_when_enabled(tmp_path):
                 lease = httpx.post(
                     base + "/v1/history/ai-access",
                     json={"mode": "all_saved", "expires_minutes": 60},
-                    headers=headers,
+                    headers=dashboard_headers,
                 )
                 assert lease.status_code == 200 and lease.json()["access"]["mode"] == "all_saved"
 

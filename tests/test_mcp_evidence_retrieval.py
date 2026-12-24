@@ -78,13 +78,18 @@ def test_rows_stored_behind_the_reader_are_counted_and_never_silently_missing(st
 def test_the_compact_tools_say_when_rows_were_added_behind_the_reader(store):
     store([_event(f"e{n}", f"Plan {n}", n) for n in range(6)])
     trace = compact.get_workflow_trace(**WINDOW, limit=3)
-    search = compact.search_work("Plan", limit=3, **WINDOW)
+    search = compact.search_work("Plan", limit=3, order="oldest", **WINDOW)
+    newest = compact.search_work("Plan", limit=3, **WINDOW)
     assert "rows_added_behind_cursor" not in trace
     store([_event("early", "Plan early", -5)])
     trace = compact.get_workflow_trace(**WINDOW, cursor=trace["next_cursor"], limit=9)
     assert trace["has_more"] is False and trace["rows_added_behind_cursor"] == 1
     search = compact.search_work("Plan", cursor=search["completeness"]["next_cursor"], limit=9, **WINDOW)
     assert search["completeness"]["state"] == "partial_rows_added_while_paging"
+    # Newest first, the same row lies ahead of the reader and is simply found.
+    newest = compact.search_work("Plan", cursor=newest["completeness"]["next_cursor"], limit=9, **WINDOW)
+    assert newest["completeness"]["state"] == "all_lexical_matches_in_window"
+    assert "early" in [row["event_id"] for row in newest["trace"]["rows"]]
 
 
 def test_a_cursor_from_before_an_update_still_works(store):
@@ -111,6 +116,20 @@ def test_every_word_must_occur_but_not_side_by_side(store):
     found = compact.search_work("Northwind invoice", **WINDOW)
     assert found["completeness"]["total_matches"] == 2
     assert found["completeness"]["every_one_of_these_must_occur"] == ["Northwind", "invoice"]
+
+
+def test_search_shows_the_newest_match_first_and_a_cursor_keeps_its_order(store):
+    store([_event(f"e{n}", f"Plan {n}", n) for n in range(4)])
+
+    def ids(found):
+        return [row["event_id"] for row in found["trace"]["rows"]]
+
+    first = compact.search_work("Plan", limit=3, **WINDOW)
+    assert ids(first) == ["e3", "e2", "e1"]
+    assert ids(compact.search_work("Plan", limit=3, cursor=first["trace"]["next_cursor"], **WINDOW)) == ["e0"]
+    first = compact.search_work("Plan", limit=3, order="oldest", **WINDOW)
+    assert ids(first) == ["e0", "e1", "e2"]
+    assert ids(compact.search_work("Plan", limit=3, cursor=first["trace"]["next_cursor"], **WINDOW)) == ["e3"]
 
 
 def test_percent_and_underscore_are_characters_not_wildcards(store):

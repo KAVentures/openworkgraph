@@ -77,10 +77,10 @@ def test_a_proposal_is_reviewed_against_the_evidence_it_was_written_from(tmp_pat
 
             # Turning saved history off refuses the same review; granting it again allows it.
             grant = {"mode": "all_saved", "expires_minutes": 60}
-            owg.http.post("/v1/history/ai-access", json={"mode": "off"}).raise_for_status()
+            owg.http.post("/v1/history/ai-access", json={"mode": "off"}, headers=owg.person).raise_for_status()
             failed, reason = await ask(**review)
             assert failed and SECRET not in reason and reason.count(": ") and len(reason) > 60
-            owg.http.post("/v1/history/ai-access", json=grant).raise_for_status()
+            owg.http.post("/v1/history/ai-access", json=grant, headers=owg.person).raise_for_status()
             assert (await ask(**review))[0] is False
 
             # Evidence removed after preparation: refused although the run and the citation still exist.

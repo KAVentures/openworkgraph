@@ -5,6 +5,7 @@ from typing import Any, Callable
 from fastapi import FastAPI, Request
 
 from shared.history_policy import set_ai_history_access
+from . import learning_access
 from .secure_app import app
 
 
@@ -31,6 +32,7 @@ def install_history_ai_access_integration(target: FastAPI = app) -> None:
         if isinstance(result, dict) and result.get("enabled") is False:
             set_ai_history_access(mode="off", expires_minutes=None)
             result["saved_history_access_revoked"] = True
+            learning_access.remember_answer(False)
         return result
 
     target.state.owg_history_ai_access_integrated = True

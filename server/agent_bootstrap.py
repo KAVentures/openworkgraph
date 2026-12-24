@@ -110,7 +110,8 @@ def _wait_for_runtime(timeout: float = 75.0) -> tuple[Path, Path | None] | None:
     return installed if installed is not None and installed[1] is not None else None
 
 
-def _launch_background(command: list[str], *, cwd: Path | None = None) -> dict[str, Any]:
+def _launch_background(command: list[str], *, cwd: Path | None = None,
+                       env: dict[str, str] | None = None) -> dict[str, Any]:
     log = _log_path()
     log.parent.mkdir(parents=True, exist_ok=True)
     handle = open(log, "a", encoding="utf-8")
@@ -118,6 +119,7 @@ def _launch_background(command: list[str], *, cwd: Path | None = None) -> dict[s
         process = subprocess.Popen(
             command,
             cwd=str(cwd) if cwd else None,
+            env=env,
             stdout=handle,
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
@@ -148,11 +150,15 @@ def _install_if_needed() -> dict[str, Any]:
             "status": "unsupported_local_platform",
             "platform": instruction.get("platform"),
             "reason": (
-                "The OpenWorkGraph desktop companion currently has official installers only for macOS and Windows."
+                "No OpenWorkGraph installer is available for this platform from this copy of the code. "
+                "On Linux, clone the repository with Git and rerun from that clone."
             ),
         }
 
-    launched = _launch_background(command, cwd=ROOT)
+    # Linux's installer opens a synthetic demo unless told otherwise. run() has
+    # already required the person's recording approval before getting here.
+    env = {**os.environ, "OWG_INSTALL_MODE": "observe"} if instruction.get("platform") == "linux" else None
+    launched = _launch_background(command, cwd=ROOT, **({"env": env} if env else {}))
     process = launched.pop("_process")
     installed = None
     deadline = time.monotonic() + 180
@@ -241,6 +247,12 @@ out = {
     "resets_on_restart": bool(resets_on_restart()),
     "probe": {"ok": False, "reason": "ai_access_off"},
 }
+if not out["enabled"]:
+    try:
+        from mcp_server import secure_runtime
+        out["question"] = secure_runtime.secure_post("/v1/learning-access/ask", {"client": secure_runtime._client_id() or ""})
+    except Exception:
+        pass
 if out["enabled"]:
     try:
         from mcp_server import secure_runtime
@@ -324,7 +336,31 @@ def _mac_permission_action(missing: list[str]) -> dict[str, Any] | None:
     }
 
 
-def _ai_access_action() -> dict[str, Any]:
+def _recording_action() -> dict[str, Any]:
+    return {
+        "kind": "recording_consent",
+        "instruction": (
+            "Starting OpenWorkGraph on Linux starts recording. Tell the person what is recorded (see AGENTS.md: "
+            "foreground app and window context, interaction counts, never typed text or clipboard values; it stays "
+            "on this computer) and ask for an explicit yes. Then rerun the same bootstrap command with "
+            "--recording-approved. Never add that flag without their yes."
+        ),
+    }
+
+
+def _ai_access_action(question: dict[str, Any] | None = None) -> dict[str, Any]:
+    status = str((question or {}).get("status") or "")
+    if status in {"question_opened", "waiting_for_the_person"}:
+        return {
+            "kind": "ai_access",
+            "question": status,
+            "instruction": (
+                "One question is open in the person's browser: may their AI apps learn how they work? A yes keeps 90 days "
+                "of history on this computer and turns on AI access, including saved history. Tell them, and wait for "
+                "their answer. Do not answer it for them. Then rerun the same bootstrap command. If they say no, setup "
+                "is complete without AI access."
+            ),
+        }
     return {
         "kind": "ai_access",
         "instruction": (
@@ -342,6 +378,7 @@ def run(
     client_id: str = "",
     self_route: bool = False,
     name: str = "",
+    recording_approved: bool = False,
 ) -> dict[str, Any]:
     """Install, start, connect and verify OWG with minimal human involvement."""
     if local and remote:
@@ -353,7 +390,7 @@ def run(
         diagnostic["bootstrap_available"] = True
         diagnostic["instruction"] = (
             "This command will not guess whether a shell is the user's computer. "
-            "Rerun bootstrap with --local only when this process really runs on the user's Mac/Windows machine, "
+            "Rerun bootstrap with --local only when this process really runs on the user's own computer, "
             "or --remote for a hosted/cloud environment."
         )
         return diagnostic
@@ -363,13 +400,25 @@ def run(
             "error": "local bootstrap requires exactly one of --client <known-id> or --self --name <agent>",
         }
 
-    if sys.platform not in {"darwin", "win32"}:
+    linux = sys.platform.startswith("linux")
+    if sys.platform not in {"darwin", "win32"} and not linux:
         return {
             "status": "unsupported_local_platform",
             "environment": "local",
             "writes_performed": False,
             "platform": sys.platform,
-            "reason": "Official autonomous desktop bootstrap currently supports macOS and Windows.",
+            "reason": "Autonomous desktop bootstrap supports macOS, Windows and Linux.",
+        }
+    if linux and not recording_approved and not _health().get("ok"):
+        # Linux has no OS privacy prompt, so starting OpenWorkGraph would start
+        # recording with nothing for the person to approve.
+        return {
+            "status": "needs_user_action",
+            "environment": "local",
+            "writes_performed": False,
+            "platform": sys.platform,
+            "agent_actions": [],
+            "user_actions": [_recording_action()],
         }
 
     installed = _install_if_needed()
@@ -447,7 +496,7 @@ def run(
     if permission_action:
         user_actions.append(permission_action)
     if access.get("enabled") is False:
-        user_actions.append(_ai_access_action())
+        user_actions.append(_ai_access_action(access.get("question")))
     restart = _restart_action(connection)
     if restart:
         user_actions.append(restart)
@@ -479,6 +528,8 @@ def run(
         "install_performed": bool(installed.get("performed")),
         "start_performed": bool(started.get("performed")),
         "health": started.get("health"),
+        # Demo mode answers with invented work; an agent must not present it as the person's own.
+        "data_is_synthetic_demo": ((started.get("health") or {}).get("payload") or {}).get("mode") == "demo",
         "connection": connection,
         "permissions": permissions,
         "ai_access": {

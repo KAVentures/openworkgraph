@@ -563,10 +563,13 @@ async def local_capability_guard(request: Request, call_next):
             return _json_error("invalid client id", 400)
 
     # The local MCP/API bearer is a read capability, never permission to
-    # enable ambient recording or widen AI access. These changes require
+    # enable ambient recording, widen AI access or choose how long history is
+    # kept (a shorter period deletes evidence). These changes require
     # a real dashboard session. Ignoring the "ai" header is insufficient:
     # non-browser callers can simply omit it.
-    if method == "POST" and path in {"/v1/work-text/policy", "/v1/ai-access", "/v1/captured-content/policy"}:
+    if (method, path) in {("POST", "/v1/work-text/policy"), ("POST", "/v1/captured-content/policy"),
+                          ("POST", "/v1/ai-access"), ("POST", "/v1/ai-context"),
+                          ("POST", "/v1/history/ai-access"), ("PUT", "/v1/history-policy")}:
         if not _dashboard_authenticated(request):
             # Preserve 401 for anonymous/cookie-only callers, while making it
             # explicit that an API/MCP bearer lacks this privilege.
