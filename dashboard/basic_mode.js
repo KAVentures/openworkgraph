@@ -1685,11 +1685,11 @@
   function capturedRows(kind, title, text) {
     return `<div class="pv-row" data-captured="${kind}">
           <div><h3>${title}</h3><div class="muted">${text}</div><div class="muted" data-captured-count></div></div>
-          <div class="pv-control"><select data-captured-keep aria-label="How long to keep ${CAPTURED[kind]}">${KEEP_HOURS.map(([hours, label]) => `<option value="${hours}">Keep ${label}</option>`).join('')}</select><button type="button" class="sw" role="switch" data-captured-switch="enabled" aria-checked="false" aria-label="${title}"></button></div>
+          <div class="pv-control"><select data-captured-keep aria-label="How long to keep ${CAPTURED[kind]}">${KEEP_HOURS.map(([hours, label]) => `<option value="${hours}">Keep ${label}</option>`).join('')}</select><button type="button" class="sw" role="switch" disabled data-captured-switch="enabled" aria-checked="false" aria-label="${title}"></button></div>
         </div>
         <div class="pv-row pv-sub" data-captured="${kind}">
           <div><h3>Allow local AI apps to read saved ${CAPTURED[kind]}</h3><div class="muted">A separate permission. It also needs "AI apps can read my work" above.</div></div>
-          <div class="pv-control"><button type="button" class="sw" role="switch" data-captured-switch="ai_read_enabled" aria-checked="false" aria-label="Allow local AI apps to read saved ${CAPTURED[kind]}"></button></div>
+          <div class="pv-control"><button type="button" class="sw" role="switch" disabled data-captured-switch="ai_read_enabled" aria-checked="false" aria-label="Allow local AI apps to read saved ${CAPTURED[kind]}"></button></div>
         </div>`;
   }
 
