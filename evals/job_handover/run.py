@@ -144,6 +144,8 @@ async def run(args: argparse.Namespace) -> None:
                 talk = await converse(client, args.model, system_prompt(office, task, arm, world) + args.system_suffix, task.prompt,
                                       DRIVE_TOOLS + [catalog[name] for name in ARMS[arm]], world, mcp)
                 talk.pop("returned")
+                if (talk["error"] or "").startswith("model HTTP 5"):  # not an answer: --resume runs it again
+                    raise SystemExit(talk["error"])
                 row = {"task_id": task.id, "kind": task.kind, "arm": arm, "plan": parse_plan(talk["raw_final"]), **talk}
                 out.write(json.dumps(row, ensure_ascii=False) + "\n")
                 out.flush()
