@@ -1,8 +1,8 @@
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
-$ReleaseVersion = "0.124.0"
-$Url = if ($env:OWG_INSTALL_URL) { $env:OWG_INSTALL_URL } else { "https://github.com/KAVentures/openworkgraph/releases/download/v$ReleaseVersion/OpenWorkGraph-Windows.zip" }
+# Main builds are published without a new version number, so a version in this address would fetch an old one.
+$Url = if ($env:OWG_INSTALL_URL) { $env:OWG_INSTALL_URL } else { "https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-Windows.zip" }
 $Mode = if ($env:OWG_INSTALL_MODE) { $env:OWG_INSTALL_MODE } else { "observe" }
 if ($Mode -notin @("observe", "demo")) {
     throw "OWG_INSTALL_MODE must be observe or demo."
@@ -41,7 +41,7 @@ function Install-StartMenuShortcut {
 
 New-Item -ItemType Directory -Force -Path $Temp, $Unpacked | Out-Null
 try {
-    Write-Host "Downloading OpenWorkGraph v$ReleaseVersion for Windows..."
+    Write-Host "Downloading the latest OpenWorkGraph for Windows..."
     if ($env:OWG_INSTALL_ZIP_PATH) {
         Copy-Item -LiteralPath $env:OWG_INSTALL_ZIP_PATH -Destination $Zip
     } else {
