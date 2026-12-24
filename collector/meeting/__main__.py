@@ -6,8 +6,8 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import models, parts
-from .audio import ComputerSound, Microphone
+from . import computer_sound, models, parts
+from .audio import Microphone
 from .client import DEFAULT_SERVER, NOTICE, Client, Unavailable
 from .session import DEFAULT_MINUTES, MAX_MINUTES
 
@@ -47,6 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--microphone", help="part of an input device's name; the default is the system's choice")
     parser.add_argument("--title", default="", help="a name for the meeting")
     parser.add_argument("--minutes", type=int, default=DEFAULT_MINUTES, help=f"stop after this long, 1 to {MAX_MINUTES}")
+    parser.add_argument("--call", default="", help="the app of a call that started: ask about it, and stop when it ends")
     parser.add_argument("--server", default=DEFAULT_SERVER)
     commands = parser.add_subparsers(dest="command")
     fetch = commands.add_parser("model", help="show and download a speech model")
@@ -75,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         import tkinter
 
-        from .engine import Engine
+        from .engine import Engine, LaterEngine
         from .window import Window
 
         root = tkinter.Tk()
@@ -84,18 +85,17 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:
         parser.error("No window could be opened, so nothing was started.")
     try:
-        engine = Engine(model, language)
+        engine = (LaterEngine if args.call and not language else Engine)(model, language)
         if language and language not in engine.languages:
             parser.error(f"Unknown language: {language}")
     except Exception as exc:
         parser.error(f"The speech model could not be loaded: {type(exc).__name__}")
-    monitor = ComputerSound.find()
+    playing = bool(computer_sound.find())
 
-    def sources(computer_sound: bool) -> list:
-        found = [Microphone(args.microphone)]
-        return [*found, ComputerSound(monitor)] if computer_sound and monitor else found
+    def sources(with_computer: bool) -> list:
+        return [Microphone(args.microphone), *(computer_sound.find() if with_computer else [])]
 
-    Window(root, client, engine, sources, monitor=monitor, minutes=args.minutes, title=args.title)
+    Window(root, client, engine, sources, monitor=playing, minutes=args.minutes, title=args.title, call=args.call)
     root.mainloop()
     return 0
 

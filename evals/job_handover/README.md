@@ -25,6 +25,29 @@ Each workplace has four weeks of recorded work with interruptions, and 15 jobs t
 `property` came first; OpenWorkGraph was changed because of what it showed. `school` was written and committed before
 those changes and not looked at while making them. Trust `school` more for whether the changes help.
 
+`museum` and `workshop` came later in the same way. `museum` led to the "ask first" instructions; `workshop` was written
+after that code was frozen.
+
+## Results on an unseen workplace
+
+`workshop`, a bicycle shop: 10 recorded jobs with 38 steps, one run on 24 December 2026. The files are in `results/`.
+
+| Model | Arm | Whole plan right | Steps right | Wrong steps |
+| --- | --- | --- | --- | --- |
+| Small local model (Qwen3 8B), no reasoning | `control` | 0 | 13 | 54 |
+| | `owg` | 0 | 20 | 141 |
+| | `told` | 4 | 30 | 5 |
+| Frontier model (Claude) | `control` | 0 | 0 | 0 |
+| | `owg` | **10** | **38** | **0** |
+| | `told` | 10 | 38 | 0 |
+
+- **The small model failed.** It got the right description and used it badly. Do not hand work over to such a model.
+- **The frontier model** took over every job as well as when the worker explained it. In all six jobs with a step that only some
+  cases need, it said it would ask. It invented nothing for the three jobs this person never does.
+- Without OpenWorkGraph the frontier model found nothing out and gave no steps, as it was told to in that case.
+- The frontier run was made after the small model had failed, with the same OpenWorkGraph. It is one run on one invented workplace,
+  and it grades plans, not finished work.
+
 ## Grading
 
 The AI picks its steps from one numbered list of about 30 places, so a fixed key grades it and no AI judges.
@@ -51,3 +74,6 @@ place; the person does 6 of them. The key is counted from the recorded work. The
     python -m evals.job_handover.grade DIR [LABEL=DIR ...]
 
 `--owg-root` tests the OpenWorkGraph of another checkout.
+
+For agents that bring their own model, `python -m evals.job_handover.desk` hands out one ticket for each job and arm. Start a fresh agent
+for each ticket and let it use only that ticket. The agent does not see its arm or the key.

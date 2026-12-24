@@ -1,0 +1,26 @@
+{
+  "model": "Qwen3-8B-Q4_K_M",
+  "office": "workshop",
+  "runtime": "llama-cpp-python CPU",
+  "owg_commit": "0d72a051b6c7281fe5929e8e9320b06e128d1590",
+  "temperature": 0,
+  "max_tool_calls": 6,
+  "max_result_chars": 14000,
+  "events": 777,
+  "arms": {
+    "control": [],
+    "owg": [
+      "get_goal_context",
+      "get_work_briefing",
+      "get_workflow_trace"
+    ],
+    "told": []
+  },
+  "system_suffix": " /no_think",
+  "office_sha256": "9db54336ee24fc6adf712b3afec23d0f51a90ebb67c2eb0c7fa58756288c24a9",
+  "school_sha256": "91eca38145c343389b4d7b9c442e0a17dcfff3de9fc4316457218fe3a5c91431",
+  "museum_sha256": "8e7bfb9b4596f35ad550015eb5f8f18e36069d3788c3966b4f74798cf2ffdddd",
+  "workshop_sha256": "0095861a120ff9e1123bf1e562fda870ac909e024da26bcf0af7f348554f3ee6",
+  "run_sha256": "e6602240009eb86b09bf7428fd4436fc438da0e4f73792b5098871528aec794a",
+  "grade_sha256": "aa63ec01ef346895b740101309e7844f41afabdb349a497ee3c3193e730005ff"
+}
