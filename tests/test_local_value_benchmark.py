@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections import Counter
 from datetime import datetime
 
@@ -252,6 +253,6 @@ def test_the_connector_under_test_lives_on_the_worlds_date():
             "from evals.local_value.world import NOW\nassert connector.live_at(NOW)\n"
             "print(period.named_period('yesterday')[0], isinstance(NOW, period.datetime))")
     done = run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True,
-               env={"PYTHONPATH": str(ROOT), "PATH": "", "TZ": "UTC"})
+               env={**os.environ, "PYTHONPATH": str(ROOT), "TZ": "UTC"})
     assert done.stdout.split() == [str(date(2026, 12, 17)), "True"] and NOW.tzinfo is UTC
     assert connector_args(ROOT)[0].endswith("connector.py")
