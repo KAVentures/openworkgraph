@@ -182,10 +182,14 @@ class Office:
         return f"{app}: {window}" + (f", button “{button}”" if button else "")
 
     def build(self) -> World:
+        return self.work()[0]
+
+    def work(self) -> tuple[World, list[tuple[str, float, bool]]]:
+        """The recorded events, and every job really done: its name, its minutes and whether it needed the extra step."""
         rng = random.Random(self.seed)
         world = World(files={name: {"modified": day, "modified_by": who, "text": text}
                              for name, (day, who, text) in self.files.items()})
-        number = 4100
+        number, done = 4100, []
 
         def add(at: datetime, app: str, title: str, kind: str, seconds: float, source: str, metadata: dict[str, Any]) -> None:
             world.events.append({
@@ -225,12 +229,14 @@ class Office:
             steps = list(job.steps)
             if job.exception and (rng.randint(100, 10_000) > job.over if job.over else rng.random() < job.share):
                 steps.insert(steps.index(job.after) + 1, job.exception)
+            started = at
             for key in steps:
                 if key in self.unseen:
                     at += timedelta(seconds=rng.randint(60, 240))
                     continue
                 app, window, button, site = self.places[key]
                 at = pause(look(at, app, window.format(**case), rng.randint(35, 170), button, site), 0.12)
+            done.append((name, (at - started).total_seconds() / 60, len(steps) > len(job.steps)))
             return at
 
         day, days = TODAY, []
@@ -252,7 +258,7 @@ class Office:
             if at > day + timedelta(hours=NOW.hour, minutes=NOW.minute):
                 raise ValueError("the working day is too long for the benchmark's clock")
         world.events.sort(key=lambda event: (event["observed_at"], event["event_id"]))
-        return world
+        return world, done
 
 
 PROPERTY = Office(

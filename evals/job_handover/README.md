@@ -35,6 +35,15 @@ The AI picks its steps from one numbered list of about 30 places, so a fixed key
 
 A plan is not the work itself: nothing is clicked, and judgement within a step is not tested.
 
+## Where should AI be used?
+
+`where.py` asks four questions about the same workplaces: which jobs take the most time, which is done most often, which
+always go the same way, and which this person never does. The model chooses from 11 jobs that all sound normal for the
+place; the person does 6 of them. The key is counted from the recorded work. There is no `told` arm.
+
+    python -m evals.job_handover.where --out DIR --model-url http://127.0.0.1:8099/v1 --model NAME
+    python -m evals.job_handover.where --grade DIR
+
 ## Run it
 
     python -m evals.job_handover.run --drafts                      # no model: what OpenWorkGraph says about each job

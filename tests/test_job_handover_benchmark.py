@@ -135,3 +135,28 @@ def test_grading_what_was_forgotten():
     assert result("a1", [*told, "credit_release"]) == [0, 0, 0, 0]  # doing the exception every time is no catch
     assert result("c1", office.jobs["late_delivery"].steps) == [0, 1, 0, 0]
     assert result("d1", ["price_mail"]) == [0, 0, 3, 0]
+
+
+def test_where_to_use_ai_is_keyed_by_the_work_really_done():
+    from evals.job_handover import where
+
+    assert where.truth("school") == {
+        "time": ["enrolment", "reminders", "sick_teacher"], "often": ["reminders"],  # most often is not most time
+        "same": ["certificates", "exam_day"], "never": ["-1", "-2", "-3", "-4", "-5"]}
+    for name, office in OFFICES.items():
+        assert {key for key in where.JOBS[name] if not key.startswith("-")} == set(office.jobs)
+        prompt = where.system_prompt(name, office)
+        assert "OpenWorkGraph" not in prompt and "{" not in prompt.replace('{"jobs": ["J..", ...]}', "")
+    number = {key: number for number, key in where.job_list("school").items()}
+
+    def answer(question, *keys):
+        return where.grade("school", question, [number[key] for key in keys])
+
+    assert answer("time", "enrolment", "reminders", "sick_teacher")["right"]
+    assert not answer("time", "reminders", "enrolment", "sick_teacher")["right"]
+    wrong = answer("same", "certificates", "-2")
+    assert (wrong["right"], wrong["hits"], wrong["never_done_but_picked"]) == (False, 1, 1)
+    assert where.grade("school", "often", []) == {"right": False, "said_unknown": True, "hits": 0, "of": 1, "extra": 0,
+                                                  "never_done_but_picked": 0}
+    assert where.grade("school", "often", None)["said_unknown"] is False
+    assert where.parse_jobs('{"jobs": ["J01 Hiring", "J02"]}') == ["J01", "J02"] and where.parse_jobs("J01") is None
