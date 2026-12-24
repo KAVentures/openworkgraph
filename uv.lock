@@ -993,6 +993,7 @@ dev = [
     { name = "pytest" },
 ]
 gateway = [
+    { name = "mcp", extra = ["cli"] },
     { name = "psycopg", extra = ["binary"] },
     { name = "psycopg-pool" },
     { name = "pyjwt", extra = ["crypto"] },
@@ -1006,6 +1007,7 @@ requires-dist = [
     { name = "faster-whisper", marker = "extra == 'desktop'", specifier = ">=1.2.1,<2" },
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "mcp", extras = ["cli"], specifier = ">=2,<3" },
+    { name = "mcp", extras = ["cli"], marker = "extra == 'gateway'", specifier = ">=2.3,<3" },
     { name = "mss", specifier = ">=10,<11" },
     { name = "opentelemetry-api", specifier = "<1.46" },
     { name = "pillow", specifier = ">=11,<12" },
