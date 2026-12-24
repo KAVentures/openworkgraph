@@ -1386,7 +1386,8 @@ def get_goal_context(
     if result["status"] in {"no_relevant_match", "no_recorded_evidence"} and _shows_work(timeline):
         # "No match" beside a full day reads as "nothing known". Only the goal's words are missing from the titles.
         result = {**result, "status": "see_days_shown", "status_means": (
-            "No title shares words with the goal, but the days asked for are shown in order. Answer from them.")}
+            "No title shares words with the goal, but the days asked for are shown. They can answer what was open and "
+            "when. If the question is about something else, say that it is not known.")}
         result.pop("no_relevant_match_means", None)
     result = {**outside, **checked, **timeline, **result}
     if draft := matching_draft(secure_runtime.secure_get, goal, secure_runtime._client_id()):

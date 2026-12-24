@@ -93,7 +93,7 @@ def test_a_guessed_moment_says_which_history_was_searched_instead(owg):
 def test_a_day_shown_in_order_is_not_called_no_match(owg):
     result = compact.get_goal_context("start of the day", since="2026-12-18", until="2026-12-18")
     assert result["day_timeline"]["days"] and result["status"] == "see_days_shown"
-    assert "Answer from them" in result["status_means"] and "no_relevant_match_means" not in result
+    assert "say that it is not known" in result["status_means"] and "no_relevant_match_means" not in result
     empty = compact.get_goal_context("start of the day", since="2026-12-10", until="2026-12-10")
     assert empty["status"] == "no_recorded_evidence" or empty["status"] == "no_relevant_match"
 
