@@ -20,6 +20,7 @@ from gateway.name_check import TIME_WORDS, ascii_part, name_check, named_words
 from .day_timeline import day_timeline, days_summary
 from .goal_period import EMPTY_PERIOD_HINT, day_words, days_covered, named_period, period_hint
 from .local_time import bound, on_local_clock, parse
+from .plain_recording import ENOUGH_CHARS, READS, PlainRecording
 from .saved_knowledge import relevant_knowledge
 from .work_briefing import drafts_for
 from .trace_overview import MAX_READS, ROWS_PER_READ, long_enough, window_overview
@@ -453,6 +454,23 @@ def _whole_period(first_page: dict[str, Any], **filters: Any) -> tuple[list[dict
             **{**filters, "limit": ROWS_PER_READ, "cursor": page["next_cursor"]}))
         rows += list(page.get("rows") or [])
     return [row for row in rows if isinstance(row, dict)], not page.get("has_more")
+
+
+def _plain_trace(*, cursor: str | None = None, **where: Any) -> dict[str, Any]:
+    """The recording as text, read until it is long enough for one reply or the period ends."""
+    recording, reads, rows_read = PlainRecording(), 0, 0
+    page: dict[str, Any] = {}
+    while reads < READS and recording.chars < ENOUGH_CHARS:
+        page = secure_runtime.secure_get("/v1/workflow-trace", _trace_params(
+            cursor=cursor, order="oldest", limit=ROWS_PER_READ, **where))
+        rows = list(page.get("rows") or [])
+        recording.add(rows)
+        reads, rows_read, cursor = reads + 1, rows_read + len(rows), page.get("next_cursor")
+        if not page.get("has_more") or not cursor:
+            break
+    return {**recording.reply(), "recorded_rows_read": rows_read, "has_more": bool(page.get("has_more")),
+            "next_cursor": page.get("next_cursor"),
+            **{key: page.get(key) for key in ("scope", "since", "until") if key in page}, **_late_rows(page)}
 
 
 _TIMELINE_READS = 12
@@ -1525,7 +1543,8 @@ def get_workflow_trace(
     Use this first to reconstruct what happened. This is the primary Context MCP
     evidence surface. Compact rows are the default to keep a normal page within a
     small model-context budget: consecutive rows about one window are merged into
-    a ``window_visit``. Set detail='rich' for every full authorized row.
+    a ``window_visit``. Set detail='rich' for every full authorized row, or detail='plain' for the recording as short
+    text lines, uninterpreted: best to see for yourself how a job is done, or to check a draft, over days or weeks.
     Follow next_cursor until has_more is false when a whole period is requested.
     For one day, send it as both since and until, in the words of the question: 'today', 'yesterday',
     'Monday', or a date as the question writes it. OpenWorkGraph works out the date, so do not do that yourself.
@@ -1544,13 +1563,25 @@ def get_workflow_trace(
     while you were paging; start again without a cursor to see them.
     """
     selected = str(detail or "compact").strip().lower()
-    if selected not in {"compact", "rich"}:
-        raise ToolError("detail must be compact or rich")
+    if selected not in {"compact", "rich", "plain"}:
+        raise ToolError("detail must be compact, rich or plain")
+    if selected == "plain" and (query or exceptions_only):
+        raise ToolError("detail='plain' shows everything in order. Leave out query and exceptions_only, or use compact.")
     name = "get_workflow_trace"
     core._begin(name)
     since, until = day_words(since, until)
     covered = days_covered(since, until)
     since, until = bound(since), bound(until, end=True)
+    if selected == "plain":
+        where = {"until": until, "app_name": app_name, "session_id": session_id}
+        output = _plain_trace(since=since, cursor=cursor, scope=scope, **where)
+        if scope == "current" and not since and not cursor and not output["recording"]:
+            # Like the other detail levels: saved history, still limited to what the person shares.
+            output = _plain_trace(scope="all", **where)
+            output = {"scope_hint": _scope_hint(found=bool(output["recording"])), **output}
+        hint = {} if output["recording"] or cursor or not covered else {"empty_period_hint": EMPTY_PERIOD_HINT}
+        return core._finish(name, on_local_clock({**({"days_covered": covered} if covered else {}), **hint, **output,
+                                                  "detail": selected}))
     summary_is_enough = limit is None
     limit = 25 if limit is None else limit
     filters = {"until": until, "limit": limit, "query": query, "app_name": app_name, "session_id": session_id}

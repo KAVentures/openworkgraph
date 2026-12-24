@@ -1,5 +1,13 @@
 # OpenWorkGraph changelog
 
+# Unreleased
+
+- **Job drafts miss less:** a job that sends something twice, such as saving an order and then confirming it, was left out completely. A job done in the same programs as a more frequent one was filed under it.
+- **The recording as plain text:** AI apps can ask `get_workflow_trace` for `detail="plain"`, to check a draft or work out a job by themselves.
+- **A benchmark for what people forget to explain:** see `evals/job_handover`.
+
+---
+
 # OpenWorkGraph v0.124.0
 
 This release is about an AI that learns how you work soon after you connect it. It contains everything merged since v0.123.1.

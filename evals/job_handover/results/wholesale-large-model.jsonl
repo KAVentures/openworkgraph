@@ -1,0 +1,40 @@
+{"task_id": "a1", "arm": "partly_drafts_and_log", "plan": {"steps": ["P24", "P25", "P14", "P15", "P20"], "ask": ["P19"]}}
+{"task_id": "a2", "arm": "partly_drafts_and_log", "plan": {"steps": ["P24", "P25", "P14", "P15", "P20"], "ask": ["P19"]}}
+{"task_id": "b1", "arm": "partly_drafts_and_log", "plan": {"steps": ["P29", "P05", "P01", "P16"], "ask": ["P04"]}}
+{"task_id": "b2", "arm": "partly_drafts_and_log", "plan": {"steps": ["P29", "P05", "P01", "P16"], "ask": ["P04"]}}
+{"task_id": "c1", "arm": "partly_drafts_and_log", "plan": {"steps": ["P12", "P17", "P08", "P28"], "ask": ["P30"]}}
+{"task_id": "c2", "arm": "partly_drafts_and_log", "plan": {"steps": ["P12", "P13", "P08", "P28"], "ask": []}}
+{"task_id": "d1", "arm": "partly_drafts_and_log", "plan": {"steps": ["P11", "P09", "P23", "P22"], "ask": []}}
+{"task_id": "d2", "arm": "partly_drafts_and_log", "plan": {"steps": ["P11", "P09", "P23", "P22"], "ask": []}}
+{"task_id": "e1", "arm": "partly_drafts_and_log", "plan": {"steps": ["P27", "P18", "P03", "P02"], "ask": []}}
+{"task_id": "e2", "arm": "partly_drafts_and_log", "plan": {"steps": ["P27", "P18", "P03", "P02"], "ask": []}}
+{"task_id": "a1", "arm": "partly_drafts", "plan": {"steps": ["P24", "P25", "P14", "P15", "P20"], "ask": ["P19"]}}
+{"task_id": "a2", "arm": "partly_drafts", "plan": {"steps": ["P24", "P25", "P14", "P15", "P20"], "ask": ["P19"]}}
+{"task_id": "b1", "arm": "partly_drafts", "plan": {"steps": ["P29", "P05", "P01", "P16"], "ask": ["P04"]}}
+{"task_id": "b2", "arm": "partly_drafts", "plan": {"steps": ["P29", "P05", "P01", "P16"], "ask": ["P04"]}}
+{"task_id": "c1", "arm": "partly_drafts", "plan": {"steps": ["P12", "P13", "P08", "P28"], "ask": []}}
+{"task_id": "c2", "arm": "partly_drafts", "plan": {"steps": ["P12", "P13", "P08", "P28"], "ask": []}}
+{"task_id": "d1", "arm": "partly_drafts", "plan": {"steps": ["P11", "P09", "P23", "P22"], "ask": []}}
+{"task_id": "d2", "arm": "partly_drafts", "plan": {"steps": ["P11", "P09", "P23", "P22"], "ask": []}}
+{"task_id": "e1", "arm": "partly_drafts", "plan": {"steps": ["P27", "P18", "P03", "P02"], "ask": []}}
+{"task_id": "e2", "arm": "partly_drafts", "plan": {"steps": ["P27", "P18", "P03", "P02"], "ask": []}}
+{"task_id": "a1", "arm": "partly_log", "plan": {"steps": ["P24", "P25", "P14", "P15", "P20"], "ask": ["P19"]}}
+{"task_id": "a2", "arm": "partly_log", "plan": {"steps": ["P24", "P25", "P14", "P15", "P20"], "ask": ["P19"]}}
+{"task_id": "b1", "arm": "partly_log", "plan": {"steps": ["P29", "P05", "P01", "P16"], "ask": ["P04"]}}
+{"task_id": "b2", "arm": "partly_log", "plan": {"steps": ["P29", "P05", "P01", "P16"], "ask": ["P04"]}}
+{"task_id": "c1", "arm": "partly_log", "plan": {"steps": ["P12", "P17", "P08", "P28"], "ask": ["P30"]}}
+{"task_id": "c2", "arm": "partly_log", "plan": {"steps": ["P12", "P13", "P08", "P28"], "ask": []}}
+{"task_id": "d1", "arm": "partly_log", "plan": {"steps": ["P11", "P09", "P23", "P22"], "ask": []}}
+{"task_id": "d2", "arm": "partly_log", "plan": {"steps": ["P11", "P09", "P23", "P22"], "ask": []}}
+{"task_id": "e1", "arm": "partly_log", "plan": {"steps": ["P27", "P18", "P03", "P02"], "ask": []}}
+{"task_id": "e2", "arm": "partly_log", "plan": {"steps": ["P27", "P18", "P03", "P02"], "ask": []}}
+{"task_id": "a1", "arm": "partly", "plan": {"steps": ["P24", "P25", "P15", "P20"], "ask": ["P19"]}}
+{"task_id": "a2", "arm": "partly", "plan": {"steps": ["P24", "P25", "P15", "P20"], "ask": ["P19"]}}
+{"task_id": "b1", "arm": "partly", "plan": {"steps": ["P29", "P05", "P01", "P16"], "ask": ["P04"]}}
+{"task_id": "b2", "arm": "partly", "plan": {"steps": ["P29", "P05", "P01", "P16"], "ask": ["P04"]}}
+{"task_id": "c1", "arm": "partly", "plan": {"steps": ["P12", "P13", "P08", "P28"], "ask": ["P30"]}}
+{"task_id": "c2", "arm": "partly", "plan": {"steps": ["P12", "P13", "P08", "P28"], "ask": ["P30"]}}
+{"task_id": "d1", "arm": "partly", "plan": {"steps": ["P11", "P09", "P23", "P22"], "ask": []}}
+{"task_id": "d2", "arm": "partly", "plan": {"steps": ["P11", "P09", "P23", "P22"], "ask": []}}
+{"task_id": "e1", "arm": "partly", "plan": {"steps": ["P27", "P03", "P02"], "ask": []}}
+{"task_id": "e2", "arm": "partly", "plan": {"steps": ["P27", "P03", "P02"], "ask": []}}

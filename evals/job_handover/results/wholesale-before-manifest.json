@@ -1,0 +1,23 @@
+{
+  "model": "Qwen3-8B-Q4_K_M",
+  "office": "wholesale",
+  "runtime": "llama.cpp server CPU",
+  "owg_commit": "63d4e9f233f8318d6f1832949f0e19d65d52c373",
+  "temperature": 0,
+  "max_tool_calls": 6,
+  "max_result_chars": 14000,
+  "events": 857,
+  "arms": {
+    "partly_owg": [
+      "get_goal_context",
+      "get_work_briefing",
+      "get_workflow_trace"
+    ]
+  },
+  "system_suffix": " /no_think",
+  "office_sha256": "1f877af02e24c1d35f3c087e109eb0cb5c174d93e83668b170b0e64232aba814",
+  "school_sha256": "0d99cd1f56f3e7dfc996f9039756537330cd03a0c5db4fc08d85c111e4085702",
+  "wholesale_sha256": "63db291a59e2540e1c6390227cd002ef582bfbd37f450cab51ffbfbd0f9e44e9",
+  "run_sha256": "6e2b9fe37d4ff305ffbb3a56aaedd4b09bd64605d6a9e984c24728a03693006d",
+  "grade_sha256": "02ec1b975c522f09522392886ed245881caddb5b4c39e3f529d7d4821a9c5f47"
+}

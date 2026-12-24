@@ -11,7 +11,10 @@ from .saved_knowledge import relevant_knowledge
 _PATH = "/v1/workflow-evidence/briefing"
 _HOW_TO_USE = (
     "Counted from recorded work by fixed rules; nobody has confirmed the drafts. Use them as working assumptions for "
-    "reading and preparing work, and tell the person which one you followed. saved_knowledge comes from the person and wins "
+    "reading and preparing work, and tell the person which one you followed. People forget steps when they explain a job: "
+    "a step here that they did not mention belongs in your plan, or in a question to them, and is not left out. The drafts "
+    "can be wrong or miss a job; to check, read the recording itself with get_workflow_trace, detail='plain' and the "
+    "dates of an example or of some weeks. saved_knowledge comes from the person and wins "
     "over a draft. Ask one short question only when a wrong guess would matter, and always before a step that sends, "
     "submits, pays or deletes: seeing it done before is not permission. An unmarked step may change something too. When the "
     "person confirms or corrects a draft, save what they agreed to with save_workflow_knowledge, using its draft_id as "
