@@ -8,6 +8,7 @@ import pytest
 
 import server.work_briefing as briefing
 from evals.reasons.office import OFFICES
+from mcp_server.work_briefing import in_words
 from server.job_reasons import explain, names_in
 
 STEP, EXTRA = ("desk", "Case … - Desk", "Save"), ("desk", "Check - Desk", "Run check")
@@ -88,3 +89,13 @@ def test_two_buttons_on_one_page_are_two_steps(drafts):
 def test_a_word_in_brackets_does_not_split_a_job(drafts):
     assert sum("Open order" in step["step"] for job in drafts["theatre"] for step in job["steps"]) == 1
     assert "“Accessible”" in _when(drafts["theatre"], "Reserve places")["when"]
+
+
+def test_the_reason_is_in_what_an_ai_reads_first(drafts):
+    told = {name: " ".join(map(in_words, jobs)) for name, jobs in drafts.items()}
+    assert "(24 of 55; seen when a title of the case says “Urgent”)" in told["service"]
+    assert "Client Nomad Club" not in told["travel"] and "“Nomad Club”" in told["travel"]
+    assert "came about 2 days after" in told["service"]
+    # A step without a reason in the recording gets none, and a step done too late is mentioned once.
+    assert "press “Ask for approval” (5 of 19). Ask" in told["travel"]
+    assert told["theatre"].count("came only after") == 1

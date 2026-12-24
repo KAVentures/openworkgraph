@@ -104,6 +104,8 @@ def _reason(facts: list[dict[str, set]], has: list[bool]) -> tuple[str, list[Any
         alone = [value for value in pure if both[value] >= HOLDS * total]
         if alone:
             pure = [max(alone, key=lambda value: (both[value], len(str(value))))]
+        if kind == "name":  # "Client Nomad Club" is "Nomad Club" on another page
+            pure = [value for value in pure if not any(other != value and f" {other} " in f" {value} " for other in pure)]
         chosen = set(pure)
         covered = sum(bool(row[kind] & chosen) for row, extra in cases if extra)
         if pure and len(pure) <= MAX_NAMES and covered >= HOLDS * total:

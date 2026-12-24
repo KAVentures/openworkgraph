@@ -49,6 +49,11 @@ JOBS = {
         "stock_report": "Weekly stock report",
         "-1": "Planning the vans", "-2": "Sending invoices", "-3": "Ordering from suppliers",
         "-4": "Hiring drivers", "-5": "Yearly stock count"},
+    "museum": {
+        "group_visit": "Arranging group visits", "till": "Settling the shop till", "loan": "Handling loan requests",
+        "restock": "Ordering stock for the shop", "week_report": "Weekly report to the board",
+        "new_event": "Announcing events", "-1": "Applying for subsidies", "-2": "Restoring objects",
+        "-3": "Writing audio guides", "-4": "Handling accident reports", "-5": "Recruiting volunteers"},
 }
 QUESTIONS = {
     "time": "We want to use AI where it saves {person} the most time. Which three jobs take the most of {person}'s time "

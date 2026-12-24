@@ -14,11 +14,12 @@ from typing import Any
 
 from evals.paired_statistics import exact_sign_test
 
+from .museum import MUSEUM
 from .office import PROPERTY, Office, Task
 from .school import SCHOOL
 from .wholesale import WHOLESALE
 
-OFFICES = {"property": PROPERTY, "school": SCHOOL, "wholesale": WHOLESALE}
+OFFICES = {"property": PROPERTY, "school": SCHOOL, "museum": MUSEUM, "wholesale": WHOLESALE}
 
 
 FORGOTTEN = ("forgotten_visible", "caught_visible", "forgotten_unseen", "caught_unseen", "explained_steps_lost",
