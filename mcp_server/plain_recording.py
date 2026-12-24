@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
-from shared.core.browser_utils import is_browser_app, normalized_browser_title
+from shared.core.browser_utils import is_browser_app, page_title
 
 from .local_time import parse, zone
 
@@ -27,12 +27,6 @@ MEANS = (
 
 def _one_line(value: Any, longest: int) -> str:
     return " ".join(str(value or "").split())[:longest]
-
-
-def _page(title: str) -> str:
-    """The desktop records "Orders - Google Chrome" and the browser extension "Orders": the same page."""
-    page, _dash, browser = normalized_browser_title(title).rpartition(" - ")
-    return page if page and len(browser) > 3 and is_browser_app(browser) else normalized_browser_title(title)
 
 
 def _seconds(row: dict[str, Any]) -> float:
@@ -54,10 +48,10 @@ class PlainRecording:
             if at is None or at.tzinfo is None:
                 continue
             kind, app = str(row.get("event_type") or ""), _one_line(row.get("app"), 60)
-            title = _one_line(row.get("window_title"), MAX_TITLE)
+            title = _one_line(row.get("window_title"), 500)
             if kind.startswith("clipboard_") or not (title or app):
                 continue
-            same = _page(title) if is_browser_app(app) else title
+            title = (page_title(title) or title) if is_browser_app(app) else title
             local, agent = at.astimezone(), row.get("source") == "agent"
             self._first = self._first or at
             day = f"{local:%A %Y-%m-%d}"
@@ -65,9 +59,9 @@ class PlainRecording:
                 self._days.append((day, []))
                 self.chars += len(day) + 1
             visits = self._days[-1][1]
-            if not visits or visits[-1]["is"] != (app, same, agent) or at - visits[-1]["last"] > SILENCE:
-                what = "(away)" if app == "Away" else " | ".join(filter(None, (app, title)))
-                visits.append({"is": (app, same, agent), "buttons": [],
+            if not visits or visits[-1]["is"] != (app, title, agent) or at - visits[-1]["last"] > SILENCE:
+                what = "(away)" if app == "Away" else " | ".join(filter(None, (app, title[:MAX_TITLE])))
+                visits.append({"is": (app, title, agent), "buttons": [],
                                "text": f"{local:%H:%M} {'AI agent: ' if agent else ''}{what}"})
                 self.chars += len(visits[-1]["text"]) + 1
             visits[-1]["last"] = at + timedelta(seconds=_seconds(row))

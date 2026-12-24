@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from statistics import median
 from typing import Any, Iterable
 
-from shared.core.browser_utils import is_browser_app
+from shared.core.browser_utils import is_browser_app, page_title
 from shared.core.personal_chat_privacy import suppress_personal_chat_evidence
 from shared.core.private_browsing import suppress_private_browsing
 
@@ -48,6 +48,9 @@ def work_briefing(*, since: str | None = None, until: str | None = None, source_
     limit = max(1, min(int(source_event_limit), 100_000))
     # Aggregating drops the fields these exclusions are recognised by, so they apply to the events first.
     raw = suppress_private_browsing(suppress_personal_chat_evidence(_load(limit=limit, since=since, until=until)))
+    # The desktop and the browser extension name the same page differently. Unmatched, every page looks like two steps.
+    raw = [{**event, "window_title": page_title(str(event.get("window_title") or ""))}
+           if is_browser_app(str(event.get("app") or "")) else event for event in raw]
     human = [event for event in raw if event.get("source") != "agent" and event.get("app") != "Excluded"
              and _ts(event.get("observed_at")) is not None]
     human.sort(key=lambda event: _ts(event["observed_at"]))

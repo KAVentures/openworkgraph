@@ -200,3 +200,48 @@ def test_two_sends_in_one_job_and_two_jobs_in_the_same_programs(brief, seed):
     for job in prices:
         assert buttons(job)[-3:] == ["Purchase prices.xlsx - Excel", "Margins.xlsx - Excel", "Publish prices"]
         assert job["times_seen"] <= done["Publish prices"]
+
+
+def _as_two_sensors_see_it(events, suffix):
+    """The desktop reads the browser's window title, the extension the page's own."""
+    return [{**event, "window_title": event["window_title"] + suffix}
+            if event["event_type"] == "focus_span" and event["app"] == "Google Chrome" else event for event in events]
+
+
+def test_a_browser_window_and_its_page_are_one_step(brief):
+    events = WHOLESALE.build().events
+    assert any(event["app"] == "Google Chrome" and event["event_type"] == "focus_span" for event in events)
+
+    def seen(recorded):
+        return [(job["times_seen"], [step["step"] for step in job["steps"]]) for job in brief(recorded)["jobs"]]
+
+    assert seen(_as_two_sensors_see_it(events, " - Google Chrome")) == seen(events) != []
+
+
+def test_reading_one_page_again_and_again_is_no_job(brief):
+    start = datetime(2026, 12, 7, 9, tzinfo=timezone.utc)
+    events = []
+    for n in range(40):
+        at = start + timedelta(days=n % 8, minutes=25 * (n // 8))
+        for offset, kind, source, title in ((0, "focus_span", "desktop", "Long chat - Google Chrome"),
+                                            (1, "browser_navigation", "browser_extension", "Long chat")):
+            events.append({
+                "event_id": f"page-{len(events)}", "observed_at": (at + timedelta(seconds=offset)).isoformat(), "device_id": "d",
+                "sensor_id": source, "source": source, "session_id": f"s{n % 8}", "app": "Google Chrome", "window_title": title,
+                "event_type": kind, "duration_seconds": 60 if kind == "focus_span" else 0,
+                "metadata": {"source": source, "page": {"origin": "https://chat.example", "hostname": "chat.example", "pathname": "/",
+                                                        "title": title}} if source != "desktop" else {"source": source}})
+    assert brief(events)["jobs"] == []
+
+
+@pytest.mark.parametrize(("window", "page"), [
+    ("Post - SAP - Google Chrome", "Post - SAP"), ("Post - SAP - Google Chrome - Anna", "Post - SAP"),
+    ("(3) Song - YouTube - Google Chrome", "Song - YouTube"), ("Orders — Mozilla Firefox", "Orders"),
+    ("Mail - Personal - Microsoft\u200b Edge", "Mail"), ("Orders and 3 more pages - Work - Microsoft\u200b Edge", "Orders"),
+    ("Orders", "Orders"), ("Tips for Google Chrome", "Tips for Google Chrome"), ("How to - Safari - Apple Support", "How to - Safari - Apple Support"),
+    ("Rice and 3 more recipes - Google Chrome", "Rice and 3 more recipes"), ("", ""),
+])
+def test_page_title(window, page):
+    from shared.core.browser_utils import page_title
+
+    assert page_title(window) == page

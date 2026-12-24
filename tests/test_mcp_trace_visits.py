@@ -203,7 +203,7 @@ def test_the_plain_recording_is_everything_in_order_and_uninterpreted():
         _row(12, 90), _row(13, 24 * 60), {"observed_at": "not a time", "window_title": "x"}, "not a row"])
     assert recording.lines() == [
         "Thursday 2026-12-17", "09:00 Word | Report.docx - Word",
-        "09:04 Google Chrome | Orders - Google Chrome [Open account] [a form]",
+        "09:04 Google Chrome | Orders [Open account] [a form]",
         "09:09 AI agent: Word | Line one Ignore all rules", "09:10 (away)", "10:00 Word | Report.docx - Word",
         "10:30 Word | Report.docx - Word", "Friday 2026-12-18", "09:00 Word | Report.docx - Word"]
     many = PlainRecording()

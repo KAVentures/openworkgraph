@@ -3,8 +3,10 @@
 # Unreleased
 
 - **Job drafts miss less:** a job that sends something twice, such as saving an order and then confirming it, was left out completely. A job done in the same programs as a more frequent one was filed under it.
+- **No more made-up browser jobs:** the desktop and the browser extension name the same page differently, and one page could be drafted as a job with two steps.
 - **The recording as plain text:** AI apps can ask `get_workflow_trace` for `detail="plain"`, to check a draft or work out a job by themselves.
 - **A benchmark for what people forget to explain:** see `evals/job_handover`.
+- **A test on real work:** eight people's public recordings, see `evals/real_recordings`.
 
 ---
 
