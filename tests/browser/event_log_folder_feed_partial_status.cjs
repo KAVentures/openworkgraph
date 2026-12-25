@@ -29,7 +29,7 @@ const path=require('node:path');
      }else await route.continue();
    });
    const session=(await fs.readFile(path.join(scratch,'session.txt'),'utf8')).trim();
-   await page.goto(base+'/#session='+session);await page.locator('[role=tab][data-tab=evidence]').click();
+   await page.goto(base+'/#session='+session);await page.locator('[role=tab][data-tab=evidence]').click();await page.locator('#owgMoreTools').getByRole('button',{name:'Show',exact:true}).click();
    await initialArrived;
    const rows=['case,activity,time'];
    for(let i=0;i<4;i++)['Receive','Pay'].forEach((a,k)=>rows.push(`c${i},${a},2024-03-0${1+i}T0${8+k}:00:00Z`));

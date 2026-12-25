@@ -205,6 +205,33 @@
     if (typeof window.updateTabScrollHint === 'function') window.updateTabScrollHint();
   }
 
+  // The specialist tools on Activity stay out of Basic until the person asks, or another feature leads there.
+  const TOOLS = ['ocelBindingContinuityCard', 'owgProcessCSV', 'owgEventLogCard', 'owgSapCard', 'owgCommsCard', 'owgPddCard',
+    'owgMonitorCard', 'owgProcessCatalog', 'owgAgentPreflight', 'owgPipelineCard', 'owgReviewChoiceWorkbench', 'owgDurableDependencyView'];
+  function showTools(open) {
+    document.body.classList.toggle('owg-tools-open', open);
+    const button = $('#owgMoreTools button');
+    if (button) {
+      $('#savedDayCard')?.insertAdjacentElement('afterend', $('#owgMoreTools'));
+      button.textContent = open ? 'Hide' : 'Show'; button.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+  }
+  function ensureMoreTools() {
+    const panel = $('#panel-evidence'), days = $('#savedDayCard'), tab = $('#tab-evidence');
+    if (!panel || !days || $('#owgMoreTools')) return;
+    const style = document.createElement('style');
+    style.textContent = `body.mode-basic:not(.owg-tools-open) :is(${TOOLS.map(id => '#' + id).join(',')}){display:none!important}`;
+    document.head.appendChild(style);
+    const card = document.createElement('div');
+    card.id = 'owgMoreTools';
+    card.className = 'card owg-basic-only';
+    card.innerHTML = '<div style="display:flex;gap:16px;align-items:center;justify-content:space-between"><div><h2>More tools</h2><p class="muted">For process specialists: event logs, process maps, SAP orders, message analysis and automation plans. Advanced always shows them.</p></div><button type="button" class="secondary" aria-expanded="false">Show</button></div>';
+    days.insertAdjacentElement('afterend', card);
+    card.querySelector('button').onclick = () => showTools(!document.body.classList.contains('owg-tools-open'));
+    // Features elsewhere open these tools with a scripted click on the tab; a person's own click is trusted.
+    tab?.addEventListener('click', event => { if (!event.isTrusted) showTools(true); });
+  }
+
   // ------------------------------------------------------------------ Privacy tab
 
   let refreshScheduleList = () => {};
@@ -2022,7 +2049,7 @@
   ensurePrivacyTab();
 
   function install() {
-    ensureModeSwitch(); ensurePrivacyTab(); ensureHero(); applyMode(true);
+    ensureModeSwitch(); ensurePrivacyTab(); ensureHero(); ensureMoreTools(); applyMode(true);
     // Re-render the hero whenever the dashboard summary arrives (every 5 s).
     const baseRenderGlobal = window.renderGlobal;
     if (typeof baseRenderGlobal === 'function' && !baseRenderGlobal.__owgHero) {

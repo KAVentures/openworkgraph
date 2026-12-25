@@ -79,11 +79,12 @@ def _open_browser(url: str) -> bool:
         return False
 
 
-def new_question(base_url: str, app: str = "") -> str:
+def new_question(base_url: str, app: str = "", setting: tuple[str, bool] | None = None) -> str:
     """The page's address. Its code works once, for a few minutes, and must never be returned to an AI app."""
     global _question
     with _LOCK:
-        _question = {"code": secrets.token_urlsafe(32), "app": app, "until": time.monotonic() + OPEN_SECONDS}
+        _question = {"code": secrets.token_urlsafe(32), "app": app, "setting": setting,
+                     "until": time.monotonic() + OPEN_SECONDS}
         return f"{base_url.rstrip('/')}/learning-access#code={_question['code']}"
 
 
@@ -108,9 +109,15 @@ def ask(base_url: str, client: str = "") -> dict[str, Any]:
             return {"status": "allowed", "ai_access_resets_on_restart": ai_access.resets_on_restart()}
         if _answered_recently():
             return {"status": "answered_recently", "still_off": sorted(missing)}
+        return open_question(base_url, client)
+
+
+def open_question(base_url: str, client: str, setting: tuple[str, bool] | None = None) -> dict[str, Any]:
+    """Show one question at a time. ``setting`` is a single change (see setting_change); without it, learning."""
+    with _LOCK:
         if _waiting():
-            return {"status": "waiting_for_the_person"}
-        opened = _open_browser(new_question(base_url, client))
+            return {"status": "waiting_for_the_person" if _question["setting"] == setting else "another_question_is_open"}
+        opened = _open_browser(new_question(base_url, client, setting))
         if not opened:
             _drop()
         return {"status": "question_opened" if opened else "could_not_open_a_browser"}
@@ -126,6 +133,9 @@ def question(code: str) -> dict[str, Any] | None:
     with _LOCK:
         if not _matches(code):
             return None
+        if _question["setting"]:
+            from .setting_change import describe
+            return {"app": _question["app"], **describe(*_question["setting"])}
         return {"app": _question["app"], "changes": list(changes().values()),
                 "full_detail": effective_detail()["detail_level"] == DETAIL_FULL,
                 "resets_on_restart": ai_access.resets_on_restart()}
@@ -136,7 +146,12 @@ def answer(code: str, allow: bool) -> bool:
     with _LOCK:
         if not _matches(code):
             return False
+        setting = _question["setting"]
         _drop()
+        if setting:
+            from .setting_change import answered
+            answered(*setting, allow)
+            return True
         if allow:
             if history_policy.policy_damage() is not None:
                 return False

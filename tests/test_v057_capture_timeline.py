@@ -57,6 +57,8 @@ from server.enterprise_app import app
 from server import main as main_module
 
 headers={"Authorization": f"Bearer {ensure_api_token()}"}
+from server.local_auth import create_dashboard_session
+owner={"Authorization": f"OWG-Session {create_dashboard_session()}"}
 base={
   "schema_version":"1.0","organization_id":"","actor_id":"","device_id":"test-device",
   "sensor_id":"test-desktop","source":"desktop","session_id":"s1","app":"Editor",
@@ -91,7 +93,7 @@ with TestClient(app) as client:
     )
     assert main_module.browser_event(browser)['inserted']==0
 
-    resumed=client.post('/v1/capture/resume',headers=headers)
+    resumed=client.post('/v1/capture/resume',headers=owner)
     assert resumed.status_code==200 and resumed.json()['state']=='recording', resumed.text
     # Late delivery from the exact old pause boundary stays suppressed after resume.
     late=browser.model_copy(update={'event_id':'late-browser'})
@@ -99,7 +101,7 @@ with TestClient(app) as client:
 
     stopped=client.post('/v1/capture/stop',headers=headers)
     assert stopped.status_code==200 and stopped.json()['state']=='stopped', stopped.text
-    restarted=client.post('/v1/capture/start',headers=headers)
+    restarted=client.post('/v1/capture/start',headers=owner)
     assert restarted.status_code==200 and restarted.json()['state']=='recording', restarted.text
     assert restarted.json()['generation'] > status.json()['generation']
 '''
