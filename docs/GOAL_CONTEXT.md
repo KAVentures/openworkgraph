@@ -53,6 +53,17 @@ unapproved local browser text are sent by this tool.
 5. Use authorized live source-system connectors to inspect actual files,
    business rules, tool capabilities and current state before implementing.
 
+## Related words and windows (local MCP)
+
+Titles are matched by word. A person who says "Vehicle Vibrations Course" may have its files under "Fahrzeugschwingungen", and
+OpenWorkGraph cannot know that the two are one thing. The connected AI can, so `get_goal_context` takes up to 8 `related_words`:
+synonyms, other languages, tools, files, sites or names. They count like the goal's own words and use the same access, history and
+redaction rules. Words joined in a file name (`Offer_Contoso_v2.docx`) are matched one by one.
+
+`windows` lists every window whose title matched (`matching`, with the number of days and the last one) and what was open within
+8 minutes of the best matches on at least two occasions (`often_open_nearby`). The second list shows what this person calls
+things. It is not proof of the same work.
+
 ## Cross-app transitions
 
 Each example carries `app_transitions`: the consecutive app changes among its events in time order
@@ -219,6 +230,12 @@ added-up `duration_seconds` and `rows_merged`. `limit` and `returned` count thes
 `recorded_rows_read` count recorded rows. A labelled click, copy or paste, break or agent action is never merged, and
 neither are rows about different resources or rows more than ten minutes apart. To see every recorded row, ask for the
 visit's period with `detail="rich"`.
+
+`detail="plain"` returns the period as short lines of text in `recording`: one per visit with its time, app, window title and the
+buttons pressed, under a line for each day. Nothing is grouped, ranked or left out except clipboard events, the
+titles' extra words (120 characters are kept) and more than six buttons in one visit, which are counted. A reply stops
+after about 16,000 characters or 6,000 recorded rows; follow `next_cursor` for the rest. `query`, `limit` and
+`exceptions_only` do not apply.
 
 The first query-free page of a trace also has `period_overview`: observed seconds, visits and first and last sighting
 per window title for the whole requested period, not only that page. `covers_whole_period` is false when the period

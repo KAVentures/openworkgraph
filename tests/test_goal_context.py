@@ -262,3 +262,13 @@ def test_goal_context_validates_arguments_before_evidence_or_policy_lookup(monke
     with pytest.raises(ValueError):
         gateway_goal_context(object(),organization_id="org",actor_id="actor",
                              goal="Review customer quotation",**arguments)
+
+
+def test_words_joined_in_a_file_name_are_found():
+    rows = [{"event_id": f"e{n}", "observed_at": f"2026-12-01T0{n}:00:00Z", "app": "Word", "window_title": title, "event_type": "window_visit"}
+            for n, title in enumerate(["iMAD_Vehicle_Vibrations - Lecture", "Holiday-plan.xlsx"], 1)]
+    found = build_goal_context("Continue the vibrations course", rows)
+    assert [example["anchor_event_id"] for example in found["examples"]] == ["e1"]
+    assert build_goal_context("Continue the noise course", rows)["status"] == "no_relevant_match"
+    # The caller knows another word for it, and that counts like the goal's own.
+    assert build_goal_context("Continue the noise course", rows, related_words=["vehicle vibrations"])["returned"] == 1

@@ -54,8 +54,8 @@ class Jobs:
     """What to ask, how to read an answer, and the row to keep for it."""
     asked, expected = "The job you are given", '{"steps": [...], "ask": [...]}'
 
-    def __init__(self, office) -> None:
-        self._office = office
+    def __init__(self, office, world) -> None:
+        self._office, self._world = office, world
         self.parse = parse_plan
 
     def tickets(self, arms: list[str]) -> list[tuple[Any, str]]:
@@ -65,7 +65,7 @@ class Jobs:
         return task.id
 
     def words(self, task, arm: str, told: str) -> tuple[str, str]:
-        return system_prompt(self._office, task, arm, told), task.prompt
+        return system_prompt(self._office, task, arm, self._world, told), task.prompt
 
     def row(self, task, answer) -> dict[str, Any]:
         return {"task_id": task.id, "kind": task.kind, "plan": answer}
@@ -74,8 +74,8 @@ class Jobs:
 class Questions(Jobs):
     asked, expected = "The question", '{"jobs": ["J..", ...]}'
 
-    def __init__(self, office, name: str) -> None:
-        super().__init__(office)
+    def __init__(self, office, world, name: str) -> None:
+        super().__init__(office, world)
         self._name, self.parse = name, where.parse_jobs
 
     def tickets(self, arms: list[str]) -> list[tuple[Any, str]]:
@@ -95,7 +95,7 @@ class Questions(Jobs):
 async def serve(args: argparse.Namespace) -> None:
     office, root = OFFICES[args.office], args.owg_root.resolve()
     world = office.build()
-    work = Questions(office, args.office) if args.where else Jobs(office)
+    work = Questions(office, world, args.office) if args.where else Jobs(office, world)
     args.out.mkdir(parents=True)
     client = args.out / "client" / "desk"
     client.parent.mkdir()

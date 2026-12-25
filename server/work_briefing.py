@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from statistics import median
 from typing import Any, Iterable
 
-from shared.core.browser_utils import is_browser_app
+from shared.core.browser_utils import is_browser_app, page_title
 from shared.core.personal_chat_privacy import suppress_personal_chat_evidence
 from shared.core.private_browsing import suppress_private_browsing
 
@@ -52,6 +52,9 @@ def work_briefing(*, since: str | None = None, until: str | None = None, source_
     limit = max(1, min(int(source_event_limit), 100_000))
     # Aggregating drops the fields these exclusions are recognised by, so they apply to the events first.
     raw = suppress_private_browsing(suppress_personal_chat_evidence(_load(limit=limit, since=since, until=until)))
+    # The desktop and the browser extension name the same page differently. Unmatched, every page looks like two steps.
+    raw = [{**event, "window_title": page_title(str(event.get("window_title") or ""))}
+           if is_browser_app(str(event.get("app") or "")) else event for event in raw]
     human = [event for event in raw if event.get("source") != "agent" and event.get("app") != "Excluded"
              and _ts(event.get("observed_at")) is not None]
     human.sort(key=lambda event: _ts(event["observed_at"]))
@@ -91,8 +94,7 @@ def _jobs(human: list[dict[str, Any]], clusters: list[dict[str, Any]], wording: 
           sites: _Sites, hidden: list[tuple[float, float]]) -> tuple[list[dict[str, Any]], int]:
     times = [_ts(event["observed_at"]) for event in human]
     mixed = {row["candidate_cluster_id"] for row in clusters if row.get("possibly_interleaved_of")}
-    candidates = [row for row in clusters if row.get("actor_kind") == "human" and row["candidate_cluster_id"] not in mixed]
-    # The most repeated comes first, so a piece of a job is compared with the whole job and not the other way round.
+    candidates = [row for row in clusters if row.get("actor_kind") == "human"]
     candidates.sort(key=lambda row: (-int(row["execution_count"]), str(row["candidate_cluster_id"])))
     people: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for event in human:
@@ -104,21 +106,39 @@ def _jobs(human: list[dict[str, Any]], clusters: list[dict[str, Any]], wording: 
             visit["hidden_after"] = sum(seconds for _stamp, seconds in between)
             # A page can be private on screen and still have its button noted. Then the hidden time is that page.
             visit["private_after"] = bool(between) and visit["on_screen"] and following["on_screen"]
-    jobs: list[dict[str, Any]] = []
+    drafts: list[tuple[bool, dict[str, Any]]] = []
     known: set[tuple[str, str, str]] = set()
     described: list[set[tuple[str, str, str]]] = []
     for row in candidates:
-        interleaved = set(row.get("possibly_interleaved_execution_ids") or [])
+        interleaved = set() if row["candidate_cluster_id"] in mixed else set(row.get("possibly_interleaved_execution_ids") or [])
         runs = [run for run in row["_runs"] if run.get("execution_id") not in interleaved]
         parts = [_moves([event for event in human[bisect_left(times, _ts(run["started_at"]) - 0.001):
                                                   bisect_right(times, _ts(run["ended_at"]) + 0.001)]
                          if _event_matches_execution(event, run)], wording, sites) for run in runs]
-        job = _job(parts, history, wording)
-        if job is None or 2 * len(job["_steps"] & known) >= len(job["_steps"]) \
-                or any(other <= job["_steps"] for other in described):
-            continue  # too thin, mostly pieces of jobs already described, or such a job with other things in between
-        described.append(job["_steps"])
-        known |= job.pop("_steps") | job.pop("_extras")
+        while job := _job(parts, history, wording):
+            # Runs are grouped by the programs they use, so one group can hold two jobs: mail, sheet, website is both
+            # taking an order and changing a price. The runs that share at most one window with this job may be another.
+            others = [run for run in parts
+                      if len({(visit["surface"], visit["title"]) for visit in run["visits"]} & job["_windows"]) < 2]
+            if 0 < len(others) < len(parts):  # without them its steps and counts are its own
+                job = _job([run for run in parts if run not in others], history, wording) or job
+            drafts.append((row["candidate_cluster_id"] in mixed, job))
+            if len(others) == len(parts):
+                break
+            parts = others
+    # The most repeated and then the fullest comes first, so a piece of a job is compared with the whole job and not the
+    # other way round. What may be two jobs done at the same time is only a hint: if it is, those two were seen more often
+    # and it is dropped. If not, it is a job of its own, such as one with two buttons that send something.
+    drafts.sort(key=lambda item: (-item[1]["times_seen"], item[0], -len(item[1]["_steps"])))
+    jobs: list[dict[str, Any]] = []
+    for _mixed, job in drafts:
+        steps = job.pop("_steps")
+        # Only looking at a window where another job presses something is a piece of that job too.
+        pieces = {step for step in steps if step in known or (not step[2] and step[:2] in {key[:2] for key in known})}
+        if 2 * len(pieces) >= len(steps) or any(other <= steps for other in described):
+            continue  # mostly pieces of jobs already described, or such a job with other things in between
+        described.append(steps)
+        known |= steps | job.pop("_extras")
         jobs.append(job)
     seen: Counter[str] = Counter()
     for job in jobs:
@@ -379,7 +399,7 @@ def _with_ends(runs: list[dict[str, Any]], steps: list[tuple[str, str, str]], ke
             if extra:
                 run["visits"] = extra[::-1] + run["visits"] if side == "before" else run["visits"] + extra
                 run.update(since=run["visits"][0]["at"], until=run["visits"][-1]["until"],
-                           seconds=run["visits"][-1]["until_stamp"] - run["visits"][0]["stamp"])
+                           seconds=_length(run["visits"]))
     return [key for _place, key in reversed(first)] + steps + [key for _place, key in last]
 
 

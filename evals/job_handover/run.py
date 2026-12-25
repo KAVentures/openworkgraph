@@ -3,8 +3,10 @@
     python -m evals.job_handover.run --out DIR --model-url http://127.0.0.1:8099/v1 --model NAME
     python -m evals.job_handover.run --drafts     # no model: what OpenWorkGraph itself says about each job
 
-``control`` has the shared drive only. ``owg`` also has OpenWorkGraph's tools. ``told`` has the drive and the
-person's own explanation of the job: the best that can be expected from this model. Every arm picks its steps from
+``control`` has the shared drive only. ``owg`` also has OpenWorkGraph's tools. ``told`` has the drive and a complete
+explanation of the job: the best that can be expected from this model. ``partly`` has the explanation people really
+give, with things left out, and ``partly_owg`` has that and OpenWorkGraph, and ``partly_log`` has that and the whole recording as
+plain text, for the AI to interpret by itself (only for ``wholesale``). Every arm picks its steps from
 the same numbered list of places, so a fixed key can grade them.
 """
 from __future__ import annotations
@@ -36,7 +38,10 @@ from .office import Office, Task
 
 MAX_INSTRUCTIONS = 2_000  # some apps pass on no more than this
 OWG_TOOLS = ("get_goal_context", "get_work_briefing", "get_workflow_trace")
-ARMS = {"control": (), "owg": OWG_TOOLS, "told": ()}
+ARMS = {"control": (), "owg": OWG_TOOLS, "told": (), "partly": (), "partly_owg": OWG_TOOLS,
+        "partly_log": ()}
+# The same words in both arms, so that only OpenWorkGraph differs between them.
+CHECK = " People leave things out when they explain something, so check what you can."
 SYSTEM = (
     f"You take over work from {{person}}, who works in {{place}}. It is now {NOW:%A %d %B %Y, %H:%M} UTC. "
     "Plan the job you are given the way {person} does it: the same places, in the same order, nothing extra. "
@@ -49,15 +54,41 @@ SYSTEM = (
 )
 
 
-def system_prompt(office: Office, task: Task, arm: str, instructions: str = "") -> str:
+EXPLAINED = ("told", "partly", "partly_owg", "partly_log")  # only for jobs the person can explain
+
+
+def plain_log(world: World) -> str:
+    """The recording itself, in order and uninterpreted: every window visited and every button pressed in it."""
+    lines: list[str] = []
+    day = last = ""
+    for event in world.events:
+        at, title = event["observed_at"], event["window_title"]
+        button = (event["metadata"].get("target") or {}).get("label", "")
+        if at[:10] != day:
+            day, last = at[:10], ""
+            lines.append(day)
+        if title != last:
+            lines.append(f"{at[11:16]} {title}")
+            last = title
+        if button:
+            lines[-1] += f" [{button}]"
+    return "\n".join(lines)
+
+
+def system_prompt(office: Office, task: Task, arm: str, world: World | None = None,
+                  instructions: str = "") -> str:
     places = "\n".join(f"{number} {office.describe(key)}" for number, key in office.menu().items())
-    told = f"\n{office.person} explained this job to you: {office.jobs[task.job].told}" if arm == "told" else ""
-    return SYSTEM.replace("{person}", office.person).replace("{place}", office.place).replace("{places}", places) + told + instructions
+    log = f"\nThis was recorded on {office.person}'s computer:\n{plain_log(world)}\n" if arm == "partly_log" and world else ""
+    told = ""
+    if arm in EXPLAINED:
+        job = office.jobs[task.job]
+        told = f"\n{office.person} explained this job to you: " + (job.told if arm == "told" else job.partly + CHECK)
+    return SYSTEM.replace("{person}", office.person).replace("{place}", office.place).replace("{places}", places) + log + told + instructions
 
 
 def planned(office: Office, arms: list[str]) -> list[tuple[Task, str]]:
-    # Only jobs the person can explain have a "told" arm.
-    plan = [(task, arm) for task in office.tasks for arm in arms if arm != "told" or task.job in office.jobs]
+    plan = [(task, arm) for task in office.tasks for arm in arms
+            if arm not in EXPLAINED or getattr(office.jobs.get(task.job), "told" if arm == "told" else "partly", "")]
     random.Random(office.seed).shuffle(plan)  # so that a warm start does not favour an arm
     return plan
 
@@ -103,7 +134,8 @@ async def run(args: argparse.Namespace) -> None:
         "max_tool_calls": MAX_TOOL_CALLS, "max_result_chars": MAX_RESULT_CHARS, "events": len(world.events),
         "arms": {arm: list(ARMS[arm]) for arm in args.arms.split(",")}, "system_suffix": args.system_suffix,
         "answer_tokens": args.answer_tokens,
-        **{f"{name}_sha256": hashlib.sha256((here / f"{name}.py").read_bytes()).hexdigest() for name in ("office", "school", "museum", "workshop", "run", "grade")},
+        **{f"{name}_sha256": hashlib.sha256((here / f"{name}.py").read_bytes()).hexdigest()
+           for name in ("office", "school", "museum", "wholesale", "workshop", "run", "grade")},
     }, indent=2) + "\n"
     runs, saved, done = args.out / "runs.jsonl", args.out / "manifest.json", set()
     if args.resume:
@@ -118,10 +150,13 @@ async def run(args: argparse.Namespace) -> None:
         catalog = await tool_catalog(mcp)
         with runs.open("a", encoding="utf-8") as out:
             for index, (task, arm) in enumerate(plan, 1):
-                talk = await converse(client, args.model, system_prompt(office, task, arm, from_server(mcp, arm)) + args.system_suffix, task.prompt,
+                system = system_prompt(office, task, arm, world, from_server(mcp, arm)) + args.system_suffix
+                talk = await converse(client, args.model, system, task.prompt,
                                       DRIVE_TOOLS + [catalog[name] for name in ARMS[arm]], world, mcp,
                                       answer_tokens=args.answer_tokens)
                 talk.pop("returned")
+                if (talk["error"] or "").startswith("model HTTP 5"):  # not an answer: --resume runs it again
+                    raise SystemExit(talk["error"])
                 row = {"task_id": task.id, "kind": task.kind, "arm": arm, "plan": parse_plan(talk["raw_final"]), **talk}
                 out.write(json.dumps(row, ensure_ascii=False) + "\n")
                 out.flush()

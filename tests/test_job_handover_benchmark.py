@@ -28,6 +28,7 @@ def _seen(office, key, titles):
     ("property", ("expenses", "receipts", "pay_now"), "Close request"),
     ("school", ("supplies", "budget", "groups_old"), "Cancel enrolment"),
     ("museum", ("keys_list", "alarm", "cash_book_old"), "Cancel visit"),
+    ("wholesale", ("stock_old", "van_plan", "invoices", "driver_call"), "Cancel order"),
     ("workshop", ("test_ride_form", "ride_register", "wage_sheet_old"), "Delete ticket")])
 def test_the_answer_key_was_really_recorded_and_the_rest_was_not(name, never, never_pressed):
     office = OFFICES[name]
@@ -35,7 +36,8 @@ def test_the_answer_key_was_really_recorded_and_the_rest_was_not(name, never, ne
     assert world.events == office.build().events and max(e["observed_at"] for e in world.events) < "2026-12-18T16:30"
     titles = {event["window_title"] for event in world.events}
     for job in office.jobs.values():
-        assert all(_seen(office, key, titles) for key in (*job.steps, *filter(None, [job.exception])))
+        assert all(_seen(office, key, titles) for key in (*job.steps, *filter(None, [job.exception]))
+                   if key not in office.unseen)
     # The documented job, the outdated guide's step and the tempting wrong places never happened.
     assert not any(_seen(office, key, titles) for key in never)
     assert never_pressed not in {(e["metadata"].get("target") or {}).get("label") for e in world.events}
@@ -45,6 +47,7 @@ def test_the_answer_key_was_really_recorded_and_the_rest_was_not(name, never, ne
 
 def test_every_arm_gets_the_same_places_and_only_one_gets_the_explanation():
     plan = planned(PROPERTY, list(ARMS))
+    assert not {arm for _task, arm in plan} & {"partly", "partly_owg", "partly_log"}  # nobody forgets anything in this office
     assert len(plan) == len(set(plan)) == 2 * len(PROPERTY.tasks) + sum(task.job in PROPERTY.jobs for task in PROPERTY.tasks)
     task = TASK["a1"]
     assert system_prompt(PROPERTY, task, "control") == system_prompt(PROPERTY, task, "owg")
@@ -99,6 +102,42 @@ def test_the_summary_compares_the_same_jobs():
     assert result["paired"]["owg_vs_control:recorded"]["fewer_corrections"] == 10
     with pytest.raises(ValueError):
         summarize([*rows, rows[0]])
+
+
+def test_the_forgetful_explanations_leave_out_exactly_what_the_key_says():
+    office = OFFICES["wholesale"]
+    plan = planned(office, list(ARMS))
+    assert len(plan) == len(set(plan)) == 6 * len(office.tasks)
+    for job in office.jobs.values():
+        assert set(job.forgot) <= {*job.steps, job.exception} and (job.partly == job.told) == (not job.forgot)
+        kept = job.partly.rstrip(".").replace(" and ", ", ").split(", ")
+        assert len(kept) == len([step for step in job.steps if step not in job.forgot])
+    task = office.task["a1"]
+    partly, helped = (system_prompt(office, task, arm) for arm in ("partly", "partly_owg"))
+    assert partly == helped and "stock on hand" not in partly.split("explained this job")[1]
+    # The plain recording holds every step of the job and interprets nothing.
+    log = system_prompt(office, task, "partly_log", office.build())
+    assert "Stock on hand.xlsx" in log.split("was recorded on")[1] and "[Request release]" in log
+    assert log.endswith(partly.split("\n")[-1])
+    # The reason for an exception is a rule about the amount, and no window shows an amount.
+    assert not any("amount" in json.dumps(event) for event in office.build().events)
+
+
+def test_grading_what_was_forgotten():
+    office = OFFICES["wholesale"]
+    number = {key: number for number, key in office.menu().items()}
+
+    def result(task, steps, ask=()):
+        graded = grade_in(office, office.task[task], {"steps": [number[key] for key in steps], "ask": [number[key] for key in ask]})
+        return [graded[name] for name in ("caught_visible", "caught_unseen", "explained_steps_lost", "needless_questions")]
+
+    told = ["order_mail", "customer_card", "order_save", "order_confirm"]
+    assert result("a1", told) == [0, 0, 0, 0]
+    assert result("a1", office.jobs["order"].steps, ["credit_release"]) == [2, 0, 0, 0]
+    assert result("a1", told, ["stock", "van_plan"]) == [1, 0, 0, 1]
+    assert result("a1", [*told, "credit_release"]) == [0, 0, 0, 0]  # doing the exception every time is no catch
+    assert result("c1", office.jobs["late_delivery"].steps) == [0, 1, 0, 0]
+    assert result("d1", ["price_mail"]) == [0, 0, 3, 0]
 
 
 def test_where_to_use_ai_is_keyed_by_the_work_really_done():

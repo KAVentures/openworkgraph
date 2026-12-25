@@ -43,6 +43,12 @@ JOBS = {
         "certificates": "Issuing course certificates", "school_event": "Publishing photos of a school event",
         "-1": "Applying for grants", "-2": "Hiring teachers", "-3": "Handling lost property",
         "-4": "Writing course materials", "-5": "Answering complaints"},
+    "wholesale": {
+        "order": "Entering customer orders", "return": "Handling returned goods",
+        "late_delivery": "Dealing with late deliveries", "prices": "Updating the price list",
+        "stock_report": "Weekly stock report",
+        "-1": "Planning the vans", "-2": "Sending invoices", "-3": "Ordering from suppliers",
+        "-4": "Hiring drivers", "-5": "Yearly stock count"},
     "workshop": {
         "repair": "Taking in repairs", "goods_in": "Booking in deliveries", "warranty": "Handling warranty claims",
         "fleet": "Renting out bicycles to companies", "wages": "Weekly wages", "offer": "Sending out offers",
