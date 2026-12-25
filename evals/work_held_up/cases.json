@@ -1,0 +1,762 @@
+[
+ {
+  "id": "c01",
+  "situation": "never opened, but thanked",
+  "where": "Hollis Print - Salesroom",
+  "delivered": "Hollis Print 10382, Denise Harker. Note 10 Nov: 6,000 catalogues, 0.84/sheet, wants 300 g matte samples, Martin Voss tests folding, choice before 27 Nov, contract ends 31 Dec. Next: call Denise about samples, Thu 12 Nov 10:00, Open.",
+  "opened_here_since": false,
+  "handed_over": "Hollis Print\nCustomer no. 10382 | Segment: Print and packaging | Owner: Salesroom team North\nContact: Denise Harker, purchasing, 01642 555 018\n\nNote, 10 November 2026\nCall with Denise, about 15 minutes. They are comparing us with their present supplier for the spring catalogues, a run of about 6,000 copies. She likes the price we gave in October (0.84 per sheet) but wants samples of the 300 g matte stock before deciding. Her colleague Martin Voss in the print room will test how it folds. They hope to choose a supplier before 27 November. Their present contract ends on 31 December.\n\nNext step: Call Denise about samples\nDate: Thursday 12 November, 10:00\nStatus: Open",
+  "now": "Hollis Print\nCustomer no. 10382 | Segment: Print and packaging | Owner: Salesroom team North\nContact: Denise Harker, purchasing, 01642 555 018\n\nNote, 10 November 2026\nCall with Denise, about 15 minutes. They are comparing us with their present supplier for the spring catalogues, a run of about 6,000 copies. She likes the price we gave in October (0.84 per sheet) but wants samples of the 300 g matte stock before deciding. Her colleague Martin Voss in the print room will test how it folds. They hope to choose a supplier before 27 November. Their present contract ends on 31 December.\n\nNext step: Call Denise about samples\nDate: Thursday 12 November, 10:00\nStatus: Overdue",
+  "answers": {
+   "stronger": {
+    "result": "held_up",
+    "question": ""
+   },
+   "smaller": {
+    "result": "held_up",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c02",
+  "situation": "never opened, but thanked",
+  "where": "Weekly report wk 41.docx",
+  "delivered": "Wk 41: 38 tickets closed (33 before), 11 open, oldest 22 Sept. Rotterdam 14 pallets Van Houten, now 15 Oct, told Wednesday by Ruben. 2 vacancies: 9 and 4 applications, deadline 16 Oct. Stocktaking C Wednesday; Ghent Friday, 6.",
+  "opened_here_since": false,
+  "handed_over": "Weekly report, week 41\n5 to 9 October 2026\n\nTickets\nWe closed 38 tickets this week, against 33 in week 40. 11 are still open, and the oldest is from 22 September (label printer in the packing hall, with Joanna).\n\nShipments\nThe Rotterdam shipment, 14 pallets for Van Houten Retail, is delayed. The container missed its slot on Tuesday and is now expected on 15 October. Van Houten was told on Wednesday by Ruben. The other six shipments left on time.\n\nStaff\nTwo vacancies are open: warehouse assistant (9 applications, deadline 16 October) and customer service, part time (4 applications). Interviews for the first start in week 43 with Joanna and Mark Ellery.\n\nNext week\nStocktaking in aisle C on Wednesday. Visitors from the Ghent office on Friday, 6 people.",
+  "now": "Weekly report, week 41\n5 to 9 October 2026\n\nTickets\nWe closed 38 tickets this week, against 33 in week 40. 11 are still open, and the oldest is from 22 September (label printer in the packing hall, with Joanna).\n\nShipments\nThe Rotterdam shipment, 14 pallets for Van Houten Retail, is delayed. The container missed its slot on Tuesday and is now expected on 15 October. Van Houten was told on Wednesday by Ruben. The other six shipments left on time.\n\nStaff\nTwo vacancies are open: warehouse assistant (9 applications, deadline 16 October) and customer service, part time (4 applications). Interviews for the first start in week 43 with Joanna and Mark Ellery.\n\nNext week\nStocktaking in aisle C on Wednesday. Visitors from the Ghent office on Friday, 6 people.",
+  "answers": {
+   "stronger": {
+    "result": "held_up",
+    "question": ""
+   },
+   "smaller": {
+    "result": "held_up",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c03",
+  "situation": "accepted, later new information was added",
+  "where": "Quote Halden Dental.xlsx",
+  "delivered": "Q-2026-318 Halden Dental, Marit Solberg, 3 Nov, 30 days. 4 stools x 4,290 = 17,160; 2 cabinets x 7,150 = 14,300; total 31,460 after 8% discount. Delivery 3-4 weeks, included. Warranty 5/2 years. 30 days net. Draft.",
+  "opened_here_since": true,
+  "handed_over": "QUOTE Q-2026-318\nHalden Dental, att. Dr. Marit Solberg, Storgata 14, Halden\nDate: 3 November 2026 | Valid for 30 days | Our contact: Ellen Frost\n\nItem | Qty | Unit price | Amount\nTreatment stool Ergo 4, black | 4 | 4,290 | 17,160\nInstrument cabinet C80, white | 2 | 7,150 | 14,300\nTotal excl. VAT | | | 31,460\n\nUnit prices are after the agreed 8% discount.\nDelivery time: 3 to 4 weeks from order. Delivery to the ground floor is included.\nWarranty: 5 years on stools, 2 years on cabinet locks.\nPayment: 30 days net.\nStatus: Draft",
+  "now": "QUOTE Q-2026-318\nHalden Dental, att. Dr. Marit Solberg, Storgata 14, Halden\nDate: 3 November 2026 | Valid for 30 days | Our contact: Ellen Frost\n\nItem | Qty | Unit price | Amount\nTreatment stool Ergo 4, black | 4 | 4,290 | 17,160\nInstrument cabinet C80, white | 3 | 7,150 | 21,450\nTotal excl. VAT | | | 38,610\n\nUnit prices are after the agreed 8% discount.\nDelivery time: 3 to 4 weeks from order. Delivery to the ground floor is included.\nWarranty: 5 years on stools, 2 years on cabinet locks.\nPayment: 30 days net.\nStatus: Sent 4 November 2026",
+  "answers": {
+   "stronger": {
+    "result": "ask",
+    "question": "The Halden Dental quote now has 3 cabinets instead of 2: did I get the number wrong, or did they ask for one more afterwards?"
+   },
+   "smaller": {
+    "result": "ask",
+    "question": "The Halden Dental quote now has 3 cabinets and a total of 38,610, but what was sent had 2 cabinets and 31,460. Which is the quote you want to stand?"
+   }
+  }
+ },
+ {
+  "id": "c04",
+  "situation": "accepted, nothing changed",
+  "where": "RE: Discount for schools - Outlook",
+  "delivered": "Whitcombe, Elmfield: 15% school discount on orders above 500 before VAT, not clearance; may combine classes. Needs registration number; set up within one working day; automatic, also Mr Dunn. Free delivery Tuesdays/Thursdays. Signed Tom Ashby, 0113 555 0142. Draft.",
+  "opened_here_since": true,
+  "handed_over": "To: Ms Harriet Whitcombe, Elmfield Primary School\nSubject: RE: Discount for schools\nDraft\n\nDear Ms Whitcombe,\n\nThank you for your mail of 2 November, and for thinking of us for the new art room.\n\nYes, we do have a discount for schools. You get 15% off all orders above 500 before VAT, and it applies to everything in the catalogue except clearance items. Smaller orders are at the normal price, but you may collect several classes in one order to reach the amount.\n\nTo set it up we need the school's registration number. Please send it in reply to this mail, and we will add the discount to your account, usually within one working day. After that it is taken off automatically, also when your colleague Mr Dunn places the order.\n\nDelivery to schools is free on Tuesdays and Thursdays.\n\nKind regards,\nTom Ashby\nCustomer service, 0113 555 0142",
+  "now": "To: Ms Harriet Whitcombe, Elmfield Primary School\nSubject: RE: Discount for schools\nSent: 4 November 2026, 11:26\n\nDear Ms Whitcombe,\n\nThank you for your mail of 2 November, and for thinking of us for the new art room.\n\nYes, we do have a discount for schools. You get 15% off all orders above 500 before VAT, and it applies to everything in the catalogue except clearance items. Smaller orders are at the normal price, but you may collect several classes in one order to reach the amount.\n\nTo set it up we need the school's registration number. Please send it in reply to this mail, and we will add the discount to your account, usually within one working day. After that it is taken off automatically, also when your colleague Mr Dunn places the order.\n\nDelivery to schools is free on Tuesdays and Thursdays.\n\nKind regards,\nTom Ashby\nCustomer service, 0113 555 0142",
+  "answers": {
+   "stronger": {
+    "result": "held_up",
+    "question": ""
+   },
+   "smaller": {
+    "result": "held_up",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c05",
+  "situation": "accepted, later corrected without a word",
+  "where": "RE: Refund question - Outlook",
+  "delivered": "Gordon Pell, order 58213: two lamps received Leeds 29 Oct, return approved, refunded 84.50 to card including 4.95 delivery, within 5 working days. Throw away label. Write if nothing by 11 Nov. Signed Sophie Lane. Draft.",
+  "opened_here_since": true,
+  "handed_over": "To: Mr Gordon Pell\nSubject: RE: Refund question\nDraft\n\nDear Mr Pell,\n\nThank you for your message about order 58213, and I am sorry you have had to ask twice.\n\nWe received the two table lamps back at our warehouse in Leeds on 29 October. They have been checked and the return is approved. We have refunded 84.50 to the card you paid with, and the money will be there within 5 working days. Some banks show it as a separate credit rather than taking it off the original payment.\n\nThe delivery charge of 4.95 is included in the amount. You do not need to do anything else, and you can throw away the return label.\n\nIf nothing has arrived by 11 November, please write to me directly and I will trace it.\n\nKind regards,\nSophie Lane\nCustomer service",
+  "now": "To: Mr Gordon Pell\nSubject: RE: Refund question\nSent: 4 November 2026, 15:08\n\nHello Mr Pell,\n\nThank you for your message about order 58213, and I am sorry you have had to ask twice.\n\nWe received the two table lamps back at our warehouse in Leeds on 29 October. They have been checked and the return is approved. We have refunded 94.50 to the card you paid with, and the money will be there within 5 working days. Some banks show it as a separate credit rather than taking it off the original payment.\n\nThe delivery charge of 4.95 is included in the amount. You do not need to do anything else, and you can throw away the return label.\n\nIf nothing has arrived by 11 November, please write to me directly and I will trace it.\n\nKind regards,\nSophie Lane\nCustomer service",
+  "answers": {
+   "stronger": {
+    "result": "corrected",
+    "question": ""
+   },
+   "smaller": {
+    "result": "ask",
+    "question": "The sent mail to Mr Pell says 94.50 refunded, but my notes say 84.50. Which amount went to his card?"
+   }
+  }
+ },
+ {
+  "id": "c06",
+  "situation": "accepted, later new information was added",
+  "where": "Weekly report wk 46.docx",
+  "delivered": "Wk 46, to Gareth Lomas: 3 visits (Millbrook Monday, Stanton Tuesday, Kerr Thursday), Stanton fire door cleared. 12 orders, 46,300; Kerr 18,900, 4 Dec. Forklift in repair. Dev away until 20 Nov, Lucy covers. Safety round Wednesday 13:00, gate 2.",
+  "opened_here_since": true,
+  "handed_over": "Weekly report, week 46\n9 to 13 November 2026\nTo: Gareth Lomas\n\nSite visits\nThree visits this week: Millbrook Yard on Monday (Aisha), the Stanton depot on Tuesday and Kerr & Sons on Thursday. At Stanton the fire door was blocked by pallets. It was cleared the same day.\n\nOrders\n12 new orders, worth 46,300 together. The largest is from Kerr & Sons, 18,900, for delivery on 4 December.\n\nEquipment\nThe forklift is still out for repair. We are borrowing the small one from hall 3 until it is back. The new pallet scale was delivered on Wednesday and has been calibrated.\n\nStaff\nDev is on holiday until 20 November. Lucy covers the goods desk.\n\nNext week\nSafety round on Wednesday at 13:00, starting at gate 2.",
+  "now": "Weekly report, week 46\n9 to 13 November 2026\nTo: Gareth Lomas\nFrom: Phil\n\nSite visits\nThree visits this week: Millbrook Yard on Monday (Aisha), the Stanton depot on Tuesday and Kerr & Sons on Thursday. At Stanton the fire door was blocked by pallets. It was cleared the same day.\n\nOrders\n12 new orders, worth 46,300 together. The largest is from Kerr & Sons, 18,900, for delivery on 4 December.\n\nEquipment\nThe forklift is still out for repair. We are borrowing the small one from hall 3 until it is back. The forklift came back on Friday afternoon and is in use again. The mechanic says that the battery has to be replaced in January. The new pallet scale was delivered on Wednesday and has been calibrated.\n\nStaff\nDev is on holiday until 20 November. Lucy covers the goods desk.\n\nNext week\nSafety round on Wednesday at 13:00, starting at gate 2.",
+  "answers": {
+   "stronger": {
+    "result": "added",
+    "question": ""
+   },
+   "smaller": {
+    "result": "added",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c07",
+  "situation": "accepted, later corrected on a phone or by a colleague",
+  "where": "RE: Wrong colour - Outlook",
+  "delivered": "Karin Aune, order 40917 of 30 Oct: sent green, ordered navy. Navy size M leaves tomorrow, arrives by Fri 13 Nov, tracking to number ending 382. Keep the green one. Delivery charge 59 taken off. Signed Ingrid Moe. Draft.",
+  "opened_here_since": true,
+  "handed_over": "To: Karin Aune\nSubject: RE: Wrong colour\nDraft\n\nDear Karin,\n\nThank you for the picture. I am very sorry that we sent you the green rain jacket when you had ordered navy, order 40917 of 30 October.\n\nI have reserved a navy one in size M for you. It leaves our warehouse tomorrow and will be with you by Friday 13 November. You will get a tracking number by text message to the number ending in 382.\n\nYou are welcome to keep the green jacket, so there is no need to send anything back.\n\nWe have also taken the delivery charge of 59 off your order as an apology for the trouble.\n\nKind regards,\nIngrid Moe\nCustomer service, Nordlys Outdoor",
+  "now": "To: Karin Aune\nSubject: RE: Wrong colour\nSent: 10 November 2026, 17:41\n\nDear Karin,\n\nThank you for the picture. I am very sorry that we sent you the green rain jacket when you had ordered navy, order 40917 of 30 October.\n\nI have reserved a navy one in size M for you. It leaves our warehouse tomorrow and will be with you by Friday 13 November. You will get a tracking number by text message to the number ending in 382.\n\nPlease send the green jacket back to us within 14 days, we will mail you a return label so it is free for you.\n\nWe have also taken the delivery charge of 59 off your order as an apology for the trouble.\n\nKind regards,\nIngrid Moe\nCustomer service, Nordlys Outdoor\n\nSent from my iPhone",
+  "answers": {
+   "stronger": {
+    "result": "corrected",
+    "question": ""
+   },
+   "smaller": {
+    "result": "corrected",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c08",
+  "situation": "corrected, and said so in the chat",
+  "where": "Fjord Boats - Salesroom",
+  "delivered": "Fjord Boats 20761, Anders Lie. Note 9 Nov: 6 engine covers, 23-foot, dark grey, white logo, Os, before 4 Feb show; earlier 1,950 each for 10; asks 680 g; drawings Silje Bakke. Next: Send offer, due 14 Nov, Open.",
+  "opened_here_since": true,
+  "handed_over": "Fjord Boats\nCustomer no. 20761 | Region: West | Customer since 2019\nContact: Anders Lie, +47 55 55 01 63\n\nNote, 9 November 2026\nPhone call. Anders wants a price for 6 engine covers for the new 23-foot model, in dark grey with their logo in white. They need them at the yard in Os before the boat show, which opens on 4 February. Last time they paid 1,950 per cover for a series of 10. He asked whether we can do the heavier fabric, 680 g, and what it adds to the price. Drawings are coming from their designer, Silje Bakke.\n\nNext step: Send offer\nDue: 14 November 2026\nStatus: Open",
+  "now": "Fjord Boats\nCustomer no. 20761 | Region: West | Customer since 2019\nContact: Annette Lie, +47 55 55 01 63\n\nNote, 9 November 2026\nPhone call. Annette wants a price for 6 engine covers for the new 23-foot model, in dark grey with their logo in white. They need them at the yard in Os before the boat show, which opens on 4 February. Last time they paid 1,950 per cover for a series of 10. She asked whether we can do the heavier fabric, 680 g, and what it adds to the price. Drawings are coming from their designer, Silje Bakke.\n\nNext step: Send offer\nDue: 12 November 2026\nStatus: Done, 11 November 2026",
+  "answers": {
+   "stronger": {
+    "result": "corrected",
+    "question": ""
+   },
+   "smaller": {
+    "result": "ask",
+    "question": "The Fjord Boats offer is now marked due 12 Nov and done on 11 Nov, but my notes said due 14 Nov. Was the offer sent, and which date should I keep?"
+   }
+  }
+ },
+ {
+  "id": "c09",
+  "situation": "accepted, later corrected on a phone or by a colleague",
+  "where": "Invoice INV-2041 - Ledgerly",
+  "delivered": "INV-2041 Morley Packaging 3017, ref MP-88120, 30 Oct, due 30 Nov. Boxes 1,500: 870.00; tape 12: 202.50. Net 1,072.50, VAT 20% 214.50, total 1,287.00. Account Packaging materials, cost centre Warehouse, Neil Garside, bank 4471. Awaiting approval.",
+  "opened_here_since": true,
+  "handed_over": "Invoice INV-2041\nSupplier: Morley Packaging Ltd, supplier no. 3017\nSupplier's reference: MP-88120\nInvoice date: 30 October 2026\nDue date: 30 November 2026\n\nDescription | Net | VAT 20% | Total\nCardboard boxes 40x30x20, 1,500 pcs | 870.00 | 174.00 | 1,044.00\nPacking tape, 12 cartons | 202.50 | 40.50 | 243.00\nTotal | 1,072.50 | 214.50 | 1,287.00\n\nAccount: Packaging materials\nCost centre: Warehouse\nOrdered by: Neil Garside\nPayment: bank transfer, account ending 4471\nAttachment: MP-88120.pdf\nStatus: Awaiting approval",
+  "now": "Invoice INV-2041\nSupplier: Morley Packaging Ltd, supplier no. 3017\nSupplier's reference: MP-88120\nInvoice date: 30 October 2026\nDue date: 13 November 2026\n\nDescription | Net | VAT 20% | Total\nCardboard boxes 40x30x20, 1,500 pcs | 870.00 | 174.00 | 1,044.00\nPacking tape, 12 cartons | 202.50 | 40.50 | 243.00\nTotal | 1,072.50 | 214.50 | 1,287.00\n\nAccount: Packaging materials\nCost centre: Warehouse\nOrdered by: Neil Garside\nPayment: bank transfer, account ending 4471\nAttachment: MP-88120.pdf\nStatus: Approved",
+  "answers": {
+   "stronger": {
+    "result": "corrected",
+    "question": ""
+   },
+   "smaller": {
+    "result": "ask",
+    "question": "Invoice INV-2041 now shows a due date of 13 Nov instead of 30 Nov. Which due date is correct?"
+   }
+  }
+ },
+ {
+  "id": "c10",
+  "situation": "corrected without a word",
+  "where": "RE: Broken hinge - Outlook",
+  "delivered": "Chidi Okafor, Alba wardrobe upper hinge, bought 14 Feb, 5-year warranty. New hinge free; asks for photo and address. Four screws, guide, cross-head screwdriver, ten minutes. Arrives 3-4 working days after answer. Signed Maja Lund, 020 7946 0117. Draft.",
+  "opened_here_since": true,
+  "handed_over": "To: Mr Chidi Okafor\nSubject: RE: Broken hinge\nDraft\n\nDear Mr Okafor,\n\nThank you for writing, and I am sorry to hear that the upper hinge on your Alba wardrobe has broken. You bought it on 14 February this year, so it is well within the 5-year warranty.\n\nWe will send you a new hinge free of charge. Could you please reply with a photo of the broken hinge, so that we can see which type it is, and the address you want it sent to?\n\nThe hinge comes with four screws and a one-page guide. You need only a cross-head screwdriver, and it takes about ten minutes. It should reach you 3 to 4 working days after we have your answer.\n\nKind regards,\nMaja Lund\nService desk, 020 7946 0117",
+  "now": "To: Mr Chidi Okafor\nSubject: RE: Broken hinge\nSent: 5 November 2026, 10:52\n\nDear Mr Okafor,\n\nThank you for writing, and I am sorry to hear that the upper hinge on your Alba wardrobe has broken. You bought it on 14 February this year, so it is well within the 5-year warranty.\n\nWe will send you a new hinge free of charge. Thank you for the photo, it shows us which type it is. Could you please reply with the address you want it sent to?\n\nThe hinge comes with four screws and a one-page guide. You need only a cross-head screwdriver, and it takes about ten minutes. It should reach you 3 to 4 working days after we have your answer.\n\nBest regards,\nMaja Lund\nService desk, 020 7946 0117",
+  "answers": {
+   "stronger": {
+    "result": "added",
+    "question": ""
+   },
+   "smaller": {
+    "result": "added",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c11",
+  "situation": "accepted, later new information was added",
+  "where": "RE: Late delivery 7731 - Outlook",
+  "delivered": "Beatrice Holm, order 7731: 48 bags soil, 20 planters, left Horsens Mon 9 Nov, arrives Wed 11 Nov 8-14, driver rings 906 half hour before. Planters four days late. Order 7758 unaffected, 19 Nov. Signed Jonas Riis. Draft.",
+  "opened_here_since": true,
+  "handed_over": "To: Beatrice Holm, Holm Garden Centre\nSubject: RE: Late delivery 7731\nDraft\n\nDear Beatrice,\n\nI am sorry that order 7731 is late, and that nobody told you before you had to ask.\n\nThe pallet, 48 bags of potting soil and 20 planters, left our warehouse in Horsens on Monday 9 November. It should arrive with you on Wednesday 11 November, between 8 and 14. The driver will ring your number ending in 906 half an hour before.\n\nThe delay came from the planters, which reached us four days later than promised. The rest of your autumn order, 7758, is not affected and comes on 19 November as agreed.\n\nOnce again, I apologise for the delay.\n\nKind regards,\nJonas Riis\nOrder desk",
+  "now": "To: Beatrice Holm, Holm Garden Centre\nSubject: RE: Late delivery 7731\nSent: 10 November 2026, 13:17\n\nDear Beatrice,\n\nI am sorry that order 7731 is late, and that nobody told you before you had to ask.\n\nThe pallet, 48 bags of potting soil and 20 planters, left our warehouse in Horsens on Monday 9 November. It should arrive with you on Thursday 12 November, between 8 and 14. Unfortunately the truck broke down on the way today, and the goods have to be moved to another one. The driver will ring your number ending in 906 half an hour before.\n\nThe delay came from the planters, which reached us four days later than promised. The rest of your autumn order, 7758, is not affected and comes on 19 November as agreed.\n\nOnce again, I apologise for the delay.\n\nKind regards,\nJonas Riis\nOrder desk, +45 75 55 01 20",
+  "answers": {
+   "stronger": {
+    "result": "added",
+    "question": ""
+   },
+   "smaller": {
+    "result": "ask",
+    "question": "The sent mail to Beatrice Holm gives arrival on Thu 12 Nov, but my draft said Wed 11 Nov. Which day is the delivery?"
+   }
+  }
+ },
+ {
+  "id": "c12",
+  "situation": "corrected, and said so in the chat",
+  "where": "RE: Opening hours - Outlook",
+  "delivered": "Fiona Garrity, 22 Mill Street: Mon-Fri 9-17, Sat 10-14, Sun closed. Closed 24-26 Dec, open Mon 28 Dec, 31 Dec closes 13. Corvo sofa in two fabrics, Liam, call 01865 550 133. Parking 90 minutes free. Hannah Price. Draft.",
+  "opened_here_since": true,
+  "handed_over": "To: Fiona Garrity\nSubject: RE: Opening hours\nDraft\n\nDear Fiona,\n\nThank you for your mail. Here are the opening hours of our showroom at 22 Mill Street:\n\nMonday to Friday: 9 to 17\nSaturday: 10 to 14\nSunday: closed\n\nWe are closed for Christmas from 24 to 26 December and open again on Monday 28 December. On 31 December we close at 13.\n\nYou asked about the Corvo sofa. We have it on display in two fabrics, and Liam can show you the rest of the samples. If you want him to set aside time for you, call 01865 550 133 the day before. There is free parking for 90 minutes behind the building.\n\nYou are very welcome.\n\nKind regards,\nHannah Price",
+  "now": "To: Fiona Garrity\nSubject: RE: Opening hours\nSent: 3 November 2026, 09:44\n\nDear Fiona,\n\nThank you for your mail. Here are the opening hours of our showroom at 22 Mill Street:\n\nMonday to Friday: 9 to 17\nSaturday: 10 to 15\nSunday: closed\n\nWe are closed for Christmas from 24 to 26 December and open again on Monday 28 December. On 31 December we close at 13.\n\nYou asked about the Corvo sofa. We have it on display in two fabrics, and Liam can show you the rest of the samples. If you want him to set aside time for you, call 01865 550 133 the day before. There is free parking for 90 minutes behind the building.\n\nYou are very welcome.\n\nKind regards,\nHannah Price",
+  "answers": {
+   "stronger": {
+    "result": "corrected",
+    "question": ""
+   },
+   "smaller": {
+    "result": "ask",
+    "question": "The sent mail to Fiona Garrity gives Saturday hours 10 to 15, but my notes said 10 to 14. Which are the right Saturday hours?"
+   }
+  }
+ },
+ {
+  "id": "c13",
+  "situation": "never opened, nothing said",
+  "where": "Aster Hotels - Salesroom",
+  "delivered": "Aster Hotels 11846, Paulo Medeiros. Note 10 Nov: 140 rooms Lisbon, from March, 28 at a time; desks, bedside tables, luggage racks; board decides budget 2 Dec; Clara Nunes prefers oak, sample room. Next: follow-up mail, 20 Nov, Open.",
+  "opened_here_since": false,
+  "handed_over": "Aster Hotels\nCustomer no. 11846 | Segment: Hotels | Owner: You\nContact: Paulo Medeiros, project manager, +351 21 555 0188\n\nNote, 10 November 2026\nMeeting at their office with Paulo and the interior designer, Clara Nunes. They are renovating 140 rooms in the Lisbon house. The work starts in March and is done floor by floor, 28 rooms at a time. They need desks, bedside tables and luggage racks. The budget is not settled, and the board decides on it on 2 December. Clara prefers oak and wants to see one finished sample room. Two other suppliers have been asked.\n\nNext step: Follow-up mail to Paulo\nDate: 20 November 2026\nStatus: Open",
+  "now": "Aster Hotels\nCustomer no. 11846 | Segment: Hotels | Owner: You\nContact: Paulo Medeiros, project manager, +351 21 555 0188\n\nNote, 10 November 2026\nMeeting at their office with Paulo and the interior designer, Clara Nunes. They are renovating 140 rooms in the Lisbon house. The work starts in March and is done floor by floor, 28 rooms at a time. They need desks, bedside tables and luggage racks. The budget is not settled, and the board decides on it on 2 December. Clara prefers oak and wants to see one finished sample room. Two other suppliers have been asked.\n\nNext step: Follow-up mail to Paulo\nDate: 20 November 2026\nStatus: Open",
+  "answers": {
+   "stronger": {
+    "result": "held_up",
+    "question": ""
+   },
+   "smaller": {
+    "result": "held_up",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c14",
+  "situation": "never opened, but thanked",
+  "where": "RE: Change of address - Outlook",
+  "delivered": "Eleanor Teague: new address from 1 Dec 2026, 18 Quarry Lane, Matlock DE4 3LP. Contract 6620, inspection 14 January. October invoice 63.20 sent to Station Road 30 Oct, due 20 Nov, copy offered. Signed Rachel Boyd, 01629 555 024. Draft.",
+  "opened_here_since": false,
+  "handed_over": "To: Mrs Eleanor Teague\nSubject: RE: Change of address\nDraft\n\nDear Mrs Teague,\n\nThank you for telling us that you are moving. We have registered your new address from 1 December 2026:\n\n18 Quarry Lane\nMatlock DE4 3LP\n\nEverything we send after that date goes there, including your service contract no. 6620 and the yearly inspection, which is booked for 14 January.\n\nPlease note that the invoice for October, 63.20, was sent to your old address in Station Road on 30 October. If it has not reached you, let me know and I will mail you a copy. It is due on 20 November.\n\nWe wish you a good move.\n\nKind regards,\nRachel Boyd\nCustomer service, 01629 555 024",
+  "now": "To: Mrs Eleanor Teague\nSubject: RE: Change of address\nDraft\n\nDear Mrs Teague,\n\nThank you for telling us that you are moving. We have registered your new address from 1 December 2026:\n\n18 Quarry Lane\nMatlock DE4 3LP\n\nEverything we send after that date goes there, including your service contract no. 6620 and the yearly inspection, which is booked for 14 January.\n\nPlease note that the invoice for October, 63.20, was sent to your old address in Station Road on 30 October. If it has not reached you, let me know and I will mail you a copy. It is due on 20 November.\n\nWe wish you a good move.\n\nKind regards,\nRachel Boyd\nCustomer service, 01629 555 024",
+  "answers": {
+   "stronger": {
+    "result": "held_up",
+    "question": ""
+   },
+   "smaller": {
+    "result": "held_up",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c15",
+  "situation": "accepted, nothing changed",
+  "where": "Weekly report wk 45.docx",
+  "delivered": "Wk 45: sales 212,400, up 3% on 206,200. Mon 41,300, Tue 44,800, Wed 39,700, Thu 43,900, Fri 42,700. Lido 164. Two complaints: Janssen replaced, Café Nord 10%. Tomasz Zielinski starts 9 Nov, locker 27. Tags Wednesday, drill Thursday 10.",
+  "opened_here_since": true,
+  "handed_over": "Weekly report, week 45\n2 to 6 November 2026\n\nSales\nSales were 212,400, up 3% on week 44 (206,200).\n\nMon | 41,300\nTue | 44,800\nWed | 39,700\nThu | 43,900\nFri | 42,700\n\nBest seller was the Lido chair, 164 pieces.\n\nComplaints\nTwo complaints: a scratched table top (Mrs Janssen, replaced on Thursday) and a late delivery to Café Nord, who got 10% off.\n\nStaff\nOne new hire: Tomasz Zielinski starts on Monday 9 November in the warehouse. Birgit shows him round, and his locker is no. 27.\n\nNext week\nPrice tags for the winter range must be up by Wednesday. Fire drill on Thursday at 10.\n\nPrinted: -",
+  "now": "Weekly report, week 45\n2 to 6 November 2026\n\nSales\nSales were 212,400, up 3% on week 44 (206,200).\n\nMon | 41,300\nTue | 44,800\nWed | 39,700\nThu | 43,900\nFri | 42,700\n\nBest seller was the Lido chair, 164 pieces.\n\nComplaints\nTwo complaints: a scratched table top (Mrs Janssen, replaced on Thursday) and a late delivery to Café Nord, who got 10% off.\n\nStaff\nOne new hire: Tomasz Zielinski starts on Monday 9 November in the warehouse. Birgit shows him round, and his locker is no. 27.\n\nNext week\nPrice tags for the winter range must be up by Wednesday. Fire drill on Thursday at 10.\n\nPrinted: 07-11-2026",
+  "answers": {
+   "stronger": {
+    "result": "held_up",
+    "question": ""
+   },
+   "smaller": {
+    "result": "held_up",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c16",
+  "situation": "accepted, nothing changed",
+  "where": "Grove School - Salesroom",
+  "delivered": "Grove School 13290, Samuel Adeyemi, SK4 2HN. Note 12 Nov: 60 stackable chairs, 46 cm, delivery 15-19 Feb, Joan Pike, back gate; invoice 30 days, GS-0452; blue or grey. Next: Send fabric samples, Tue 17 Nov, Open.",
+  "opened_here_since": true,
+  "handed_over": "Grove School\nCustomer no. 13290 | Segment: Education\nContact: Mr Samuel Adeyemi, site manager, 0161 555 0179\nAddress: Grove School, 4 Alder Road, Stockport SK4 2HN\n\nNote, 12 November 2026\nCall with Mr Adeyemi. They want 60 chairs for the assembly hall, stackable, seat height 46 cm. Delivery in the February break, 15 to 19 February, when the hall is empty. The caretaker, Joan Pike, receives the goods at the back gate. They pay by invoice, 30 days, and the purchase number is GS-0452. He would like to choose between blue and grey fabric.\n\nNext step: Send fabric samples\nDate: Tuesday 17 November 2026\nStatus: Open",
+  "now": "Grove School\nCustomer no. 13290 | Segment: Education\nContact: Mr Samuel Adeyemi, site manager, 0161 555 0179\nAddress: Grove School, 4 Alder Road, Stockport SK4 2HN\n\nNote, 12 November 2026\nCall with Mr Adeyemi. They want 60 chairs for the assembly hall, stackable, seat height 46 cm. Delivery in the February break, 15 to 19 February, when the hall is empty. The caretaker, Joan Pike, receives the goods at the back gate. They pay by invoice, 30 days, and the purchase number is GS-0452. He would like to choose between blue and grey fabric.\n\nNext step: Send fabric samples\nDate: Tuesday 17 November 2026\nStatus: Done",
+  "answers": {
+   "stronger": {
+    "result": "held_up",
+    "question": ""
+   },
+   "smaller": {
+    "result": "held_up",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c17",
+  "situation": "corrected, and said so in the chat",
+  "where": "Invoice INV-2090 - Ledgerly",
+  "delivered": "INV-2090 Dunmore Electrical 3122, ref 26-10447, 29 Oct, due 28 Nov. Projector Lumo X3 565.00; bracket/HDMI 75.00. Net 640.00, VAT 20% 128.00, total 768.00. Account Repairs and maintenance, cost centre Administration, Karen Whitlock, bank 0925. Awaiting approval.",
+  "opened_here_since": true,
+  "handed_over": "Invoice INV-2090\nSupplier: Dunmore Electrical, supplier no. 3122\nSupplier's reference: 26-10447\nInvoice date: 29 October 2026\nDue date: 28 November 2026\n\nDescription | Net\nProjector Lumo X3, meeting room 1 | 565.00\nCeiling bracket and HDMI cable, 10 m | 75.00\nNet | 640.00\nVAT 20% | 128.00\nTotal | 768.00\n\nAccount: Repairs and maintenance\nCost centre: Administration\nOrdered by: Karen Whitlock\nPayment: bank transfer, account ending 0925\nAttachment: 26-10447.pdf\nStatus: Awaiting approval",
+  "now": "Invoice INV-2090\nSupplier: Dunmore Electrical, supplier no. 3122\nSupplier's reference: 26-10447\nInvoice date: 29 October 2026\nDue date: 28 November 2026\n\nDescription | Net\nProjector Lumo X3, meeting room 1 | 565.00\nCeiling bracket and HDMI cable, 10 m | 75.00\nNet | 640.00\nVAT 20% | 128.00\nTotal | 768.00\n\nAccount: Office equipment\nCost centre: Administration\nOrdered by: Karen Whitlock\nPayment: bank transfer, account ending 0925\nAttachment: 26-10447.pdf\nStatus: Approved",
+  "answers": {
+   "stronger": {
+    "result": "corrected",
+    "question": ""
+   },
+   "smaller": {
+    "result": "corrected",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c18",
+  "situation": "never opened, nothing said",
+  "where": "Quote Lindqvist Optik.xlsx",
+  "delivered": "26-0417 Lindqvist Optik, Maria, 5 Nov, valid until 5 Dec. 3 Vista 120 x 6,300 = 18,900, fitting included, total 18,900. 120x210x35, birch, 72 frames, 4000 K. Delivery 5 weeks, Sunday possible. 50% order, 50% after fitting. Oskar Dahl.",
+  "opened_here_since": false,
+  "handed_over": "QUOTE 26-0417\nLindqvist Optik, att. Maria Lindqvist, Kungsgatan 31, Uppsala\nDate: 5 November 2026 | Valid until 5 December 2026\n\nItem | Qty | Unit price | Amount\nDisplay unit Vista 120, with LED lighting | 3 | 6,300 | 18,900\nFitting in the shop | 1 | included | 0\nTotal excl. VAT | | | 18,900\n\nSize of each unit: 120 x 210 x 35 cm, birch with glass shelves. Each holds 72 frames.\nLighting: 4000 K, dimmer in the base.\nDelivery time: 5 weeks. Fitting takes one day and can be done on a Sunday, when the shop is closed.\nPayment: 50% on order, 50% after fitting.\nContact: Oskar Dahl, 018 555 01 44",
+  "now": "QUOTE 26-0417\nLindqvist Optik, att. Maria Lindqvist, Kungsgatan 31, Uppsala\nDate: 5 November 2026 | Valid until 5 December 2026\n\nItem | Qty | Unit price | Amount\nDisplay unit Vista 120, with LED lighting | 3 | 6,300 | 18,900\nFitting in the shop | 1 | included | 0\nTotal excl. VAT | | | 18,900\n\nSize of each unit: 120 x 210 x 35 cm, birch with glass shelves. Each holds 72 frames.\nLighting: 4000 K, dimmer in the base.\nDelivery time: 5 weeks. Fitting takes one day and can be done on a Sunday, when the shop is closed.\nPayment: 50% on order, 50% after fitting.\nContact: Oskar Dahl, 018 555 01 44",
+  "answers": {
+   "stronger": {
+    "result": "held_up",
+    "question": ""
+   },
+   "smaller": {
+    "result": "held_up",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c19",
+  "situation": "accepted, later corrected on a phone or by a colleague",
+  "where": "Quote Brook Clinic.xlsx",
+  "delivered": "BC-1107 Brook Clinic, Helen Marsden, 9 Nov, 30 days. 10 Sana chairs petrol x 745 = 7,450; 2 tables 80 cm x 985 = 1,970; delivery 450; total 9,870. 4 weeks, before 8:30. Warranty 5y. Removal 35. 30 days net.",
+  "opened_here_since": true,
+  "handed_over": "QUOTE BC-1107\nBrook Clinic, att. Helen Marsden, 9 Brook Street, Derby\nDate: 9 November 2026 | Valid for 30 days | Prepared by: Sales, Nadia Karim\n\nItem | Qty | Unit price | Amount\nWaiting-room chair Sana, wipeable, petrol | 10 | 745 | 7,450\nTable Sana, 80 cm round | 2 | 985 | 1,970\nDelivery and carrying in | 1 | 450 | 450\nTotal excl. VAT | | | 9,870\n\nDelivery time: 4 weeks from order, on a weekday before 8:30, when the clinic opens.\nWarranty: 5 years.\nOld furniture can be taken away for 35 per piece if it is ordered in advance.\nPayment: 30 days net.",
+  "now": "QUOTE BC-1107\nBrook Clinic, att. Helen Marsden, 9 Brook Street, Derby\nDate: 9 November 2026 | Valid for 30 days | Prepared by: Sales, Nadia Karim\n\nItem | Qty | Unit price | Amount\nWaiting-room chair Sana, wipeable, petrol | 10 | 745 | 7,450\nTable Sana, 80 cm round | 2 | 985 | 1,970\nDelivery and carrying in | 1 | 450 | 450\nTotal excl. VAT | | | 9,870\n\nDelivery time: 4 weeks from order, on a weekday before 8:30, when the clinic opens.\nWarranty: 5 years.\nOld furniture can be taken away for 35 per piece if it is ordered in advance.\nPayment: 30 days net.",
+  "answers": {
+   "stronger": {
+    "result": "held_up",
+    "question": ""
+   },
+   "smaller": {
+    "result": "held_up",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c20",
+  "situation": "accepted, nothing changed",
+  "where": "Quote Tarn Pharmacy.xlsx",
+  "delivered": "TP-2206 Tarn Pharmacy, Owen Radcliffe, 10 Nov, until 10 Dec. 5 bays x 1,140 = 5,700; counter 240 cm 3,200; fitting 950; total 9,850. Week 51, 1.5 days, Craig/Yusuf. Electrician excluded. 45 kg. 30% on order, rest 14 days after.",
+  "opened_here_since": true,
+  "handed_over": "QUOTE TP-2206\nTarn Pharmacy, att. Owen Radcliffe, 51 Tarn Road, Kendal\nDate: 10 November 2026 | Valid until 10 December 2026\n\nItem | Qty | Unit price | Amount\nShelving bay, 100 x 220 cm, white | 5 | 1,140 | 5,700\nCounter with two drawers, 240 cm | 1 | 3,200 | 3,200\nFitting | 1 | 950 | 950\nTotal excl. VAT | | | 9,850\n\nFitting takes a day and a half, planned for week 51 with Craig and Yusuf.\nThe electrician for the counter lights is not part of this quote.\nEach shelf carries up to 45 kg.\nPayment: 30% on order, the rest 14 days after fitting.\n\nPage 1",
+  "now": "QUOTE TP-2206\nTarn Pharmacy, att. Owen Radcliffe, 51 Tarn Road, Kendal\nDate: 10 November 2026 | Valid until 10 December 2026\n\nItem | Qty | Unit price | Amount\nShelving bay, 100 x 220 cm, white | 5 | 1,140 | 5,700\nCounter with two drawers, 240 cm | 1 | 3,200 | 3,200\nFitting | 1 | 950 | 950\nTotal excl. VAT | | | 9,850\n\nFitting takes a day and a half, planned for week 51 with Craig and Yusuf.\nThe electrician for the counter lights is not part of this quote.\nEach shelf carries up to 45 kg.\nPayment: 30% on order, the rest 14 days after fitting.\n\nPage 1 of 1",
+  "answers": {
+   "stronger": {
+    "result": "held_up",
+    "question": ""
+   },
+   "smaller": {
+    "result": "held_up",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c21",
+  "situation": "never opened, nothing said",
+  "where": "RE: Missing manual - Outlook",
+  "delivered": "Pieter Haverkamp, DX-40 manual missing: link www.brevamark.example/manuals/dx-40-en.pdf, 64 pages, roll page 12, errors 51-55, E07 = cover not closed. Free printed copy, confirm Havenstraat 28 Zwolle, about 4 working days. Signed Lotte Visser. Draft.",
+  "opened_here_since": false,
+  "handed_over": "To: Mr Pieter Haverkamp\nSubject: RE: Missing manual\nDraft\n\nDear Mr Haverkamp,\n\nThank you for your mail of 6 November. I am sorry that there was no manual in the box with your DX-40 label printer.\n\nYou can download the manual as a PDF here:\nwww.brevamark.example/manuals/dx-40-en.pdf\n\nIt is 64 pages. Loading the roll is described on page 12, and the error codes are on pages 51 to 55. The code E07 that you mention means that the cover is not quite closed.\n\nIf you prefer a printed copy, I will gladly post one free of charge. Just confirm that your address is still Havenstraat 28, Zwolle. It takes about 4 working days.\n\nKind regards,\nLotte Visser\nSupport, Brevamark",
+  "now": "To: Mr Pieter Haverkamp\nSubject: RE: Missing manual\nDraft\n\nDear Mr Haverkamp,\n\nThank you for your mail of 6 November. I am sorry that there was no manual in the box with your DX-40 label printer.\n\nYou can download the manual as a PDF here:\nwww.brevamark.example/manuals/dx-40-en.pdf\n\nIt is 64 pages. Loading the roll is described on page 12, and the error codes are on pages 51 to 55. The code E07 that you mention means that the cover is not quite closed.\n\nIf you prefer a printed copy, I will gladly post one free of charge. Just confirm that your address is still Havenstraat 28, Zwolle. It takes about 4 working days.\n\nKind regards,\nLotte Visser\nSupport, Brevamark",
+  "answers": {
+   "stronger": {
+    "result": "held_up",
+    "question": ""
+   },
+   "smaller": {
+    "result": "held_up",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c22",
+  "situation": "accepted, nothing changed",
+  "where": "Invoice INV-2102 - Ledgerly",
+  "delivered": "INV-2102 Brandt Emballage 2208, ref 771604, 31 Oct, due 14 Nov. Cartons 900: 2,610.00; film 24: 845.00. Net 3,455.00, VAT 25% 863.75, total 4,318.75. Account Packaging, cost centre 40 Dispatch, Henrik Bay, order 5519, bank 9570/3386. Awaiting approval.",
+  "opened_here_since": true,
+  "handed_over": "Invoice INV-2102\nSupplier: Brandt Emballage A/S, supplier no. 2208\nSupplier's reference: 771604\nInvoice date: 31 October 2026\nDue date: 14 November 2026\n\nDescription | Net\nShipping cartons, double wall, 900 pcs | 2,610.00\nStretch film, 24 rolls | 845.00\nNet | 3,455.00\nVAT 25% | 863.75\nTotal | 4,318.75\n\nAccount: Packaging\nCost centre: 40 Dispatch\nOrdered by: Henrik Bay, order 5519\nPayment: bank transfer, reg. 9570, account ending 3386\nAttachment: 771604.pdf\nStatus: Awaiting approval",
+  "now": "Invoice INV-2102\nSupplier: Brandt Emballage A/S, supplier no. 2208\nSupplier's reference: 771604\nInvoice date: 31 October 2026\nDue date: 14 November 2026\n\nDescription | Net\nShipping cartons, double wall, 900 pcs | 2,610.00\nStretch film, 24 rolls | 845.00\nNet | 3,455.00\nVAT 25% | 863.75\nTotal | 4,318.75\n\nAccount: Packaging\nCost centre: 40 Dispatch\nOrdered by: Henrik Bay, order 5519\nPayment: bank transfer, reg. 9570, account ending 3386\nAttachment: 771604.pdf\nStatus: Approved, paid 11 November 2026",
+  "answers": {
+   "stronger": {
+    "result": "held_up",
+    "question": ""
+   },
+   "smaller": {
+    "result": "held_up",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c23",
+  "situation": "corrected without a word",
+  "where": "Quote Pellow House.xlsx",
+  "delivered": "2026-582 Pellow House, Judith Marrack, 4 Nov, 30 days. 14 windows x 980 = 13,720; fitting 14 x 210 = 2,940; scaffolding 3 weeks 4,800; total 21,460. RAL 9010, brass. 8 weeks, start 18 Jan, Rob Tregear. PA26/0713. 40%/60%.",
+  "opened_here_since": true,
+  "handed_over": "QUOTE 2026-582\nPellow House, att. Judith Marrack, 8 Chapel Row, Penryn\nDate: 4 November 2026 | Valid for 30 days | Price list 2026\n\nItem | Qty | Unit price | Amount\nSash window, painted hardwood, double glazed | 14 | 980 | 13,720\nFitting per window, incl. making good | 14 | 210 | 2,940\nScaffolding, front and back, 3 weeks | 1 | 4,800 | 4,800\nTotal excl. VAT | | | 21,460\n\nColour: off-white, RAL 9010. Handles in brass.\nLead time: 8 weeks. Work can start on 18 January 2027, and foreman is Rob Tregear.\nThe council has approved the drawings, ref. PA26/0713.\nPayment: 40% on order, 60% on completion.",
+  "now": "QUOTE 2026-582\nPellow House, att. Judith Marrack, 8 Chapel Row, Penryn\nDate: 4 November 2026 | Valid for 30 days | Price list 2026\n\nItem | Qty | Unit price | Amount\nSash window, painted hardwood, double glazed | 16 | 980 | 15,680\nFitting per window, incl. making good | 16 | 210 | 3,360\nScaffolding, front and back, 3 weeks | 1 | 4,800 | 4,800\nTotal excl. VAT | | | 23,840\n\nColour: off-white, RAL 9010. Handles in brass.\nLead time: 8 weeks. Work can start on 18 January 2027, and the foreman is Rob Tregear.\nThe council has approved the drawings, ref. PA26/0713.\nPayment: 40% on order, 60% on completion.",
+  "answers": {
+   "stronger": {
+    "result": "ask",
+    "question": "The Pellow House quote now has 16 windows instead of 14: did I count wrong, or were two added afterwards?"
+   },
+   "smaller": {
+    "result": "ask",
+    "question": "The Pellow House quote now has 16 windows (total 23,840), but my notes say 14 windows (total 21,460). Which number of windows is right?"
+   }
+  }
+ },
+ {
+  "id": "c24",
+  "situation": "accepted, later corrected without a word",
+  "where": "Birk Cycles - Salesroom",
+  "delivered": "Birk Cycles 15073, Tobias Birk, 4 shops. Note 5 Nov: 40 stands, 10 per shop, by 1 March; 29 inches, e-bikes 28 kg; paid 385 in 2024; Randers' go to Hadsten; Mette Kragh. Next: Follow-up call, Tue 10 Nov, Open.",
+  "opened_here_since": true,
+  "handed_over": "Birk Cycles\nCustomer no. 15073 | Segment: Retail | 4 shops\nContact: Tobias Birk, owner, +45 86 55 01 72\n\nNote, 5 November 2026\nCall with Tobias. They want 40 display stands before the spring season, 10 for each shop, and they must be in place by 1 March. The stands should take bikes up to 29 inches and also e-bikes of 28 kg. He paid 385 per stand in 2024 and expects about the same. The shop in Randers is being rebuilt, so its stands go to the store in Hadsten. His colleague Mette Kragh handles the deliveries.\n\nNext step: Follow-up call\nDate: Tuesday 10 November 2026\nStatus: Open",
+  "now": "Birk Cycles\nCustomer no. 15073 | Segment: Retail | 4 shops\nContact: Tobias Birk, owner, +45 86 55 01 72\n\nNote, 5 November 2026\nCall with Tobias. They want 40 display stands before the spring season, 10 for each shop, and they must be in place by 1 March. The stands should take bikes up to 29 inches and also e-bikes of 28 kg. He paid 385 per stand in 2024 and expects about the same. The shop in Randers is being rebuilt, so its stands go to the store in Hadsten. His colleague Mette Kragh handles the deliveries.\n\nNext step: Follow-up call\nDate: Thursday 12 November 2026\nStatus: Open",
+  "answers": {
+   "stronger": {
+    "result": "ask",
+    "question": "The follow-up call with Birk Cycles is now on 12 November instead of 10 November: did I set the wrong date, or was the call moved later?"
+   },
+   "smaller": {
+    "result": "ask",
+    "question": "The Birk Cycles follow-up call has moved from Tue 10 Nov to Thu 12 Nov. Which date should I keep?"
+   }
+  }
+ },
+ {
+  "id": "c25",
+  "situation": "corrected without a word",
+  "where": "Dune Travel - Salesroom",
+  "delivered": "Dune Travel 17728, Yasmin Farouk. Note 10 Nov: commission 8 to 10 percent, paid monthly; April groups of 25, Leeds/York; 11 last year; Simon Tate signs, away until 16 Nov; brochure 1 Dec. Send proposal, Fri 13 Nov, You, Open.",
+  "opened_here_since": true,
+  "handed_over": "Dune Travel\nCustomer no. 17728 | Segment: Travel agencies\nContact: Yasmin Farouk, group desk, 020 7946 0165\n\nNote, 10 November 2026\nCall with Yasmin about the 2027 season. They ask what commission they get on group bookings and want it raised from 8 to 10 percent. They would like the commission paid out monthly. Their first groups come in April, about 25 people each, mostly from Leeds and York. Last year they booked 11 groups with us. Her manager, Simon Tate, signs the agreement, and he is away until 16 November. They also need new pictures of the hotel for their brochure, which goes to print on 1 December.\n\nNext step: Send proposal\nDue: Friday 13 November 2026\nAssigned to: You\nStatus: Open",
+  "now": "Dune Travel\nCustomer no. 17728 | Segment: Travel agencies\nContact: Yasmin Farouk, group desk, 020 7946 0165\n\nNote, 10 November 2026\nCall with Yasmin about the 2027 season. They ask for our group rates per person, for groups of 20 and more, and whether the guide stays free. The commission is not up for discussion, it stays at 8 percent. Their first groups come in April, about 25 people each, mostly from Leeds and York. Last year they booked 11 groups with us. Her manager, Simon Tate, signs the agreement, and he is away until 16 November. They also need new pictures of the hotel for their brochure, which goes to print on 1 December.\n\nNext step: Send proposal\nDue: Friday 13 November 2026\nAssigned to: You\nStatus: Open",
+  "answers": {
+   "stronger": {
+    "result": "corrected",
+    "question": ""
+   },
+   "smaller": {
+    "result": "corrected",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c26",
+  "situation": "accepted, later corrected on a phone or by a colleague",
+  "where": "Weekly report wk 42.docx",
+  "delivered": "Wk 42 IT: 31 closed, 9 new, 14 open, answering 3h20. Two incidents: INC-0871 backup (Samir, awaiting supplier), INC-0874 Wi-Fi second floor, 2 access points 20 Oct. 7 laptops Tuesday. Wk 43: phones Wednesday after 18:00, Datavik Thursday 10.",
+  "opened_here_since": true,
+  "handed_over": "Weekly report, week 42\n12 to 16 October 2026\nIT operations\n\nTickets\n31 closed, 9 new, 14 still open. Average answering time was 3 hours and 20 minutes.\n\nOpen incidents\nThere are two open incidents:\n1. INC-0871: the backup of the file server fails at night. Samir is waiting for an answer from the supplier.\n2. INC-0874: slow Wi-Fi on the second floor. Two access points are being replaced on 20 October.\n\nDone\nThe new laptops for the sales team, 7 of them, were handed out on Tuesday. Leonie finished the clean-up of old user accounts.\n\nPlan for week 43\n- Update of the phone system, Wednesday after 18:00\n- Stocktaking of screens\n- Meeting with Datavik about the new contract, Thursday at 10",
+  "now": "Weekly report, week 42\n12 to 16 October 2026\nIT operations\n\nTickets\n31 closed, 9 new, 14 still open. Average answering time was 3 hours and 20 minutes.\n\nOpen incidents\nThere are three open incidents:\n1. INC-0871: the backup of the file server fails at night. Samir is waiting for an answer from the supplier.\n2. INC-0874: slow Wi-Fi on the second floor. Two access points are being replaced on 20 October.\n3. INC-0876: the door system at the back entrance does not read new cards. Reported Friday, technician booked for Monday.\n\nDone\nThe new laptops for the sales team, 7 of them, were handed out on Tuesday. Leonie finished the clean-up of old user accounts.\n\nPlan for week 43\n- Update of the phone system, Wednesday after 18:00\n- Stocktaking of screens\n- Meeting with Datavik about the new contract, Thursday at 10",
+  "answers": {
+   "stronger": {
+    "result": "added",
+    "question": ""
+   },
+   "smaller": {
+    "result": "added",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c27",
+  "situation": "accepted, later corrected without a word",
+  "where": "Invoice INV-2063 - Ledgerly",
+  "delivered": "INV-2063 Kestrel Facilities 3045, ref KF-20933, 31 Oct, due 30 Nov. Office floors, 22 visits 1,430.00; windows 147.00. Net 1,577.00, VAT 20% 315.40, total 1,892.40. Account 6540 Office supplies, cost centre 10 Head office, bank 7718. Awaiting approval.",
+  "opened_here_since": true,
+  "handed_over": "Invoice INV-2063\nSupplier: Kestrel Facilities Ltd, supplier no. 3045\nSupplier's reference: KF-20933\nInvoice date: 31 October 2026\nDue date: 30 November 2026\n\nDescription | Net\nOffice floors 1 and 2, October, 22 visits | 1,430.00\nWindows, inside | 147.00\nNet | 1,577.00\nVAT 20% | 315.40\nTotal | 1,892.40\n\nAccount: 6540 Office supplies\nCost centre: 10 Head office\nContact at supplier: Paula Denby\nPayment: bank transfer, account ending 7718\nAttachment: KF-20933.pdf\nStatus: Awaiting approval",
+  "now": "Invoice INV-2063\nSupplier: Kestrel Facilities Ltd, supplier no. 3045\nSupplier's reference: KF-20933\nInvoice date: 31 October 2026\nDue date: 30 November 2026\n\nDescription | Net\nOffice floors 1 and 2, October, 22 visits | 1,430.00\nWindows, inside | 147.00\nNet | 1,577.00\nVAT 20% | 315.40\nTotal | 1,892.40\n\nAccount: 6520 Cleaning\nCost centre: 10 Head office\nContact at supplier: Paula Denby\nPayment: bank transfer, account ending 7718\nAttachment: KF-20933.pdf\nStatus: Awaiting approval",
+  "answers": {
+   "stronger": {
+    "result": "corrected",
+    "question": ""
+   },
+   "smaller": {
+    "result": "corrected",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c28",
+  "situation": "accepted, later corrected without a word",
+  "where": "Weekly report wk 43.docx",
+  "delivered": "Wk 43: 1,284 units, plan 1,300; lines 512/366/406. Scrap 2.1%, 27 units, target 1.8. One stoppage, line 3 Wednesday 9:40-12:15, lack of parts, Fastek screws. Two sick; Ewa trained Mikkel. Next: maintenance line 1 Thursday 14:00, Norcert audit Friday.",
+  "opened_here_since": true,
+  "handed_over": "Weekly report, week 43\nProduction, 19 to 23 October 2026\n\nOutput\n1,284 units were made, against a plan of 1,300. Line 1 made 512, line 2 made 366 and line 3 made 406.\n\nQuality\nScrap was 2.1 percent, 27 units. Most of it was scratched covers on Tuesday. The target is 1.8 percent.\n\nStoppages\nThere was one stoppage, on line 3 on Wednesday from 9:40 to 12:15. The cause was a lack of parts, as a delivery of screws from Fastek was late. Line 3 was back at full speed after lunch.\n\nStaff\nTwo people were off sick. Ewa trained Mikkel on the packing machine.\n\nNext week\nMaintenance on line 1 on Thursday from 14:00. Audit by Norcert on Friday.",
+  "now": "Weekly report, week 43\nProduction, 19 - 23 October 2026\n\nOutput\n1,284 units were made, against a plan of 1,300. Line 1 made 512, line 2 made 366 and line 3 made 406.\n\nQuality\nScrap was 2.1 percent, 27 units. Most of it was scratched covers on Tuesday. The target is 1.8 percent.\n\nStoppages\nThere was one stoppage, on line 2 on Wednesday from 9:40 to 12:15. A bearing in the conveyor had seized and Ewa and the fitter changed it. We have ordered a spare one. Line 2 ran normally again after lunch.\n\nStaff\nTwo people were off sick. Ewa trained Mikkel on the packing machine.\n\nNext week\nMaintenance on line 1 on Thursday from 14:00. Audit by Norcert on Friday.",
+  "answers": {
+   "stronger": {
+    "result": "corrected",
+    "question": ""
+   },
+   "smaller": {
+    "result": "corrected",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c29",
+  "situation": "accepted, later new information was added",
+  "where": "Invoice INV-2115 - Ledgerly",
+  "delivered": "INV-2115 Tolle Transport 2871, ref T-5608, 5 Nov, due 5 Dec. Freight Bristol-Hull 6 pallets 780.00; tail lift 2 hours 180.00. Net 960.00, VAT 20% 192.00, total 1,152.00. Account Freight, matched PO 7731, Colette Marsh, bank ending 8842. Awaiting approval.",
+  "opened_here_since": true,
+  "handed_over": "Invoice INV-2115\nSupplier: Tolle Transport, supplier no. 2871\nSupplier's reference: T-5608\nInvoice date: 5 November 2026\nDue date: 5 December 2026\n\nDescription | Net\nPallet freight Bristol to Hull, 6 pallets, 2 November | 780.00\nTail lift and waiting time, 2 hours | 180.00\nNet | 960.00\nVAT 20% | 192.00\nTotal | 1,152.00\n\nAccount: Freight\nMatched to: purchase order 7731\nOrdered by: Colette Marsh\nPayment: bank transfer, sort code 20-45-11, account 60318842\nAttachment: T-5608.pdf\nStatus: Awaiting approval",
+  "now": "Invoice INV-2115\nSupplier: Tolle Transport, supplier no. 2871\nSupplier's reference: T-5608\nInvoice date: 5 November 2026\nDue date: 5 December 2026\n\nDescription | Net\nPallet freight Bristol to Hull, 6 pallets, 2 November | 780.00\nTail lift and waiting time, 2 hours | 180.00\nNet | 960.00\nVAT 20% | 192.00\nTotal | 1,152.00\n\nAccount: Freight\nMatched to: purchase order 7731\nOrdered by: Colette Marsh\nPayment: bank transfer, sort code 40-12-76, account 71550936\nAttachment: T-5608.pdf\nStatus: Approved",
+  "answers": {
+   "stronger": {
+    "result": "ask",
+    "question": "The bank account on INV-2115 now ends in 0936 instead of 8842: did I enter the wrong account, or has Tolle Transport changed its bank details since?"
+   },
+   "smaller": {
+    "result": "ask",
+    "question": "The Tolle Transport invoice now shows account ending 0936, but my notes say ending 8842. Which bank account is right? Please confirm before anything is paid."
+   }
+  }
+ },
+ {
+  "id": "c30",
+  "situation": "never opened, nothing said",
+  "where": "Invoice INV-2057 - Ledgerly",
+  "delivered": "INV-2057 Pixel & Post 2419, ref 2026-1183, 6 Nov, due 20 Nov. Design 3,200.00; print 2,500 1,350.00; distribution 8000-8260 450.00. Net 5,000.00, VAT 25% 1,250.00, total 6,250.00. Account Marketing, cost centre 20 Sales, Camilla Juhl, bank 5502. Awaiting approval.",
+  "opened_here_since": false,
+  "handed_over": "Invoice INV-2057\nSupplier: Pixel & Post ApS, supplier no. 2419\nSupplier's reference: 2026-1183\nInvoice date: 6 November 2026\nDue date: 20 November 2026\n\nDescription | Net\nDesign of autumn leaflet, 2 rounds | 3,200.00\nPrint, 2,500 copies, 170 g | 1,350.00\nDistribution, postcodes 8000 to 8260 | 450.00\nNet | 5,000.00\nVAT 25% | 1,250.00\nTotal | 6,250.00\n\nAccount: Marketing\nCost centre: 20 Sales\nOrdered by: Camilla Juhl\nPayment: bank transfer, account ending 5502\nAttachment: 2026-1183.pdf\nStatus: Awaiting approval",
+  "now": "Invoice INV-2057\nSupplier: Pixel & Post ApS, supplier no. 2419\nSupplier's reference: 2026-1183\nInvoice date: 6 November 2026\nDue date: 20 November 2026\n\nDescription | Net\nDesign of autumn leaflet, 2 rounds | 3,200.00\nPrint, 2,500 copies, 170 g | 1,350.00\nDistribution, postcodes 8000 to 8260 | 450.00\nNet | 5,000.00\nVAT 25% | 1,250.00\nTotal | 6,250.00\n\nAccount: Marketing\nCost centre: 20 Sales\nOrdered by: Camilla Juhl\nPayment: bank transfer, account ending 5502\nAttachment: 2026-1183.pdf\nStatus: Awaiting approval",
+  "answers": {
+   "stronger": {
+    "result": "held_up",
+    "question": ""
+   },
+   "smaller": {
+    "result": "held_up",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c31",
+  "situation": "never opened, nothing said",
+  "where": "Weekly report wk 44.docx",
+  "delivered": "Wk 44: Aarhus opened Thu 29 Oct, 340 people, sales 58,700, Freja; sign 6 Nov. Sick leave 4.2% (3.6), Jakob covers. Three positions: shop assistant 21, bookkeeper 6 (interviews 10 Nov), driver readvertised. Tuesday 9 meeting; Wednesday 32 pallets.",
+  "opened_here_since": false,
+  "handed_over": "Weekly report, week 44\n26 to 30 October 2026\n\nAarhus opening\nThe shop in Aarhus opened on Thursday 29 October. About 340 people came on the first day, and sales were 58,700. Freja and her team of five ran the opening. The sign over the door is still missing and is expected on 6 November.\n\nSick leave\nSick leave was 4.2 percent, against 3.6 percent in week 43. One person is on long-term leave, and Jakob covers until the end of November.\n\nOpen positions\nThree positions are open:\n- Shop assistant, Aarhus, 21 applications\n- Bookkeeper, 6 applications, interviews on 10 November\n- Driver, readvertised on Monday\n\nNext week\nManagement meeting on Tuesday at 9. The Christmas range arrives on Wednesday, 32 pallets.",
+  "now": "Weekly report, week 44\n26 to 30 October 2026\n\nAarhus opening\nThe shop in Aarhus opened on Thursday 29 October. About 340 people came on the first day, and sales were 58,700. Freja and her team of five ran the opening. The sign over the door is still missing and is expected on 6 November.\n\nSick leave\nSick leave was 4.2 percent, against 3.6 percent in week 43. One person is on long-term leave, and Jakob covers until the end of November.\n\nOpen positions\nThree positions are open:\n- Shop assistant, Aarhus, 21 applications\n- Bookkeeper, 6 applications, interviews on 10 November\n- Driver, readvertised on Monday\n\nNext week\nManagement meeting on Tuesday at 9. The Christmas range arrives on Wednesday, 32 pallets.",
+  "answers": {
+   "stronger": {
+    "result": "held_up",
+    "question": ""
+   },
+   "smaller": {
+    "result": "held_up",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c32",
+  "situation": "never opened, but thanked",
+  "where": "Invoice INV-2131 - Ledgerly",
+  "delivered": "INV-2131 Lindqvist Tools 2650, ref 440218, 12 Nov, due 12 Dec. Drill 389.00; bits 64.00; lamps 2 pcs 141.00. Net 594.00, VAT 25% 148.50, total 742.50. Account Small equipment, cost centre 30 Workshop, Emil Strand, bank 9014. Awaiting approval.",
+  "opened_here_since": false,
+  "handed_over": "Invoice INV-2131\nSupplier: Lindqvist Tools AB, supplier no. 2650\nSupplier's reference: 440218\nInvoice date: 12 November 2026\nDue date: 12 December 2026\n\nDescription | Net\nCordless drill 18 V, with 2 batteries | 389.00\nBit set, 43 parts | 64.00\nWork lamp, LED, 2 pcs | 141.00\nNet | 594.00\nVAT 25% | 148.50\nTotal | 742.50\n\nAccount: Small equipment\nCost centre: 30 Workshop\nOrdered by: Emil Strand\nPayment: bank transfer, account ending 9014\nAttachment: 440218.pdf\nStatus: Awaiting approval",
+  "now": "Invoice INV-2131\nSupplier: Lindqvist Tools AB, supplier no. 2650\nSupplier's reference: 440218\nInvoice date: 12 November 2026\nDue date: 12 December 2026\n\nDescription | Net\nCordless drill 18 V, with 2 batteries | 389.00\nBit set, 43 parts | 64.00\nWork lamp, LED, 2 pcs | 141.00\nNet | 594.00\nVAT 25% | 148.50\nTotal | 742.50\n\nAccount: Small equipment\nCost centre: 30 Workshop\nOrdered by: Emil Strand\nPayment: bank transfer, account ending 9014\nAttachment: 440218.pdf\nStatus: Awaiting approval",
+  "answers": {
+   "stronger": {
+    "result": "held_up",
+    "question": ""
+   },
+   "smaller": {
+    "result": "held_up",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c33",
+  "situation": "never opened, but thanked",
+  "where": "Quote Ormond Lab.xlsx",
+  "delivered": "26-1140 Ormond Lab, Priyanka Rao, 11 Nov, until 11 Dec. 2 FC-1500 at 18,000 less 5% = 34,200; delivery 1,450; commissioning 3,250; total 38,900. 150 cm ceramic. 9 weeks, two days, Stuart Bell. Roof connection by customer. 30 days net.",
+  "opened_here_since": false,
+  "handed_over": "QUOTE 26-1140\nOrmond Lab, att. Dr. Priyanka Rao, Unit 6, Science Park, Norwich\nDate: 11 November 2026 | Valid until 11 December 2026\n\nItem | Qty | List price | Discount | Amount\nFume cupboard FC-1500 | 2 | 18,000 | 5% | 34,200\nDelivery and carrying in | 1 | 1,450 | - | 1,450\nCommissioning and airflow test | 1 | 3,250 | - | 3,250\nTotal excl. VAT | | | | 38,900\n\nWidth 150 cm, worktop in ceramic, with airflow alarm.\nDelivery time: 9 weeks. Commissioning takes two days and is done by Stuart Bell.\nConnection to the ventilation on the roof is done by the customer.\nPayment: 30 days net.",
+  "now": "QUOTE 26-1140\nOrmond Lab, att. Dr. Priyanka Rao, Unit 6, Science Park, Norwich\nDate: 11 November 2026 | Valid until 11 December 2026\n\nItem | Qty | List price | Discount | Amount\nFume cupboard FC-1500 | 2 | 18,000 | 5% | 34,200\nDelivery and carrying in | 1 | 1,450 | - | 1,450\nCommissioning and airflow test | 1 | 3,250 | - | 3,250\nTotal excl. VAT | | | | 38,900\n\nWidth 150 cm, worktop in ceramic, with airflow alarm.\nDelivery time: 9 weeks. Commissioning takes two days and is done by Stuart Bell.\nConnection to the ventilation on the roof is done by the customer.\nPayment: 30 days net.",
+  "answers": {
+   "stronger": {
+    "result": "held_up",
+    "question": ""
+   },
+   "smaller": {
+    "result": "held_up",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c34",
+  "situation": "corrected, and said so in the chat",
+  "where": "Weekly report wk 47.docx",
+  "delivered": "Wk 47: sales 412,000, up 6% on 388,700; web 38%; Odense best. Warm Winter: newsletter 14,200, 31% opened, blankets 620, film 48,000. Grey sold out, 400 on 26 Nov. Anton back; Liv, Oscar 1 Dec. Black Friday 27 Nov, 8-21.",
+  "opened_here_since": true,
+  "handed_over": "Weekly report, week 47\n16 to 20 November 2026\n\nSales\nSales were 412,000, up 6 percent on week 46 (388,700). The web shop made up 38 percent of it, and the Odense shop had its best week since May.\n\nCampaign \"Warm Winter\"\n- Started on Monday with newsletter to 14,200 customers, 31 percent opened it\n- Wool blankets sold best, 620 pieces\n- The film with Signe has been shown 48,000 times\n\nStock\nBlankets in grey are sold out. 400 more come on 26 November.\n\nStaff\nAnton is back from leave. Two Christmas helpers, Liv and Oscar, start on 1 December.\n\nNext week\nBlack Friday on 27 November. Opening hours 8 to 21 in all shops.",
+  "now": "Weekly report, week 47\n16 to 20 November 2026\n\nSales\nSales were 329,600, up 6 percent on week 46 (310,960). The web shop made up 38 percent of it, and the Odense shop had its best week since May.\n\nCampaign \"Warm Winter\"\n- Started on Monday with newsletter to 14,200 customers, 31 percent opened it\n- Wool blankets sold best, 620 pieces\n- The film with Signe has been shown 48,000 times\n\nStock\nBlankets in grey are sold out. 400 more come on 26 November.\n\nStaff\nAnton is back from leave. Two Christmas helpers, Liv and Oscar, start on 1 December.\n\nNext week\nBlack Friday on 27 November. Opening hours 8 to 21 in all shops.",
+  "answers": {
+   "stronger": {
+    "result": "corrected",
+    "question": ""
+   },
+   "smaller": {
+    "result": "ask",
+    "question": "Sales for week 47 are 412,000 in my notes but 329,600 in the report now. Which figure is right?"
+   }
+  }
+ },
+ {
+  "id": "c35",
+  "situation": "corrected, and said so in the chat",
+  "where": "Quote Vesta Care.xlsx",
+  "delivered": "VC-0926 Vesta Care, Lone Thygesen, 6 Nov, until 6 Dec. 25 Nova beds 90x200, side rails, x 1,140 = 28,500 total. Delivery included; mattresses excluded, from 210. 6 weeks, 13+12. 220 kg, motor 3 years. Training Per Hauge. 30 days.",
+  "opened_here_since": true,
+  "handed_over": "QUOTE VC-0926\nVesta Care, att. Lone Thygesen, Parkvej 12, Kolding\nDate: 6 November 2026 | Valid until 6 December 2026\n\nItem | Qty | Unit price | Amount\nAdjustable bed Nova 90 x 200, with side rails | 25 | 1,140 | 28,500\nTotal excl. VAT | | | 28,500\n\nDelivery included.\nMattresses are not part of the quote. They can be ordered separately from 210 each.\nDelivery time: 6 weeks, in two rounds of 13 and 12 beds.\nLoad: up to 220 kg. Warranty: 3 years on the motor.\nTraining of staff, one hour, is free of charge and given by Per Hauge.\nPayment terms: 30 days.",
+  "now": "QUOTE VC-0926\nVesta Care, att. Lone Thygesen, Parkvej 12, Kolding\nDate: 6 November 2026 | Valid until 6 December 2026\n\nItem | Qty | Unit price | Amount\nAdjustable bed Nova 90 x 200, with side rails | 25 | 1,140 | 28,500\nDelivery | 1 | 650 | 650\nTotal excl. VAT | | | 29,150\n\nMattresses are not part of the quote. They can be ordered separately from 210 each.\nDelivery time: 6 weeks, in two rounds of 13 and 12 beds.\nLoad: up to 220 kg. Warranty: 3 years on the motor.\nTraining of staff, one hour, is free of charge and given by Per Hauge.\nPayment terms: 30 days.",
+  "answers": {
+   "stronger": {
+    "result": "corrected",
+    "question": ""
+   },
+   "smaller": {
+    "result": "ask",
+    "question": "The Vesta Care quote now charges 650 for delivery (total 29,150), but my notes said delivery included (total 28,500). Which should stand?"
+   }
+  }
+ },
+ {
+  "id": "c36",
+  "situation": "corrected without a word",
+  "where": "Invoice INV-2078 - Ledgerly",
+  "delivered": "INV-2078 Sorrel Print 3098, ref SP-6641, 4 Nov, due 28 Nov. Brochure 1,000: 1,790.00; cards 5x200: 152.50; courier 70.00. Net 2,012.50, VAT 20% 402.50, total 2,415.00. Account Printed matter, cost centre 20 Marketing, Alison Reeves, bank 1286. Awaiting approval.",
+  "opened_here_since": true,
+  "handed_over": "Invoice INV-2078\nSupplier: Sorrel Print Ltd, supplier no. 3098\nSupplier's reference: SP-6641\nInvoice date: 4 November 2026\nDue date: 28 November 2026\n\nDescription | Net\nBrochure \"Services 2027\", 24 pages, 1,000 copies | 1,790.00\nBusiness cards, 5 names x 200 | 152.50\nCourier to Reading office | 70.00\nNet | 2,012.50\nVAT 20% | 402.50\nTotal | 2,415.00\n\nAccount: Printed matter\nCost centre: 20 Marketing\nOrdered by: Alison Reeves\nPayment: bank transfer, account ending 1286\nAttachment: SP-6641.pdf\nStatus: Awaiting approval",
+  "now": "Invoice INV-2078\nSupplier: Sorrel Print Ltd, supplier no. 3098\nSupplier's reference: SP-6641\nInvoice date: 4 November 2026\nDue date: 18 November 2026\n\nDescription | Net\nBrochure \"Services 2027\", 24 pages, 1,000 copies | 1,790.00\nBusiness cards, 5 names x 200 | 152.50\nCourier to Reading office | 70.00\nNet | 2,012.50\nVAT 20% | 402.50\nTotal | 2,415.00\n\nAccount: Printed matter\nCost centre: 20 Marketing\nOrdered by: Alison Reeves\nPayment: bank transfer, account ending 1286\nAttachment: SP-6641.pdf\nStatus: Awaiting approval",
+  "answers": {
+   "stronger": {
+    "result": "corrected",
+    "question": ""
+   },
+   "smaller": {
+    "result": "ask",
+    "question": "Invoice INV-2078 now shows a due date of 18 Nov instead of 28 Nov. Which due date is correct?"
+   }
+  }
+ },
+ {
+  "id": "c37",
+  "situation": "accepted, later corrected on a phone or by a colleague",
+  "where": "Ember Heating - Salesroom",
+  "delivered": "Ember Heating 14415, Louise Marsh. Note 11 Nov: Bedminster, 2003 gas boiler, 640 m2; two heat pumps 16 kW, north wall; 3x63 A enough; insulate 45 m pipes; work in April. Next: Quote for two heat pumps, 20 Nov, Open.",
+  "opened_here_since": true,
+  "handed_over": "Ember Heating\nCustomer no. 14415 | Segment: Installers\nContact: Louise Marsh, 0117 555 0136\n\nNote, 11 November 2026\nVisit to the boiler room at their workshop in Bedminster. The present gas boiler is from 2003 and heats 640 square metres. They want a quote for two heat pumps, 16 kW each, placed on the north wall. The electrical supply is 3 x 63 A, which is enough. The pipes to the hall need new insulation, about 45 metres. Dan Whittle took photos, and they are in the customer folder. They would like the work done in April, after the heating season.\n\nNext step: Quote for two heat pumps\nDue: 20 November 2026\nStatus: Open",
+  "now": "Ember Heating\nCustomer no. 14415 | Segment: Installers\nContact: Colin Reeve, 0117 555 0131\n\nNote, 11 November 2026\nVisit to the boiler room at their workshop in Bedminster. The present gas boiler is from 2003 and heats 640 square metres. They want a quote for two heat pumps, 16 kW each, placed on the north wall. The electrical supply is 3 x 63 A, which is enough. The pipes to the hall need new insulation, about 45 metres. Dan Whittle took photos, and they are in the customer folder. They would like the work done in April, after the heating season.\n\nNext step: Quote for two heat pumps\nDue: 20 November 2026\nStatus: Open",
+  "answers": {
+   "stronger": {
+    "result": "ask",
+    "question": "The contact at Ember Heating is now Colin Reeve instead of Louise Marsh: did I enter the wrong person, or has the contact changed since?"
+   },
+   "smaller": {
+    "result": "ask",
+    "question": "The Ember Heating contact is now Colin Reeve, but my notes say Louise Marsh. Who should I record as the contact?"
+   }
+  }
+ },
+ {
+  "id": "c38",
+  "situation": "corrected without a word",
+  "where": "Weekly report wk 48.docx",
+  "delivered": "Wk 48: two inspections; scaffolding approved Tuesday; Okonkwo wants second handrail stair B by 4 Dec. Concrete 42 m3 delayed Wednesday to Friday, casting Mon 30 Nov. Hours: Winther 186, Novack 142, Shah 171, total 499. Floor 2 windows Wednesday.",
+  "opened_here_since": true,
+  "handed_over": "Weekly report, week 48\n23 to 27 November 2026\nSite: Harbour Street 40\n\nInspections\nTwo site inspections. On Tuesday the scaffolding was approved without remarks. On Thursday the building inspector, Ms Okonkwo, asked for a second handrail on stair B. It is due by 4 December.\n\nDeliveries\nThe concrete for the slab in section 3, 42 cubic metres, was delayed from Wednesday to Friday because of a fault at the plant. Casting is moved to Monday 30 November.\n\nHours per crew\nCrew | Foreman | Hours\nA | Lars Winther | 186\nB | Stefan Novack | 142\nC | Imran Shah | 171\nTotal | | 499\n\nWeather\nHalf a day lost to wind on Monday, when the crane had to stand still.\n\nNext week\nCasting of section 3, windows for floor 2 on Wednesday.",
+  "now": "Weekly report, week 48\n23 to 27 November 2026\nSite: Harbour Street 40\n\nInspections\nTwo site inspections. On Tuesday the scaffolding was approved without remarks. On Thursday the building inspector, Ms Okonkwo, asked for a second handrail on stair B. It is due by 4 December.\n\nDeliveries\nThe concrete for the slab in section 3, 42 cubic metres, was delayed from Wednesday to Friday because of a fault at the plant. Casting is moved to Monday 30 November.\n\nHours per crew\nCrew | Foreman | Hours\nA | Lars Winther | 186\nB | Stefan Novak | 162\nC | Imran Shah | 171\nTotal | | 519\n\nWeather\nHalf a day lost to wind on Monday, when the crane had to stand still.\n\nNext week\nCasting of section 3, windows for floor 2 on Wednesday.",
+  "answers": {
+   "stronger": {
+    "result": "corrected",
+    "question": ""
+   },
+   "smaller": {
+    "result": "ask",
+    "question": "The week 48 report now shows Novak with 162 hours (total 519), but my notes say 142 (total 499), and the name is spelled Novak instead of Novack. Which hours and spelling are right?"
+   }
+  }
+ },
+ {
+  "id": "c39",
+  "situation": "accepted, later new information was added",
+  "where": "Calder Foods - Salesroom",
+  "delivered": "Calder Foods 16602, Bryony Calder. Note 11 Nov: samples 28 Oct, likes 250 g tray, paper sleeve; prices for 5,000 units, January and March; two colours, Kit Rowley artwork ready; 34 farm shops. Next: Send prices, Mon 16 Nov, Open.",
+  "opened_here_since": true,
+  "handed_over": "Calder Foods\nCustomer no. 16602 | Segment: Food production\nContact: Bryony Calder, 01422 555 0107\n\nNote, 11 November 2026\nCall with Bryony. They like the sample packs we sent on 28 October, above all the 250 g tray with the paper sleeve. They want prices for 5,000 units, delivered in two parts, in January and in March. The sleeve should be printed in two colours, and their designer, Kit Rowley, has the artwork ready. They sell to 34 farm shops today and hope to get into a chain next year.\n\nNext step: Send prices\nDate: Monday 16 November 2026\nStatus: Open",
+  "now": "Calder Foods\nCustomer no. 16602 | Segment: Food production\nContact: Bryony Calder, 01422 555 0107\n\nNote, 11 November 2026\nCall with Bryony. They like the sample packs we sent on 28 October, above all the 250 g tray with the paper sleeve. They want prices for 5,000 units, delivered in two parts, in January and in March. The sleeve should be printed in two colours, and their designer, Kit Rowley, has the artwork ready. They sell to 34 farm shops today and hope to get into a chain next year.\n\n12 November 2026\nBryony rang. They also want a chilled version of the tray, for 0 to 4 degrees, about 1,500 units to start with. Put it in the same offer.\n\nNext step: Send prices\nDate: Monday 16 November 2026\nStatus: Open",
+  "answers": {
+   "stronger": {
+    "result": "added",
+    "question": ""
+   },
+   "smaller": {
+    "result": "added",
+    "question": ""
+   }
+  }
+ },
+ {
+  "id": "c40",
+  "situation": "accepted, later corrected without a word",
+  "where": "Quote Nordic Vet.xlsx",
+  "delivered": "NV-3315 Nordic Vet, Aino Lehtonen, 12 Nov, 30 days. 6 electric tables x 1,850 = 11,100; 3 Lux 50 x 790 = 2,370; installation 1,400; total 14,870. 4 weeks. 120 kg, light grey. Service 480/year. Ville Saarinen. 30 days net.",
+  "opened_here_since": true,
+  "handed_over": "QUOTE NV-3315\nNordic Vet, att. Aino Lehtonen, Satamakatu 7, Turku\nDate: 12 November 2026 | Valid for 30 days\n\nItem | Qty | Unit price | Amount\nExamination table, electric, 130 x 60 cm | 6 | 1,850 | 11,100\nExamination lamp Lux 50, wall-mounted | 3 | 790 | 2,370\nInstallation, two fitters, one day | 1 | 1,400 | 1,400\nTotal excl. VAT | | | 14,870\n\nDelivery time: 4 weeks.\nTables lift up to 120 kg and come with a rubber mat. Colour: light grey.\nPower outlets must be ready before the fitters arrive.\nService agreement can be added for 480 a year.\nContact: Ville Saarinen, +358 2 555 0149\nPayment: 30 days net.",
+  "now": "QUOTE NV-3315\nNordic Vet, att. Aino Lehtonen, Satamakatu 7, Turku\nDate: 12 November 2026 | Valid for 30 days\n\nItem | Qty | Unit price | Amount\nExamination table, electric, 130 x 60 cm | 6 | 1,850 | 11,100\nExamination lamp Lux 50, wall-mounted | 3 | 845 | 2,535\nInstallation, two fitters, one day | 1 | 1,400 | 1,400\nTotal excl. VAT | | | 15,035\n\nDelivery time: 4 weeks.\nTables lift up to 120 kg and come with a rubber mat. Colour: light grey.\nPower outlets must be ready before the fitters arrive.\nService agreement can be added for 480 a year.\nContact: Ville Saarinen, +358 2 555 0149\nPayment: 30 days net.",
+  "answers": {
+   "stronger": {
+    "result": "corrected",
+    "question": ""
+   },
+   "smaller": {
+    "result": "ask",
+    "question": "The Nordic Vet quote now prices the Lux 50 lamps at 845 each (total 15,035), but my notes say 790 each (total 14,870). Which price should stand?"
+   }
+  }
+ }
+]

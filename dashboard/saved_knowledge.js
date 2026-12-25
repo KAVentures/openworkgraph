@@ -57,6 +57,15 @@
     },status));
     return box;
   }
+  function notes(freedom,reload,status){
+    const on=freedom.notes_on!==false,saved=freedom.notes_saved||0;
+    const row=el('p',on?`After a job, your AI saves a short note of what it delivered, to see later whether you had to fix it. ${saved} saved now; each is deleted after that look, or after 30 days. `:
+      'Your AI does not check later whether you had to fix its work. ','muted');
+    row.append(button(on?'Turn off and delete notes':'Turn on',on?'Turn off notes on finished work':'Turn on notes on finished work',async()=>{
+      await post('/v1/job-freedom/notes',{on:!on});await reload(on?'Turned off. The notes are deleted.':'Turned on.');
+    },status));
+    return row;
+  }
   function draft(job,reload,status){
     const box=el('section');box.style.margin='14px 0';
     box.append(el('h4',job.name),el('p',`Seen ${job.times_seen} times on ${job.days_seen} days · usually ${job.typical_minutes} minutes · about ${job.about_total_minutes>=60?`${(job.about_total_minutes/60).toFixed(1)} hours`:`${job.about_total_minutes} minutes`} in all`,'muted'));
@@ -107,7 +116,7 @@
     const reload=async message=>{
       const turn=++latest;const [items,freedom]=await Promise.all([all(),request('/v1/job-freedom')]);
       if(turn!==latest)return; // a newer read, perhaps after a removal, is on its way
-      list.replaceChildren(...items.map(item=>entry(item,reload,status,freedom.jobs)));
+      list.replaceChildren(...items.map(item=>entry(item,reload,status,freedom.jobs)),notes(freedom,reload,status));
       status.textContent=message||(items.length?'':'Nothing saved yet. Tell your AI "remember this" when you correct it.');
     };
     const load=()=>reload().catch(error=>{status.textContent=error.message;});

@@ -569,7 +569,8 @@ async def local_capability_guard(request: Request, call_next):
     # non-browser callers can simply omit it.
     if (method, path) in {("POST", "/v1/work-text/policy"), ("POST", "/v1/captured-content/policy"),
                           ("POST", "/v1/ai-access"), ("POST", "/v1/ai-context"),
-                          ("POST", "/v1/history/ai-access"), ("PUT", "/v1/history-policy")}:
+                          ("POST", "/v1/history/ai-access"), ("PUT", "/v1/history-policy"),
+                          ("POST", "/v1/job-freedom/notes")}:
         if not _dashboard_authenticated(request):
             # Preserve 401 for anonymous/cookie-only callers, while making it
             # explicit that an API/MCP bearer lacks this privilege.

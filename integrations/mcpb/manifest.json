@@ -137,6 +137,10 @@
       "description": "Report how one case of a recurring job went: accepted unchanged, corrected, a mistake, or not reviewed."
     },
     {
+      "name": "look_at_earlier_results",
+      "description": "Show this AI app's own notes on earlier cases of a job, so that it can check whether its work held up."
+    },
+    {
       "name": "set_job_freedom",
       "description": "Save the person's answer to whether this AI app may do one recurring job without showing them first."
     }

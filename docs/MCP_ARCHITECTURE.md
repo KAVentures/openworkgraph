@@ -49,6 +49,7 @@ remember_rule
 get_work_briefing
 ask_to_learn_how_i_work
 record_job_result
+look_at_earlier_results
 set_job_freedom
 get_task_context
 how_did_similar_runs_go
