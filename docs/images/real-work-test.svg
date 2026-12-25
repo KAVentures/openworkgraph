@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 336" role="img" aria-labelledby="t d" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<title id="t">Claude knew where work was left off for 21 of 23 projects with OpenWorkGraph, and 4 of 23 without</title>
+<desc id="d">Only the project's name: 4 of 23 left-off points, 224 of 280 windows right; The person's own description: 7 of 23 left-off points, 228 of 280 windows right; OpenWorkGraph: 21 of 23 left-off points, 271 of 280 windows right; Recording as a text file: 19 of 23 left-off points, 273 of 280 windows right. Guessing gives about a sixth and a third.</desc>
+<rect width="880" height="336" rx="8" fill="#ffffff"/>
+<text x="24" y="36" font-size="18" font-weight="600" fill="#191919">With a recording, Claude knows where someone's work stopped</text>
+<text x="24" y="58" font-size="13" fill="#666666">30 fresh Claude workers, 35 projects of six real people, questions fixed before any answer</text>
+<text x="24" y="128" font-size="13" font-weight="400" fill="#191919">Only the project's name</text>
+<text x="24" y="172" font-size="13" font-weight="400" fill="#191919">The person's own description</text>
+<text x="24" y="216" font-size="13" font-weight="600" fill="#191919">OpenWorkGraph</text>
+<text x="24" y="260" font-size="13" font-weight="400" fill="#191919">Recording as a text file</text>
+<text x="226" y="94" font-size="14" font-weight="600" fill="#191919">Where the person left off</text>
+<rect x="226" y="112" width="220" height="22" fill="#f2f2f2"/>
+<path d="M226 112h34.3a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H226z" fill="#8c8c8c"/>
+<text x="454" y="128" font-size="13" fill="#191919"><tspan font-weight="600">17%</tspan><tspan fill="#666666"> 4/23</tspan></text>
+<rect x="226" y="156" width="220" height="22" fill="#f2f2f2"/>
+<path d="M226 156h63.0a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H226z" fill="#8c8c8c"/>
+<text x="454" y="172" font-size="13" fill="#191919"><tspan font-weight="600">30%</tspan><tspan fill="#666666"> 7/23</tspan></text>
+<rect x="226" y="200" width="220" height="22" fill="#f2f2f2"/>
+<path d="M226 200h196.9a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H226z" fill="#257de0"/>
+<text x="454" y="216" font-size="13" fill="#191919"><tspan font-weight="600">91%</tspan><tspan fill="#666666"> 21/23</tspan></text>
+<rect x="226" y="244" width="220" height="22" fill="#f2f2f2"/>
+<path d="M226 244h177.7a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H226z" fill="#257de0"/>
+<text x="454" y="260" font-size="13" fill="#191919"><tspan font-weight="600">83%</tspan><tspan fill="#666666"> 19/23</tspan></text>
+<path d="M262.7 106V272" stroke="#191919" stroke-width="1" stroke-dasharray="3 3"/><text x="262.7" y="288" font-size="12" text-anchor="middle" fill="#666666">guessing</text>
+<text x="552" y="94" font-size="14" font-weight="600" fill="#191919">Windows that belong to the project</text>
+<rect x="552" y="112" width="220" height="22" fill="#f2f2f2"/>
+<path d="M552 112h172.0a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H552z" fill="#8c8c8c"/>
+<text x="780" y="128" font-size="13" fill="#191919"><tspan font-weight="600">80%</tspan><tspan fill="#666666"> 224/280</tspan></text>
+<rect x="552" y="156" width="220" height="22" fill="#f2f2f2"/>
+<path d="M552 156h175.1a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H552z" fill="#8c8c8c"/>
+<text x="780" y="172" font-size="13" fill="#191919"><tspan font-weight="600">81%</tspan><tspan fill="#666666"> 228/280</tspan></text>
+<rect x="552" y="200" width="220" height="22" fill="#f2f2f2"/>
+<path d="M552 200h208.9a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H552z" fill="#257de0"/>
+<text x="780" y="216" font-size="13" fill="#191919"><tspan font-weight="600">97%</tspan><tspan fill="#666666"> 271/280</tspan></text>
+<rect x="552" y="244" width="220" height="22" fill="#f2f2f2"/>
+<path d="M552 244h210.5a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H552z" fill="#257de0"/>
+<text x="780" y="260" font-size="13" fill="#191919"><tspan font-weight="600">98%</tspan><tspan fill="#666666"> 273/280</tspan></text>
+<path d="M625.3 106V272" stroke="#191919" stroke-width="1" stroke-dasharray="3 3"/><text x="625.3" y="288" font-size="12" text-anchor="middle" fill="#666666">guessing</text>
+<rect x="24" y="306" width="12" height="12" rx="2" fill="#257de0"/><text x="42" y="316" font-size="12" fill="#666666">had a recording of the work</text><rect x="226" y="306" width="12" height="12" rx="2" fill="#8c8c8c"/><text x="244" y="316" font-size="12" fill="#666666">had none</text></svg>

@@ -88,6 +88,8 @@ say which of six the person used last. A worker got at most 4 calls per project.
 - For the three projects that took the most time, asked for two people, nobody got all three. OpenWorkGraph named 4 of 6, the text file 5,
   the other two 1.
 
+![The same numbers as a bar chart](../../docs/images/real-work-test.svg)
+
 The descriptions are the short tags people typed for the study, so a real briefing could do better. This tests knowing what belongs to
 the work and where it stopped, not doing the work. Projects of one person are not fully independent, so the p-values are somewhat
 too good. A check of all 30 transcripts found no worker that used anything but its own sheet and tool; three cut their tool's
