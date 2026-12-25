@@ -24,7 +24,7 @@ ask to do that job alone. You decide in the chat; you do not need the dashboard.
 
 People rarely tell their AI that they fixed something afterwards. So the AI finds out by looking at its own work again.
 
-- **Note:** when it hands over a case, it saves in at most 40 words what it delivered, such as "total 9,850, delivery included", and
+- **Note:** when it hands over a case, it saves in at most 100 words what it delivered, such as "total 9,850, delivery included", and
   the name of the file, record or mail.
 - **Look:** the next time the job comes up, at least 12 hours later, `look_at_earlier_results` returns up to three of these notes. The
   AI opens the work with its own access and compares.
@@ -39,8 +39,9 @@ A note can hold names and amounts. It stays in the local database on this comput
 gets it back, no other app does. **Connect AI → What your AI remembers** shows how many there are and turns them off, which deletes them all.
 Without notes, a case you accept in the chat counts straight away.
 
-In a [test with 40 invented cases](../evals/work_held_up/README.md), two Claude models each found or asked about 12 of 15 corrections that nobody had mentioned, and
-took no good work for a mistake. The smaller model asked 15 questions, the larger one 5.
+In a [test](../evals/work_held_up/README.md) with 37 corrected office documents, three Claude models found or asked about 37, 37 and 36, and took none of 32 harmless
+changes for a correction. In 50 real Wikipedia edits that changed a fact, they noticed 49, 44 and 36. What a note leaves out cannot be found, unless the file keeps
+earlier versions. The look does not keep an unreliable AI from ever working alone; it takes that back sooner.
 
 ## What it is not
 

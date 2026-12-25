@@ -32,7 +32,7 @@ class JobResult(BaseModel):
     client: str = Field(default="", pattern=_CLIENT)
     case: str = Field(min_length=1, max_length=200)
     result: Literal["unchanged", "corrected", "mistake", "not_reviewed", "held_up", "added", "cannot_open"]
-    delivered: str = Field(default="", max_length=600)
+    delivered: str = Field(default="", max_length=1200)
     where: str = Field(default="", max_length=300)
 
 

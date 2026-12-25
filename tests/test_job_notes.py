@@ -1,4 +1,5 @@
 """An AI app looks at its finished work again, because people rarely say that they fixed something."""
+import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -16,11 +17,10 @@ JOB, APP = "job-quotes", "claude_code"
 @pytest.fixture
 def clock(monkeypatch, tmp_path):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "work.db")
-    now = {"at": datetime(2026, 12, 1, 9, tzinfo=timezone.utc), "windows": []}
+    now = {"at": datetime(2026, 12, 1, 9, tzinfo=timezone.utc)}
     monkeypatch.setattr(job_notes, "_now", lambda: now["at"])
     monkeypatch.setattr(freedom, "_today", lambda: date.isoformat(now["at"].date()))
-    monkeypatch.setattr("server.workflow_evidence._load", lambda *, since, **_: [
-        event for event in now["windows"] if event["observed_at"] >= since])
+    db.init_db()
     return now
 
 
@@ -29,10 +29,15 @@ def _report(case, result="unchanged", noted=True, client=APP):
     return freedom.record_result(freedom.JobResult(workflow_id=JOB, client=client, case=case, result=result, **note))
 
 
+def _window(at, title, source="desktop"):
+    db.insert_events([{"event_id": str(uuid.uuid4()), "observed_at": at.isoformat(), "device_id": "d", "sensor_id": "s", "source": source,
+                       "session_id": "x", "app": "Microsoft Excel", "window_title": title, "event_type": "focus_span",
+                       "duration_seconds": 60, "metadata": {}}])
+
+
 def _later(clock, opened=None, **time):
     if opened:
-        clock["windows"].append({"window_title": f"Quote {opened}.xlsx - Excel", "source": "desktop",
-                                 "observed_at": (clock["at"] + timedelta(hours=1)).isoformat()})
+        _window(clock["at"] + timedelta(hours=1), f"Quote {opened}.xlsx - Excel")
     clock["at"] += timedelta(**(time or {"days": 1}))
 
 
@@ -128,6 +133,26 @@ def test_a_replaced_name_in_the_recorded_title_is_still_recognised(clock, monkey
     assert _cases() == [("Maria Holm", True)]
 
 
+@pytest.mark.parametrize("where", ["Quote Årsrapport.xlsx", r"C:\\Users\\me\\Quote Årsrapport.xlsx", "/home/me/Quote Årsrapport.xlsx",
+                                   "https://drive.example/f/Quote%20%C3%85rsrapport.xlsx?web=1", "Quote Årsrapport.xlsx, sheet 2"])
+def test_the_work_is_recognised_however_its_place_is_written(clock, where):
+    note = {"where": where, "handed_over": clock["at"].isoformat()}
+    _window(clock["at"] - timedelta(hours=1), "Quote Årsrapport.xlsx - Excel")
+    _window(clock["at"] + timedelta(hours=1), "Quote Årsrapport2.xlsx - Excel")
+    _window(clock["at"] + timedelta(hours=1), "Quote Årsrapport.xlsx", source="agent")
+    assert not job_notes.opened_since(note)
+    _window(clock["at"] + timedelta(hours=2), "Quote Årsrapport.xlsx - Excel")
+    assert job_notes.opened_since(note)
+
+
+def test_a_short_file_name_needs_its_type_and_a_short_word_is_not_enough(clock):
+    _window(clock["at"] + timedelta(hours=1), "C.py - Editor")
+    _window(clock["at"] + timedelta(hours=1), "a mail")
+    at = clock["at"].isoformat()
+    assert job_notes.opened_since({"where": "C.py", "handed_over": at})
+    assert not job_notes.opened_since({"where": "a", "handed_over": at}) and not job_notes.opened_since({"where": "%.py", "handed_over": at})
+
+
 def test_turning_notes_off_deletes_them_and_goes_back_to_the_chat(clock):
     app = FastAPI()
     app.include_router(before_policy_router)
@@ -152,6 +177,15 @@ def test_deleting_the_job_deletes_its_notes(clock):
 
 def test_the_published_counts_match_the_stored_answers():
     from evals.work_held_up.grade import grade
-    silent = [found for situation, found in grade().items() if "without a word" in situation or "colleague" in situation]
-    for model in ("stronger", "smaller"):
-        assert sum(found[model].get("corrected", 0) + found[model].get("ask", 0) for found in silent) == 12
+    office, wiki = grade("cases"), grade("wikipedia")
+    noticed = {model: 37 - found.get("held_up", 0) - found.get("added", 0) for model, found in office["corrected"].items()}
+    assert noticed == {"larger": 37, "middle": 37, "smaller": 36}
+    assert not any(found.get("corrected") or found.get("ask") for found in office["held_up"].values())
+    assert {model: 50 - found.get("held_up", 0) for model, found in wiki["fact-update"].items()} == {
+        "larger": 49, "middle": 44, "smaller": 36}
+
+
+def test_an_unreliable_app_does_less_wrong_alone_with_notes():
+    from evals.work_held_up.careers import career
+    without, with_notes = (career("larger", .2, notes, jobs=4) for notes in (False, True))
+    assert with_notes["wrong_alone"] < without["wrong_alone"] / 1.5

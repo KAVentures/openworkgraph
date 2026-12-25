@@ -11,9 +11,10 @@ import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import unquote
 
 WAIT, KEPT, SHOWN = timedelta(hours=12), timedelta(days=30), 3
-_FILE_TYPE = re.compile(r"\.\w{2,5}$")
+_FILE = re.compile(r"(.+?)\.(?:[a-z]{2,4}x?|[a-z]|md|7z|mp[34])(?!\w)", re.I)
 
 
 def _now() -> datetime:
@@ -75,26 +76,37 @@ def delete(conn: sqlite3.Connection, workflow_id: str, client: str | None = None
                  (workflow_id, client, case_id))
 
 
+def _names(where: str) -> set[str]:
+    """What a window title would show of ``where``: the last part of a path or link, up to a file type, without that type."""
+    last = re.split(r"[?#]", where.strip())[0] if "://" in where else where.strip()
+    if "://" in last or re.match(r"(?:[a-z]:)?[\\/~.]", last, re.I):
+        last = unquote(re.split(r"[\\/]", last.rstrip("\\/"))[-1])
+    file = _FILE.search(last)
+    name = (file.group(1) if file else last).strip()
+    if len(name) < 4 and file:  # "C.py": too short to recognise without its type
+        name = file.group(0).strip()
+    return {name} if len(name) >= 4 else set()
+
+
 def opened_since(note: dict[str, Any]) -> bool:
     """Whether a window with the work's name was in front on this computer after the hand-over.
 
     This is all the recording can add. It does not show what was changed, and never what happened elsewhere."""
     from shared.core.browser_title_privacy import protect_titles_at_rest
 
-    from .workflow_evidence import WorkflowEvidenceError, _load
+    from .db import rows
 
-    name = _FILE_TYPE.sub("", note["where"].strip())
     # Names in recorded titles may have been replaced, so look for the work's name as it would have been stored too.
-    names = {name.casefold(), str(protect_titles_at_rest({"window_title": name}).get("window_title") or "").casefold()}
-    names = {value for value in names if len(value) >= 4}
-    if not names:
-        return False
-    try:
-        events = _load(limit=25_000, since=note["handed_over"], until=None)
-    except WorkflowEvidenceError:
-        return False
-    return any(value in str(event.get("window_title") or "").casefold() for event in events
-               if event.get("source") != "agent" for value in names)
+    names = _names(note["where"])
+    names |= {str(protect_titles_at_rest({"window_title": name}).get("window_title") or "") for name in names}
+    for name in filter(None, names):
+        whole = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.I)
+        found = rows("SELECT * FROM events WHERE source != 'agent' AND julianday(observed_at) >= julianday(?) "
+                     "AND (instr(window_title, ?) OR instr(lower(window_title), lower(?))) LIMIT 500",
+                     (note["handed_over"], name, name))
+        if any(event.get("app") != "Excluded" and whole.search(str(event.get("window_title") or "")) for event in found):
+            return True
+    return False
 
 
 __all__ = ["delete", "find", "on", "opened_since", "save", "saved", "too_early", "turn", "waiting"]
