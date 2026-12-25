@@ -15,6 +15,7 @@ TICK_MS = 250
 ASK_SECONDS = 2.0
 READ_MS = 20_000  # then a window that asked about a call goes, so that the next call can be asked about
 GONE_ANSWERS = 10  # long enough to read why a session ended, or for OpenWorkGraph to restart
+DURING = "Everyone nearby can be heard. Press Stop at any time."
 AGREED = "Everyone taking part has been told that this is transcribed, and agrees where that is needed."
 
 
@@ -23,7 +24,7 @@ class Window:
                  call: str = "", ended=CallEnded):
         self.root, self._client, self._engine, self._make_sources = root, client, engine, make_sources
         self._minutes, self.session = minutes, None
-        self._call, self._ended = call, ended(call) if call else lambda: False
+        self._call, self._ended = call, ended(call) if call else None
         root.title("OpenWorkGraph · Meeting transcription")
         root.attributes("-topmost", True)
         root.resizable(False, False)
@@ -65,6 +66,7 @@ class Window:
                  font=("TkDefaultFont", 13, "bold")).pack(side="left")
         self.stop_button = tk.Button(self._during, text="Stop", command=self.stop)
         self.stop_button.pack(side="left", padx=(14, 0))
+        self.keep_button = tk.Button(self._during, text="Keep transcribing", command=self.keep)
 
         self._before.pack()
         ttk.Label(root, textvariable=self.status, wraplength=380, padding=(16, 6)).pack(anchor="w")
@@ -78,7 +80,7 @@ class Window:
         unanswered = 0
         while unanswered < GONE_ANSWERS:
             time.sleep(ASK_SECONDS)
-            if self.session is None and self._ended():
+            if self.session is None and self._ended and self._ended():
                 break  # the question is no longer about anything
             try:
                 self._client.policy()
@@ -105,7 +107,7 @@ class Window:
             return
         session = Session(self._client, self._engine, self._make_sources(self.computer.get()),
                           title=self.title.get().strip()[:200], minutes=self._minutes,
-                          call_ended=self._ended)
+                          call_ended=self._ended or (lambda: False))
         self.agreed.set(False)  # each session needs its own confirmation
         self._refresh()
         # The indicator is on screen before any sound is opened.
@@ -128,7 +130,7 @@ class Window:
         except RuntimeError:
             return self._show_before("Not started: the recording indicator could not be shown.")
         self.session = session
-        self.status.set("Everyone nearby can be heard. Press Stop at any time.")
+        self.status.set(DURING)
         self._tick()
 
     def _show_before(self, message: str) -> None:
@@ -144,7 +146,14 @@ class Window:
                 session.seen()
             passed = int(time.time() - session.started_at)
             self.clock.set(f"● Transcribing {passed // 3600}:{passed // 60 % 60:02d}:{passed % 60:02d}")
-            if session.skipped_seconds:
+            left = self._ended.stops_in() if self._ended else None
+            if left is not None:
+                self.keep_button.pack(side="left", padx=(8, 0))
+                self.status.set(f"{self._call} no longer uses the microphone. Stopping in {left} s. Only muted? Press Keep transcribing.")
+            elif self.keep_button.winfo_manager():
+                self.keep_button.pack_forget()
+                self.status.set(DURING)
+            elif session.skipped_seconds:
                 self.status.set(f"This computer is too slow to keep up: {session.skipped_seconds:.0f} s were skipped.")
         elif not session.finished:
             self._show_before(f"{session.reason.message} Not recording. Finishing the last words…")
@@ -163,6 +172,10 @@ class Window:
     def _leave(self) -> None:
         if self.session.finished:  # not if the person started again
             self.close()
+
+    def keep(self) -> None:
+        """The call goes on. From now on only the person, the time limit or a pause ends it."""
+        self._ended.keep = True
 
     def stop(self) -> None:
         if self.session is not None:

@@ -76,16 +76,30 @@ def test_only_meeting_apps_and_browsers_count(name, label):
     assert known(name) == label
 
 
-def test_a_call_is_over_after_half_a_minute_without_the_microphone():
+def test_a_call_is_over_after_a_while_without_the_microphone_and_says_so_first():
     clock, using = Clock(), {"Zoom"}
     ended = CallEnded("Zoom", lambda: using, clock)
     clock.now += 1000
-    assert not ended()
+    assert not ended() and ended.stops_in() is None
     using.clear()
-    clock.now += 29
-    assert not ended()
-    clock.now += 2
-    assert ended()
+    clock.now += 9
+    assert not ended() and ended.stops_in() is None
+    clock.now += 6
+    assert not ended() and ended.stops_in() == 30
+    using.add("Zoom")  # no longer muted
+    assert not ended() and ended.stops_in() is None
+    using.clear()
+    clock.now += 46
+    assert ended() and ended.stops_in() == 0
+
+
+def test_a_person_who_is_only_muted_can_keep_the_transcript_going():
+    clock = Clock()
+    ended = CallEnded("Firefox", set, clock)
+    clock.now += 20
+    ended.keep = True
+    clock.now += 3600
+    assert not ended() and ended.stops_in() is None
 
 
 class Server:

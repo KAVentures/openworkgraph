@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LOOK_SECONDS = 2.0
 STARTED_SECONDS = 5.0   # shorter use is a sound check or a voice message
 ENDED_SECONDS = 30.0    # a pause this long, and the next use is a new call
+WARN_SECONDS, LEFT_SECONDS = 10.0, 45.0  # without the microphone: the window says that it will stop, and stops
 # What an app's program, package or bundle name holds, in lower case, and the name to show.
 APPS = {
     "zoom": "Zoom", "teams": "Microsoft Teams", "webex": "Webex", "ciscocollab": "Webex", "slack": "Slack", "discord": "Discord", "skype": "Skype",
@@ -152,16 +153,22 @@ class Calls:
 
 
 class CallEnded:
-    """For the meeting window: whether the call it was opened for is over."""
+    """For the meeting window: whether the call it was opened for is over. Some browsers let go of the microphone while the person
+    is muted, so the window says beforehand that it will stop, and the person can keep it going."""
 
     def __init__(self, app: str, look: Callable[[], set[str]] = on_microphone, clock: Callable[[], float] = time.monotonic) -> None:
         self._app, self._look, self._clock = app, look, clock
-        self._last = clock()
+        self._last, self.keep = clock(), False
+
+    def stops_in(self) -> int | None:
+        """Seconds left, once the microphone has been unused for a while."""
+        unused = self._clock() - self._last
+        return None if self.keep or unused < WARN_SECONDS else max(0, int(LEFT_SECONDS - unused))
 
     def __call__(self) -> bool:
         if self._app in self._look():
             self._last = self._clock()
-        return self._clock() - self._last > ENDED_SECONDS
+        return not self.keep and self._clock() - self._last > LEFT_SECONDS
 
 
 def run(client: Client, calls: Calls, *, sleep=wait, report: Callable[[str], None] = lambda _word: None) -> str:
