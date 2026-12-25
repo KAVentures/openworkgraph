@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from gateway_identity_helpers import (
     BOOT, LEGACY_ENROLL, add_admin, add_employee, bootstrap_owner, enroll, ingest, make_app, personal_invite,
 )
+from gateway import employees as roster
 from shared.join_code import decode_join_code
 
 
@@ -255,6 +256,21 @@ def test_me_link_requires_an_active_device_and_expires(gw):
     client.delete("/v1/admin/devices/acme/anna-laptop", headers=owner)
     assert client.post("/v1/me/session", json={"code": link["code"]}).status_code == 401
     assert client.get("/v1/me/overview", headers={"Authorization": "Bearer owg_me_session_forged"}).status_code == 401
+
+
+def test_offboarding_ends_an_open_me_page_and_rehiring_does_not_revive_it(gw):
+    client, _db, owner = gw
+    people = {name: add_employee(client, owner, f"{name}@acme.se") for name in ("anna", "erik")}
+    pages = {}
+    for name, person in people.items():
+        device = enroll(client, personal_invite(client, owner, person["employee_id"])["token"], name + "-laptop").json()
+        pages[name], _code = _me_session(client, device["token"])
+        assert client.get("/v1/me/overview", headers=pages[name]).status_code == 200
+    roster.offboard_employee(_db, "acme", people["anna"]["employee_id"])
+    assert client.get("/v1/me/overview", headers=pages["anna"]).status_code == 401
+    add_employee(client, owner, "anna@acme.se")
+    assert client.get("/v1/me/overview", headers=pages["anna"]).status_code == 401
+    assert client.get("/v1/me/overview", headers=pages["erik"]).status_code == 200
 
 
 def test_team_read_by_a_lead_appears_in_the_employees_access_log(gw):
