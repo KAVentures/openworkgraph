@@ -287,7 +287,7 @@ def main() -> None:
     parser.add_argument("--person", choices=PEOPLE)
     parser.add_argument("--arm", choices=ARMS)
     parser.add_argument("--dir", type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_intermixed_args()
     if args.what == "ask":
         print(asyncio.run(ask(args.dir, args.person, args.arm, args.rest[0], json.loads(args.rest[1]) if args.rest[1:] else {})))
         return
