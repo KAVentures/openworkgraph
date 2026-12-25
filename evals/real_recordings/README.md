@@ -61,6 +61,35 @@ rules were written before the answers were seen; afterwards browser names were c
 versions. Without that it is 101 of 131 against 114 of 140, and 3 projects against 0. In the version tested, the window list came later in the
 reply.
 
+**With reasons, and with and without OpenWorkGraph.** Until here the loader put the text people copied into window titles, which OpenWorkGraph never
+does. The tables above still have that fault; from here on it is fixed, and a copy names the window it came from. The version that also says when an
+extra step is needed read the same 59,996 events: nothing failed, no draft was a single page, and the slowest answer took 10 seconds. It drafts three
+jobs again. One changed from a five-step loop seen 20 times to moving between two windows of the same program 80 times, which is still a way of
+working and not a job. The project table above becomes 14, 11, 12 and 4.
+
+Then the last 30% of each person's days was hidden, and Claude workers had to prepare the work on the 15 projects of six people that go on in
+that part (at least 100 events before, 60 after). Another worker played the person: from the earlier events it typed 40 to 90 words per project,
+with file names, which is better than most people would explain. One worker per half of the projects and per row, at most 3 calls per project. Right
+means that it was used for that project in the hidden days; day and hours come from the person's own marks (hours within 0.5 or a factor of 1.5).
+
+| | Files and pages to reopen, right of named | Projects with none right | Programs and sites, right of named | Last day worked on it, right / wrong / unknown | Hours in two weeks |
+| --- | --- | --- | --- | --- | --- |
+| Typed explanation only | 8 of 20 | 11 of 15 | 39 of 53 | 0 / 0 / 15 | 0 / 0 / 15 |
+| Typed and OpenWorkGraph, default privacy | 25 of 39 | 5 of 15 | 48 of 56 | 11 / 4 / 0 | 9 / 6 / 0 |
+| Typed and OpenWorkGraph, everything on | 25 of 40 | 6 of 15 | 50 of 58 | 10 / 5 / 0 | 12 / 3 / 0 |
+| *With the loader's fault:* project's name and OpenWorkGraph | 21 of 29 | 7 of 15 | 37 of 40 | 7 / 5 / 3 | 7 / 3 / 5 |
+| *With the loader's fault:* typed and OpenWorkGraph | 25 of 43 | 4 of 15 | 52 of 62 | 11 / 4 / 0 | 11 / 4 / 0 |
+
+Default privacy against typed only: more right files for 9 projects, fewer for none (p = 0.004), and 14 wrong ones against 12. Everything on means Full
+detail and copied text that AI apps may read, kept for 30 days: 365 copies. It made no difference that chance cannot explain, but no worker opened the
+copied text, although replies said 16 times that there was some. The questions can be answered from titles, so this does not show what copied text is
+worth. There are no meeting transcripts in this data. A project name such as "Reviewer" or "New Proposals" that is in no title finds nothing without
+an explanation.
+
+The rules were written first; afterwards some names were matched more loosely, the same for all rows ("Windows Photos" is "Photos"). Without that the
+first three rows are 5, 25 and 25 files and 32, 42 and 45 programs. Reading cost about 9,000 tokens per project with OpenWorkGraph and a few hundred
+without. This is about knowing where the work was left, not about doing it well.
+
 **Size and speed.** The plain recording of one person's month or two is 6,600 to 650,000 characters. The busiest does not fit in one
 conversation, so an AI should read some days, not everything. The slowest answer took 10 seconds, on a busy computer.
 
@@ -88,10 +117,33 @@ say which of six the person used last. A worker got at most 4 calls per project.
 - For the three projects that took the most time, asked for two people, nobody got all three. OpenWorkGraph named 4 of 6, the text file 5,
   the other two 1.
 
+![The same numbers as a bar chart](../../docs/images/real-work-test.svg)
+
 The descriptions are the short tags people typed for the study, so a real briefing could do better. This tests knowing what belongs to
 the work and where it stopped, not doing the work. Projects of one person are not fully independent, so the p-values are somewhat
 too good. A check of all 30 transcripts found no worker that used anything but its own sheet and tool; three cut their tool's
 output short, and two calls timed out. Numbers per project: [`results/2026-12-25-takeover.jsonl`](results/2026-12-25-takeover.jsonl).
+
+### A second round, after making the search shorter
+
+The first round showed why the text file was quicker. OpenWorkGraph refused to search its own short lines (19 of 266 calls were lost
+that way), and could look for only one word at a time. Now `get_workflow_trace` with `detail='plain'` takes a query, and
+`invoice|bill` finds either word. Repeating the searches that workers had made for four people gave about 180,000 characters
+instead of 477,000, with every match instead of the first 25.
+
+Then 15 fresh workers got new, harder questions: each project's next eight windows, which were used less, and 2 calls per
+project instead of 4. 27 projects of five people; rules committed first.
+
+| The AI had | Right windows, of 216 | Where they left off, of 19 | Characters read |
+| --- | --- | --- | --- |
+| OpenWorkGraph before the change | 199 (92%) | 15 | 971,000 |
+| OpenWorkGraph after it | 205 (95%) | 14 | 736,000 |
+| The plain text file | 203 (94%) | 17 | 544,000 |
+
+After the change workers read 24% less. They were better on 7 projects and worse on 2, which can be chance (p = 0.18). **None of the
+three is shown to be better than another.** All used every call. Five calls after the change were refused for searching more than 24
+words at once; the limit is now 100, which this round did not test. Four workers were cut off by a usage limit and continued
+later with the calls they had left. Numbers: [`results/2026-12-25-takeover-round-2.jsonl`](results/2026-12-25-takeover-round-2.jsonl).
 
 ## Limits
 

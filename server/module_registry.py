@@ -378,7 +378,7 @@ MANIFESTS = (
         ("docs/REMEMBERED_RULES.md", "docs/WORK_BRIEFING.md", "docs/JOB_FREEDOM.md"),
         ("tests/test_remembered_rules.py", "tests/test_work_briefing.py", "tests/test_learning_access.py",
          "tests/test_setting_change.py",
-         "tests/test_job_freedom.py", "tests/test_job_notes.py"),
+         "tests/test_job_freedom.py", "tests/test_job_notes.py", "tests/test_job_reasons.py"),
         dashboard_card_id="owgSavedKnowledge", dashboard_panel_id="panel-connect",
         dashboard_script_url="/saved-knowledge.js",
         dashboard_only=True,

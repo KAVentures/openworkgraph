@@ -647,12 +647,14 @@ def get_workflow_trace(
     with_exceptions: int = 0,
     only: str | None = None,
 ):
-    from .mcp_trace import workflow_trace
+    from .mcp_trace import MAX_ALTERNATIVES, too_many_alternatives, workflow_trace
     from .privacy_pipeline import redact_for_display
     if order not in {"oldest", "newest"}:
         return _json_error("order must be oldest or newest", 422)
     if only not in (None, "time", "agents"):
         return _json_error("only must be time or agents", 422)
+    if query and too_many_alternatives(query):
+        return _json_error(f"search at most {MAX_ALTERNATIVES} alternatives at once", 422)
     return redact_for_display(workflow_trace(only=only, since=since, until=until, cursor=cursor, limit=limit, scope=scope, query=query, app_name=app_name, session_id=session_id, order=order, exceptions_only=exceptions_only, with_exceptions=with_exceptions))
 
 
