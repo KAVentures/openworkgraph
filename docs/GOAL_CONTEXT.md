@@ -271,6 +271,11 @@ read only what the saved-history setting allows. The hosted Gateway does not do 
 When the person lets local AI apps read [copied text, meeting transcripts or desktop app text](CAPTURED_CONTENT.md) and some match,
 `captured_text` says how many and how to read them. It never quotes them.
 
+A number that names one thing, such as "order 7139", "invoices 455 and 456" or "ticket #4412", is looked up by itself, and
+work whose title or button names it comes before everything else. Years, dates, amounts and quantities are left out. The number
+must have at least three digits. The word before it is recognized in English, Swedish and German, and partly in French and Spanish;
+other numbers count from four digits when nothing after them makes them a quantity. The hosted Gateway does not do this yet.
+
 When the goal names something that is not recorded, `get_goal_context` starts with `name_check`: `not_found` for names
 nothing recorded matches, `only_in_message_titles` for names seen only in mail, calendar, chat or meeting titles.
 `search_work` does this too, and so does a local trace with a query. It says what was searched and that this does not

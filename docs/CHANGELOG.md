@@ -6,6 +6,7 @@
 - **No more made-up browser jobs:** the desktop and the browser extension name the same page differently, and one page could be drafted as a job with two steps.
 - **The recording as plain text:** AI apps can ask `get_workflow_trace` for `detail="plain"`, to check a draft or work out a job by themselves.
 - **Finding a project's work:** AI apps can add related words, such as another language, and get a list of all matching windows and what was often open beside them. Words joined with underscores in file names are now found.
+- **Asking about one order:** a question that names an order, invoice, quote or ticket number now finds that one first. Goal search used to skip plain numbers and show the newest orders instead.
 - **A benchmark for what people forget to explain:** see `evals/job_handover`.
 - **A test on real work:** eight people's public recordings, see `evals/real_recordings`.
 
