@@ -144,7 +144,7 @@ class WindowsSound(_Steady):
 
     def __init__(self, role: int = CONSOLE) -> None:
         super().__init__()
-        self._role, self._stop, self._thread = role, threading.Event(), None
+        self._role, self._stop, self._thread, self._heard_at = role, threading.Event(), None, 0.0
 
     @staticmethod
     def find() -> list[WindowsSound]:
@@ -163,15 +163,13 @@ class WindowsSound(_Steady):
     def _run(self, stop: threading.Event, ready: threading.Event) -> None:
         ole = ctypes.WinDLL("ole32")
         ole.CoInitializeEx(None, ctypes.c_uint32(0))
-        lost_at = None
+        self._heard_at = time.monotonic()
         try:
             while not stop.is_set():
                 try:
                     self._listen(stop, ready)
-                    lost_at = None
                 except OSError:
-                    lost_at = lost_at or time.monotonic()
-                    if not ready.is_set() or time.monotonic() - lost_at > RETRY_SECONDS:
+                    if not ready.is_set() or time.monotonic() - self._heard_at > RETRY_SECONDS:
                         return  # working() is then False
                     stop.wait(0.3)
         finally:
@@ -195,6 +193,7 @@ class WindowsSound(_Steady):
             look = time.monotonic() + 1
             while not stop.wait(0.05):
                 self._drain(capture, stop)
+                self._heard_at = time.monotonic()
                 if time.monotonic() >= look:
                     look = time.monotonic() + 1
                     if _output_name(self._role) != name:

@@ -129,5 +129,9 @@ If the computer cannot keep up, the oldest waiting sound is dropped and the wind
   no connection except to OpenWorkGraph. `scripts/smoke_meeting_transcription.py` repeats the main run.
 - **A call, on Linux, for real:** a program named "zoom" used the virtual microphone. The window asked after 6 seconds, and nothing
   listened before it was answered. After a yes, both sides were transcribed. It stopped 29 seconds after the call ended.
-- **With stand-ins only:** sleep, the time limit, a full or locked store, and the sound of macOS and Windows.
+- **Windows:** noticing which app uses the microphone, on a real Windows build machine. That machine has no sound output, so the
+  code that reads sound ran under Wine: a 440 Hz tone arrived with the right pitch, loudness and length. Wine cannot listen to an output, so
+  it was given an input with the same sound.
+- **macOS:** on a real macOS build machine the source opens, keeps running and closes. No voices were played.
+- **With stand-ins only:** sleep, the time limit, a full or locked store, and changing the sound output on Windows.
 - **Not tested:** a real call on macOS or Windows, a physical microphone and a real meeting.

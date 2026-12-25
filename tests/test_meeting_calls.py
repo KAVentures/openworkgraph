@@ -214,6 +214,38 @@ def test_silence_fills_the_time_in_which_the_system_sends_nothing(monkeypatch):
     assert _seconds(source) == pytest.approx(5)
 
 
+def _switching(monkeypatch, listens, limit):
+    """Run the Windows source with a stand-in clock. ``listens``: how long each try hears something before it fails."""
+    clock, source, ready, stop = Clock(), computer_sound.WindowsSound(), computer_sound.threading.Event(), computer_sound.threading.Event()
+    tries = iter(listens)
+
+    def listen(_stop, ready):
+        heard = next(tries, None)
+        if heard is None:
+            stop.set()
+            return
+        if heard:
+            ready.set()
+            clock.now += heard
+            source._heard_at = clock()
+        raise OSError("the output is gone")
+
+    monkeypatch.setattr(computer_sound, "time", SimpleNamespace(monotonic=clock))
+    monkeypatch.setattr(computer_sound.ctypes, "WinDLL", lambda _name: SimpleNamespace(CoInitializeEx=lambda *_: 0, CoUninitialize=lambda: 0), raising=False)
+    monkeypatch.setattr(stop, "wait", lambda seconds: setattr(clock, "now", clock.now + seconds))
+    monkeypatch.setattr(source, "_listen", listen)
+    source._run(stop, ready)
+    assert stop.is_set() is limit
+
+
+def test_windows_survives_several_changes_of_headset_in_one_meeting(monkeypatch):
+    _switching(monkeypatch, [600, 0, 0, 900, 0, 0, 900], limit=True)
+
+
+def test_windows_gives_up_when_no_output_comes_back(monkeypatch):
+    _switching(monkeypatch, [600] + [0] * 100, limit=False)
+
+
 class Kit:
     """ScreenCaptureKit, CoreMedia and Quartz as far as the Mac source uses them."""
 
