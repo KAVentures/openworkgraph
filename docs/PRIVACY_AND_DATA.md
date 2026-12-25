@@ -108,9 +108,9 @@ Current signals include:
 
 Normal operation does not store:
 
-- typed text
+- typed text, unless you turn on a separate opt-in that can include it (browser drafts, copied text, or text in desktop apps you choose)
 - individual key identities or key order
-- clipboard contents by default (saving copied text is a separate opt-in; see Copied text and meeting transcripts)
+- clipboard contents by default (saving copied text is a separate opt-in; see Copied text, meeting transcripts and desktop app text)
 - password-field values
 - selected text
 - screenshots or screen recordings by default (full screen capture is a separate opt-in; see Screenshots)
@@ -118,16 +118,19 @@ Normal operation does not store:
 
 The keyboard sensor reports counts/timing only.
 
-Native accessibility/UI Automation code deliberately avoids value/text patterns that would expose field contents.
+The recorder's native accessibility/UI Automation code deliberately avoids value/text patterns that would expose field
+contents. One separate opt-in does read them: **Save text in desktop apps**. It is off by default, does nothing until you
+tick an app, reads only the apps you ticked and never asks a recognized password field for its text.
 
-## Copied text and meeting transcripts (opt-in)
+## Copied text, meeting transcripts and desktop app text (opt-in)
 
-Both are switches in Privacy, off by default. While copied text is on, a separate process reads each copy. With
-transcripts on, a person can open a meeting window, and only a session they start there uses the microphone. Both
-need an explicit acknowledgement and have their own AI-read switch. The text, app and title are encrypted in their own database, `captured_content.db`, for
-24 hours (copied text) or 7 days (transcripts) by default. It follows pause, never-record lists, history retention and
+These are separate switches in Privacy, all off by default. While copied text is on, a separate process reads each copy. With
+transcripts on, a person can open a meeting window, and only a session they start there uses the microphone. With
+desktop app text on, a separate process reads the text shown in windows of the apps the person ticked, including what is
+typed in fields, on Mac and Windows. Each needs an explicit acknowledgement and has its own AI-read switch. The text, app and title are encrypted in their own database, `captured_content.db`, for
+24 hours (copied text and desktop app text) or 7 days (transcripts) by default. It follows pause, never-record lists, history retention and
 Delete recorded activity. It is never part of recorded activity, exports, Gateway sync, logs or OpenWorkGraph backups.
-See [Copied text and meeting transcripts](CAPTURED_CONTENT.md).
+See [Copied text, meeting transcripts and desktop app text](CAPTURED_CONTENT.md).
 
 ## Experimental browser work-text capture (PR #180, opt-in only)
 

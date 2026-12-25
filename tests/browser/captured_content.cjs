@@ -4,7 +4,7 @@ const fs=require('node:fs/promises');
 const {spawn}=require('node:child_process');
 const {tmpdir}=require('node:os');
 const path=require('node:path');
-// Real-browser acceptance: copied text and transcripts are off until acknowledged, shown as plain text, and deletable.
+// Real-browser acceptance: copied text, transcripts and desktop app text are off until acknowledged, shown as plain text, and deletable.
 (async()=>{
  const scratch=await fs.mkdtemp(path.join(tmpdir(),'owg-captured-'));
  const python=process.env.OWG_BROWSER_PYTHON||'python',base='http://127.0.0.1:8787';
@@ -23,6 +23,7 @@ const path=require('node:path');
    const save=(text,kind='clipboard')=>fetch(base+'/v1/captured-content',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({kind,text,started_at:new Date().toISOString(),source_app:'Notes',source_title:'Launch plan'})});
    const policy=()=>page.evaluate(async()=>(await (await fetch('/v1/captured-content/policy')).json()));
    let load;const loaded=new Promise(r=>{load=r;});await page.route('**/v1/captured-content/policy',async route=>{await loaded;await route.continue();});
+   const used=await fetch(base+'/v1/events',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({events:['Ledger Desktop','Google Chrome','1Password'].map((app,n)=>({event_id:'app-choice-'+n,device_id:'test',session_id:'test',observed_at:new Date().toISOString(),app,window_title:'Work',event_type:'focus_span',duration_seconds:5}))})});assert(used.ok,await used.text());
    await page.goto(base+'/#session='+session);await page.locator('#tab-privacy').click();
    const card=page.locator('#pvCaptured'),copies=card.getByRole('switch',{name:'Save text I copy'}),ai=card.getByRole('switch',{name:/read saved copied text/});
    await card.scrollIntoViewIfNeeded();
@@ -47,6 +48,13 @@ const path=require('node:path');
    await card.getByRole('switch',{name:'Save meeting transcripts'}).click();await meeting.getByText(/Needs a speech model once, 486 MB|does not include speech|libportaudio2/).waitFor();
    assert.equal(await meeting.getByRole('button').textContent(),'Download speech model');asked.pop();
    assert.deepEqual((await page.evaluate(async()=>window.axe.run(document.querySelector('#pvMeeting'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}))).violations.map(v=>v.id),[]);
+   const windows=card.getByRole('switch',{name:'Save text in desktop apps'}),apps=page.locator('#pvWindowApps');assert(await apps.isHidden(),'no app list while it is off');
+   await windows.click();assert.match(asked.pop(),/what is typed in fields/);await apps.getByText('Nothing is read until you tick an app.').waitFor();
+   assert.deepEqual(await apps.getByRole('checkbox').count(),1,'no browser and no never-recorded app is offered');
+   assert.equal((await save('Order 4711','window_text')).status,403);
+   await apps.getByLabel('Ledger Desktop').check();await page.waitForFunction(async()=>(await (await fetch('/v1/captured-content/policy')).json()).window_text.apps.length===1);
+   now=await policy();assert.deepEqual([now.window_text.apps,now.window_text.ai_read_enabled],[['Ledger Desktop'],false]);
+   assert.deepEqual((await page.evaluate(async()=>window.axe.run(document.querySelector('#pvCaptured'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}))).violations.map(v=>v.id),[]);
    if(process.env.OWG_SCREENSHOT)await card.screenshot({path:process.env.OWG_SCREENSHOT});
    await ai.click();await page.waitForFunction(()=>document.querySelector('#pvCaptured [data-captured-switch=ai_read_enabled]').getAttribute('aria-checked')==='true');
    assert.match(asked.pop(),/cannot be taken back/);
@@ -55,6 +63,6 @@ const path=require('node:path');
    now=await policy();assert.deepEqual([now.counts.clipboard,now.clipboard.ai_read_enabled,now.clipboard.acknowledged],[0,false,false],'off deletes and forgets the choices');
    await page.setViewportSize({width:390,height:844});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
    assert.deepEqual(errors,[]);
-   console.log('Captured-content Privacy acceptance passed: off by default, acknowledgement, plain-text display, delete one, AI reading separate, off deletes, WCAG audit, mobile width.');
+   console.log('Captured-content Privacy acceptance passed: off by default, acknowledgement, plain-text display, delete one, AI reading separate, desktop apps chosen one by one, off deletes, WCAG audit, mobile width.');
  }finally{if(browser)await browser.close();server.kill('SIGTERM');await Promise.race([new Promise(r=>server.once('exit',r)),new Promise(r=>setTimeout(r,5000))]);if(server.exitCode===null)server.kill('SIGKILL');await fs.rm(scratch,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exit(1);});

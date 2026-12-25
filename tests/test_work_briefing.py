@@ -11,6 +11,7 @@ import pytest
 
 from evals.job_handover.office import PROPERTY
 from evals.job_handover.school import SCHOOL
+from evals.job_handover.wholesale import WHOLESALE
 from mcp_server.work_briefing import drafts_for, in_words, matching_draft, where_time_goes
 from server import work_briefing as briefing
 
@@ -172,6 +173,81 @@ def test_a_request_in_other_words_still_shows_the_persons_jobs(brief):
     # "New" and "order" are in many requests; one such word does not make a job fit.
     assert ask("Please order new smoke alarms")[0] is None
     assert drafts_for(lambda _path, _params: {"jobs": []}, "Post the invoice") == {}
+
+
+@pytest.mark.parametrize("seed", [WHOLESALE.seed, 2, 3, 4, 5, 6])
+def test_two_sends_in_one_job_and_two_jobs_in_the_same_programs(brief, seed):
+    """Taking an order saves it and then confirms it: grouping cuts it in two, and the first piece looked like two jobs
+    at once. Changing prices uses the same programs as taking an order, and was filed under it."""
+    office = dataclasses.replace(WHOLESALE, seed=seed)
+    events = office.build().events
+    done = Counter((event["metadata"].get("target") or {}).get("label") for event in events)
+    jobs = brief(events)["jobs"]
+    assert [job["times_seen"] for job in jobs] == sorted((job["times_seen"] for job in jobs), reverse=True)
+
+    def buttons(job):
+        return [step["step"].split(" → ")[-1].strip("“”") for step in job["steps"]]
+
+    order = [job for job in jobs if "Save order" in buttons(job)]
+    prices = [job for job in jobs if "Publish prices" in buttons(job)]
+    refund = [job for job in jobs if "Send credit note" in buttons(job)]
+    assert (len(order), len(refund)) == (1, 1)
+    # Six times in four weeks is little: with some schedules it is missing or lacks its first step, but it is never double.
+    assert len(prices) == 1 if seed == WHOLESALE.seed else len(prices) <= 1
+    assert buttons(order[0])[1:] == ["Open account", "Stock on hand.xlsx - Excel", "Save order", "Send confirmation"]
+    assert [item["step"].split(" → ")[-1] for item in order[0]["sometimes"]] == ["“Request release”"]
+    assert buttons(refund[0]) == ["Open return", "Download note", "Send credit note", "Close return"]
+    assert [item["step"].split(" → ")[-1] for item in refund[0]["sometimes"]] == ["“Ask for approval”"]
+    for job in prices:
+        assert buttons(job)[-3:] == ["Purchase prices.xlsx - Excel", "Margins.xlsx - Excel", "Publish prices"]
+        assert job["times_seen"] <= done["Publish prices"]
+
+
+def _as_two_sensors_see_it(events, suffix):
+    """The desktop reads the browser's window title, the extension the page's own."""
+    return [{**event, "window_title": event["window_title"] + suffix}
+            if event["event_type"] == "focus_span" and event["app"] == "Google Chrome" else event for event in events]
+
+
+def test_a_browser_window_and_its_page_are_one_step(brief):
+    events = WHOLESALE.build().events
+    assert any(event["app"] == "Google Chrome" and event["event_type"] == "focus_span" for event in events)
+
+    def seen(recorded):
+        return [(job["times_seen"], [step["step"] for step in job["steps"]]) for job in brief(recorded)["jobs"]]
+
+    assert seen(_as_two_sensors_see_it(events, " - Google Chrome")) == seen(events) != []
+
+
+def test_reading_one_page_again_and_again_is_no_job(brief):
+    start = datetime(2026, 12, 7, 9, tzinfo=timezone.utc)
+    events = []
+    for n in range(40):
+        at = start + timedelta(days=n % 8, minutes=25 * (n // 8))
+        for offset, kind, source, title in ((0, "focus_span", "desktop", "Long chat - Google Chrome"),
+                                            (1, "browser_navigation", "browser_extension", "Long chat")):
+            events.append({
+                "event_id": f"page-{len(events)}", "observed_at": (at + timedelta(seconds=offset)).isoformat(), "device_id": "d",
+                "sensor_id": source, "source": source, "session_id": f"s{n % 8}", "app": "Google Chrome", "window_title": title,
+                "event_type": kind, "duration_seconds": 60 if kind == "focus_span" else 0,
+                "metadata": {"source": source, "page": {"origin": "https://chat.example", "hostname": "chat.example", "pathname": "/",
+                                                        "title": title}} if source != "desktop" else {"source": source}})
+    assert brief(events)["jobs"] == []
+
+
+@pytest.mark.parametrize(("window", "page"), [
+    ("Post - SAP - Google Chrome", "Post - SAP"), ("Post - SAP - Google Chrome - Anna", "Post - SAP"),
+    ("(3) Song - YouTube - Google Chrome", "Song - YouTube"), ("Orders — Mozilla Firefox", "Orders"),
+    ("Mail - Personal - Microsoft\u200b Edge", "Mail"), ("Orders and 3 more pages - Work - Microsoft\u200b Edge", "Orders"),
+    ("Mail - PERSON_C93A05 - Outlook and 2 more pages - Work - PERSON_A2CC6C", "Mail - PERSON_C93A05 - Outlook"),
+    ("Mail - PERSON_C93A05", "Mail - PERSON_C93A05"),
+    ("Orders", "Orders"), ("Tips for Google Chrome", "Tips for Google Chrome"), ("How to - Safari - Apple Support", "How to - Safari - Apple Support"),
+    ("Rice and 3 more recipes - Google Chrome", "Rice and 3 more recipes"), ("", ""),
+])
+def test_page_title(window, page):
+    from shared.core.browser_utils import page_title
+
+    assert page_title(window) == page
 
 
 def test_a_job_is_said_in_plain_steps():

@@ -1,24 +1,30 @@
-# Copied text and meeting transcripts
+# Copied text, meeting transcripts and desktop app text
 
-OpenWorkGraph can keep the text you copy and written transcripts of your meetings. Both are off until you turn them
-on in **Privacy → Copied text and meeting transcripts** and accept what will be saved.
+OpenWorkGraph can keep the text you copy, written transcripts of your meetings, and the text shown in desktop apps you
+choose. Each is **off by default and optional**. It stays off until you turn it on in **Privacy → Copied text, meeting
+transcripts and desktop app text** and accept what will be saved.
 
 - **Copied text:** each copy is saved while the switch is on. Nothing else to start.
 - **Meetings:** the switch only allows it. You start and stop each meeting yourself. See
   [Meeting transcription](MEETING_TRANSCRIPTION.md).
 
-There is no keylogging. Neither records keystrokes.
+- **Desktop apps:** nothing is read until you also tick an app, and then only in that app. See
+  [How desktop apps are read](#how-desktop-apps-are-read).
+
+There is no keylogging. None of them records keystrokes. Text you typed is saved when it is part of what you copied,
+or when it shows in the window of a desktop app you ticked.
 
 ## What is saved
 
-| | Copied text | Meeting transcripts |
-| --- | --- | --- |
-| Content | The text of each copy, up to 20,000 characters | Written text, up to 4,000 characters a segment. This store never holds sound |
-| With it | The time, the app and the window title | The time, and the app and title if they are known |
-| Kept for | 24 hours unless you choose otherwise | 7 days unless you choose otherwise |
-| Longest | 30 days | 30 days |
+| | Copied text | Meeting transcripts | Desktop app text |
+| --- | --- | --- | --- |
+| Content | The text of each copy, up to 20,000 characters | Written text, up to 4,000 characters a segment. This store never holds sound | The text a window shows, also in its fields, up to 8,000 characters a read. Never a picture |
+| With it | The time, the app and the window title | The time, and the app and title if they are known | The time, the app and the window title |
+| Kept for | 24 hours unless you choose otherwise | 7 days unless you choose otherwise | 24 hours unless you choose otherwise |
+| Longest | 30 days | 30 days | 30 days |
 
-At most 5,000 items of each kind are kept. The oldest go first. Text that is too long is refused, not cut.
+At most 5,000 items of each kind are kept. The oldest go first. Copied text and segments that are too long are
+refused, not cut. A long window is read up to the limit.
 
 ## What is refused
 
@@ -33,7 +39,7 @@ Every item is checked on your computer before it is saved:
 - Names, contact details and other private details that OpenWorkGraph detects are replaced with tokens. If that
   check fails, the text is dropped.
 
-These filters can miss things. Copied text and transcripts can hold other people's private information.
+These filters can miss things. All of this can hold other people's private information.
 
 ## Where it is stored
 
@@ -69,7 +75,7 @@ encrypted database and the key file.
   them and checks that none are left.
 - The time limit is checked every hour, and each time something is saved or shown.
 - Nothing is kept longer than your history. With "This session only", it is deleted when the session ends.
-- Deleting one session in History does not delete copied text or transcripts. Use a time range for that.
+- Deleting one session in History does not delete any of this. Use a time range for that.
 - Uninstalling deletes the content and the key.
 
 ## AI apps
@@ -79,7 +85,7 @@ apps to read** for that kind. An AI app cannot turn these on.
 
 They then get one tool, `get_captured_content`, which can also search by word and by day. When an AI app looks up a
 day or a topic and matching text is saved, the reply says how many items there are, not what they say. The tool returns the text under `quoted_content` with a warning that it
-is untrusted: text you copied may contain instructions written to mislead an AI. A warning lowers that risk but
+is untrusted: the text may contain instructions written to mislead an AI. A warning lowers that risk but
 does not remove it. No other tool returns this content. What an AI app reads is sent to its provider and cannot be
 taken back.
 
@@ -119,13 +125,42 @@ stand-ins for the system clipboard, not on those systems. The Linux code has bee
 To match a copy with your activity, compare its time with the copy event in your activity. The two are not linked by
 an id.
 
+## How desktop apps are read
+
+Mac and Windows only. On Linux the switch says so and nothing is read.
+
+A process of its own asks the operating system's accessibility interface what a window says, the same way a screen
+reader does. It takes no screenshot. It reads a window only when all of this is true:
+
+- The switch is on, recording is not paused, and **you ticked that app**. No app is ticked for you. Browsers cannot be
+  ticked, because web pages have their own switch.
+- The window has been in front for two seconds. It is read again after a minute if you stay, and saved only if the text
+  changed.
+
+**Password fields are recognized and never asked for their text.** An app that does not mark a field as a password field
+cannot be recognized this way, so do not tick such an app. If any part of the text looks like a password, key or access
+code, that whole read is refused. Menus, toolbars and buttons are left out.
+
+Each read stops after one second or 1,500 parts, checked between parts, because an app answers these questions with the
+same thread that draws its window. After a read that reached a limit, that window is left alone for five minutes while it
+stays in front. Some apps tell other programs nothing. Then nothing is saved and Privacy says so.
+
+A Mac needs **Accessibility** allowed for OpenWorkGraph. Unticking an app stops reading it. What was saved stays until
+its time limit, or until you delete it.
+
+**Think before you tick an app** that shows information about customers, patients or employees. Ask your organization
+first. OpenWorkGraph cannot know whether you are allowed to save it.
+
+**Tested so far:** the choices, limits and storage on every system, and the macOS code with a stand-in. The tests include
+reading one real window on Windows. It has not been tried by hand on a Mac or in real business apps.
+
 ## For developers
 
-The clipboard and meeting processes send text to the local server with the recorder's token, the content of `.api_token` in the auth folder:
+The clipboard, meeting and desktop text processes send text to the local server with the recorder's token, the content of `.api_token` in the auth folder:
 
 ```text
 POST /v1/captured-content
-{"kind": "clipboard" | "transcript", "text": "…", "started_at": "2026-12-23T10:00:00+00:00",
+{"kind": "clipboard" | "transcript" | "window_text", "text": "…", "started_at": "2026-12-23T10:00:00+00:00",
  "ended_at": "…", "source_app": "…", "source_title": "…"}
 ```
 
@@ -134,7 +169,7 @@ The last three fields are optional. The reply is one of these:
 | Status | Meaning |
 | --- | --- |
 | 201 | Saved. The reply has the `id` |
-| 403 | Not saved. `reason` is `disabled`, `paused`, `never_record`, `credential`, `protection_failed` or `deleted_period` |
+| 403 | Not saved. `reason` is `disabled`, `paused`, `never_record`, `credential`, `app_not_chosen`, `protection_failed` or `deleted_period` |
 | 409 | Not saved, because the key is not available |
 | 422 | Not valid, or too long |
 
@@ -142,5 +177,5 @@ The last three fields are optional. The reply is one of these:
 off. Only the dashboard can change the policy, list items (`GET /v1/captured-content`) and delete them
 (`DELETE /v1/captured-content/{id}` or `?kind=`).
 
-The code is in `collector/clipboard/` and `collector/meeting/`. Each runs as its own process, so a fault there cannot
+The code is in `collector/clipboard/`, `collector/meeting/` and `collector/window_text/`. Each runs as its own process, so a fault there cannot
 stop recording.

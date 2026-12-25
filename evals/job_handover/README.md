@@ -9,6 +9,15 @@ One local model runs every job in a fresh conversation, with the same instructio
 | `owg` | the drive and OpenWorkGraph: goal search, first-day briefing and trace |
 | `told` | the drive and the worker's own explanation: the best to expect from this model |
 
+A third workplace, `wholesale`, asks another question: does OpenWorkGraph catch what a person forgets to explain? See
+[below](#what-people-forget-to-explain). It has three more arms:
+
+| Arm | What it has |
+| --- | --- |
+| `partly` | the drive and the explanation with things left out |
+| `partly_owg` | that and OpenWorkGraph |
+| `partly_log` | that and the whole recording as plain text, for the AI to interpret by itself |
+
 It needs no account, API key or paid service. **The workplaces are invented** by the people who build OpenWorkGraph, so
 this shows whether the idea works and what to fix. It is not evidence of value for real companies.
 
@@ -43,6 +52,46 @@ place; the person does 6 of them. The key is counted from the recorded work. The
 
     python -m evals.job_handover.where --out DIR --model-url http://127.0.0.1:8099/v1 --model NAME
     python -m evals.job_handover.where --grade DIR
+
+## What people forget to explain
+
+`wholesale` was committed before any model ran on it. The worker leaves out two routine checks, two exceptions that follow
+a rule about the amount, and a phone call that no recording shows. One explanation leaves nothing out. All arms are told
+that people leave things out. Ten jobs, one run each, 2026-12-24.
+
+**Qwen3-8B (4-bit), looking things up itself, one job at a time**
+
+| | `partly` | `partly_log` | `partly_owg` before | `partly_owg` after |
+| --- | --- | --- | --- | --- |
+| Forgotten steps caught, of the 8 that were recorded | 0 | 2 | 0 | **3** |
+| Whole plan right | 2 | 0 | 1 | **3** |
+| Corrections | 29 | 36 | 24 | **14** |
+| Explained steps lost, of 38 | 9 | 13 | 10 | **6** |
+| Needless questions | **0** | **0** | **0** | 1 |
+
+**A large cloud model, given everything at once, five jobs per conversation**
+
+| | `partly` | and the recording | and the drafts | and both |
+| --- | --- | --- | --- | --- |
+| Forgotten steps caught, of the 8 that were recorded | 4 | **8** | **8** | **8** |
+| Whole plan right | 4 | **8** | **8** | **8** |
+| Corrections | 6 | 4 | **2** | 4 |
+| Needless questions | **0** | **0** | **0** | **0** |
+
+- "Before" had no draft for the two most frequent jobs. The drafts were fixed on this same workplace, so "after" is
+  flattered. No other workplace has tested that fix with a model.
+- Only one comparison is unlikely to be chance: the small model needed fewer corrections with OpenWorkGraph than with the
+  plain recording (7 jobs against 0, p = 0.016, not corrected for the number of comparisons). OpenWorkGraph against the
+  explanation alone is 5 against 1 (p = 0.22) and, for the large model, 4 against 0 (p = 0.125).
+- The large model read the recording as well as the drafts. That is why `get_workflow_trace` now has `detail="plain"`. No
+  model has been tested with that tool itself yet, only with the same kind of text in the prompt.
+- The list of places names "Request release" and "Ask for approval", so an AI can guess the exceptions. The large model did,
+  which is why it caught 4 without any recording. The two routine checks it caught only with OpenWorkGraph.
+- The small model twice left out a check that the draft did list. The briefing now says that a step the person did not
+  mention must not be dropped. That change has not been measured.
+- We chose what the worker forgets. Whether real people forget such things needs real people.
+
+The answers are in `results/wholesale-*`. The runs without any explanation are not included.
 
 ## Run it
 
