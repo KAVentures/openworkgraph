@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 import time
+from array import array
 from types import SimpleNamespace
 
 import pytest
@@ -274,16 +275,22 @@ def mac(monkeypatch):
 
 
 def test_the_mac_source_takes_sound_only_and_drops_what_comes_after_closing(mac):
-    numpy = pytest.importorskip("numpy")
     kit, source = mac()
     source.open()
     [(listener, kind)] = kit.outputs
     assert kind == 1 and kit.settings["setSampleRate_"] == RATE and kit.settings["setChannelCount_"] == 1
-    listener.owner.receive(numpy.array([0, 0.5, -1, 2], dtype=numpy.float32).tobytes())
-    assert numpy.frombuffer(bytes(source.buffer.take()[:8]), dtype=numpy.int16).tolist() == [0, 16383, -32767, 32767]
+    listener.owner.receive(array("f", [0, 0.5, -1, 2]).tobytes())
+    assert array("h", bytes(source.buffer.take()[:8])).tolist() == [0, 16383, -32767, 32767]
     assert source.working()
     source.close()
     assert kit.stopped == 1 and listener.owner is None and not source.working()
+
+
+def test_unreadable_sound_ends_the_source_instead_of_the_program(mac):
+    kit, source = mac()
+    source.open()
+    kit.outputs[0][0].owner.receive(b"abc")  # not whole numbers
+    assert not source.working()
 
 
 def test_the_mac_source_says_which_permission_is_missing(mac):
@@ -323,9 +330,12 @@ def test_real_macos_makes_the_listener_and_asks_for_permission_or_opens(monkeypa
         source.open()
     except DeviceLost as exc:
         pytest.skip(f"this computer gives no sound: {exc}")
-    time.sleep(2)
-    assert source.working()
+    received, add = [], source._add
+    source._add = lambda sound: received.append(len(sound)) or add(sound)
+    time.sleep(3)
+    assert source.working() and _seconds(source) > 2
     source.close()
+    print("received from macOS:", sum(received), "bytes")
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="real Windows")

@@ -9,6 +9,7 @@ import ctypes
 import sys
 import threading
 import time
+from array import array
 
 from .audio import RATE, SAMPLE_BYTES, Buffer, DeviceLost
 
@@ -247,12 +248,14 @@ def _listener():
 
         class OpenWorkGraphListener(NSObject, protocols=[objc.protocolNamed("SCStreamOutput"), objc.protocolNamed("SCStreamDelegate")]):
             def stream_didOutputSampleBuffer_ofType_(self, _stream, sample, _kind):
-                if self.owner is not None:
-                    self.owner.receive(sample)
+                owner = self.owner  # it can be taken away while sound arrives
+                if owner is not None:
+                    owner.receive(sample)
 
             def stream_didStopWithError_(self, _stream, _error):
-                if self.owner is not None:
-                    self.owner.ended = True
+                owner = self.owner
+                if owner is not None:
+                    owner.ended = True
 
         _listener_class = OpenWorkGraphListener
     return _listener_class.alloc().init()
@@ -323,17 +326,16 @@ class MacSound(_Steady):
             raise
 
     def receive(self, sample) -> None:
-        import CoreMedia
-        import numpy
+        try:  # around everything: macOS ends the whole program when an error leaves this method
+            import CoreMedia
 
-        try:
             block = CoreMedia.CMSampleBufferGetDataBuffer(sample)
             if block is None:
                 return
             status, sound = CoreMedia.CMBlockBufferCopyDataBytes(block, 0, CoreMedia.CMBlockBufferGetDataLength(block), None)
             if status == 0:
-                loud = numpy.frombuffer(bytes(sound), dtype=numpy.float32)
-                self._add((numpy.clip(loud, -1, 1) * 32767).astype(numpy.int16).tobytes())
+                loud = array("f", bytes(sound))
+                self._add(array("h", (int(max(-1.0, min(1.0, value)) * 32767) for value in loud)).tobytes())
         except Exception:
             self.ended = True  # never go on as if it still hears something
 
