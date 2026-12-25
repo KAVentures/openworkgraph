@@ -105,6 +105,8 @@ def _metadata(row: dict[str, Any]) -> dict[str, Any]:
 
 def _match(goal_terms: set[str], value: Any) -> int:
     evidence_terms = _terms(value)
+    # "Offer_Contoso_v2.docx" and "iMAD_Vehicle_Vibrations" hold several words; people name files like this.
+    evidence_terms |= _terms(" ".join(word for word in evidence_terms if "_" in word or "-" in word).replace("_", " ").replace("-", " "))
     # A tiny inflection tolerance is useful for quotation/quotations without
     # pretending lexical similarity is semantic understanding.
     return sum(1 for goal in goal_terms if any(
@@ -273,18 +275,23 @@ def build_goal_context(
     max_examples: int = 4,
     source_limit_reached: bool = False,
     seen_event_ids: list[str] | None = None,
+    related_words: list[str] | None = None,
 ) -> dict[str, Any]:
     """Rank observed event neighborhoods, retaining query-free trace fallback.
 
     seen_event_ids (incremental retrieval): events the caller already holds from earlier calls. An example is not
     anchored on a seen event, and seen events are left out of new examples, so repeated calls add evidence instead
-    of repeating it. What was skipped is counted in ``deduplication``."""
+    of repeating it. What was skipped is counted in ``deduplication``.
+
+    related_words are the caller's other names for the same work and count as much as the goal's own words."""
     if not isinstance(goal, str) or not 4 <= len(goal.strip()) <= 500:
         raise ValueError("goal must be 4-500 characters")
     seen = _validated_seen_ids(seen_event_ids)
     anchors_skipped = events_omitted = 0
     limit = max(1, min(int(max_examples), 8))
     terms, app_hints = _goal_terms(goal)
+    also = _terms(" ".join(related_words or []))
+    terms = terms | also
     rows = sorted(
         (row for row in raw_events if isinstance(row, dict) and _iso(row.get("observed_at"))),
         key=lambda row: (_iso(row["observed_at"]), str(row.get("event_id") or "")),
@@ -293,7 +300,7 @@ def build_goal_context(
     earliest = min((_iso(row["observed_at"]) for row in rows), default=None)
     # A row with more of the goal's own words comes first, and a name counts twice. Score alone counts a web page's title, address and app
     # hint again and again, so a page about contracts outranked the one document that also names the customer.
-    own, names = _terms(goal), goal_names(goal)
+    own, names = _terms(goal) | also, goal_names(goal)
     scored = [(-score, i) for i, row in enumerate(rows) if terms and (score := _score(row, terms)) >= 3]
     named = {i: _own_words_named(rows[i], own) + _own_words_named(rows[i], names) for _, i in scored}
     scored.sort(key=lambda item: (-named[item[1]], item[0], -item[1]))
@@ -340,7 +347,7 @@ def build_goal_context(
             "anchor_observed_at": anchor.get("observed_at"),
             "match_basis": "lexical_overlap_in_observed_surfaces",
             "match_score_is_task_confidence": False,
-            "relevance": _relevance(anchor, terms, -negative_score, _terms(goal)),
+            "relevance": _relevance(anchor, terms, -negative_score, own),
             "events": [_safe_event(row) for row in selected],
             "app_transitions": _app_transitions(selected),
             "exception_like_event_ids": [row.get("event_id") for row in selected if _looks_exceptional(row)],

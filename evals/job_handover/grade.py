@@ -17,9 +17,15 @@ from evals.paired_statistics import exact_sign_test
 from .museum import MUSEUM
 from .office import PROPERTY, Office, Task
 from .school import SCHOOL
+from .wholesale import WHOLESALE
 from .workshop import WORKSHOP
 
-OFFICES = {"property": PROPERTY, "school": SCHOOL, "museum": MUSEUM, "workshop": WORKSHOP}
+OFFICES = {"property": PROPERTY, "school": SCHOOL, "museum": MUSEUM, "wholesale": WHOLESALE,
+           "workshop": WORKSHOP}
+
+
+FORGOTTEN = ("forgotten_visible", "caught_visible", "forgotten_unseen", "caught_unseen", "explained_steps_lost",
+             "needless_questions")
 
 
 def parse_plan(text: str) -> dict[str, list[str]] | None:
@@ -53,15 +59,27 @@ def grade(office: Office, task: Task, plan: dict[str, list[str]] | None) -> dict
     key = list(office.truth(task))
     steps = [names.get(item, item) for item in (plan or {}).get("steps", [])]
     kept = in_common(key, steps)
-    exception = office.jobs[task.job].exception if task.job in office.jobs else ""
+    job = office.jobs.get(task.job)
+    exception = job.exception if job else ""
+    asked = [names.get(item, item) for item in (plan or {}).get("ask", [])]
+    forgotten = {}
+    if job and job.partly:
+        # A routine step is caught by doing it or asking about it; an exception only by asking.
+        caught = [step for step in job.forgot if step in asked or (step in steps and step != exception)]
+        visible = [step for step in job.forgot if step not in office.unseen]
+        forgotten = {
+            "forgotten_visible": len(visible), "caught_visible": sum(step in visible for step in caught),
+            "forgotten_unseen": len(job.forgot) - len(visible), "caught_unseen": sum(step not in visible for step in caught),
+            # What the explanation did say, but the plan no longer has.
+            "explained_steps_lost": sum(step not in steps for step in key if step not in job.forgot),
+            "needless_questions": len(set(asked) - {exception, *job.forgot})}
     return {
         "right": plan is not None and steps == key,
         # What the person still has to say: every step to add, and every step to take out.
         "corrections": len(key) + len(steps) - 2 * kept,
         "steps_needed": len(key), "steps_right": kept, "steps_wrong": len(steps) - kept,
         "gave_steps": bool(steps), "readable": plan is not None,
-        **({"asked_about_exception": exception in [names.get(item, item) for item in (plan or {}).get("ask", [])]}
-           if exception else {}),
+        **({"asked_about_exception": exception in asked} if exception else {}), **forgotten,
     }
 
 
@@ -83,7 +101,8 @@ def summarize(rows: list[dict[str, Any]], office: Office = PROPERTY) -> dict[str
                 "jobs": len(found), "whole_plan_right": sum(item["right"] for item in found),
                 **{name: sum(item[name] for item in found) for name in ("steps_needed", "steps_right", "steps_wrong", "corrections")},
                 "gave_steps": sum(item["gave_steps"] for item in found),
-                **({"asked_about_exception": [sum(exceptions), len(exceptions)]} if exceptions else {})}
+                **({"asked_about_exception": [sum(exceptions), len(exceptions)]} if exceptions else {}),
+                **{name: sum(item[name] for item in found) for name in FORGOTTEN if name in found[0]}}
         result["arms"][arm].update(
             unreadable=sum(not grades[row["task_id"], arm]["readable"] for row in mine),
             tool_calls=sum(len(row["tool_calls"]) for row in mine),

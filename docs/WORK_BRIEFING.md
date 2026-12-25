@@ -30,6 +30,13 @@ Under **Connect AI → What your AI remembers → How you seem to work** you can
 work. You can also do this in a chat. Your answer is saved like any procedure and replaces the draft. Delete it to get
 the draft back.
 
+## Checking a draft
+
+A draft can be wrong, or a job can be missing. `get_workflow_trace` with `detail="plain"` gives an AI the recording itself:
+one short line per window, with the buttons pressed, grouped and interpreted by nobody. The dates of a draft's `examples`
+show single cases; whole weeks show how often a step really happens. It follows the same access, history and redaction
+settings as every trace.
+
 ## What it needs
 
 Recording must be on, and you say yes to one question: **Let your AI learn how you work?** Your AI, or the setup command,
@@ -60,5 +67,7 @@ receives, valid for 10 minutes. This cannot stop a program that already controls
 - If a job's main window gets a new name, it counts as a new draft.
 - A step right before or after a job is included when it comes with most runs and is mostly used there. An occasional step
   needs 5 visits before its window is named.
+- A job done about six times a month can be missed or lack its first step. A long pause without the computer, such as a
+  phone call, can cut a job short.
 - Work done less than 3 times gets no draft. It is still in the trace.
 - It reads the newest 25,000 events. The hosted ChatGPT connection does not include it.

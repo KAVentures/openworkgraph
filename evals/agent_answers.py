@@ -226,6 +226,12 @@ async def _first_day(agent: _Agent, truth: dict[str, Any], check: Any) -> None:
           [item["title"] for item in brief.get("recent_one_off_work") or []] == [UNFINISHED], brief.get("recent_one_off_work"))
     draft = (await agent.ask("get_goal_context", goal="Post the supplier invoice from Fabrikam")).get("drafted_procedure") or {}
     check("the draft comes with a matching task", draft.get("draft_id") and draft.get("draft_id") == invoice.get("draft_id"), draft)
+    example = (invoice.get("examples") or [{}])[0]
+    plain = await agent.ask("get_workflow_trace", since=example.get("since"), until=example.get("until"), detail="plain", scope="all")
+    text = "\n".join(plain.get("recording", []))
+    places = [text.find(part) for part in ("[Open invoice email]", "[Search purchase order]", "Invoice tracker.xlsx",
+                                           "[Post invoice]", "[Send reply]")]
+    check("the plain recording of one example shows every step in order", -1 not in places and places == sorted(places), text)
     other = await agent.ask("get_goal_context", goal="Continue the Contoso pricing proposal")
     check("another task does not get an unrelated draft", "drafted_procedure" not in other, other.get("drafted_procedure"))
 
