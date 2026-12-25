@@ -1249,7 +1249,11 @@ def get_goal_context(
     seen_event_ids: list[str] | None = None,
     related_words: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Find authorized work relevant to a goal (not verified task identity).
+    """How this person does a task. Call this before you do or plan any task for them, with the task in their words.
+
+    ``drafted_procedure`` starts with the usual steps of the job that fits, in order. ``other_jobs_seen`` says their
+    other recurring jobs the same way: the task can mean one of those in other words. If it is none of them, how they
+    do it is not known. Also finds past work relevant to a goal or question (not verified task identity).
 
     Titles are matched by word, not by meaning, and people name files differently from how they talk about the work. So
     put up to 8 other words in ``related_words``: synonyms, the languages this person works in, tools, files, sites or names

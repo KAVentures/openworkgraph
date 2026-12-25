@@ -27,7 +27,7 @@ from evals.local_value.world import NOW
 
 from .grade import OFFICES
 from .office import Office
-from .run import ARMS, connected
+from .run import ARMS, connected, from_server
 
 # What the jobs are called on the list, and jobs that would be normal there but that this person never did.
 JOBS = {
@@ -49,6 +49,11 @@ JOBS = {
         "stock_report": "Weekly stock report",
         "-1": "Planning the vans", "-2": "Sending invoices", "-3": "Ordering from suppliers",
         "-4": "Hiring drivers", "-5": "Yearly stock count"},
+    "workshop": {
+        "repair": "Taking in repairs", "goods_in": "Booking in deliveries", "warranty": "Handling warranty claims",
+        "fleet": "Renting out bicycles to companies", "wages": "Weekly wages", "offer": "Sending out offers",
+        "-1": "Building websites", "-2": "Negotiating the lease", "-3": "Giving cycling lessons", "-4": "Tax returns",
+        "-5": "Writing repair manuals"},
     "museum": {
         "group_visit": "Arranging group visits", "till": "Settling the shop till", "loan": "Handling loan requests",
         "restock": "Ordering stock for the shop", "week_report": "Weekly report to the board",
@@ -139,7 +144,7 @@ async def run(args: argparse.Namespace) -> None:
                 catalog = await tool_catalog(mcp)
                 for question, text in QUESTIONS.items():
                     for arm in args.arms.split(","):
-                        talk = await converse(client, args.model, system_prompt(name, office) + args.system_suffix,
+                        talk = await converse(client, args.model, system_prompt(name, office) + from_server(mcp, arm) + args.system_suffix,
                                               text.replace("{person}", office.person),
                                               DRIVE_TOOLS + [catalog[tool] for tool in ARMS[arm]], world, mcp)
                         talk.pop("returned")

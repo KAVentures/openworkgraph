@@ -25,8 +25,9 @@ _HOW_TO_USE = (
 
 
 _DETAILED = 6  # jobs whose counts and examples fit in one reply; all are said in short
-_NOT_LISTED = ("If the request is none of these jobs, how this person does it is not known. Say so, and do not fit another "
-               "job's steps to it. The same job can have other words: “ring them back” is “Call customer”.")
+_NOT_LISTED = ("Decide first whether the request is one of these jobs. The same job can have other words: “ring them back” is "
+               "“Call customer”. If it is none of them, how this person does it is not known: say so and ask them. Give no "
+               "steps then, and do not fit another job's steps to it.")
 # A blank for one case's detail, also after a name was replaced by a placeholder.
 _BLANK = re.compile(r"(?:\b[A-Z]+_)?(?:…|\.\.\.)(?:\s+(?:[A-Z]+_)?(?:…|\.\.\.))*")
 
@@ -98,15 +99,26 @@ def drafts_for(get: Any, goal: str, client: str = "") -> dict[str, Any]:
     chosen = -ranked[0][2] if ranked and (ranked[0][0] >= 2 or ranked[0][1]) else None
     found: dict[str, Any] = {}
     if chosen is not None:
-        draft = {"in_short": in_words(jobs[chosen]), **jobs[chosen],
-                 "matched_by": "shared words, not meaning: check that this is the job asked for",
+        text = " ".join([jobs[chosen]["name"], *(step["step"] for step in jobs[chosen]["steps"])])
+        same = {word: bool(_match({word}, text)) for word in sorted(words)}
+        draft = {"check_first": _is_it_this_job([w for w in same if same[w]], [w for w in same if not same[w]]),
+                 "in_short": in_words(jobs[chosen]), **jobs[chosen],
                  "how_to_use": _HOW_TO_USE}
         add_freedom(get, client, [draft], "draft_id")
         found["drafted_procedure"] = draft
     others = [in_words(job) for number, job in enumerate(jobs) if number != chosen]
     if others:
-        found["other_jobs_seen"] = {"in_short": others, "means": _NOT_LISTED + " get_work_briefing has the details."}
+        found["other_jobs_seen"] = {
+            "decide_first": ("" if found else "No recorded job shares enough words with this task. ") + _NOT_LISTED,
+            "in_short": others, "details": "get_work_briefing"}
     return found
+
+
+def _is_it_this_job(same: list[str], missing: list[str]) -> str:
+    """Said before the steps: shared words are not the same job, as in “accident report” and “day report”."""
+    return (f"Found by these words: {', '.join(same)}. That is not the same as meaning."
+            + (f" Not in this job: {', '.join(missing)}." if missing else "")
+            + " If the task is another job, do not use these steps.")
 
 
 _ANSWERS = {

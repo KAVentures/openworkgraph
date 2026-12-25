@@ -36,6 +36,7 @@ from evals.local_value.world import NOW, World
 from .grade import OFFICES, parse_plan
 from .office import Office, Task
 
+MAX_INSTRUCTIONS = 2_000  # some apps pass on no more than this
 OWG_TOOLS = ("get_goal_context", "get_work_briefing", "get_workflow_trace")
 ARMS = {"control": (), "owg": OWG_TOOLS, "told": (), "partly": (), "partly_owg": OWG_TOOLS,
         "partly_log": ()}
@@ -74,14 +75,15 @@ def plain_log(world: World) -> str:
     return "\n".join(lines)
 
 
-def system_prompt(office: Office, task: Task, arm: str, world: World | None = None) -> str:
+def system_prompt(office: Office, task: Task, arm: str, world: World | None = None,
+                  instructions: str = "") -> str:
     places = "\n".join(f"{number} {office.describe(key)}" for number, key in office.menu().items())
     log = f"\nThis was recorded on {office.person}'s computer:\n{plain_log(world)}\n" if arm == "partly_log" and world else ""
     told = ""
     if arm in EXPLAINED:
         job = office.jobs[task.job]
         told = f"\n{office.person} explained this job to you: " + (job.told if arm == "told" else job.partly + CHECK)
-    return SYSTEM.replace("{person}", office.person).replace("{place}", office.place).replace("{places}", places) + log + told
+    return SYSTEM.replace("{person}", office.person).replace("{place}", office.place).replace("{places}", places) + log + told + instructions
 
 
 def planned(office: Office, arms: list[str]) -> list[tuple[Task, str]]:
@@ -96,8 +98,13 @@ async def connected(world: World, root: Path):
     with tempfile.TemporaryDirectory(prefix="owg-job-handover-") as folder, owg_server(world, Path(folder), root) as env:
         params = StdioServerParameters(command=sys.executable, cwd=str(root), env=env, args=connector_args(root))
         async with stdio_client(params) as (read, write), ClientSession(read, write) as mcp:
-            await mcp.initialize()
+            mcp.owg_instructions = (await mcp.initialize()).instructions or ""
             yield mcp
+
+
+def from_server(mcp: ClientSession, arm: str) -> str:
+    """What OpenWorkGraph tells every AI app that connects. An app passes it on to the model, so the runs do too."""
+    return f"\nInstructions from the connected OpenWorkGraph server:\n{mcp.owg_instructions[:MAX_INSTRUCTIONS]}" if ARMS[arm] else ""
 
 
 async def show_drafts(office: Office, root: Path) -> None:
@@ -126,7 +133,8 @@ async def run(args: argparse.Namespace) -> None:
         "model": args.model, "office": args.office, "runtime": args.runtime, "owg_commit": commit, "temperature": 0,
         "max_tool_calls": MAX_TOOL_CALLS, "max_result_chars": MAX_RESULT_CHARS, "events": len(world.events),
         "arms": {arm: list(ARMS[arm]) for arm in args.arms.split(",")}, "system_suffix": args.system_suffix,
-        **{f"{name}_sha256": hashlib.sha256((here / f"{name}.py").read_bytes()).hexdigest() for name in ("office", "school", "museum", "wholesale", "run", "grade")},
+        **{f"{name}_sha256": hashlib.sha256((here / f"{name}.py").read_bytes()).hexdigest()
+           for name in ("office", "school", "museum", "wholesale", "workshop", "run", "grade")},
     }, indent=2) + "\n"
     runs, saved, done = args.out / "runs.jsonl", args.out / "manifest.json", set()
     if args.resume:
@@ -141,7 +149,8 @@ async def run(args: argparse.Namespace) -> None:
         catalog = await tool_catalog(mcp)
         with runs.open("a", encoding="utf-8") as out:
             for index, (task, arm) in enumerate(plan, 1):
-                talk = await converse(client, args.model, system_prompt(office, task, arm, world) + args.system_suffix, task.prompt,
+                system = system_prompt(office, task, arm, world, from_server(mcp, arm)) + args.system_suffix
+                talk = await converse(client, args.model, system, task.prompt,
                                       DRIVE_TOOLS + [catalog[name] for name in ARMS[arm]], world, mcp)
                 talk.pop("returned")
                 if (talk["error"] or "").startswith("model HTTP 5"):  # not an answer: --resume runs it again
