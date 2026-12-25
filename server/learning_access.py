@@ -34,11 +34,26 @@ def _answer_path() -> Path:
     return auth_dir() / "learning_access.json"
 
 
-def _answered_recently() -> bool:
+class SettingsDamaged(RuntimeError):
+    """The history settings cannot be read, so nothing may be widened."""
+
+
+def last_answer() -> dict[str, Any] | None:
+    """The last yes or no, with the AI apps that were on this computer then."""
     try:
-        answered = datetime.fromisoformat(json.loads(_answer_path().read_text(encoding="utf-8"))["answered_at"])
-        return datetime.now(timezone.utc) - answered < ANSWER_HOLDS
-    except (OSError, ValueError, KeyError, TypeError):
+        saved = json.loads(_answer_path().read_text(encoding="utf-8"))
+        apps = saved.get("apps", [])
+        return {"answered_at": datetime.fromisoformat(saved["answered_at"]),
+                "apps": [str(app) for app in apps] if isinstance(apps, list) else []}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def _answered_recently() -> bool:
+    found = last_answer()
+    try:
+        return found is not None and datetime.now(timezone.utc) - found["answered_at"] < ANSWER_HOLDS
+    except TypeError:  # a time without a zone
         return False
 
 
@@ -99,8 +114,8 @@ def _matches(code: str) -> bool:
     return _waiting() and hmac.compare_digest(_question["code"].encode(), str(code).encode())
 
 
-def ask(base_url: str, client: str = "") -> dict[str, Any]:
-    """An AI app wants to learn. Opens the question at most once per few minutes and never after a recent answer."""
+def ask(base_url: str, client: str = "", *, person_asked: bool = False) -> dict[str, Any]:
+    """An AI app wants to learn. After an answer it may not ask again for a week, unless the person asks it to."""
     from .connections import is_enabled, unscoped_blocked
     if (client and not is_enabled(client, "mcp")) or (not client and unscoped_blocked()):
         return {"status": "app_switched_off"}
@@ -110,7 +125,7 @@ def ask(base_url: str, client: str = "") -> dict[str, Any]:
         missing = changes()
         if not missing:
             return {"status": "allowed", "ai_access_resets_on_restart": ai_access.resets_on_restart()}
-        if _answered_recently():
+        if _answered_recently() and not person_asked:
             return {"status": "answered_recently", "still_off": sorted(missing)}
         return open_question(base_url, client)
 
@@ -156,28 +171,43 @@ def answer(code: str, allow: bool) -> bool:
             answered(*setting, allow)
             return True
         if allow:
-            if history_policy.policy_damage() is not None:
+            try:
+                grant()
+            except SettingsDamaged:
                 return False
-            policy, missing = history_policy.read_policy(), changes()
-            if "keep_history" in missing or "keep_ai_runs" in missing:
-                keep = {kind: {"mode": "days", "days": DAYS} if _keep_longer(policy, kind) else policy[f"{kind}_retention"]
-                        for kind in ("human", "agent")}
-                history_policy.update_retention(human_mode=keep["human"]["mode"], human_days=keep["human"]["days"],
-                                                agent_mode=keep["agent"]["mode"], agent_days=keep["agent"]["days"])
-            if "saved_history" in missing:
-                from .reconstruction_review_store import clear_saved_reconstruction_review
-                clear_saved_reconstruction_review()
-                history_policy.set_ai_history_access(mode="all_saved", expires_minutes=None)
-            # Last, so nothing is readable if an earlier step failed.
-            if "ai_access" in missing:
-                ai_access.set_ai_access(True)
         remember_answer(allow)
         return True
 
 
-def remember_answer(allowed: bool) -> None:
-    """Also called when the person turns AI access off: that is an answer too."""
+def require_readable_settings() -> None:
+    if history_policy.policy_damage() is not None:
+        raise SettingsDamaged("The history settings could not be read. Choose how long to keep history under Privacy first.")
+
+
+def grant() -> None:
+    """What a yes means: exactly the lines ``changes`` lists."""
+    with _LOCK:
+        require_readable_settings()
+        policy, missing = history_policy.read_policy(), changes()
+        if "keep_history" in missing or "keep_ai_runs" in missing:
+            keep = {kind: {"mode": "days", "days": DAYS} if _keep_longer(policy, kind) else policy[f"{kind}_retention"]
+                    for kind in ("human", "agent")}
+            history_policy.update_retention(human_mode=keep["human"]["mode"], human_days=keep["human"]["days"],
+                                            agent_mode=keep["agent"]["mode"], agent_days=keep["agent"]["days"])
+        if "saved_history" in missing:
+            from .reconstruction_review_store import clear_saved_reconstruction_review
+            clear_saved_reconstruction_review()
+            history_policy.set_ai_history_access(mode="all_saved", expires_minutes=None)
+        # Last, so nothing is readable if an earlier step failed.
+        if "ai_access" in missing:
+            ai_access.set_ai_access(True)
+
+
+def remember_answer(allowed: bool, apps: list[str] | None = None) -> None:
+    """Also called when the person turns AI access off: that is an answer too. ``apps`` are those on the computer now."""
     path = _answer_path()
+    if apps is None:
+        apps = (last_answer() or {}).get("apps", [])
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"answered_at": datetime.now(timezone.utc).isoformat(), "allowed": allowed}),
-                    encoding="utf-8")
+    path.write_text(json.dumps({"answered_at": datetime.now(timezone.utc).isoformat(), "allowed": allowed,
+                                "apps": sorted(apps)}), encoding="utf-8")

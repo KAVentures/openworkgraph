@@ -14,6 +14,7 @@ from adapters.claude_code_otel import env_settings as claude_otel_env
 from adapters.codex_config import config_snippet
 from server import agent_config_writer as writer
 from server.agent_auth import ensure_agent_ingest_token
+from server.ai_setup import get_ai_setup, post_ai_setup
 from server.main import ROOT
 from server.secure_app import app
 
@@ -376,6 +377,8 @@ def _install() -> None:
     app.add_api_route("/v1/local-ai/setup", start_local_ai_setup, methods=["POST"])
     app.add_api_route("/v1/local-ai/setup/cancel", cancel_local_ai_setup, methods=["POST"])
     app.add_api_route("/local-ai-setup.js", local_ai_setup_script, methods=["GET"])
+    app.add_api_route("/v1/ai-setup", get_ai_setup, methods=["GET"])
+    app.add_api_route("/v1/ai-setup", post_ai_setup, methods=["POST"])
     app.add_api_route("/v1/connections", get_connections, methods=["GET"])
     app.add_api_route("/v1/connections", change_connection, methods=["POST"])
     app.add_api_route("/connections.js", connections_script, methods=["GET"])

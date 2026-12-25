@@ -424,7 +424,7 @@ def authorize_tool(tool_name: str, *, proposal_visibility: bool = False) -> tupl
         )
     raise ToolError(
         "OpenWorkGraph AI access is OFF. If ask_to_learn_how_i_work is listed, tell the person that one question will open "
-        "in their browser, then call it. Otherwise ask them to turn on AI access in the OpenWorkGraph dashboard (AI apps tab). "
+        "in their browser, then call it. Otherwise ask them to open OpenWorkGraph and click Turn on AI at the top. "
         "Only the person may turn it on."
     )
 

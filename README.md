@@ -113,11 +113,13 @@ To uninstall and delete your data, see the [uninstall check](docs/testing/nontec
 
 ## Connect an AI app
 
-1. Open the **AI apps** tab in the dashboard and turn on **AI access**. It is off until you do.
-2. Turn on **Context** for the app you use: Claude Code, Claude Desktop, Codex, Cursor, VS Code with GitHub Copilot, Windsurf, Gemini CLI, GitHub Copilot CLI, Kiro or Amazon Q Developer.
-3. Restart that app and tell it: *"Learn how I work."* A job shows up once OWG has seen it at least three times on two different days. Until then, try *"What have I been working on today?"*
+The first time you open the dashboard, it lists the AI apps it found on your computer and asks one question. Say yes, and OWG connects the ones you ticked and lets them read your work. AI access is off until then.
 
-If something still needs your permission, such as reading your saved history, the AI can open one yes-or-no question in your browser. The page lists exactly what a yes changes. The AI is told to leave the answer to you.
+- **It finds:** Claude Code, Claude Desktop, Codex, Cursor, VS Code with GitHub Copilot, Windsurf, Gemini CLI, GitHub Copilot CLI, Kiro and Amazon Q Developer.
+- **Said no?** Click **Turn on AI** at the top of the dashboard, or ask your AI to turn it on.
+- **Nothing goes through our cloud.** OWG and the app talk on your own computer. What an online AI reads does go to the company that runs it, so use a local model if nothing may leave your computer.
+
+Then restart the app and tell it: *"Learn how I work."* A job shows up once OWG has seen it at least three times on two different days. Until then, try *"What have I been working on today?"*
 
 Other apps that support MCP can connect too. See [Connecting AI apps](docs/CONNECTIONS.md) and the [AI guide](docs/ai/guide.md).
 
