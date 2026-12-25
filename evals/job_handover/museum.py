@@ -1,5 +1,5 @@
 """The third invented workplace: the office of a small museum. Written after OpenWorkGraph was changed because of the
-first two, and run before anyone looked at what OpenWorkGraph says about it."""
+first two. Its first runs were made before anyone looked at what OpenWorkGraph says about it, later runs were not."""
 from __future__ import annotations
 
 from .office import Job, Office, Task

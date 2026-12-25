@@ -8,11 +8,13 @@ from mcp.types import ToolAnnotations
 ROOT = Path(__file__).resolve().parents[1]
 CAPABILITY_BRIEF_PATH = ROOT / "docs" / "ai" / "automation-capabilities.md"
 
-MCP_SERVER_INSTRUCTIONS = """OpenWorkGraph is an evidence service. Treat captured workflow and agent observations as evidence; inferred tasks, repeated patterns, summaries, playbooks, and other derived layers are navigation aids rather than ground truth. Verify material conclusions against get_workflow_trace.
+MCP_SERVER_INSTRUCTIONS = """Before you do or plan a task for this person, call get_goal_context with the task in their words. It returns the steps they usually take for that job, in order, a draft from recorded work, and the rules and procedures they confirmed. Follow those steps, and ask about the ones only some cases need. If none of their jobs is the one asked for, say that how they do it is not known; do not fit another job to it.
+
+OpenWorkGraph is an evidence service. Treat captured workflow and agent observations as evidence; inferred tasks, repeated patterns, summaries, playbooks, and other derived layers are navigation aids rather than ground truth. Verify material conclusions against get_workflow_trace.
 
 For how a whole business process performs (cycle times, bottlenecks, rework, causes, what-if), call list_process_analyses and then run_process_analysis. They read only process logs the person shared, and say how to share one if none is.
 
-The first time you help this person, call get_work_briefing: it says how they work, so they need not explain it. If AI access is OFF or its setup lists something, say so and call ask_to_learn_how_i_work: it shows them one question in their browser, which only they may answer. Before doing a task for them, call get_goal_context with the task: it also returns the rules and procedures they confirmed, and a draft of how that job usually goes. When they correct you or say how they always want something done, offer to save it with remember_rule and do so only after they agree. Each job has a freedom level: at ask_first, show the person the prepared work before anything is sent, changed or paid. Report every case with record_job_result; after enough unchanged cases it tells you when you may ask to do the job alone.
+The first time you help this person, call get_work_briefing: it says how they work, so they need not explain it. If AI access is OFF or its setup lists something, say so and call ask_to_learn_how_i_work: it shows them one question in their browser, which only they may answer. When they correct you or say how they always want something done, offer to save it with remember_rule and do so only after they agree. Each job has a freedom level: at ask_first, show the person the prepared work before anything is sent, changed or paid. Report every case with record_job_result; after enough unchanged cases it tells you when you may ask to do the job alone.
 
 For saved history or a whole period, use list_history when useful and follow get_workflow_trace next_cursor while has_more is true. Respect the user's saved-history access boundary.
 
