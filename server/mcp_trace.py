@@ -36,12 +36,31 @@ def _decode_cursor(value: str) -> dict[str, Any]:
         return {}
 
 
-def _query_words(query: str | None) -> list[str]:
-    """Each word must occur somewhere in the row; words inside double quotes stay together."""
+MAX_ALTERNATIVES = 24
+
+
+def _query_words(query: str | None) -> list[list[str]]:
+    """One of each inner list must occur somewhere in the row: ``invoice|bill`` or ``invoice OR bill`` is either word.
+
+    Words inside double quotes stay together."""
     raw = str(query or "").strip().replace("\u201c", '"').replace("\u201d", '"')
-    found = [(quoted or bare).strip() for quoted, bare in re.findall(r'"([^"]+)"|([^\s"]+)', raw)]
-    words = [word for word in found if word] or ([raw] if raw else [])
-    return words[:11] + [" ".join(words[11:])] if len(words) > 12 else words  # bounded, but nothing is ignored
+    either = re.sub(r'"[^"]+"|(?<=\S)\s+OR\s+(?=\S)|(?<=[^\s|])\|(?=[^\s|])',
+                    lambda found: found[0] if found[0][0] == '"' else "\0", raw)
+    groups = []
+    for found in re.findall(r'(?:"[^"]+"|[^\s"])+', either):
+        parts = [(quoted or bare).strip() for quoted, bare in re.findall(r'"([^"]+)"|([^\0"]+)', found)]
+        if "\0" in found:
+            groups.append([part for part in parts if part])
+        else:
+            groups += [[part] for part in parts if part]
+    groups = [group for group in groups if group] or ([[raw]] if raw else [])
+    if len(groups) > 12:  # bounded, but nothing is ignored
+        groups = groups[:11] + [[" ".join("|".join(group) for group in groups[11:])]]
+    return groups
+
+
+def too_many_alternatives(query: str) -> bool:
+    return sum(map(len, _query_words(query))) > MAX_ALTERNATIVES + 12
 
 
 def _any_field_like(texts: Iterable[str]) -> tuple[str, list[str]]:
@@ -56,7 +75,7 @@ def _filter_clauses(
     snapshot_until: str,
     since: str | None,
     until: str | None,
-    words: list[str],
+    words: list[list[str]],
     app_name: str | None,
     session_id: str | None,
     exceptions_only: bool = False,
@@ -76,7 +95,7 @@ def _filter_clauses(
     if session_id:
         clauses.append("session_id = ?")
         params.append(session_id)
-    for texts in ([word] for word in words):
+    for texts in words:
         clause, likes = _any_field_like(texts)
         clauses.append(clause)
         params.extend(likes)
@@ -208,13 +227,13 @@ def workflow_trace(
     direction = "DESC" if newest else "ASC"
     comparison = "<" if newest else ">"
     words = _query_words(effective_query)
-    tokens = [word for word in words if _redacted_token_query(word)]
+    tokens = [group for group in words if any(map(_redacted_token_query, group))]
     token_query = bool(tokens)
     clauses, params = _filter_clauses(
         snapshot_until=snapshot_until,
         since=effective_since,
         until=effective_until,
-        words=[word for word in words if word not in tokens],
+        words=[group for group in words if group not in tokens],
         app_name=effective_app,
         session_id=effective_session,
         exceptions_only=exceptions_only,
@@ -238,7 +257,7 @@ def workflow_trace(
                 f"SELECT * FROM events WHERE {' AND '.join(clauses)} ORDER BY observed_at {direction}, id {direction}",
                 tuple(params),
             ).fetchall()
-        matches = [row for row in candidates if all(_matches_redacted_token(row, token) for token in tokens)
+        matches = [row for row in candidates if all(any(_matches_redacted_token(row, word) for word in group) for group in tokens)
                    and (not exceptions_only or looks_exceptional(rich_evidence_row(dict(row), include_identity=False)))]
         total = len(matches)
         if after_at:
@@ -303,7 +322,7 @@ def workflow_trace(
         "since": effective_since,
         "until": effective_until,
         "query_applied": bool(effective_query),
-        "query_words": words,
+        "query_words": ["|".join(group) for group in words],
         "exceptions_only": exceptions_only,
         **({"only": only} if only else {}),
         "query_mode": "redacted_token" if token_query else ("stored_evidence" if effective_query else None),

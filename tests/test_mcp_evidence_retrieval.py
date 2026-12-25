@@ -118,6 +118,26 @@ def test_every_word_must_occur_but_not_side_by_side(store):
     assert found["completeness"]["every_one_of_these_must_occur"] == ["Northwind", "invoice"]
 
 
+def test_one_search_finds_any_of_several_words(store, monkeypatch):
+    from server.mcp_trace import MAX_ALTERNATIVES, too_many_alternatives
+
+    store([_event("a", "Rechnung Northwind"), _event("b", "Invoice Kestrel", 1), _event("c", "Price list | Northwind", 2),
+           _event("d", "Go OR no go", 3)])
+
+    def ids(query):
+        return [row["event_id"] for row in workflow_trace(**WINDOW, query=query)["rows"]]
+
+    assert ids("invoice|rechnung") == ids("invoice OR rechnung") == ["a", "b"]
+    assert ids("invoice|rechnung northwind") == ["a"] and ids('"price list"|kestrel') == ["b", "c"]
+    assert ids("list | northwind") == ["c"] and ids('"go or no"') == ids('"go OR no"') == ["d"]
+    assert ids('"invoice|rechnung"') == [], "quoted, it is that text"
+    assert not too_many_alternatives("|".join(["a"] * MAX_ALTERNATIVES)) and too_many_alternatives("|".join(["a"] * 99))
+    found = compact.search_work("invoice|rechnung", **WINDOW)
+    assert found["completeness"]["total_matches"] == 2 and "name_check" not in found
+    lines = compact.get_workflow_trace(**WINDOW, detail="plain", query="invoice|rechnung")["recording"]
+    assert len(lines) == 3 and "Rechnung Northwind" in lines[1] and "Invoice Kestrel" in lines[2]
+
+
 def test_search_shows_the_newest_match_first_and_a_cursor_keeps_its_order(store):
     store([_event(f"e{n}", f"Plan {n}", n) for n in range(4)])
 
