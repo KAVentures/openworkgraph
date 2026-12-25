@@ -2072,7 +2072,7 @@
     card.className = 'ai-setup';
     card.innerHTML = `<h3>${connected.length || !failed.length ? 'Done' : 'Almost done'}</h3>
       ${connected.length ? `<ul>${connected.map(app => `<li><strong>${esc(app.label)}</strong> can use your work ${esc(app.works)}.</li>`).join('')}</ul>
-      <p>Then tell it: <strong>“${say}”</strong></p>` : ''}
+      <p>Then tell it: <strong>&ldquo;${say}&rdquo;</strong></p>` : ''}
       ${failed.length ? `<ul>${failed.map(app => `<li><strong>${esc(app.label)}</strong> could not be connected. ${esc(app.reason)}</li>`).join('')}</ul>` : ''}
       ${!connected.length && !failed.length ? '<p>AI access is on. Connect an app to use it.</p>' : ''}
       <div class="hero-actions">${connected.length ? '<button type="button" data-ai="copy">Copy the sentence</button>' : '<button type="button" data-ai="connect">Connect an app</button>'}<button type="button" class="secondary" data-ai="ok">OK</button></div>`;

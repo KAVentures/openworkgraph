@@ -21,7 +21,7 @@
     ['Your AI',ai=>[el('p',ai==='on'?'Your AI apps can already use your work. You can change that on the AI apps tab.'
       :ai?'This is optional, and off until you say yes.':'You can connect your AI on the AI apps tab.')]],
     ['How to use it',()=>[el('p','Ask your AI, for example:'),
-      list('“Learn how I work.”','“What was I doing yesterday afternoon?”','“Which file did I use for this last time?”','“Pause recording.”'),
+      list('\u201cLearn how I work.\u201d','\u201cWhat was I doing yesterday afternoon?\u201d','\u201cWhich file did I use for this last time?\u201d','\u201cPause recording.\u201d'),
       el('p','Questions? Click Help at the top of the page. You can also open this introduction again there.')]],
   ];
   let step=-1,decided=false,drawn='',state={};
