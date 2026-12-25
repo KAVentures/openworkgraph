@@ -67,6 +67,18 @@ place; the person does 6 of them. The key is counted from the recorded work. The
     python -m evals.job_handover.where --out DIR --model-url http://127.0.0.1:8099/v1 --model NAME
     python -m evals.job_handover.where --grade DIR
 
+One run on 25 December 2026 with a frontier model (Claude), a fresh agent for each question, at `workshop` and `museum`:
+
+| Arm | Completely right | Did not know | Wrong |
+| --- | --- | --- | --- |
+| `control` | 0 of 8 | 8 | 0 |
+| `owg` | **7 of 8** | 0 | 1 |
+
+- The wrong answer named the right three jobs with the second and third swapped. OpenWorkGraph caused that: it did not count the time in the
+  last window of a job, so a job of 71 minutes was given as 61. That is fixed, and all four workplaces now come out in the right order.
+- It never picked a job that this person does not do.
+- Two invented workplaces and one run each. `museum` had been used to improve OpenWorkGraph before.
+
 ## Run it
 
     python -m evals.job_handover.run --drafts                      # no model: what OpenWorkGraph says about each job
@@ -76,4 +88,4 @@ place; the person does 6 of them. The key is counted from the recorded work. The
 `--owg-root` tests the OpenWorkGraph of another checkout.
 
 For agents that bring their own model, `python -m evals.job_handover.desk` hands out one ticket for each job and arm. Start a fresh agent
-for each ticket and let it use only that ticket. The agent does not see its arm or the key.
+for each ticket and let it use only that ticket. The agent does not see its arm or the key. `--where` asks the questions about where to use AI instead.

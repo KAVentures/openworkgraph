@@ -27,6 +27,7 @@ FORMAT = "openworkgraph.work-briefing.v1"
 MIN_RUNS, MIN_DAYS = 3, 2
 USUAL, SOMETIMES = 0.6, 0.05  # share of runs that makes a step part of the job, or an occasional extra
 INSIDE, INSIDE_LOOKING = 0.4, 0.6  # share of its visits an occasional step has within the job
+LONG_RUN = 3  # a run counts for at most this many times the usual length in the total
 HABIT_RUNS, HABIT_SHARE = 5, 0.9  # a habit needs this many runs, and holds in at least this share of them
 SAME_WORDING = 0.4  # a word seen in this share of runs is part of the job; the rest is that case's detail
 CHANGING, MAX_ALIKE = 4, 200  # different words in one place that make it a detail; titles compared for that
@@ -139,6 +140,7 @@ def _moves(events: list[dict[str, Any]], wording: _Wording, sites: _Sites) -> di
             visits.append({"surface": surface, "raw": title, "title": wording.general(surface, title), "label": "",
                            "sends": False, "at": event["observed_at"], "stamp": stamp, "day": _day(event), "on_screen": False})
         visits[-1].update(until=event["observed_at"], until_stamp=stamp,
+                          left=max(visits[-1].get("left", 0.0), stamp + float(event.get("duration_seconds") or 0)),
                           on_screen=visits[-1]["on_screen"] or not kind.startswith("browser_"))
         label = _label(event)
         if label:
@@ -148,7 +150,12 @@ def _moves(events: list[dict[str, Any]], wording: _Wording, sites: _Sites) -> di
     return {"visits": visits, "copies": {pair for _stamp, pair in copy_times}, "copy_times": copy_times,
             "day": _day(events[0]) if events else "", "since": events[0]["observed_at"] if events else None,
             "until": events[-1]["observed_at"] if events else None,
-            "seconds": _ts(events[-1]["observed_at"]) - _ts(events[0]["observed_at"]) if events else 0}
+            "seconds": _length(visits)}
+
+
+def _length(visits: list[dict[str, Any]]) -> float:
+    """Until the last window was left, not until it was opened."""
+    return max(visit["left"] for visit in visits) - visits[0]["stamp"] if visits else 0.0
 
 
 class _Sites(dict):
@@ -227,7 +234,7 @@ def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wo
         pressed = {key for run in runs for visit in run["visits"] if visit["sends"] and (key := in_steps(visit)) in usual}
     sequences = [_sequence(run["visits"], key_of) for run in runs]
     support = Counter(key for sequence in sequences for key in set(sequence))
-    total = len(runs)
+    total, usual_seconds = len(runs), median(run["seconds"] for run in runs)
     sends: Counter[tuple[str, str, str]] = Counter()
     seen: Counter[tuple[str, str, str]] = Counter()
     raw_titles: dict[tuple[str, str, str], set[tuple[str, str]]] = defaultdict(set)
@@ -251,9 +258,9 @@ def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wo
     return {
         "draft_id": "job-" + hashlib.sha256(name.casefold().encode()).hexdigest()[:12], "name": name, "status": "draft",
         "times_seen": total, "days_seen": len({run["day"] for run in runs}), "last_seen": max(str(run["until"]) for run in runs),
-        "typical_minutes": round(median(run["seconds"] for run in runs) / 60, 1),
-        # The usual length times the runs: one run left open over lunch must not decide where the time goes.
-        "about_total_minutes": round(total * median(run["seconds"] for run in runs) / 60),
+        "typical_minutes": round(usual_seconds / 60, 1),
+        # Slow cases count, but one run left open over lunch must not decide where the time goes.
+        "about_total_minutes": round(sum(min(run["seconds"], LONG_RUN * usual_seconds) for run in runs) / 60),
         "steps": [{"step": _say(key), "app": key[0], "seen_in_runs": support[key],
                    **({"changes_something": True} if key in outward else {})} for key in steps[:MAX_STEPS]],
         **({"steps_not_shown": len(steps) - MAX_STEPS} if len(steps) > MAX_STEPS else {}),
@@ -301,7 +308,7 @@ def _occurrences(history: list[dict[str, Any]], steps: list[tuple[str, str, str]
                 continue
             part = visits[start:end + 1]
             found.append({"visits": part, "day": part[0]["day"], "since": part[0]["at"], "until": part[-1]["until"],
-                          "seconds": part[-1]["until_stamp"] - part[0]["stamp"],
+                          "seconds": _length(part),
                           "copies": {pair for stamp, pair in stretch["copy_times"]
                                      if part[0]["stamp"] <= stamp <= part[-1]["until_stamp"]},
                           "before": _near(visits[max(0, start - NEAR_VISITS):start][::-1], part[0], back=True),
