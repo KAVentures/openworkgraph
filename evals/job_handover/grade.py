@@ -18,8 +18,10 @@ from .museum import MUSEUM
 from .office import PROPERTY, Office, Task
 from .school import SCHOOL
 from .wholesale import WHOLESALE
+from .workshop import WORKSHOP
 
-OFFICES = {"property": PROPERTY, "school": SCHOOL, "museum": MUSEUM, "wholesale": WHOLESALE}
+OFFICES = {"property": PROPERTY, "school": SCHOOL, "museum": MUSEUM, "wholesale": WHOLESALE,
+           "workshop": WORKSHOP}
 
 
 FORGOTTEN = ("forgotten_visible", "caught_visible", "forgotten_unseen", "caught_unseen", "explained_steps_lost",

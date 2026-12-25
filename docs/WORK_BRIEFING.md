@@ -21,7 +21,8 @@ examples after it are for checking.
 
 `get_goal_context` also returns the draft that shares words with the task, as `drafted_procedure`. Shared words are not
 meaning, and the same job can have quite other words. So `other_jobs_seen` lists the other jobs in short, and the
-AI is told to say so when a request is none of them. It is left out of questions about a certain time.
+AI is told first to decide whether the request is one of them, and to say so and ask when it is not. A draft
+starts with the words it was found by and the words of the task it does not have. It is left out of questions about a certain time.
 
 ## Drafts, not rules
 

@@ -167,7 +167,7 @@ def test_a_request_in_other_words_still_shows_the_persons_jobs(brief):
         return found.get("drafted_procedure", {}).get("name"), found["other_jobs_seen"]
 
     name, others = ask("Accounts say the bill from Oakline Plumbing still has to be posted")
-    assert name is None and len(others["in_short"]) == len(jobs) and "Say so" in others["means"]
+    assert name is None and len(others["in_short"]) == len(jobs) and "say so and ask" in others["decide_first"]
     name, others = ask("Tenant Petra Holm sent a new repair request. Please handle the request.")
     assert name == "New visit" and len(others["in_short"]) == len(jobs) - 1
     # "New" and "order" are in many requests; one such word does not make a job fit.
@@ -342,3 +342,21 @@ def test_a_name_that_was_not_replaced_is_still_one_cases_detail():
     wording = briefing._Wording(events, briefing._Sites())
     assert wording.general("Schoolhub", "Student Jun Tanaka - Schoolhub") == "Student … - Schoolhub"
     assert wording.general("Mail", "New enrolment PERSON_60B04A - Mail") == "New enrolment … - Mail"
+
+
+def test_a_draft_says_which_words_fit_before_its_steps():
+    from mcp_server.work_briefing import drafts_for
+
+    jobs = [{"draft_id": "a", "name": "Day report", "times_seen": 20, "steps": [{"step": "Day report - Till"}, {"step": "Cash book - Excel"}]},
+            {"draft_id": "b", "name": "Visits", "times_seen": 9, "steps": [{"step": "Visits - Tourplan"}]}]
+
+    def get(path, _params):
+        return {"jobs": jobs} if path == "/v1/workflow-evidence/briefing" else {}
+
+    draft = drafts_for(get, "deal with the accident report")["drafted_procedure"]
+    assert list(draft)[:2] == ["check_first", "in_short"]
+    assert "words: report." in draft["check_first"] and "Not in this job: accident" in draft["check_first"]
+    others = drafts_for(get, "translate the audio guide")
+    assert "drafted_procedure" not in others
+    assert list(others["other_jobs_seen"])[0] == "decide_first"
+    assert others["other_jobs_seen"]["decide_first"].startswith("No recorded job shares enough words")
