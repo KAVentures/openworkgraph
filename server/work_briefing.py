@@ -18,6 +18,7 @@ from shared.core.browser_utils import is_browser_app, page_title
 from shared.core.personal_chat_privacy import suppress_personal_chat_evidence
 from shared.core.private_browsing import suppress_private_browsing
 
+from .job_reasons import explain, first_seen, order_varies, waits
 from .workflow_evidence import (
     _directional_clipboard_pairs, _event_matches_execution, _load, _surface_for_event, _ts,
     list_workflow_evidence_candidates,
@@ -33,8 +34,9 @@ HABIT_RUNS, HABIT_SHARE = 5, 0.9  # a habit needs this many runs, and holds in a
 SAME_WORDING = 0.4  # a word seen in this share of runs is part of the job; the rest is that case's detail
 CHANGING, MAX_ALIKE = 4, 200  # different words in one place that make it a detail; titles compared for that
 FAMILIAR = 5  # visits before a word that has alternatives counts as wording at all
+WEEKLY = 4  # enough visits if its button is on no other page: once a week, for a month
 MAX_JOBS, MAX_STEPS, MAX_EXTRAS = 12, 12, 4
-NEAR_SECONDS, NEAR_VISITS = 120.0, 4  # how far beyond a run its first and last steps are looked for
+NEAR_SECONDS, NEAR_VISITS = 120.0, 8  # how far beyond a run its first and last steps are looked for
 REGULAR_SECONDS, REGULAR_DAYS = 300, 3
 # The first word of a button. Other languages are partly covered, so an unmarked step may still change something.
 OUTWARD = re.compile(r"\W*(?:send|submit|post|pay|approve|reject|publish|delete|remove|place|transfer|book|sign|release|"
@@ -107,6 +109,10 @@ def _jobs(human: list[dict[str, Any]], clusters: list[dict[str, Any]], wording: 
             visit["hidden_after"] = sum(seconds for _stamp, seconds in between)
             # A page can be private on screen and still have its button noted. Then the hidden time is that page.
             visit["private_after"] = bool(between) and visit["on_screen"] and following["on_screen"]
+    same = _same_page(history)
+    for part in history:
+        _rename(part, same)
+    seen_names = first_seen(history)
     drafts: list[tuple[bool, dict[str, Any]]] = []
     known: set[tuple[str, str, str]] = set()
     described: list[set[tuple[str, str, str]]] = []
@@ -116,17 +122,24 @@ def _jobs(human: list[dict[str, Any]], clusters: list[dict[str, Any]], wording: 
         parts = [_moves([event for event in human[bisect_left(times, _ts(run["started_at"]) - 0.001):
                                                   bisect_right(times, _ts(run["ended_at"]) + 0.001)]
                          if _event_matches_execution(event, run)], wording, sites) for run in runs]
-        while job := _job(parts, history, wording):
+        for part in parts:
+            _rename(part, same)
+        waiting = [parts]
+        while waiting:
+            parts = waiting.pop()
+            job = _job(parts, history, wording, seen_names)
+            if job is None:
+                waiting.extend(_split(parts))
+                continue
             # Runs are grouped by the programs they use, so one group can hold two jobs: mail, sheet, website is both
             # taking an order and changing a price. The runs that share at most one window with this job may be another.
             others = [run for run in parts
                       if len({(visit["surface"], visit["title"]) for visit in run["visits"]} & job["_windows"]) < 2]
             if 0 < len(others) < len(parts):  # without them its steps and counts are its own
-                job = _job([run for run in parts if run not in others], history, wording) or job
+                job = _job([run for run in parts if run not in others], history, wording, seen_names) or job
             drafts.append((row["candidate_cluster_id"] in mixed, job))
-            if len(others) == len(parts):
-                break
-            parts = others
+            if len(others) < len(parts):
+                waiting.append(others)
     # The most repeated and then the fullest comes first, so a piece of a job is compared with the whole job and not the
     # other way round. What may be two jobs done at the same time is only a hint: if it is, those two were seen more often
     # and it is dropped. If not, it is a job of its own, such as one with two buttons that send something.
@@ -149,6 +162,41 @@ def _jobs(human: list[dict[str, Any]], clusters: list[dict[str, Any]], wording: 
     return jobs[:MAX_JOBS], max(0, len(jobs) - MAX_JOBS)
 
 
+def _split(runs: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Two jobs in one group can hide each other: neither is in most runs. What is sent most often tells them apart."""
+    sent = Counter(key for run in runs for key in {(visit["surface"], visit["title"], visit["label"])
+                                                   for visit in run["visits"] if visit["sends"]})
+    for key, count in sent.most_common(1):
+        if MIN_RUNS <= count < len(runs):
+            parts: tuple[list, list] = ([], [])
+            for run in runs:
+                parts[any((visit["surface"], visit["title"], visit["label"]) == key for visit in run["visits"])].append(run)
+            return list(parts)
+    return []
+
+
+def _same_page(history: list[dict[str, Any]]) -> dict[tuple[str, str], str]:
+    """"Ticket … (Urgent)" and "Ticket …" with the same button pressed are one step; the extra word is that case's."""
+    titles: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for part in history:
+        for visit in part["visits"]:
+            if visit["label"]:
+                titles[(visit["surface"], visit["label"])].add(visit["title"])
+    same: dict[tuple[str, str], str] = {}
+    for (surface, _label_), found in titles.items():
+        words = {title: Counter(word.casefold() for word in _WORD.findall(title)) for title in found}
+        for title, mine in words.items():
+            shorter = [other for other, theirs in words.items() if "…" in other and len(theirs) >= 2 and theirs < mine]
+            if shorter:
+                same[(surface, title)] = min(shorter, key=lambda other: (sum(words[other].values()), other))
+    return same
+
+
+def _rename(part: dict[str, Any], same: dict[tuple[str, str], str]) -> None:
+    for visit in part["visits"]:
+        visit["title"], visit["full"] = same.get((visit["surface"], visit["title"]), visit["title"]), visit["title"]
+
+
 def _moves(events: list[dict[str, Any]], wording: _Wording, sites: _Sites) -> dict[str, Any]:
     """The windows visited in order, each with the last thing pressed in it."""
     visits: list[dict[str, Any]] = []
@@ -165,6 +213,8 @@ def _moves(events: list[dict[str, Any]], wording: _Wording, sites: _Sites) -> di
                           on_screen=visits[-1]["on_screen"] or not kind.startswith("browser_"))
         label = _label(event)
         if label:
+            if visits[-1]["label"] not in ("", label):  # a second button on the same page is a step of its own
+                visits.append({**visits[-1], "at": event["observed_at"], "stamp": stamp})
             visits[-1].update(label=label, sends=kind == "browser_submit" or bool(OUTWARD.match(label)))
     copy_times = [(_ts(paste["observed_at"]), pair) for source, paste in _directional_clipboard_pairs(events)
                   if (pair := (_surface(source, sites), _surface(paste, sites)))[0] != pair[1]]
@@ -204,7 +254,8 @@ def _surface(event: dict[str, Any], sites: _Sites) -> str:
     return place
 
 
-def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wording) -> dict[str, Any] | None:
+def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wording,
+         seen_names: dict[str, float]) -> dict[str, Any] | None:
     runs = [run for run in runs if run["visits"]]
     if len(runs) < MIN_RUNS or len({run["day"] for run in runs}) < MIN_DAYS:
         return None
@@ -233,26 +284,39 @@ def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wo
     steps = sorted(usual, key=lambda key: (place[key], key))
     # The groups hold similar runs only, so a run with an exception in it is usually missing. Now that the steps are
     # known, look for them everywhere.
+    pressed_on: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for part in history:
+        for visit in part["visits"]:
+            if visit["label"]:
+                pressed_on[(visit["surface"], visit["label"])].add(visit["title"])
     in_steps, visited = key_of, Counter((visit["surface"], visit["title"]) for part in history for visit in part["visits"])
 
     def key_of(visit: dict[str, Any]) -> tuple[str, str, str]:
         """An occasional step in an app the job uses anyway is too rare for its words to count as the job's own.
         A window known from the whole history keeps its name, or nobody could tell which step it is."""
         key = in_steps(visit)
-        if key in usual or visited[(visit["surface"], visit["title"])] < FAMILIAR:
+        # The same button on differently named pages means the name is one case's, such as "Contoso lead".
+        enough = WEEKLY if len(pressed_on[(visit["surface"], visit["label"])]) == 1 else FAMILIAR
+        if key in usual or visited[(visit["surface"], visit["title"])] < enough:
             return key
         return visit["surface"], visit["title"], visit["label"]
 
     pressed = {key for run in runs for visit in run["visits"] if visit["sends"] and (key := in_steps(visit)) in usual}
-    limit = max(1800.0, 4 * median(run["seconds"] for run in runs))
+    limit, whole = max(1800.0, 4 * median(run["seconds"] for run in runs)), False
     for _again in range(2):  # a group can start out as a piece of the job; once it is whole, look for it again
-        kept, found = _not_in_every_case(history, steps, pressed, in_steps, limit)
+        core = _without_passers_by(runs, steps, key_of, wording)
+        kept, found = _not_in_every_case(history, core, pressed, in_steps, limit)
         if len(found) < HABIT_SHARE * len(runs) or (_again and len(found) <= len(runs)):
             break  # one oddly named case must not stand in the way, but losing more of them would be worse
-        runs = found
-        steps = _with_ends(runs, kept, key_of, wording)
+        runs, whole = found, True
+        # What is mostly open at other times stays a step only if nearly every one of all these runs has it.
+        held = Counter(key for run in runs for key in {key_of(visit) for visit in run["visits"]})
+        steps = [key for key in steps if key in kept or (key not in core and held[key] >= USUAL * len(runs))]
+        steps = _with_ends(runs, steps, key_of, wording)
         usual = set(steps)
         pressed = {key for run in runs for visit in run["visits"] if visit["sends"] and (key := in_steps(visit)) in usual}
+    if whole:
+        _with_tails(runs, steps, key_of, wording)
     sequences = [_sequence(run["visits"], key_of) for run in runs]
     support = Counter(key for sequence in sequences for key in set(sequence))
     total, usual_seconds = len(runs), median(run["seconds"] for run in runs)
@@ -270,10 +334,17 @@ def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wo
     everywhere = {key: sum(wording.visits[title] for title in titles) for key, titles in raw_titles.items()}
     if not _belongs_together(usual, outward, seen, raw_titles, wording):
         return None
-    extras, extra_keys, unnamed = _extras(sequences, everywhere, usual, sends, total)
+    extras, extra_keys, unnamed = _extras(
+        [sequence + [steps[-1]] if run.get("tail") else sequence for run, sequence in zip(runs, sequences)],
+        everywhere, usual, sends, total)
+    left = waits(runs, history, usual | {item["_key"] for item in extras}, key_of, _say)
     name = _name(steps, outward)
     examples = sorted(runs, key=lambda run: str(run["since"]), reverse=True)[:3]
-    questions = [f"In {item['runs']} of {total} runs there was also: {item['step']}. When is that needed?" for item in extras]
+    varying = order_varies(sequences, steps, outward)
+    reasons = explain(runs, sequences, [item["_key"] for item in extras], varying, key_of, seen_names, _say)
+    extras = [{**{name: value for name, value in item.items() if name != "_key"}, **reasons.get(item["_key"], {})} for item in extras]
+    questions = [f"In {item['runs']} of {total} runs there was also: {item['step']}. " + (
+        f"{item['when']} Is that the reason?" if item.get("found_in_recording") else "When is that needed?") for item in extras]
     if outward:
         questions.append("Which of the steps marked changes_something may be done without asking first?")
     return {
@@ -291,10 +362,14 @@ def _job(runs: list[dict[str, Any]], history: list[dict[str, Any]], wording: _Wo
         "sometimes": extras, **({"private_app_in_runs": private} if (private := sum(
             any(visit.get("private_after") for visit in run["visits"][:-1]) for run in runs)) else {}),
         **({"unnamed_extra_in_runs": unnamed} if unnamed else {}),
+        **({"continues_on_a_later_day": left} if left else {}),
+        **({"order_varies": [{"step": _say(step), "came_only_after": _say(goal), "runs": after, "of_runs": count}
+                             for step, goal, after, count in varying]} if varying else {}),
         "ask_the_person": questions[:MAX_EXTRAS + 1],
         "examples": [{"since": run["since"], "until": run["until"]} for run in examples],
-        "_steps": usual, "_extras": extra_keys, "_windows": {(visit["surface"], visit["title"]) for run in runs for visit in run["visits"]
-                                      if key_of(visit) in usual},
+        "_steps": usual, "_extras": extra_keys,
+        "_windows": {(visit["surface"], title) for run in runs for visit in run["visits"] if key_of(visit) in usual
+                     for title in (visit["title"], visit.get("full", visit["title"]))},
     }
 
 
@@ -321,7 +396,7 @@ def _occurrences(history: list[dict[str, Any]], steps: list[tuple[str, str, str]
                         at > start and keys[at] == steps[0] and visits[at]["raw"] != visits[start]["raw"]):
                     break  # too long ago, or the next case began
                 missing.discard(keys[at])
-                if keys[at] == steps[-1] and not missing:
+                if keys[at] == steps[-1] and (not missing or _comes_late(missing, visits, keys, at, steps)):
                     end = at
                     break
             if end is None:
@@ -338,6 +413,63 @@ def _occurrences(history: list[dict[str, Any]], steps: list[tuple[str, str, str]
                                               after, part[-1])})
             start = end + 1
     return found
+
+
+def _comes_late(missing: set, visits: list[dict[str, Any]], keys: list, at: int, steps: list) -> bool:
+    """Whether the one step this run lacks comes right after its last step: looked up too late."""
+    if len(steps) < 3 or len(missing) > 1:
+        return False
+    for key, _visit in zip(keys[at + 1:], _near(visits[at + 1:at + 1 + NEAR_VISITS], visits[at])):
+        if key == steps[0]:
+            return False
+        if key in missing:
+            return True
+    return False
+
+
+def _without_passers_by(runs: list[dict[str, Any]], steps: list[tuple[str, str, str]], key_of: Any,
+                        wording: _Wording) -> list[tuple[str, str, str]]:
+    """The steps without windows that are mostly open at other times, such as the news. In a few runs they look usual."""
+    here: Counter[tuple[str, str, str]] = Counter()
+    titles: dict[tuple[str, str, str], set[tuple[str, str]]] = defaultdict(set)
+    for run in runs:
+        for visit in run["visits"]:
+            key = key_of(visit)
+            here[key] += 1
+            titles[key].add((visit["surface"], visit["raw"]))
+    core = [key for key in steps if key[2] or here[key] >= INSIDE * sum(wording.visits[title] for title in titles[key])]
+    return core if len(core) >= 2 else steps
+
+
+def _with_tails(runs: list[dict[str, Any]], steps: list[tuple[str, str, str]], key_of: Any, wording: _Wording) -> None:
+    """Let a run go on for what sometimes follows its last step: a check done too late, a correction, a review.
+
+    Something pressed counts if it mostly happens there; a step counts if this run did not have it yet."""
+    follows: Counter[tuple[str, str, str]] = Counter()
+    titles: dict[tuple[str, str, str], set[tuple[str, str]]] = defaultdict(set)
+    tails = []
+    for run in runs:
+        tail = []
+        for visit in run["after"]:
+            key = key_of(visit)
+            if key == steps[0]:
+                break  # the next case
+            tail.append((key, visit))
+        tails.append(tail)
+        for key in {key for key, _visit in tail if key[2] and key not in steps}:
+            follows[key] += 1
+        for key, visit in tail:
+            titles[key].add((visit["surface"], visit["raw"]))
+    own = {key for key, count in follows.items() if count >= MIN_RUNS
+           and count >= INSIDE * sum(wording.visits[title] for title in titles[key])}
+    for run, tail in zip(runs, tails):
+        had = {key_of(visit) for visit in run["visits"]}
+        reach = max((index for index, (key, _visit) in enumerate(tail) if key in own or (key in steps and key not in had)),
+                    default=-1) + 1
+        if reach:
+            run["visits"] = run["visits"] + [visit for _key, visit in tail[:reach]]
+            run.update(until=run["visits"][-1]["until"], tail=True,
+                       seconds=run["visits"][-1]["until_stamp"] - run["visits"][0]["stamp"])
 
 
 def _not_in_every_case(history: list[dict[str, Any]], steps: list[tuple[str, str, str]], pressed: set, key_of: Any,
@@ -476,7 +608,7 @@ def _extras(sequences: list[list[tuple[str, str, str]]], everywhere: dict, usual
         # A pressed button says something was done there; just looking at a window needs more to count.
         floor, share, inside_share = (2, SOMETIMES, INSIDE) if key[2] else (3, SOMETIMES, INSIDE_LOOKING)
         if count >= floor and count / total >= share and count / max(1, everywhere[key]) >= inside_share:
-            rows.append(((not sends[key], -count, key), {"step": _say(key), "runs": count, "of_runs": total,
+            rows.append(((not sends[key], -count, key), {"_key": key, "step": _say(key), "runs": count, "of_runs": total,
                                                          **({"changes_something": True} if sends[key] else {})}))
     rows = sorted(rows, key=lambda item: item[0])[:MAX_EXTRAS]
     return [row for _order, row in rows], {order[2] for order, _row in rows}, sum(bool(unnamed & keys) for keys in betweens)
@@ -587,7 +719,7 @@ def _has_digit(word: str) -> bool:
 
 
 def _join_gaps(text: str) -> str:
-    return re.sub(r"…(?:[^\w…]*…)+", "…", text).strip()
+    return re.sub(r"…(?:[^\w…]*…)+[)\]”]*", "…", text).strip()
 
 
 def _shared_words(runs: Iterable[Iterable[tuple[str, str]]]) -> dict[str, set[str]]:

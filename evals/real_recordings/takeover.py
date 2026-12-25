@@ -20,6 +20,11 @@ the project the person said they were on, which no arm ever sees. Everything is 
 Settled before the first answer: the main number is ``windows`` right per project, and the comparisons are ``owg`` with
 ``nothing``, with ``told`` and with ``log``, and ``told_owg`` with ``told``, each by a two-sided sign test over the projects.
 One fresh agent answers for one person in one arm. No answer is run again unless the agent broke off or broke the rules.
+
+``--round 2`` asks new questions about the same recordings: each project's next eight windows, which were used less, and other
+wrong ones, with 2 calls per project instead of 4. It was written to compare OpenWorkGraph before and after a change to its
+search (``owg`` run from both versions of the code) and with ``log``. Settled before its first answer: ``windows`` right per
+project by the same sign test, then the calls and characters used.
 """
 from __future__ import annotations
 
@@ -49,7 +54,7 @@ from .rlkwic import PEOPLE, read
 SEED = 20261225
 ARMS = {"nothing": (), "told": (), "owg": ("owg",), "told_owg": ("owg",), "log": ("log",)}
 OWG_TOOLS = ("get_goal_context", "get_work_briefing", "get_workflow_trace", "search_work")
-CALLS_PER_PROJECT, MAX_CHARS = 4, 26_000
+CALLS_PER_PROJECT, MAX_CHARS = {1: 4, 2: 2}, 26_000
 MIN_EVENTS, MAX_SHARE = 100, 0.8  # as in rlkwic.py: smaller is too little work, larger leaves nothing to tell apart
 OWN, MIN_SEEN, PICK, OPTIONS, LAST_OPTIONS, MARGIN = 0.8, 3, 8, 24, 6, 1.1
 LOG_LINES = 150
@@ -102,17 +107,17 @@ class Person:
         return sorted(found, key=lambda title: (-self.marks[title][key], title))
 
 
-def questions(archive: Path) -> dict[str, dict[str, Any]]:
+def questions(archive: Path, round_: int = 1) -> dict[str, dict[str, Any]]:
     everyone = {person: Person(archive, person) for person in PEOPLE}
     result: dict[str, dict[str, Any]] = {}
     for name, person in everyone.items():
-        chance = random.Random(f"{SEED}-{name}")
+        chance = random.Random(f"{SEED}-{name}" if round_ == 1 else f"{SEED}-{name}-{round_}")
         strangers = sorted({title for other in everyone.values() if other is not person for key in other.projects
                             for title in other.own_windows(key)[:15] if title not in person.marks})
         projects = []
         for key in person.projects:
             own = person.own_windows(key)
-            right = own[:PICK]
+            right = own[PICK * (round_ - 1):PICK * round_]
             other = sorted({title for rest in person.names if rest != key and person.names[rest]
                             for title in person.own_windows(rest)[:15] if not person.marks[title][key]})
             if len(right) < PICK or len(other) < PICK:
@@ -121,7 +126,7 @@ def questions(archive: Path) -> dict[str, dict[str, Any]]:
             chance.shuffle(options)
             item = {"project": key, "windows": options, "right": sorted(options.index(title) + 1 for title in right)}
             # Where they left off: the last own window, and five whose last use was on an earlier day.
-            rest = sorted((title for title in own if title not in right), key=lambda title: person.last[title])
+            rest = sorted((title for title in own if title not in right and title not in own[:PICK]), key=lambda title: person.last[title])
             earlier = [title for title in rest if person.last[title][:10] < person.last[rest[-1]][:10]] if rest else []
             if len(earlier) >= LAST_OPTIONS - 1:
                 six = [rest[-1], *chance.sample(earlier, LAST_OPTIONS - 1)]
@@ -137,9 +142,9 @@ def questions(archive: Path) -> dict[str, dict[str, Any]]:
     return result
 
 
-def prompt(archive: Path, name: str, arm: str, folder: Path) -> str:
-    asked = questions(archive)[name]
-    person, budget = asked["person"], CALLS_PER_PROJECT * len(asked["projects"])
+def prompt(archive: Path, name: str, arm: str, folder: Path, round_: int = 1) -> str:
+    asked = questions(archive, round_)[name]
+    person, budget = asked["person"], CALLS_PER_PROJECT[round_] * len(asked["projects"])
     call = f"cd {ROOT} && {sys.executable} -m evals.real_recordings.takeover ask --dir {folder} --person {name} --arm {arm}"
     lines = [f"You take over work from a colleague. It is now {NOW:%A %d %B %Y, %H:%M} UTC. Below are questions about their projects. "
              "Answer every question; where you do not know, give your best guess."]
@@ -243,10 +248,10 @@ def parse(reply: str) -> dict[str, Any]:
     return {}
 
 
-def grade(archive: Path, folder: Path) -> list[dict[str, Any]]:
+def grade(archive: Path, folder: Path, round_: int = 1) -> list[dict[str, Any]]:
     """One row per answer file ``PERSON.ARM.answer.txt``. Numbers only: no title or project name is written."""
     rows = []
-    asked = questions(archive)
+    asked = questions(archive, round_)
     for file in sorted(folder.glob("*.answer.txt")):
         name, arm = file.name.split(".")[:2]
         answer, calls = parse(file.read_text(encoding="utf-8")), folder / f"{name}.{arm}.calls.jsonl"
@@ -286,6 +291,7 @@ def main() -> None:
     parser.add_argument("rest", nargs="*")
     parser.add_argument("--person", choices=PEOPLE)
     parser.add_argument("--arm", choices=ARMS)
+    parser.add_argument("--round", type=int, choices=tuple(CALLS_PER_PROJECT), default=1)
     parser.add_argument("--dir", type=Path, required=True)
     args = parser.parse_intermixed_args()
     if args.what == "ask":
@@ -295,15 +301,15 @@ def main() -> None:
     if args.what == "serve":
         asyncio.run(serve(archive, args.person, args.dir))
     elif args.what == "prompt":
-        print(prompt(archive, args.person, args.arm, args.dir))
+        print(prompt(archive, args.person, args.arm, args.dir, args.round))
     elif args.what == "plan":
-        asked = questions(archive)
+        asked = questions(archive, args.round)
         args.dir.mkdir(parents=True, exist_ok=True)
-        (args.dir / "budget.json").write_text(json.dumps({name: CALLS_PER_PROJECT * len(one["projects"]) for name, one in asked.items()}))
+        (args.dir / "budget.json").write_text(json.dumps({name: CALLS_PER_PROJECT[args.round] * len(one["projects"]) for name, one in asked.items()}))
         print(json.dumps({name: {"projects": len(one["projects"]), "left_off": sum("six" in item for item in one["projects"]),
                                  "time": bool(one["time"])} for name, one in asked.items()}))
     else:
-        rows = grade(archive, args.dir)
+        rows = grade(archive, args.dir, args.round)
         (args.dir / "graded.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
         print(json.dumps(summarize(rows), indent=2))
 

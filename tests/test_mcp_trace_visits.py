@@ -228,9 +228,19 @@ def test_the_plain_recording_pages_without_losing_or_repeating_anything(day, mon
         if not page["has_more"]:
             break
     assert lines == whole["recording"][1:]
-    for refused in ({"query": "File"}, {"exceptions_only": True}):
-        with pytest.raises(compact.ToolError):
-            compact.get_workflow_trace(since="2026-12-17", detail="plain", **refused)
+    with pytest.raises(compact.ToolError):
+        compact.get_workflow_trace(since="2026-12-17", detail="plain", exceptions_only=True)
+
+
+def test_the_plain_recording_can_be_searched(monkeypatch):
+    asked = []
+    monkeypatch.setattr(compact.secure_runtime, "secure_get",
+                        lambda path, params=None: asked.append(params) or {"rows": [_row(1, 0)], "has_more": False})
+    monkeypatch.setattr(compact.core, "_begin", lambda name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda name, result: result)
+    reply = compact.get_workflow_trace(since="2026-12-17", detail="plain", query="report|bericht")
+    assert [params["query"] for params in asked] == ["report|bericht"] and len(reply["recording"]) == 2
+    assert reply["means"].startswith("Only the lines that match")
 
 
 def test_an_empty_plain_recording_looks_in_shared_history_and_says_so(monkeypatch):

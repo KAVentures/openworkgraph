@@ -4,7 +4,9 @@
 
 - **Job drafts miss less:** a job that sends something twice, such as saving an order and then confirming it, was left out completely. A job done in the same programs as a more frequent one was filed under it.
 - **No more made-up browser jobs:** the desktop and the browser extension name the same page differently, and one page could be drafted as a job with two steps.
+- **When and what could be better:** job drafts say when an occasional step is needed, or that you have to be asked. They show checks done too late, cases that wait for days and the total time per job. See `evals/reasons` for a test.
 - **The recording as plain text:** AI apps can ask `get_workflow_trace` for `detail="plain"`, to check a draft or work out a job by themselves.
+- **Shorter searches:** the plain recording can be searched, and `invoice|bill` finds either word, in one call instead of several.
 - **Finding a project's work:** AI apps can add related words, such as another language, and get a list of all matching windows and what was often open beside them. Words joined with underscores in file names are now found.
 - **Calls beside the work:** if you let AI apps read meeting transcripts, they are told when a call was transcribed around the work they look up, never what was said there.
 - **A benchmark for what people forget to explain:** see `evals/job_handover`.

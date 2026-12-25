@@ -48,6 +48,8 @@ def server(monkeypatch):
         return {"rows": rows, "returned": len(rows), "has_more": False, "next_cursor": None, "scope": "all"}
 
     monkeypatch.setattr(compact.secure_runtime, "secure_get", get)
+    # Once the whole server is loaded, compact reaches the same runtime through a wrapper of its own.
+    monkeypatch.setattr(nearby_calls.secure_runtime, "secure_get", get)
     monkeypatch.setattr(compact.core, "_begin", lambda name: None)
     monkeypatch.setattr(compact.core, "_finish", lambda name, result: result)
     return state
@@ -113,6 +115,12 @@ def test_the_plain_recording_shows_the_call_in_its_place(server):
                                             "(call transcribed, 09@15 to 09@18)", "Chrome | Order 2", "Chrome | Order 3",
                                             "(call transcribed, 10@01 to 12@20)")]
     assert "get_captured_content" in reply["about_calls"]
+
+
+def test_a_search_of_the_plain_recording_shows_only_the_lines_that_match(server):
+    server["calls"] = [(-6, -2), (15, 18)]
+    reply = compact.get_workflow_trace(scope="all", detail="plain", query="Order")
+    assert not [line for line in reply["recording"] if "call transcribed" in line] and "about_calls" not in reply
 
 
 def test_a_later_page_does_not_repeat_the_call_before_it(server):

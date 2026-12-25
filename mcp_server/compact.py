@@ -256,7 +256,7 @@ def _search_completeness(trace: dict[str, Any], *, query: str, scope: str, since
 def _match_fields(trace: dict[str, Any], query: str | None) -> dict[str, Any]:
     """Which fields of each returned row contain a query word: field names only, never values, so a client can
     tell a title hit from an app-name hit without asking for rich detail."""
-    words = [w for w in re.findall(r"\w+", str(query or "").casefold()) if len(w) >= 2]
+    words = [w for w in re.findall(r"\w+", re.sub(r"\sOR\s", " ", str(query or "")).casefold()) if len(w) >= 2]
     if not words:
         return {"by_event_id": {}, "basis": "no_query"}
     found: dict[str, list[str]] = {}
@@ -470,9 +470,11 @@ def _plain_trace(*, cursor: str | None = None, **where: Any) -> dict[str, Any]:
         reads, rows_read, cursor = reads + 1, rows_read + len(rows), page.get("next_cursor")
         if not page.get("has_more") or not cursor:
             break
-    if period := recording.period():
+    searched = bool(where.get("query"))
+    # A search shows only the lines that match. The calls are there when the same dates are read without a query.
+    if not searched and (period := recording.period()):
         recording.add_calls(calls_between(*period, first_page=first_page))
-    return {**recording.reply(), "recorded_rows_read": rows_read, "has_more": bool(page.get("has_more")),
+    return {**recording.reply(only_matches=searched), "recorded_rows_read": rows_read, "has_more": bool(page.get("has_more")),
             "next_cursor": page.get("next_cursor"),
             **{key: page.get(key) for key in ("scope", "since", "until") if key in page}, **_late_rows(page)}
 
@@ -602,7 +604,7 @@ def _goal_name_check(goal: str, scope: str, since: str | None, until: str | None
 def _query_name_check(result: dict[str, Any], query: str | None, searched: str) -> dict[str, Any] | None:
     """The same for one search, which matches the whole query, when this page holds every match."""
     text = str(query or "").strip().casefold()
-    if len(text) < 3 or not text.isascii() or result.get("has_more"):
+    if len(text) < 3 or not text.isascii() or result.get("has_more") or "|" in text or " OR " in str(query):
         return None
     return name_check({text: _titled(result)}, searched=searched)
 
@@ -1464,7 +1466,9 @@ def search_work(
     Matches come newest first; order='oldest' starts from the earliest. A cursor keeps its own order.
 
     A row matches when every word of the query occurs in it, in any order; put "words in quotes" to keep them
-    together. Fewer words find more, and there is no OR: search synonyms one at a time.
+    together. Fewer words find more. ``invoice|bill|rechnung`` finds rows with any of these words: put synonyms and
+    other languages in one search. To see every time something was open, in a fraction of the text, use
+    get_workflow_trace with the same query and detail='plain'.
     No matches does not prove absence of the workflow. Inspect chronological
     evidence and ask the person for terms, dates, and rules not captured.
     For incremental searches pass event IDs already received as seen_event_ids
@@ -1583,7 +1587,8 @@ def get_workflow_trace(
     has no match and no since is given, shared saved history is searched instead,
     newest first; ``scope_hint`` says so. A trace lists all work from the period, whatever it was about: to check
     whether something named was worked on, use search_work or get_goal_context with its name.
-    Every word of ``query`` must occur in a row, in any order.
+    Every word of ``query`` must occur in a row, in any order; ``invoice|bill`` is either word. With detail='plain'
+    you get only the matching lines, the shortest way to see every time something was open.
     exceptions_only=True returns only rows that look like an error, rejection, cancellation, timeout or undo, from
     their words or an agent's recorded status, across the whole period and paginated. It finds rare cases, not every
     problem: read around each one without it. ``rows_added_behind_cursor`` appears when a device stored earlier rows
@@ -1592,15 +1597,15 @@ def get_workflow_trace(
     selected = str(detail or "compact").strip().lower()
     if selected not in {"compact", "rich", "plain"}:
         raise ToolError("detail must be compact, rich or plain")
-    if selected == "plain" and (query or exceptions_only):
-        raise ToolError("detail='plain' shows everything in order. Leave out query and exceptions_only, or use compact.")
+    if selected == "plain" and exceptions_only:
+        raise ToolError("detail='plain' cannot be combined with exceptions_only. Leave it out, or use compact.")
     name = "get_workflow_trace"
     core._begin(name)
     since, until = day_words(since, until)
     covered = days_covered(since, until)
     since, until = bound(since), bound(until, end=True)
     if selected == "plain":
-        where = {"until": until, "app_name": app_name, "session_id": session_id}
+        where = {"until": until, "app_name": app_name, "session_id": session_id, "query": query}
         output = _plain_trace(since=since, cursor=cursor, scope=scope, **where)
         if scope == "current" and not since and not cursor and not output["recording"]:
             # Like the other detail levels: saved history, still limited to what the person shares.
