@@ -36,8 +36,8 @@ NAMES = {"msedge": "Microsoft Edge", "chrome": "Google Chrome", "winword": "Micr
 MIN_PROJECT_EVENTS = 100
 
 
-def read(archive: Path, person: str) -> tuple[list[dict[str, Any]], dict[str, str], dict[str, str]]:
-    """OWG events, the project marked for each event id, and the projects' names."""
+def read(archive: Path, person: str) -> tuple[list[dict[str, Any]], dict[str, str], dict[str, str], dict[str, str]]:
+    """OWG events, the project marked for each event id, the projects' names, and the text of each copy by event id."""
     csv.field_size_limit(10**9)
     with zipfile.ZipFile(archive) as files:
         def table(name: str) -> list[dict[str, str]]:
@@ -50,6 +50,7 @@ def read(archive: Path, person: str) -> tuple[list[dict[str, Any]], dict[str, st
     shift = timedelta(weeks=(NOW - last) // timedelta(weeks=1))
     events: list[dict[str, Any]] = []
     project: dict[str, str] = {}
+    copied: dict[str, str] = {}
 
     def add(at: datetime, row: dict[str, str], app: str, title: str, kind: str, seconds: float, source: str, **metadata: Any) -> None:
         key = f"{person}-{len(events):06d}"
@@ -63,6 +64,7 @@ def read(archive: Path, person: str) -> tuple[list[dict[str, Any]], dict[str, st
     # A page is recorded by the browser too, without saying which browser: the one last in front, or the usual one.
     fronts = Counter(row["active_app"] for row in seen if row["reporter"] == "window tracker" and is_browser_app(row["active_app"]))
     browser = fronts.most_common(1)[0][0] if fronts else "chrome"
+    front = ("Unknown", "")
     for number, row in enumerate(seen):
         title = "" if row["title"] in {"", "None"} else row["title"]
         app = row["active_app"] if row["active_app"] not in {"", "None"} else "Unknown"
@@ -74,7 +76,10 @@ def read(archive: Path, person: str) -> tuple[list[dict[str, Any]], dict[str, st
         app = browser if app == "default browser" else app
         app = NAMES.get(app.lower(), app)
         if row["reporter"] == "clipboard tracker":
-            add(at, row, app, title, "clipboard_copy", 0, "desktop", action="copy", clipboard_contents_captured=False)
+            # Its title is the copied text, which OpenWorkGraph never puts in a title: the event names the window copied from.
+            if front[1]:
+                add(at, row, *front, "clipboard_copy", 0, "desktop", action="copy", clipboard_contents_captured=False)
+                copied[events[-1]["event_id"]] = title
         elif row["reporter"] == "cSpaces browser companion":
             page = urlparse(row["address"])
             if page.scheme in {"http", "https"} and page.hostname not in {None, "localhost"}:  # localhost: not a page but a window
@@ -82,6 +87,7 @@ def read(archive: Path, person: str) -> tuple[list[dict[str, Any]], dict[str, st
                     "browser_extension", action="navigate", page={"origin": f"{page.scheme}://{page.hostname}",
                                                                   "hostname": page.hostname, "pathname": page.path, "title": title})
         elif row["reporter"] == "window tracker" and app != "LockApp":
+            front = (app, title)
             after = next((other for other in seen[number + 1:] if other["reporter"] == "window tracker"), None)
             left = min(IDLE_SECONDS, (int(after["timestamp_received"]) - int(row["timestamp_received"])) / 1000 if after else 60)
             while left > 0:
@@ -89,7 +95,7 @@ def read(archive: Path, person: str) -> tuple[list[dict[str, Any]], dict[str, st
                 add(at, row, app, title, "focus_span", part, "desktop", activity={"engaged_seconds": round(part, 1)})
                 at, left = at + timedelta(seconds=part), left - part
     events.sort(key=lambda event: (event["observed_at"], event["event_id"]))
-    return events, project, labels
+    return events, project, labels, copied
 
 
 def _ids(value: Any) -> list[str]:
@@ -100,7 +106,7 @@ def _ids(value: Any) -> list[str]:
 
 
 async def measure(archive: Path, person: str, show: bool) -> dict[str, Any]:
-    events, project, labels = read(archive, person)
+    events, project, labels, _ = read(archive, person)
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="owg-rlkwic-") as folder, owg_server(World(events=events), Path(folder), ROOT) as env:
         loaded = time.monotonic() - start
