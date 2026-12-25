@@ -1,7 +1,7 @@
 # Real recordings
 
 The other benchmarks invent an office, and an invented office is tidier than real work. This one loads a public recording of
-eight real knowledge workers into a temporary OpenWorkGraph and looks at what comes out. No AI model is used.
+eight real knowledge workers into a temporary OpenWorkGraph and looks at what comes out. The first part uses no AI model.
 
 **Data:** [RLKWiC](https://zenodo.org/records/11059573), Bakhshizadeh, Jilek, Schröder, Maus and Dengel (DFKI), CC BY 4.0:
 window titles, web pages and copies over two months, with the project each person said they were on. OpenWorkGraph never sees
@@ -63,6 +63,35 @@ reply.
 
 **Size and speed.** The plain recording of one person's month or two is 6,600 to 650,000 characters. The busiest does not fit in one
 conversation, so an AI should read some days, not everything. The slowest answer took 10 seconds, on a busy computer.
+
+## With and without OpenWorkGraph, 2026-12-25
+
+Can an AI take over someone's work without being told anything? 30 fresh frontier workers (Claude), one per person and set-up, were asked about
+35 projects of six real people. For each project: pick the 8 windows that belong to it out of 24 (guessing gives a third), and
+say which of six the person used last. A worker got at most 4 calls per project. The questions, limits and scoring in
+[`takeover.py`](takeover.py) were committed before any answer.
+
+| The AI had | Right windows, of 280 | Projects with all 8 right, of 35 | Where they left off, of 23 | Calls |
+| --- | --- | --- | --- | --- |
+| Only the project's name | 224 (80%) | 10 | 4 | 0 |
+| The person's own short description | 228 (81%) | 10 | 7 | 0 |
+| **OpenWorkGraph** | **271 (97%)** | **27** | **21** | 132 |
+| Both | 255 (91%) | 22 | 21 | 134 |
+| The same recording as a plain text file it could search | 273 (98%) | 30 | 19 | 95 |
+
+- **A recording of the work helps a lot.** OpenWorkGraph beat the name alone, and beat the person's description, on 23 projects and
+  lost on none (p < 0.001 each). A good AI guesses which windows fit from their titles, but not where someone left off.
+- **OpenWorkGraph's own search did not beat plain text search.** It was better on 1 project and worse on 4 (p = 0.375), with 39% more calls
+  and 64% more text read. In this test the benefit came from having the recording, not from how OpenWorkGraph arranges it.
+- **Adding the description to OpenWorkGraph did not help.** It did worse on 10 projects and better on 1 (p = 0.012). We do not know
+  why; each set-up ran once per person.
+- For the three projects that took the most time, asked for two people, nobody got all three. OpenWorkGraph named 4 of 6, the text file 5,
+  the other two 1.
+
+The descriptions are the short tags people typed for the study, so a real briefing could do better. This tests knowing what belongs to
+the work and where it stopped, not doing the work. Projects of one person are not fully independent, so the p-values are somewhat
+too good. A check of all 30 transcripts found no worker that used anything but its own sheet and tool; three cut their tool's
+output short, and two calls timed out. Numbers per project: [`results/2026-12-25-takeover.jsonl`](results/2026-12-25-takeover.jsonl).
 
 ## Limits
 

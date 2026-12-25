@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StrictBool
 
-from . import job_freedom, learning_access
+from . import job_freedom, learning_access, setting_change
 from .main import ROOT
 from .process_mining_csv import MAX_BYTES as MAX_PROCESS_CSV_BYTES, ProcessMiningCSVError, mine_csv_events
 from .process_agent_starter import MAX_REQUEST_BYTES as MAX_STARTER_BYTES, AgentStarterError, build_agent_starter
@@ -890,6 +890,12 @@ class LearningAnswer(LearningCode):
 def ask_for_learning_access(request: LearningAsk, http: Request) -> dict[str, Any]:
     """Opens the question in the person's browser. The caller never learns the code that answers it."""
     return learning_access.ask(str(http.base_url), request.client)
+
+
+@router.post("/v1/setting-change/ask")
+def ask_to_change_setting(request: setting_change.SettingChange, http: Request) -> dict[str, Any]:
+    """Turns a setting off at once, or opens the question about it in the person's browser."""
+    return setting_change.request_change(str(http.base_url), request)
 
 
 @router.post("/v1/learning-access/open")

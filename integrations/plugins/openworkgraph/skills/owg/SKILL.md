@@ -24,6 +24,9 @@ jobs usually go, so they need not explain them. Drafts are assumptions, never pe
 If AI access is off or `setup` lists something, tell the person and call
 `ask_to_learn_how_i_work`. It opens one question in their browser. Never answer it for them.
 
+When the person asks to pause recording or change a setting, call `change_setting`. Turning something
+on opens one question in their browser. Never answer it for them.
+
 `get_goal_context` and `get_current_work_context` return `saved_knowledge`: rules and
 procedures the person confirmed. Follow the ones that apply. When the person corrects you,
 offer to keep the correction with `remember_rule`, and save it only after they agree.

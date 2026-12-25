@@ -314,7 +314,7 @@ Screenshots are off until you choose them. OpenWorkGraph aims to keep the most u
 ### Full screen capture (opt-in)
 
 How much to capture is the user's choice. In **Privacy → Full screen capture** (or
-`PUT /v1/screen-capture` with `{"mode": "full", "acknowledge": "full-screen-capture-v1"}`)
+`PUT /v1/screen-capture` with `{"mode": "full", "acknowledge": "full-screen-capture-v1"}` from a signed-in dashboard)
 the desktop recorder saves every connected monitor at native resolution when a window
 or document span starts, on each click and scroll, and every `screenshot_interval_seconds`
 (default 20, minimum 5) while the span stays open. **Also read text on screen**
@@ -1150,6 +1150,16 @@ provider masking to rows that carry no profile marker.
 ### Verifying browser privacy end to end
 
 `python scripts/browser_privacy_smoke.py [--profile privacy_first|context]` starts the local server the way the desktop app does (fresh temporary data directory), pairs an unpacked copy of the browser extension, drives Chromium through 20 provider URLs, turns AI access on from a dashboard session (as a person would; it starts off) and then checks every stored column and the MCP `get_current_work_context` response for title slugs, IDs, query values and personal data. Page responses are served locally, so provider sites are not contacted; it validates the extension → server → storage → MCP path, not provider page behavior. In `context` mode it also requires an opaque `owg:r:` reference for each recognised provider.
+
+## Changing settings through an AI app
+
+An AI app can call `change_setting` for recording, full screen capture, copied text, meeting transcripts and AI access.
+
+- **Off at once:** pausing recording, full screen capture and AI access.
+- **Your yes first:** turning anything on, and stopping copied text or transcripts, because that deletes what was saved. OpenWorkGraph opens a page in your browser. The app never receives its one-time code. After a no, it cannot open the same question again for an hour.
+- **Dashboard only:** the local key that AI apps use cannot turn on full screen capture, change the never-record lists, browser detail or AI help with grouping work, or resume recording by itself.
+
+This cannot stop a program that already controls your computer or browser as you, or that edits OpenWorkGraph's files.
 
 ## AI access switch
 

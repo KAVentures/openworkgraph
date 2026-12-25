@@ -26,6 +26,7 @@ EXPECTED_COMPACT_TOOLS = {
     "remember_rule",
     "get_work_briefing",
     "ask_to_learn_how_i_work",
+    "change_setting",
     "record_job_result",
     "look_at_earlier_results",
     "set_job_freedom",

@@ -6,7 +6,7 @@ as a renewal email, the renewal account and the price sheet, need judgement.
 The semantic linker asks a model you choose for that judgement.
 
 Turn it on in **Privacy → AI help with grouping work**, or with
-`PUT /v1/semantic-linker`:
+`PUT /v1/semantic-linker` from a signed-in dashboard:
 `{enabled: true, acknowledge: "semantic-linker-v1", base_url, model, api_key_env}`.
 
 - `base_url` is any OpenAI-compatible endpoint: https, or http only on this

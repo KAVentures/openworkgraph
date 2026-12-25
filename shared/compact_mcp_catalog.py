@@ -11,14 +11,14 @@ MCP_TOOLS = frozenset({
     "get_automation_capabilities", "read_evidence_file",
     "get_goal_context", "get_record_graph", "get_opted_in_work_text",
     "list_process_analyses", "run_process_analysis", "remember_rule",
-    "get_work_briefing", "ask_to_learn_how_i_work",
+    "get_work_briefing", "ask_to_learn_how_i_work", "change_setting",
     "record_job_result", "look_at_earlier_results", "set_job_freedom",
     "get_captured_content",
 })
 
 
 # Optional compact groups have separate owners and startup consent gates.
-# MCP_TOOLS deliberately remains the 29-tool default/counter allowlist.
+# MCP_TOOLS deliberately remains the 30-tool default/counter allowlist.
 GOVERNANCE_TOOLS = frozenset({
     "get_action_policy_advisory", "get_governed_context_pack",
 })

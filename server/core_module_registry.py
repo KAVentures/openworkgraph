@@ -317,6 +317,7 @@ EVIDENCE_MODULES = (
         ("GET", "/v1/workflow-evidence/families"),
         ("GET", "/v1/workflow-evidence/briefing"),
         ("POST", "/v1/learning-access/ask"),
+        ("POST", "/v1/setting-change/ask"),
         ("POST", "/v1/learning-access/open"),
         ("GET", "/learning-access"),
         ("GET", "/learning-access.js"),
