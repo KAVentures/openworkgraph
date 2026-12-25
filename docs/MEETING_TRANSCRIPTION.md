@@ -2,7 +2,7 @@
 
 Turns speech into text on your computer and saves the text in OpenWorkGraph's encrypted store. It is off until you
 turn transcripts on in Privacy, and it listens only between the moment you press **Start transcribing** and the moment
-it stops.
+it stops. When a call starts it can ask you first, every time.
 
 ## Set up
 
@@ -24,6 +24,15 @@ OpenWorkGraph may use the microphone.
 
 ## Use it
 
+**It asks when a call starts.** While transcripts are on, OpenWorkGraph checks every two seconds which app uses the microphone. When that is a
+known meeting app (such as Zoom, Teams, Slack, Webex, Discord or FaceTime) or a browser for five seconds, a window asks
+whether to transcribe that call. It does not listen to find this out. Press **No, not this call**, or ignore the window: it closes when
+the call ends, and nothing is recorded. Each new call is asked about again. You can turn this off under **Ask me when a call
+starts**. A voice message or dictation in one of those apps can also bring up the question. Apps that are not known, and
+calls you join without a microphone, do not.
+
+You can also start it yourself:
+
 1. In **Privacy**, press **Open meeting window**.
 2. Name the meeting if you like.
 3. Tell everyone taking part. Tick the box that says so. It must be ticked again for each session.
@@ -39,6 +48,7 @@ to translate.
 
 | What happened | Text from about the last minute |
 | --- | --- |
+| The call that it asked about ended: that app has not used the microphone for 45 seconds. Some browsers let go of it while you are muted, so the window says beforehand that it will stop, and **Keep transcribing** keeps it going | Saved |
 | The time limit was reached, or the microphone or sound source was lost | Saved |
 | The bar was closed, minimized or hidden | Discarded |
 | OpenWorkGraph was paused or closed, or transcripts were turned off | Discarded |
@@ -79,9 +89,13 @@ This is general information, not legal advice.
 
 - **Microphone:** you and others in the room, on every system. With headphones on, it does not hear the
   other people in a call.
-- **The computer's own sound:** only on Linux with PulseAudio or PipeWire, as an extra choice in the
-  window. It follows the output that was the default when the window opened. If you switch to another
-  output, open the window again. macOS and Windows need a different method that is not built.
+- **The computer's own sound:** in a call, the other people. It is an extra choice in the window, already ticked when the
+  window asks about a call. It is everything the computer plays, so music and other apps count too.
+  - **Windows:** needs no permission. If calls have their own output, such as a headset, both outputs are heard. It
+    follows you to another output.
+  - **macOS:** needs **Screen & System Audio Recording** in System Settings, Privacy & Security. macOS has no
+    separate permission for this method. OpenWorkGraph asks for sound only and receives no picture. After you allow it, open the window again.
+  - **Linux:** needs PulseAudio or PipeWire. It follows the output that was the default when transcribing started.
 - If both are on and the loudspeakers are loud, the same words can appear twice.
 
 ## Accuracy and speed
@@ -113,5 +127,11 @@ If the computer cannot keep up, the oldest waiting sound is dropped and the wind
   closed, minimized or hidden, when OpenWorkGraph is paused, turned off or killed, and when a device
   disappears. A trace of the program's file and network calls during a session showed no sound file and
   no connection except to OpenWorkGraph. `scripts/smoke_meeting_transcription.py` repeats the main run.
-- **With stand-ins only:** sleep, the time limit and a full or locked store.
-- **Not tested:** macOS, Windows, a physical microphone and a real meeting.
+- **A call, on Linux, for real:** a program named "zoom" used the virtual microphone. The window asked after 6 seconds, and nothing
+  listened before it was answered. After a yes, both sides were transcribed. It stopped by itself after the call ended.
+- **Windows:** noticing which app uses the microphone, on a real Windows build machine. That machine has no sound output, so the
+  code that reads sound ran under Wine: a 440 Hz tone arrived with the right pitch, loudness and length. Wine cannot listen to an output, so
+  it was given an input with the same sound.
+- **macOS:** on a real macOS build machine the source opens, keeps running and closes. No voices were played.
+- **With stand-ins only:** sleep, the time limit, a full or locked store, and changing the sound output on Windows.
+- **Not tested:** a real call on macOS or Windows, a physical microphone and a real meeting.

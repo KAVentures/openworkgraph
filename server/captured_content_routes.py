@@ -97,6 +97,16 @@ async def open_meeting_window(request: Request):
     return await _run(lambda: meeting.open_window(payload.get("name") if isinstance(payload, dict) else None, port))
 
 
+@router.post("/v1/captured-content/meeting/ask")
+async def ask_about_call(request: Request):
+    """A call started. The recorder may have the window ask the person; it cannot start a transcript."""
+    if _is_ai(request):
+        raise HTTPException(403, "AI apps cannot open the meeting window")
+    payload = await _json(request)
+    port = int(request.scope["server"][1])
+    return await _run(lambda: meeting.ask_about_call(payload.get("app") if isinstance(payload, dict) else None, port))
+
+
 @router.get("/v1/captured-content")
 async def list_content(request: Request, kind: str | None = None, limit: int = 50):
     _owner(request)

@@ -125,7 +125,9 @@ tick an app, reads only the apps you ticked and never asks a recognized password
 ## Copied text, meeting transcripts and desktop app text (opt-in)
 
 These are separate switches in Privacy, all off by default. While copied text is on, a separate process reads each copy. With
-transcripts on, a person can open a meeting window, and only a session they start there uses the microphone. With
+transcripts on, a person can open a meeting window, and only a session they start there uses the microphone or hears what the computer plays.
+OpenWorkGraph then also checks which app uses the microphone, without listening, so that the window can ask about a call when one
+starts. It asks for every call, that can be turned off, and nothing is recorded without a yes. With
 desktop app text on, a separate process reads the text shown in windows of the apps the person ticked, including what is
 typed in fields, on Mac and Windows. Each needs an explicit acknowledgement and has its own AI-read switch. The text, app and title are encrypted in their own database, `captured_content.db`, for
 24 hours (copied text and desktop app text) or 7 days (transcripts) by default. It follows pause, never-record lists, history retention and

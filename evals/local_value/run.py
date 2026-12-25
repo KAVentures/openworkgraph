@@ -171,7 +171,7 @@ async def tool_catalog(mcp: ClientSession) -> dict[str, Any]:
 
 
 async def converse(client: httpx.AsyncClient, model: str, system: str, prompt: str, tools: list[dict[str, Any]],
-                   world: World, mcp: ClientSession) -> dict[str, Any]:
+                   world: World, mcp: ClientSession, *, answer_tokens: int = MAX_ANSWER_TOKENS) -> dict[str, Any]:
     """One fresh conversation: the model may call the given tools, then gives its last word."""
     messages: list[dict[str, Any]] = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     calls: list[dict[str, Any]] = []
@@ -181,7 +181,7 @@ async def converse(client: httpx.AsyncClient, model: str, system: str, prompt: s
     final, error = "", None
     for turn in range(MAX_TOOL_CALLS + 2):
         body: dict[str, Any] = {"model": model, "messages": messages, "temperature": 0, "seed": SEED,
-                                "repeat_penalty": 1.0, "max_tokens": MAX_ANSWER_TOKENS}
+                                "repeat_penalty": 1.0, "max_tokens": answer_tokens}
         if len(calls) < MAX_TOOL_CALLS:
             body["tools"] = tools
         reply = await client.post("/chat/completions", json=body)

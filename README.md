@@ -120,7 +120,7 @@ Other apps that support MCP can connect too. See [Connecting AI apps](docs/CONNE
 | **If you turn it on** | Visible messages in your AI agent sessions |
 | **If you turn it on** (experimental) | [Text you copy](docs/CAPTURED_CONTENT.md), encrypted on your computer |
 | **If you turn it on, and only in desktop apps you tick** (experimental, Mac and Windows) | [Text shown in their windows](docs/CAPTURED_CONTENT.md#how-desktop-apps-are-read), including what is typed in fields, encrypted on your computer |
-| **If you turn it on, and only during meetings you start** (experimental) | [Written transcripts of meetings](docs/MEETING_TRANSCRIPTION.md), never the sound, encrypted on your computer |
+| **If you turn it on, and only for calls and meetings you say yes to, each time** (experimental) | [Written transcripts of meetings](docs/MEETING_TRANSCRIPTION.md), never the sound, encrypted on your computer |
 | **Never** | Individual keystrokes and password fields. Full screen capture still saves whatever is visible, and saving copied text can include a password that is not marked or recognized as one |
 
 In the **Privacy** tab you can also pause recording, list apps and sites that are never recorded, set how long history is kept (7 days until you choose, or 90 if you let your AI learn how you work) and delete past activity.

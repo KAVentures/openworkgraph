@@ -23,6 +23,7 @@ class Stop(enum.Enum):
     """Why a session ended: the text shown, and whether sound already heard is still transcribed."""
 
     PERSON = "Stopped.", True
+    CALL = "Stopped: the call ended.", True
     LIMIT = "Stopped: the longest session time was reached.", True
     DEVICE = "Stopped: the microphone or sound source was lost.", True
     SLEEP = "Stopped: the computer slept.", False
@@ -53,11 +54,12 @@ class Session:
     whatever reason, so does the session.
     """
 
-    def __init__(self, client, engine, sources, *, title: str = "", minutes: int = DEFAULT_MINUTES):
+    def __init__(self, client, engine, sources, *, title: str = "", minutes: int = DEFAULT_MINUTES,
+                 call_ended=lambda: False):
         if not 1 <= minutes <= MAX_MINUTES:
             raise ValueError(f"The time limit must be 1 to {MAX_MINUTES} minutes")
         self._client, self._engine, self._sources = client, engine, sources
-        self._title, self._limit = title, minutes * 60
+        self._title, self._limit, self._call_ended = title, minutes * 60, call_ended
         self._lock = threading.Lock()
         self._ended = threading.Event()
         self._threads: list[threading.Thread] = []
@@ -153,6 +155,9 @@ class Session:
                 continue
             next_question = time.monotonic() + CHECK_EVERY_SECONDS
             try:
+                if self._call_ended():
+                    self.stop(Stop.CALL)
+                    return
                 if not self._client.allowed():
                     self.stop(Stop.PAUSED)
                     return

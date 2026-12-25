@@ -309,9 +309,13 @@
 
       <div class="card" id="pvCaptured">
         <h2>Copied text, meeting transcripts and desktop app text</h2>
-        <div class="muted">Off by default. OpenWorkGraph reads your clipboard only while the first switch is on, listens only during a meeting you start yourself, and reads the text in windows only in apps you choose. What it saves is encrypted, stays on this computer, is never sent to an organization or put in exports and backups, and stops when recording is paused. Apps and words under Never record are skipped, and text that looks like a password or key is refused, but filters can miss private information.</div>
+        <div class="muted">Off by default. OpenWorkGraph reads your clipboard only while the first switch is on, listens only during a call or meeting you say yes to, and reads the text in windows only in apps you choose. What it saves is encrypted, stays on this computer, is never sent to an organization or put in exports and backups, and stops when recording is paused. Apps and words under Never record are skipped, and text that looks like a password or key is refused, but filters can miss private information.</div>
         ${capturedRows('clipboard', 'Save text I copy', 'Saves the text of each copy, with the app and window title. Copies marked private by a password manager are skipped before their text is read. Images and files are not saved.')}
         ${capturedRows('transcript', 'Save meeting transcripts', 'Saves written text from meetings you choose to transcribe, not sound. Speech becomes text on this computer. Tell everyone in the meeting first.')}
+        <div class="pv-row pv-sub" data-captured="transcript">
+          <div><h3>Ask me when a call starts</h3><div class="muted">When a meeting app or browser begins to use the microphone, a small window asks whether to transcribe that call. Nothing is recorded unless you say yes, every time. OpenWorkGraph checks which app uses the microphone. It does not listen.</div></div>
+          <div class="pv-control"><button type="button" class="sw" role="switch" disabled data-captured-switch="ask_on_calls" aria-checked="false" aria-label="Ask me when a call starts"></button></div>
+        </div>
         <div class="pv-row pv-sub" id="pvMeeting" style="display:none">
           <div><h3>Transcribe a meeting</h3><div class="muted" id="pvMeetingState" role="status" aria-live="polite"></div></div>
           <div class="pv-control"><select id="pvMeetingModel" aria-label="Speech model"></select><button type="button" id="pvMeetingGo">Open meeting window</button></div>
@@ -1702,8 +1706,8 @@
     document.querySelectorAll('#pvCaptured [data-captured]').forEach(row => {
       const kind = row.dataset.captured, chosen = state?.[kind];
       row.querySelectorAll('[data-captured-switch]').forEach(button => {
-        button.setAttribute('aria-checked', chosen?.[button.dataset.capturedSwitch] ? 'true' : 'false');
-        button.disabled = !chosen || (button.dataset.capturedSwitch === 'ai_read_enabled' && !chosen.enabled);
+        button.setAttribute('aria-checked', chosen?.enabled && chosen[button.dataset.capturedSwitch] ? 'true' : 'false');
+        button.disabled = !chosen || (button.dataset.capturedSwitch !== 'enabled' && !chosen.enabled);
       });
       const keep = row.querySelector('[data-captured-keep]');
       if (keep && chosen) {
@@ -1828,6 +1832,7 @@
       const kind = row.dataset.captured, name = CAPTURED[kind];
       row.querySelectorAll('[data-captured-switch]').forEach(button => button.onclick = () => {
         const field = button.dataset.capturedSwitch, on = !!privacy.captured?.[kind]?.[field];
+        if (field === 'ask_on_calls') return saveCaptured(kind, {ask_on_calls: !on});
         const question = field === 'ai_read_enabled' ? `Allow connected local AI apps to read your saved ${name}? What an AI app has read cannot be taken back.`
           : on ? `Turn this off and delete all saved ${name}?` : privacy.captured?.acknowledgements?.[kind];
         if (!(on && field === 'ai_read_enabled') && !confirm(question)) return;

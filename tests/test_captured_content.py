@@ -76,7 +76,8 @@ def refused(store, payload):
 def test_everything_is_off_by_default_and_needs_an_acknowledgement(store):
     assert store.get_policy() == {
         "clipboard": {"enabled": False, "ai_read_enabled": False, "retention_hours": 24, "acknowledged": False},
-        "transcript": {"enabled": False, "ai_read_enabled": False, "retention_hours": 168, "acknowledged": False},
+        "transcript": {"enabled": False, "ai_read_enabled": False, "retention_hours": 168, "acknowledged": False,
+                       "ask_on_calls": True},
         "window_text": {"enabled": False, "ai_read_enabled": False, "retention_hours": 24, "acknowledged": False,
                         "apps": []},
     }

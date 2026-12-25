@@ -279,6 +279,7 @@ CAPTURED_CONTENT_MODULES = (
         ("GET", "/v1/captured-content/meeting"),
         ("POST", "/v1/captured-content/meeting/model"),
         ("POST", "/v1/captured-content/meeting/open"),
+        ("POST", "/v1/captured-content/meeting/ask"),
         ("GET", "/v1/captured-content"),
         ("GET", "/v1/captured-content/ai"),
         ("DELETE", "/v1/captured-content"),
