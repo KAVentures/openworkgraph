@@ -16,7 +16,11 @@ _HOW_TO_USE = (
     "a step here that they did not mention belongs in your plan, or in a question to them, and is not left out. The drafts "
     "can be wrong or miss a job; to check, read the recording itself with get_workflow_trace, detail='plain' and the "
     "dates of an example or of some weeks. saved_knowledge comes from the person and wins "
-    "over a draft. Ask one short question only when a wrong guess would matter, and always before a step that sends, "
+    "over a draft. A step's when is what went together in the recording, not a proven reason: say it and ask whether it "
+    "is right. What a person says about their own work can differ from what they do. If it does, tell them kindly with the "
+    "count and ask which should hold; what they want from now on wins. When order_varies, a repeated correction or copying "
+    "between programs shows a better way to do what they ask, suggest it and do not just change it. Ask one short "
+    "question only when a wrong guess would matter, and always before a step that sends, "
     "submits, pays or deletes: seeing it done before is not permission. An unmarked step may change something too. When the "
     "person confirms or corrects a draft, save what they agreed to with save_workflow_knowledge, using its draft_id as "
     "workflow_id; if they say it is not a job, save that. The draft is then no longer offered. Report each case "
@@ -38,6 +42,9 @@ def in_words(job: dict[str, Any]) -> str:
         window, _, button = _BLANK.sub("…", step["step"]).partition(" → ")
         return window + (f", press {button}" if button else "")
 
+    def when(step: dict[str, Any]) -> str:
+        return f"; seen {step['when'][0].lower()}{step['when'][1:].rstrip('.')}" if step.get("found_in_recording") else ""
+
     steps = [f"{number}. {say(step)}" for number, step in enumerate(job["steps"], 1)]
     text = f"{_BLANK.sub('…', job['name'])} (seen {job['times_seen']} times), in this order: " + " ".join(
         step if step.endswith((".", "…")) else step + "." for step in steps)
@@ -45,7 +52,16 @@ def in_words(job: dict[str, Any]) -> str:
         text += f" And {job['steps_not_shown']} more."
     if job.get("sometimes"):
         text += " Only some cases also need: " + "; ".join(
-            f"{say(step)} ({step['runs']} of {step['of_runs']})" for step in job["sometimes"]) + ". Ask whether this one does."
+            f"{say(step)} ({step['runs']} of {step['of_runs']}{when(step)})" for step in job["sometimes"]) + ". Ask whether this one does."
+    explained = " ".join(when(step) for step in job.get("sometimes", ()))
+    for row in job.get("order_varies", ()):
+        if row["step"] in explained:
+            continue
+        text += (f" In {row['runs']} of {row['of_runs']} cases {say({'step': row['step']})} came only after "
+                 f"{say({'step': row['came_only_after']})}: suggest doing it before.")
+    for row in job.get("continues_on_a_later_day", ()):
+        text += (f" In {row['times']} cases {say({'step': row['until']})} came about {row['typical_days']:g} days after "
+                 f"{say({'step': row['after']})}.")
     if job.get("unnamed_extra_in_runs"):
         text += f" In {job['unnamed_extra_in_runs']} of {job['times_seen']} cases something else was opened too, seen too seldom to name."
     if job.get("private_app_in_runs"):

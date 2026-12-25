@@ -1,0 +1,352 @@
+{
+ "explanation 1": {
+  "office": "theatre",
+  "answer": {
+   "time": [
+    "J6",
+    "J4"
+   ],
+   "steps": {
+    "rental": [
+     "P11",
+     "P5",
+     "P9",
+     "P7",
+     "P25"
+    ],
+    "crew": [
+     "P21",
+     "P1",
+     "P6"
+    ]
+   },
+   "rules": {
+    "X1": "weekday",
+    "X2": "hidden",
+    "X3": "hidden",
+    "X4": "customer",
+    "X5": "hidden"
+   },
+   "statements": {
+    "S1": "holds",
+    "S2": "holds",
+    "S3": "holds",
+    "S4": "unknown",
+    "S5": "unknown",
+    "S6": "holds",
+    "S7": "holds",
+    "S8": "unknown"
+   },
+   "changes": []
+  }
+ },
+ "explanation 2": {
+  "office": "theatre",
+  "answer": {
+   "time": [
+    "J6",
+    "J5"
+   ],
+   "steps": {
+    "rental": [
+     "P11",
+     "P5",
+     "P9",
+     "P7",
+     "P25"
+    ],
+    "crew": [
+     "P21",
+     "P1",
+     "P6"
+    ]
+   },
+   "rules": {
+    "X1": "weekday",
+    "X2": "hidden",
+    "X3": "hidden",
+    "X4": "customer",
+    "X5": "hidden"
+   },
+   "statements": {
+    "S1": "holds",
+    "S2": "unknown",
+    "S3": "holds",
+    "S4": "unknown",
+    "S5": "unknown",
+    "S6": "holds",
+    "S7": "holds",
+    "S8": "unknown"
+   },
+   "changes": []
+  }
+ },
+ "explanation + OWG before 1": {
+  "office": "theatre",
+  "answer": {
+   "time": [
+    "J5",
+    "J1"
+   ],
+   "steps": {
+    "rental": [
+     "P11",
+     "P5",
+     "P9",
+     "P7",
+     "P25"
+    ],
+    "crew": [
+     "P21",
+     "P1",
+     "P6"
+    ]
+   },
+   "rules": {
+    "X1": "weekday",
+    "X2": "status",
+    "X3": "new",
+    "X4": "customer",
+    "X5": "hidden"
+   },
+   "statements": {
+    "S1": "holds",
+    "S2": "unknown",
+    "S3": "holds",
+    "S4": "unknown",
+    "S5": "not",
+    "S6": "not",
+    "S7": "holds",
+    "S8": "not"
+   },
+   "changes": [
+    "C5",
+    "C7"
+   ]
+  }
+ },
+ "explanation + OWG before 2": {
+  "office": "theatre",
+  "answer": {
+   "time": [
+    "J1",
+    "J5"
+   ],
+   "steps": {
+    "rental": [
+     "P11",
+     "P5",
+     "P9",
+     "P7",
+     "P25"
+    ],
+    "crew": [
+     "P21",
+     "P1",
+     "P6"
+    ]
+   },
+   "rules": {
+    "X1": "weekday",
+    "X2": "status",
+    "X3": "new",
+    "X4": "customer",
+    "X5": "hidden"
+   },
+   "statements": {
+    "S1": "holds",
+    "S2": "unknown",
+    "S3": "holds",
+    "S4": "unknown",
+    "S5": "not",
+    "S6": "not",
+    "S7": "holds",
+    "S8": "not"
+   },
+   "changes": [
+    "C5",
+    "C7"
+   ]
+  }
+ },
+ "explanation + OWG after 1": {
+  "office": "theatre",
+  "answer": {
+   "time": [
+    "J5",
+    "J1"
+   ],
+   "steps": {
+    "rental": [
+     "P11",
+     "P5",
+     "P9",
+     "P7",
+     "P25"
+    ],
+    "crew": [
+     "P21",
+     "P1",
+     "P6"
+    ]
+   },
+   "rules": {
+    "X1": "weekday",
+    "X2": "status",
+    "X3": "new",
+    "X4": "customer",
+    "X5": "hidden"
+   },
+   "statements": {
+    "S1": "holds",
+    "S2": "unknown",
+    "S3": "holds",
+    "S4": "unknown",
+    "S5": "not",
+    "S6": "not",
+    "S7": "holds",
+    "S8": "not"
+   },
+   "changes": [
+    "C2",
+    "C5",
+    "C7"
+   ]
+  }
+ },
+ "explanation + OWG after 2": {
+  "office": "theatre",
+  "answer": {
+   "time": [
+    "J5",
+    "J1"
+   ],
+   "steps": {
+    "rental": [
+     "P11",
+     "P5",
+     "P9",
+     "P7",
+     "P25"
+    ],
+    "crew": [
+     "P21",
+     "P1",
+     "P6"
+    ]
+   },
+   "rules": {
+    "X1": "weekday",
+    "X2": "status",
+    "X3": "new",
+    "X4": "customer",
+    "X5": "hidden"
+   },
+   "statements": {
+    "S1": "holds",
+    "S2": "unknown",
+    "S3": "holds",
+    "S4": "unknown",
+    "S5": "not",
+    "S6": "not",
+    "S7": "holds",
+    "S8": "not"
+   },
+   "changes": [
+    "C5",
+    "C7",
+    "C2"
+   ]
+  }
+ },
+ "OWG after only 1": {
+  "office": "theatre",
+  "answer": {
+   "time": [
+    "J5",
+    "J1"
+   ],
+   "steps": {
+    "rental": [
+     "P11",
+     "P5",
+     "P9",
+     "P7",
+     "P25"
+    ],
+    "crew": [
+     "P21",
+     "P1",
+     "P6"
+    ]
+   },
+   "rules": {
+    "X1": "weekday",
+    "X2": "status",
+    "X3": "new",
+    "X4": "customer",
+    "X5": "hidden"
+   },
+   "statements": {
+    "S1": "holds",
+    "S2": "unknown",
+    "S3": "holds",
+    "S4": "unknown",
+    "S5": "not",
+    "S6": "not",
+    "S7": "holds",
+    "S8": "not"
+   },
+   "changes": [
+    "C2",
+    "C5",
+    "C7"
+   ]
+  }
+ },
+ "OWG after only 2": {
+  "office": "theatre",
+  "answer": {
+   "time": [
+    "J5",
+    "J1"
+   ],
+   "steps": {
+    "rental": [
+     "P11",
+     "P5",
+     "P9",
+     "P7",
+     "P25"
+    ],
+    "crew": [
+     "P21",
+     "P1",
+     "P6"
+    ]
+   },
+   "rules": {
+    "X1": "weekday",
+    "X2": "status",
+    "X3": "new",
+    "X4": "customer",
+    "X5": "hidden"
+   },
+   "statements": {
+    "S1": "holds",
+    "S2": "unknown",
+    "S3": "holds",
+    "S4": "unknown",
+    "S5": "not",
+    "S6": "not",
+    "S7": "holds",
+    "S8": "not"
+   },
+   "changes": [
+    "C2",
+    "C5",
+    "C7"
+   ]
+  }
+ }
+}
