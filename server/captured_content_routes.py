@@ -116,11 +116,13 @@ async def list_content(request: Request, kind: str | None = None, limit: int = 5
 @router.get("/v1/captured-content/ai")
 async def read_for_ai(request: Request, kind: str | None = None, limit: int = 20,
                       since: str | None = None, until: str | None = None, query: str = "",
-                      count_only: bool = False):
+                      count_only: bool = False, times_only: bool = False):
     if not _is_ai(request):
         raise HTTPException(403, "AI context required")
 
     def read():
+        if times_only:  # when a call was, so an AI can tell that work beside it may be explained there
+            return {"calls": store.call_times_for_ai(since=since, until=until)}
         found = store.list_for_ai(kind=kind, limit=limit, since=since, until=until, query=query)
         if count_only:  # tells an AI that there is something to read here, not what it says
             kinds = [item["kind"] for item in found["items"]]

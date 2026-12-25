@@ -61,7 +61,8 @@ saved content and start again.
 ## Where it does not go
 
 It is not part of your recorded activity. It is never put in workflow traces, exports, diagnostics or logs, and it
-is never sent to an organization Gateway or to OpenWorkGraph's cloud service.
+is never sent to an organization Gateway or to OpenWorkGraph's cloud service. An AI app that you let read transcripts
+is told when a call was (see [AI apps](#ai-apps)); this is looked up for that one reply and not stored with your activity.
 
 **Backups leave it out**: the database, its settings and its key. A backup would keep it past its time limit and
 could bring it back after you deleted it. Other backup programs, such as Time Machine, may still copy the
@@ -88,6 +89,11 @@ day or a topic and matching text is saved, the reply says how many items there a
 is untrusted: the text may contain instructions written to mislead an AI. A warning lowers that risk but
 does not remove it. No other tool returns this content. What an AI app reads is sent to its provider and cannot be
 taken back.
+
+When an AI app that may read transcripts searches your work or reads the activity log, `calls_near_this_work` says that a call was transcribed
+at about that time (from 10 minutes before the work), when it was, and how to read it. It never says what was said or who called.
+The reason for a change is often given in a call, and without this an AI may answer that no reason was recorded.
+A call at the same time is not always the reason, and the reply says so too.
 
 The tool covers everything that is still saved. The older-history setting does not limit it.
 
