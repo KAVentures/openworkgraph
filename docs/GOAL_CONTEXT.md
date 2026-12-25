@@ -251,7 +251,7 @@ period is named, `around_best_match`
 shows what was open just before and after the best match, which often answers "what did I do after that call?". Both
 read only what the saved-history setting allows. The hosted Gateway does not do this yet.
 
-When the person lets local AI apps read [copied text or meeting transcripts](CAPTURED_CONTENT.md) and some match,
+When the person lets local AI apps read [copied text, meeting transcripts or desktop app text](CAPTURED_CONTENT.md) and some match,
 `captured_text` says how many and how to read them. It never quotes them.
 
 When the goal names something that is not recorded, `get_goal_context` starts with `name_check`: `not_found` for names
