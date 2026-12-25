@@ -1273,6 +1273,11 @@ def _run_locked(config_path: Path) -> None:
     def idle_seconds(now_mono: float) -> tuple[float | None, str]:
         value = system_idle_seconds()
         if value is not None:
+            # Where keys are not counted (Linux, or macOS without permission), this clock is the only sign of work.
+            # Without it every program would show 0 seconds. It is not counted as a key or click.
+            seen = now_mono - value
+            if not keyboard_receiving() and seen > (activity_tracker.last_input_mono() or 0.0) + 1 and seen >= run_started_mono:
+                activity_tracker.record("presence", seen)
             return value, "os_input_clock"
         # Fall back to OpenWorkGraph's own sensors, but only when they can
         # actually see input; otherwise never guess that the user is away.

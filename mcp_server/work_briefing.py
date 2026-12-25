@@ -127,10 +127,10 @@ _ANSWERS = {
                         "have answered. Then call this again to see the result. Do not answer it for them."),
     "waiting_for_the_person": "The page is already open in their browser. Ask them to answer it there; do not answer it for them.",
     "could_not_open_a_browser": ("No browser could be opened. Ask the person to open OpenWorkGraph and choose "
-                                 "Let my AI learn how I work on the Connect AI page."),
+                                 "Let my AI learn how I work on the AI apps tab."),
     "answered_recently": ("The person answered this within the last week, and part of it is off by their choice. Do not press "
-                          "them; go on without it. If they want it, it is on the Connect AI page in OpenWorkGraph."),
-    "app_switched_off": "The person switched OpenWorkGraph off for this app. Only they can turn it on, on the Connect AI page.",
+                          "them; go on without it. If they want it, it is on the AI apps tab in OpenWorkGraph."),
+    "app_switched_off": "The person switched OpenWorkGraph off for this app. Only they can turn it on, on the AI apps tab.",
     "history_settings_damaged": ("The history settings could not be read. Ask the person to choose how long to keep history "
                                  "on the History page in OpenWorkGraph first."),
 }

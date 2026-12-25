@@ -55,7 +55,7 @@ class PlainRecording:
                 continue
             kind, app = str(row.get("event_type") or ""), _one_line(row.get("app"), 60)
             title = _one_line(row.get("window_title"), 500)
-            if kind.startswith("clipboard_") or not (title or app):
+            if kind.startswith("clipboard_") or kind == "capture_health" or not (title or app) or app == "Unknown":
                 continue
             title = (page_title(title) or title) if is_browser_app(app) else title
             local, agent = at.astimezone(), row.get("source") == "agent"

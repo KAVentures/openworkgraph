@@ -81,9 +81,12 @@ def _open_browser(url: str) -> bool:
 
 def new_question(base_url: str, app: str = "", setting: tuple[str, bool] | None = None) -> str:
     """The page's address. Its code works once, for a few minutes, and must never be returned to an AI app."""
+    from .connections import CLIENTS
+
     global _question
+    known = CLIENTS.get(app)
     with _LOCK:
-        _question = {"code": secrets.token_urlsafe(32), "app": app, "setting": setting,
+        _question = {"code": secrets.token_urlsafe(32), "app": known.label if known else app, "setting": setting,
                      "until": time.monotonic() + OPEN_SECONDS}
         return f"{base_url.rstrip('/')}/learning-access#code={_question['code']}"
 

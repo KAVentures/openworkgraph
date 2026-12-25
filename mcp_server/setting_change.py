@@ -16,7 +16,7 @@ _NEXT = {
     "the_person_said_no": "The person said no to this within the last hour. Do not press them. They can change it under Privacy.",
     "could_not_open_a_browser": "No browser could be opened. Ask the person to open OpenWorkGraph and change it under Privacy.",
     "use_ask_to_learn_how_i_work": "Call ask_to_learn_how_i_work instead: it asks them about AI access and history together.",
-    "app_switched_off": "The person switched OpenWorkGraph off for this app. Only they can turn it on, on the Connect AI page.",
+    "app_switched_off": "The person switched OpenWorkGraph off for this app. Only they can turn it on, on the AI apps tab.",
 }
 
 

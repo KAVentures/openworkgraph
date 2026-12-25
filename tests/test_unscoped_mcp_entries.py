@@ -110,7 +110,7 @@ def test_switching_an_app_off_stops_its_unnamed_entry_end_to_end(home, tmp_path)
             switch("off")
             allowed, text = await read(running)  # the server the app already started
             assert allowed is False, "the unnamed entry kept reading after its app was switched off"
-            assert "--client" in text and "Connect tab" in text
+            assert "--client" in text and "AI apps tab" in text
             saved = _servers(desktop)
             assert (await fresh(saved["openworkgraph"]))[0] is False  # and after the app restarts
             assert (await fresh(cursor))[0] is True  # another, correctly named app is unaffected

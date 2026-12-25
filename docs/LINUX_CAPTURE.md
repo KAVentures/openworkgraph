@@ -5,8 +5,10 @@ X11 session through optional `xdotool`, with process-name resolution using
 the already installed psutil package, bounded title length and a repeat
 foreground check to reject detectable switches during sampling. The existing
 privacy filtering, capture settings and secure supervisor remain in effect.
-An optional `xprintidle` command supplies the session's aggregate idle clock;
-no individual key values or new keyboard hook is introduced.
+The time since the last input comes from GNOME itself, or from the optional
+`xprintidle` command on other X11 desktops. OpenWorkGraph uses it to measure
+work time and time away. Without it, for example on KDE or Sway with Wayland,
+work time shows as 0. Key values are never read and no keyboard hook is used.
 
 On distributions providing these packages, install them through the
 distribution's package manager if you deliberately want X11 desktop capture.

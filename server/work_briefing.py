@@ -677,6 +677,8 @@ def _outside_jobs(human: list[dict[str, Any]], known: set[tuple[str, str]], word
 def _main_apps(human: list[dict[str, Any]], sites: _Sites) -> list[dict[str, Any]]:
     spent: Counter[str] = Counter()
     for event in human:
+        if event.get("app") in ("Unknown", "Excluded", "Away"):
+            continue  # no app was read then, or the person keeps it out
         spent[_surface(event, sites)] += max(0.0, float(event.get("duration_seconds") or 0))
     total = sum(spent.values())
     return [{"app": app, "share_of_time": round(value / total, 2)} for app, value in spent.most_common(6) if value] if total else []

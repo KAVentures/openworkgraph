@@ -1,6 +1,6 @@
 # Visual workflow explorer
 
-OpenWorkGraph offers **Explore observed workflows** on the local Overview page.
+OpenWorkGraph offers **Explore observed workflows** on the local **Today** tab, in the **Advanced** view.
 Its automatic projection reads the existing evidence API, with no second
 collector or model call. Separate [reviewed grouping controls](WORKFLOW_GROUPINGS.md)
 can name, split and combine selected classifications in the existing knowledge
@@ -9,7 +9,7 @@ ledger, while preserving inferred families and individual execution histories.
 ## Using the view
 
 1. Install/run OWG normally and record consenting work.
-2. Open Overview, select a period, and click **Explore workflows**.
+2. Open **Today**, switch to **Advanced**, select a period, and click **Explore workflows**.
 3. Choose a candidate in the list to view its exact observed sequence variants.
 4. Select a node to see its variant and step position. Use **Review selected
    examples** to request support-counted evidence for that variant, or

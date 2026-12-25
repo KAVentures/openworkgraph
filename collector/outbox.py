@@ -327,6 +327,7 @@ class EventOutbox:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=10)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA secure_delete=ON")  # delivered and deleted rows leave no readable text
         return conn
 
     def _sanitize_existing_pending(self) -> None:
@@ -627,6 +628,12 @@ class EventOutbox:
                         f"DELETE FROM pending_events WHERE rowid IN ({placeholders})", doomed,
                     ).rowcount
                 last = rows[-1]["rowid"]
+            conn.commit()
+            if removed:
+                try:  # the file itself still shows the old rows until this runs
+                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+                except sqlite3.Error:
+                    pass  # another reader is busy; the rows themselves are deleted
         return removed
 
     def prune_range(self, since: str, until: str, *, removed_events: list[dict[str, Any]] | None = None) -> int:

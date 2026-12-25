@@ -26,7 +26,7 @@ Drafts are counted from recorded windows and buttons by fixed rules. No AI model
 on every read, so nothing is stored. Words that change from case to case, such as a customer or an invoice number, are
 shown as `…`.
 
-Under **Connect AI → What your AI remembers → How you seem to work** you can confirm a draft or say it is not how you
+Under **AI apps → What your AI remembers → How you seem to work** you can confirm a draft or say it is not how you
 work. You can also do this in a chat. Your answer is saved like any procedure and replaces the draft. Delete it to get
 the draft back.
 

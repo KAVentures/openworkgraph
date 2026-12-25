@@ -52,7 +52,7 @@ These tests are small, and we ran them ourselves. The recordings were made by an
 
 The briefing is the quick way. This is the careful way, for one workflow you want to turn into a skill. OWG supplies the evidence; the AI you already use does the interpreting; you decide.
 
-1. **Record** normal work, then open the dashboard and choose **Turn recorded work into an AI skill**.
+1. **Record** normal work, then open the dashboard, switch to **Advanced** and choose **Turn recorded work into an AI skill**.
 2. **Pick a few real examples** and let OWG prepare them. It shows coverage gaps instead of filling them in.
 3. **Ask your own AI** (Claude, ChatGPT or another) to propose a workflow, using the one file OWG prepares.
 4. **Review the proposal** against the original evidence, then keep it as an idea or prepare a skill to try in shadow mode.

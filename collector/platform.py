@@ -365,10 +365,18 @@ def foreground_capture_status() -> dict:
 
 
 def _linux_idle_seconds() -> float | None:
-    if not _linux_x11_session():
-        return None
+    x11 = _linux_x11_session()
+    value = _idle_from("xprintidle") if x11 else None
+    if value is None and _desktop_family() == "gnome" and (x11 or _linux_session_type() == "wayland"):
+        # GNOME says it on both X11 and Wayland, with nothing to install.
+        return _idle_from("gdbus", "call", "--session", "--dest", "org.gnome.Mutter.IdleMonitor", "--object-path",
+                          "/org/gnome/Mutter/IdleMonitor/Core", "--method", "org.gnome.Mutter.IdleMonitor.GetIdletime")
+    return value
+
+
+def _idle_from(*command: str) -> float | None:
     try:
-        raw = _linux_command("xprintidle")
+        raw = _linux_command(*command).removeprefix("(uint64 ").removesuffix(",)")
         if not raw.isascii() or not raw.isdecimal() or len(raw) > 15:
             return None
         value = int(raw) / 1000
@@ -419,7 +427,7 @@ def system_idle_seconds() -> float | None:
     Read from the OS input clock, so it needs no Input Monitoring permission and
     never sees which keys were pressed. ``None`` when the platform cannot say
     (including unsupported Wayland/headless sessions); callers must not guess
-    that the user is away. Linux X11 uses optional xprintidle.
+    that the user is away. Linux uses GNOME's own clock, or xprintidle on X11.
     """
     system = _platform.system()
     if system == "Darwin":

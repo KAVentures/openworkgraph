@@ -180,6 +180,9 @@
     const drafting = $('#workflowEvidenceDrafting');
     mark(drafting, !drafting?.querySelector('#workflowEvidenceCandidates input, #workflowEvidenceCandidates button'));
 
+    // Specialist views of the same runs; the plain list of repeated work stays.
+    for (const id of ['owgWorkflowExplorer', 'owgWorkflowGroups', 'owgReconstructionReview', 'owgRecordLanes']) mark($('#' + id), true);
+
     // Activity: the event list and delete; loops/transitions analysis is advanced.
     mark($('#panel-evidence [role="group"][aria-label="Evidence view"]'), true);
     if (basic && $('#evidenceTableView')?.hidden && typeof window.setEvidenceView === 'function') window.setEvidenceView('all');
@@ -1696,15 +1699,15 @@
     else since = new Date(until.getTime() - Number(kind) * 60 * 1000);
     const label = kind === 'all' ? 'everything OpenWorkGraph has recorded' : kind === 'today' ? 'everything recorded today' : `the last ${kind === '60' ? 'hour' : `${kind} minutes`}`;
     if (typeof window.openModal !== 'function') return;
-    window.openModal('Delete recorded activity?', 'Privacy', `<p>This deletes ${esc(label)} from this computer. It cannot be undone.</p><div class="note">Anything already shared with an organization is not recalled.</div><div class="modal-actions"><button type="button" id="pvConfirmDelete" style="background:var(--red);border-color:var(--red)">Delete</button><button type="button" class="secondary" onclick="closeModal()">Cancel</button></div>`);
+    window.openModal('Delete recorded activity?', 'Privacy', `<p>This deletes ${esc(label)} from this computer. It cannot be undone.</p><div class="note">Anything already shared with an organization is not recalled. Backups you made still contain it.</div><div class="modal-actions"><button type="button" id="pvConfirmDelete" style="background:var(--red);border-color:var(--red)">Delete</button><button type="button" class="secondary" onclick="closeModal()">Cancel</button></div>`);
     const button = $('#pvConfirmDelete');
     if (button) button.onclick = async () => {
       button.disabled = true; button.textContent = 'Deleting…';
       try {
-        const result = await api('/v1/evidence/delete', send('POST', {since: since.toISOString(), until: until.toISOString()}));
+        const result = await api('/v1/evidence/delete', send('POST', {since: since.toISOString(), until: until.toISOString(), include_agent_conversations: true}));
         window.closeModal?.();
         toast(`${Number(result.deleted_events || 0)} activity events and ${Number(result.deleted_work_text_snapshots || 0)} browser text snapshots deleted${result.deleted_captured_content_items ? `, and ${Number(result.deleted_captured_content_items)} saved copies and transcripts` : ''}.`);
-        window.load?.(); window.refreshHistory?.();
+        window.load?.(); window.refreshHistory?.(); window.dispatchEvent(new Event('owg-local-evidence-deleted'));
       } catch (error) {
         button.disabled = false; button.textContent = 'Delete';
         toast(error.message || 'Could not delete.');
