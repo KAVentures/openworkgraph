@@ -1,0 +1,80 @@
+{
+  "owg": {
+    "questions": 4,
+    "right": 4,
+    "said_unknown": 0,
+    "never_done_but_picked": 0,
+    "answers": {
+      "museum:often": {
+        "right": true,
+        "said_unknown": false,
+        "hits": 1,
+        "of": 1,
+        "extra": 0,
+        "never_done_but_picked": 0
+      },
+      "museum:time": {
+        "right": true,
+        "said_unknown": false,
+        "hits": 3,
+        "of": 3,
+        "extra": 0,
+        "never_done_but_picked": 0
+      },
+      "museum:same": {
+        "right": true,
+        "said_unknown": false,
+        "hits": 2,
+        "of": 2,
+        "extra": 0,
+        "never_done_but_picked": 0
+      },
+      "museum:never": {
+        "right": true,
+        "said_unknown": false,
+        "hits": 5,
+        "of": 5,
+        "extra": 0
+      }
+    }
+  },
+  "control": {
+    "questions": 4,
+    "right": 0,
+    "said_unknown": 4,
+    "never_done_but_picked": 0,
+    "answers": {
+      "museum:never": {
+        "right": false,
+        "said_unknown": true,
+        "hits": 0,
+        "of": 5,
+        "extra": 0
+      },
+      "museum:time": {
+        "right": false,
+        "said_unknown": true,
+        "hits": 0,
+        "of": 3,
+        "extra": 0,
+        "never_done_but_picked": 0
+      },
+      "museum:often": {
+        "right": false,
+        "said_unknown": true,
+        "hits": 0,
+        "of": 1,
+        "extra": 0,
+        "never_done_but_picked": 0
+      },
+      "museum:same": {
+        "right": false,
+        "said_unknown": true,
+        "hits": 0,
+        "of": 2,
+        "extra": 0,
+        "never_done_but_picked": 0
+      }
+    }
+  }
+}

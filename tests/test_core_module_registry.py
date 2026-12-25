@@ -122,7 +122,7 @@ def test_evidence_and_discovery_routers_preserve_order_and_mandatory_lifecycle()
     include_core_routers(app, DISCOVERY_MODULES, discovery_router_modules())
     expected.update(route for module in DISCOVERY_MODULES for route in module.routes)
     assert route_counts(app.routes) == framework + expected
-    assert len({route for module in CORE_MODULES for route in module.routes}) == 336
+    assert len({route for module in CORE_MODULES for route in module.routes}) == 337
 
 
 def test_ai_context_install_is_idempotent_and_preserves_explicit_auth_fence():

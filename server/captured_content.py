@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from collector.clipboard.supervise import STATUS_NAME, WINDOW_STATUS_NAME
+from collector.clipboard.supervise import CALLS_STATUS_NAME, STATUS_NAME, WINDOW_STATUS_NAME
 
 from .db import DATA_DIR
 from .work_text_capture import _SECRETS, _SENSITIVE_TITLE, _mask_urls, _save_atomic
@@ -90,6 +90,8 @@ def _kind_policy(kind: str, value: Any) -> dict[str, Any]:
         hours = DEFAULT_HOURS[kind]
     return {"enabled": enabled, "ai_read_enabled": enabled and value.get("ai_read_enabled") is True,
             "retention_hours": hours, "acknowledged": enabled,
+            # Only asks. Each session still needs the person's own agreement in the meeting window.
+            **({"ask_on_calls": value.get("ask_on_calls") is not False} if kind == "transcript" else {}),
             **({"apps": _apps(value.get("apps")) if enabled else []} if kind == "window_text" else {})}
 
 
@@ -174,6 +176,7 @@ def policy_reply(*, choices: bool = False) -> dict[str, Any]:
             "max_retention_hours": MAX_HOURS, "recording": recording(), "counts": counts(),
             "key_storage": storage, "key_protection": protection,
             "clipboard_status": _reader_status(STATUS_NAME), "window_text_status": _reader_status(WINDOW_STATUS_NAME),
+            "transcript_status": _reader_status(CALLS_STATUS_NAME),
             **({"app_choices": app_choices()} if choices else {}), "shared_with_gateway": False}
 
 
