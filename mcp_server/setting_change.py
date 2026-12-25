@@ -37,5 +37,16 @@ def register_setting_change(mcp: Any, runtime_module: Any) -> None:
             "setting": setting, "on": on, "client": runtime_module._client_id() or ""})
         return {**found, "what_to_do": _NEXT.get(found.get("status"), "Ask the person to open OpenWorkGraph.")}
 
+    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True,
+                                          openWorldHint=False))
+    def how_openworkgraph_works() -> dict[str, Any]:
+        """Answers to common questions about OpenWorkGraph itself: what it records, privacy, setup, deleting, teams.
+
+        Call it when the person asks how OpenWorkGraph works or why something in it does not. It is the same text as
+        Help in the dashboard, and contains nothing about their work. Works while AI access is OFF.
+        """
+        # No access check: this is fixed product text.
+        return runtime_module.secure_get("/v1/help", {})
+
 
 __all__ = ["register_setting_change"]

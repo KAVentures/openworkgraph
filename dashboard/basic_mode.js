@@ -1923,6 +1923,7 @@
     } finally { privacyLoading = false; }
   }
   window.refreshPrivacyTab = refreshPrivacy;
+  window.refreshTodayHero = () => renderHero();
 
   // ------------------------------------------------------------------ Today hero
 
@@ -1939,6 +1940,7 @@
         <div class="hero-status"><span class="hero-dot" id="heroDot"></span><div><h2 id="heroTitle">Checking…</h2><div class="muted" id="heroSub"></div></div></div>
         <div class="hero-actions" id="heroActions"></div>
       </div>
+      <section id="owgWelcome" class="welcome" aria-label="Introduction" hidden></section>
       <section id="aiSetup" class="ai-setup" aria-label="Your AI apps" hidden></section>
       <div class="checklist" id="setupChecklist" hidden>
         <div class="checklist-head"><strong>Get set up</strong><button type="button" class="linkish" id="checklistHide">Hide</button></div>
@@ -1978,6 +1980,8 @@
       {done: !!(sensor && sensor.version_ok !== false), title: 'Add the browser sensor', text: 'Lets OpenWorkGraph tell Gmail from Salesforce instead of just "Chrome".', action: 'How', run: browserHelp},
     ];
     const ai = renderAiSetup();
+    window.owgWelcome?.render({ai: ai?.state, known: !!privacy.policy && !!today.setup, demo: !!privacy.capture?.demo,
+      fresh: privacy.policy?.onboarding_complete === false && today.setup?.answered === false});
     const box = $('#setupChecklist');
     const allDone = steps.every(s => s.done);
     box.hidden = allDone || ai?.state === 'ask' || store.get(CHECKLIST_KEY) === '1' || !!window.__owgAuthLost;
@@ -1997,6 +2001,7 @@
   function showAiSetup() {
     const now = currentAiSetup();
     if (now?.skip === 'no-app' && !now.apps.length) { window.activateTab?.('connect'); return; }
+    window.owgWelcome?.makeRoom();
     aiCard.open = true; aiCard.done = null; aiCard.error = ''; aiCard.drawn = '';
     window.activateTab?.('overview');
     renderHero();

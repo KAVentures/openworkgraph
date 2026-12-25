@@ -67,6 +67,12 @@
     @keyframes owgPulse{0%,100%{box-shadow:0 0 0 4px rgba(210,75,75,.16)}50%{box-shadow:0 0 0 8px rgba(210,75,75,.06)}}
     @media(prefers-reduced-motion:reduce){.hero-dot.rec{animation:none}}
     .hero-actions{display:flex;gap:8px;flex-wrap:wrap}
+    .help-button{min-height:40px;background:transparent;border-color:#59635c;color:#fff}
+    #owgHelp{width:min(760px,calc(100vw - 24px));max-height:min(86vh,900px);border:0;border-radius:18px;padding:22px 24px;color:inherit;line-height:1.55}#owgHelp::backdrop{background:rgba(20,28,23,.5)}
+    #owgHelp h2{margin:0}#owgHelp .checklist-head{position:sticky;top:-22px;margin:-22px -24px 0;padding:14px 24px;background:#fff;z-index:1}#owgHelp h3{font-size:15px;margin:20px 0 4px}#owgHelp input{width:100%;min-height:44px;margin-top:12px}
+    #owgHelp details{border-top:1px solid #e3ece6}#owgHelp summary{padding:11px 2px;font-weight:650;cursor:pointer}#owgHelp details p{margin:0 0 11px}
+    .welcome{border-top:1px solid #e3ece6;padding-top:14px}.welcome h3{font-size:19px;margin:2px 0 6px}.welcome p,.welcome ul{margin:8px 0;max-width:760px}
+    .hero.welcoming .checklist,.hero.welcoming:not(.asking) .ai-setup{display:none}
     .ai-setup{border-top:1px solid #e3ece6;padding-top:14px}.ai-setup h3{font-size:17px;margin:0 0 6px}.ai-setup p,.ai-setup ul{margin:8px 0}
     .ai-setup.line{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
     .ai-apps{display:flex;flex-wrap:wrap;gap:8px}.ai-apps label{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:6px 13px;border:1px solid var(--line);border-radius:12px;background:#fff;font-weight:650;cursor:pointer}
@@ -103,6 +109,7 @@
 <body>
 <header class="topbar">
   <div class="brand"><span class="brandmark"></span><strong>OpenWorkGraph</strong><span class="version" id="versionLabel"></span><span id="demoBadge" class="demo-badge">DEMO DATA</span></div>
+  <button type="button" id="owgHelpButton" class="help-button">Help</button>
   <div class="capture-pill" id="captureControlMount" aria-label="Capture status">
     <div class="capture-state"><span class="state-dot" id="captureDot"></span><span id="captureLabel">Recording · current run</span></div>
     <div id="captureButtons" style="display:flex;gap:6px"><button class="secondary" disabled title="Capture controls become available when the local capture-control backend is active">Pause</button><button class="secondary" disabled title="Capture controls become available when the local capture-control backend is active">Stop</button></div>
@@ -264,7 +271,6 @@ function openClaudeApp(){const q=encodeURIComponent('OpenWorkGraph is running lo
 function openModal(title,eyebrow,html){document.querySelector('#modalTitle').textContent=title;document.querySelector('#modalEyebrow').textContent=eyebrow;document.querySelector('#modalBody').innerHTML=html;document.querySelector('#modalBackdrop').classList.add('open');document.body.style.overflow='hidden';}
 function closeModal(){document.querySelector('#modalBackdrop').classList.remove('open');document.body.style.overflow='';}
 function backdropClose(e){if(e.target===document.querySelector('#modalBackdrop'))closeModal();}
-function openHelp(){openModal('What OpenWorkGraph captures','Local privacy',`<h3>Captured locally</h3><ul class="steps"><li>Foreground apps/windows and browser pages.</li><li>Focus, engaged/idle time, clicks, scrolls and aggregate keypress counts.</li><li>Best-effort UI labels and browser actions.</li></ul><h3>Not captured</h3><ul class="steps"><li>Typed text or individual keys.</li><li>Clipboard contents or password values.</li><li>Screenshots/screen recording in normal operation.</li></ul>`);}
 function openConnect(kind){if(kind==='chooser'){activateTab('connect');return;}if(kind==='claude'){const cfg=esc(claudeConfig());openModal('Connect Claude Desktop','Local MCP',`<p>Use Claude Desktop's local MCP configuration.</p><div class="codebox">${cfg}</div><div class="modal-actions"><button onclick="copyText(claudeConfig(),this)">Copy config</button><button class="secondary" onclick="openClaudeApp()">Open Claude Desktop</button></div>`);return;}if(kind==='chatgpt'){openModal('Connect ChatGPT','Secure MCP bridge',`<p>ChatGPT cannot directly reach localhost. Use the authenticated on-demand HTTP MCP bridge supplied by OpenWorkGraph's secure dashboard flow.</p>`);return;}openModal('Other MCP client','Connection details',`<p>Prefer a local stdio connection. The secure dashboard can also start a temporary authenticated HTTP MCP bridge for clients that cannot launch stdio.</p>`);}
 async function resetLearnedNames(){if(!confirm('Reset learned person aliases? Captured workflow history will not be deleted.'))return;const status=document.querySelector('#privacyResetStatus');status.textContent='Resetting…';try{const r=await fetch('/v1/privacy/reset-learned-names',{method:'POST'});if(!r.ok)throw new Error('reset failed');const d=await r.json();status.textContent=d.removed_existing_registry?'Learned person aliases reset.':'No learned person aliases were stored.';}catch(_){status.textContent='Could not reset aliases.';}}
 function toast(message){const host=document.querySelector('#toastArea');const el=document.createElement('div');el.className='toast';el.innerHTML=`<span>${esc(message)}</span><button aria-label="Dismiss notification">×</button>`;el.querySelector('button').onclick=()=>el.remove();host.appendChild(el);setTimeout(()=>el.remove(),5000);}

@@ -25,12 +25,24 @@ const path=require('node:path');
    const page=await (await browser.newContext()).newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));
    await page.goto(base+'/#session='+(await fs.readFile(path.join(scratch,'session.txt'),'utf8')).trim());
    const card=page.locator('#aiSetup'),chip=page.locator('#aiStatusChip'),click=name=>card.getByRole('button',{name,exact:true}).click();
-   await card.getByRole('heading',{name:'Let your AI learn how you work?'}).waitFor();
-   const checkAxe=async()=>{
+   const checkAxe=async(where='#aiSetup')=>{
      await page.addScriptTag({path:require.resolve('axe-core/axe.min.js')});
-     const found=await page.evaluate(()=>window.axe.run('#aiSetup',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}}));
+     const found=await page.evaluate(where=>window.axe.run(where,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}}),where);
      assert.deepEqual(found.violations.map(v=>v.id),[]);
    };
+   // The introduction comes first; skipping it leaves the question.
+   const welcome=page.locator('#owgWelcome');
+   await welcome.getByRole('heading',{name:'Welcome to OpenWorkGraph'}).waitFor();
+   assert.equal(await card.isVisible(),false);
+   await checkAxe('#owgWelcome');
+   await welcome.getByRole('button',{name:'Next'}).click();
+   await welcome.getByRole('heading',{name:'You decide what is recorded'}).waitFor();
+   await welcome.getByRole('button',{name:'Next'}).click();
+   await card.getByRole('heading',{name:'Let your AI learn how you work?'}).waitFor();
+   await welcome.getByRole('button',{name:'Decide later'}).waitFor();
+   await welcome.getByRole('button',{name:'Skip introduction'}).click();
+   await welcome.waitFor({state:'hidden'});
+   await card.getByRole('heading',{name:'Let your AI learn how you work?'}).waitFor();
    await checkAxe();
    // No: nothing changes, and it stays easy to find, also from another page.
    await click('No');
@@ -55,6 +67,29 @@ const path=require('node:path');
    await card.filter({hasText:"Cursor can't use your work, because AI access is off."}).waitFor();
    await click('Turn on AI');
    assert.equal(await card.getByLabel('Gemini CLI').isChecked(),false);
+   // Help: found from any page, searchable, and it opens the introduction again, once more only on request.
+   await page.locator('#tab-privacy').click();
+   await page.getByRole('button',{name:'Help',exact:true}).click();
+   const help=page.locator('#owgHelp');
+   await help.getByText('What does OpenWorkGraph do?').waitFor();
+   await checkAxe('#owgHelp');
+   // Close stays on top while the answers scroll.
+   assert.ok(await help.evaluate(node=>{node.scrollTop=node.scrollHeight;const b=node.querySelector('button').getBoundingClientRect();
+     return node.scrollTop>0&&node.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)?.closest('button'));}));
+   await help.getByLabel('Search help').fill('employer');
+   await help.getByText('Who can see my recording?').waitFor();
+   assert.equal(await help.locator('details:visible').count(),1);
+   await help.getByLabel('Search help').fill('zzzz');
+   await help.getByText('Nothing found.').waitFor();
+   await help.getByRole('button',{name:'Show the introduction again'}).click();
+   await welcome.getByRole('heading',{name:'Welcome to OpenWorkGraph'}).waitFor();
+   assert.equal(await help.isVisible(),false);
+   for(let i=0;i<3;i++)await welcome.getByRole('button',{name:'Next'}).click();
+   await checkAxe('#owgWelcome');
+   await welcome.getByRole('button',{name:'Done'}).click();
+   await page.reload();
+   await page.locator('#aiSetup').filter({hasText:'AI access is off'}).waitFor();
+   assert.equal(await welcome.isVisible(),false);
    assert.deepEqual(errors,[]);
    console.log('AI setup browser acceptance passed: a no is easy to undo, one yes connects only the ticked app.');
  }finally{if(browser)await browser.close();server.kill();}

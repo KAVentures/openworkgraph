@@ -125,6 +125,8 @@ Other apps that support MCP can connect too. See [Connecting AI apps](docs/CONNE
 
 **ChatGPT and Claude on the web** can't reach your computer. They use an optional hosted service that needs an account, and see only new activity you choose to sync. See [Connect Claude](docs/CLAUDE_REMOTE_CONNECTOR.md) and [Conversational clients](docs/CONVERSATIONAL_CLIENTS.md).
 
+**New to it?** A short introduction starts the first time, and **Help** at the top of every page answers common questions. You can also ask your connected AI how OWG works.
+
 ## What it records is your choice
 
 | | What is recorded |

@@ -2,6 +2,7 @@
 
 # Unreleased
 
+- **Help and a short introduction:** a Help button on every page answers common questions and works offline. New users see a four-step introduction they can skip, and open again from Help. AI apps can read the same answers.
 - **One question sets up your AI:** the dashboard finds the AI apps on your computer and asks once if they may use your work. A yes connects them and turns on what they need. After a no, **Turn on AI** stays at the top, and Today says what is missing.
 - **Job drafts miss less:** a job that sends something twice, such as saving an order and then confirming it, was left out completely. A job done in the same programs as a more frequent one was filed under it.
 - **No more made-up browser jobs:** the desktop and the browser extension name the same page differently, and one page could be drafted as a job with two steps.
