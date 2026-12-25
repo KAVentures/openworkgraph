@@ -35,6 +35,19 @@ Ask someone how they answer a customer request and they may say "I update Salesf
 - **Follow your coding agents.** See the steps, tool calls, failures and timings of Claude Code, Codex, Cursor and others. See [Connecting AI apps](docs/CONNECTIONS.md).
 - **Analyse business processes.** Import event logs (CSV, Excel, XES, OCEL 2.0 and more) for process maps, variants, conformance checks and simulation, all on your computer. See [Event-log workspace](docs/EVENT_LOG_WORKSPACE.md).
 
+## Does it help?
+
+We tested whether Claude can pick up someone's work without that person explaining it, using [public recordings of real people's work](https://zenodo.org/records/11059573).
+
+![Bar chart. Where the person left off: 4 of 23 with only the project's name, 7 with the person's description, 21 with OpenWorkGraph, 19 with the recording as a text file. Right windows of 280: 224, 228, 271 and 273.](docs/images/real-work-test.svg)
+
+- **With OWG, Claude knew where a project was left off for 21 of 23 projects.** With only the project's name it knew 4, and with the person's own short description 7.
+- **It was better on 23 of 35 projects and worse on none** at telling which windows belong to a project, against each of those two (p < 0.001).
+- **The recording is what helps.** A plain text file of the same recording did as well as OWG. What OWG adds is making that recording on your computer, letting you choose what is kept, and giving it to your AI apps.
+- **In one invented workplace**, Claude planned 10 of 10 jobs fully right with OWG. Without it, with only the task and the shared files, it planned none.
+
+These tests are small, and we ran them ourselves. The recordings were made by another program and loaded into OWG. They test knowing the work, not doing it, and a small local model failed even with OWG. See the method, every number and what did not work: [real recordings](evals/real_recordings/README.md) and [invented workplaces](evals/job_handover/README.md).
+
 ## From recorded work to an AI skill
 
 The briefing is the quick way. This is the careful way, for one workflow you want to turn into a skill. OWG supplies the evidence; the AI you already use does the interpreting; you decide.
@@ -143,7 +156,7 @@ See [Self-hosting](docs/SELF_HOSTING.md), the [Enterprise Deployment Kit](platfo
 
 ## Status and limits
 
-- **Its benefit is shown only in small tests.** On invented workplaces, fresh Claude agents planned 10 of 10 jobs fully right with OWG, and none of the 10 without it, where they had only the task. A small local model failed with OWG too. Asked where AI would save the most time, 7 of 8 were right with OWG and 0 of 8 without. See [the tests and their limits](evals/job_handover/README.md). On [recordings of six real workers](evals/real_recordings/README.md), Claude knew where a project was left off for 21 of 23 projects with OWG and 4 without, and picked its windows 97% right against 80%. A plain text file of the same recording did as well as OWG there. No study with real users has been done.
+- **Its benefit is shown only in small tests.** See [Does it help?](#does-it-help). No study with people using OWG at work has been done yet.
 - **OWG records what happened, not why.** Your explanations still matter. Two things done close together may be unrelated, and workflows it finds are suggestions to review. A past action is never permission to repeat it.
 - **Earned freedom is an agreement, not a lock.** The AI is told to follow it, but OWG does not block what an AI app does. Keep that app's own permission prompts on.
 - **The briefing, saved rules and earned freedom are personal.** They work on one person's computer. They are not shared through an organization's Gateway or available in the hosted ChatGPT and Claude connections.
