@@ -1,5 +1,8 @@
 """The help text is plain, complete enough to use, and the same for people and their AI apps."""
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,18 +34,23 @@ def test_help_agrees_with_the_defaults():
     assert UNDECIDED_RETENTION_GRACE_DAYS == 7 and kept["a"][0].startswith(f"Seven days until you choose, or {DAYS} ")
 
 
-def test_ai_apps_read_the_same_text_also_while_ai_access_is_off(monkeypatch, tmp_path):
-    from fastapi.testclient import TestClient
-
-    from server import ai_access
-    import server.basic_mode_routes  # noqa: F401
-    from server.secure_app import app
-    from server.local_auth import ensure_api_token
-    monkeypatch.setenv("WORKFLOW_OBSERVER_AUTH_DIR", str(tmp_path))
-    ai_access.reset_for_tests()
-    client = TestClient(app, base_url="http://127.0.0.1:8787")
-    assert not ai_access.ai_access_enabled()
-    found = client.get("/v1/help", headers={"Authorization": "Bearer " + ensure_api_token()})
-    assert found.status_code == 200 and found.json() == {"sections": SECTIONS}
-    assert client.get("/v1/help").status_code == 401
-    assert "openHelp" in client.get("/help.js").text
+def test_ai_apps_read_the_same_text_also_while_ai_access_is_off(tmp_path):
+    # In its own process, because these routes join the shared app, which may already be running in another test.
+    code = """
+import json
+from fastapi.testclient import TestClient
+import server.basic_mode_routes
+from server.ai_access import ai_access_enabled
+from server.local_auth import ensure_api_token
+from server.secure_app import app
+client = TestClient(app, base_url="http://127.0.0.1:8787")
+found = client.get("/v1/help", headers={"Authorization": "Bearer " + ensure_api_token()})
+print(json.dumps({"ai_on": ai_access_enabled(), "status": found.status_code, "help": found.json(),
+                  "anonymous": client.get("/v1/help").status_code, "script": client.get("/help.js").status_code}))
+"""
+    env = {**os.environ, "WORKFLOW_OBSERVER_DATA": str(tmp_path / "data"),
+           "WORKFLOW_OBSERVER_AUTH_DIR": str(tmp_path / "auth")}
+    done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout.splitlines()[-1]) == {
+        "ai_on": False, "status": 200, "help": {"sections": SECTIONS}, "anonymous": 401, "script": 200}

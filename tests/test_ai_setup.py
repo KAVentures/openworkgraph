@@ -92,15 +92,21 @@ def test_only_apps_found_here_can_be_chosen(home):
 
 
 def test_only_the_dashboard_may_answer(home, monkeypatch):
+    from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from server.agent_dashboard_control_plane import app
-    from server.local_auth import ensure_api_token
+    from server.local_auth import create_dashboard_session, ensure_api_token
+    # Its own app: the check is in the endpoints themselves, and the shared app may already be running in another test.
+    app = FastAPI()
+    app.add_api_route("/v1/ai-setup", ai_setup.get_ai_setup, methods=["GET"])
+    app.add_api_route("/v1/ai-setup", ai_setup.post_ai_setup, methods=["POST"])
     monkeypatch.setattr(ai_setup, "respond", lambda answer: pytest.fail("answered without the person"))
     client = TestClient(app, base_url="http://127.0.0.1:8787")
     for headers in ({}, {"Authorization": f"Bearer {ensure_api_token()}"}):
         assert client.get("/v1/ai-setup", headers=headers).status_code in {401, 403}
         assert client.post("/v1/ai-setup", headers=headers, json={"allow": True, "apps": []}).status_code in {401, 403}
+    person = {"Authorization": "owg-session " + create_dashboard_session()}
+    assert client.get("/v1/ai-setup", headers=person).status_code == 200
 
 
 def test_the_person_can_tell_their_ai_to_show_the_question_again(home, monkeypatch):
