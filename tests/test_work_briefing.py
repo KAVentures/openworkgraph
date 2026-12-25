@@ -291,6 +291,19 @@ def test_a_job_is_given_about_its_real_time(brief, office, name, job):
     assert 0.9 * real <= told <= 1.05 * real
 
 
+@pytest.mark.parametrize("seed", [WHOLESALE.seed, 1, 3, 4, 6])
+def test_a_phone_call_in_the_middle_does_not_cut_a_job_in_two(brief, seed):
+    """The call leaves no trace, so the computer seems unused for minutes. What follows it still belongs to the job."""
+    office = dataclasses.replace(WHOLESALE, seed=seed)
+    jobs = brief(_as_stored(office.build().events))["jobs"]
+    job = next(job for job in jobs if any("Late delivery" in step["step"] for step in job["steps"]))
+    steps = " > ".join(step["step"] for step in job["steps"])
+    assert re.search("Late delivery.*Find van.*Save slot.*Send message", steps)
+    minutes = [minutes for name, minutes, _day in office.work()[1] if name == "late_delivery"]
+    truth = sum(minutes) / len(minutes)
+    assert abs(job["typical_minutes"] - truth) <= 0.15 * truth
+
+
 def test_a_short_job_keeps_its_place_in_where_the_time_goes(brief):
     jobs = {job["name"]: job["about_total_minutes"] for job in brief(OFFICES["workshop"].build().events)["jobs"]}
     assert jobs["Goods in"] > jobs["Fleet"]  # 71 and 63 minutes

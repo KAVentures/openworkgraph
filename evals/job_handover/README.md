@@ -84,8 +84,7 @@ One run on 25 December 2026 with a frontier model (Claude), a fresh agent for ea
 | `owg` | **7 of 8** | 0 | 1 |
 
 - The wrong answer named the right three jobs with the second and third swapped. OpenWorkGraph caused that: it did not count the time in the
-  last window of a job, so a job of 71 minutes was given as 61. That is fixed, and `property`, `school`, `museum` and `workshop` now come out in the right order. At `wholesale`
-  the job with a long phone call in it is still given as 23 minutes instead of 64.
+  last window of a job, so a job of 71 minutes was given as 61. That is fixed, and all five workplaces now come out in the right order.
 - It never picked a job that this person does not do.
 - Two invented workplaces and one run each. `museum` had been used to improve OpenWorkGraph before.
 
