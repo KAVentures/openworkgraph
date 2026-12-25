@@ -11,9 +11,11 @@
   };
   const fail=error=>{$('ask').hidden=true;say(error instanceof TypeError?'OpenWorkGraph is not running. Open it and try again.':error.message);};
   send('/learning-access/question').then(found=>{
-    if(!found.changes.length){say('This is already on. You can close this page.');return;}
+    if(!found.changes.length){say('There is nothing to change. You can close this page.');return;}
     for(const text of found.changes){const li=document.createElement('li');li.textContent=text;$('changes').append(li);}
-    $('detail').textContent=(found.full_detail?'You chose Full detail, so apps see names and other details as recorded.'
+    if(found.title){document.title=`${found.title} - OpenWorkGraph`;$('title').textContent=found.title;$('intro').textContent=found.intro;
+      $('yes').textContent=found.yes;$('small').hidden=true;$('detail').textContent=found.detail;}
+    else $('detail').textContent=(found.full_detail?'You chose Full detail, so apps see names and other details as recorded.'
       :'Names, email addresses and similar details are replaced where OpenWorkGraph recognises them.')
       +(found.resets_on_restart?' AI access still turns off whenever OpenWorkGraph restarts, as you chose.':'');
     say(found.app?`Asked by: ${found.app}`:'');$('ask').hidden=false;

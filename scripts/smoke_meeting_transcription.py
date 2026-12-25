@@ -49,7 +49,7 @@ def main() -> int:
         return [Microphone(), *([ComputerSound(monitor)] if computer_sound else [])]
 
     window = Window(root, Client(args.server), Engine(models.installed(args.model), args.language), sources,
-                    monitor=monitor, minutes=10, title="Smoke test")
+                    monitor=bool(monitor), minutes=10, title="Smoke test")
     players: list[subprocess.Popen] = []
 
     def begin():

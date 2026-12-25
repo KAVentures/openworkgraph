@@ -12,12 +12,14 @@ RETRY_SECONDS = (5.0, 15.0, 60.0)
 UNSUPPORTED = 3  # exit code: this computer cannot do it, so trying again would not help
 STATUS_NAME = "captured_content_status.json"
 WINDOW_STATUS_NAME = "window_text_status.json"
+CALLS_STATUS_NAME = "meeting_calls_status.json"
 
 
 class ClipboardSupervisor:
     """A problem here never stops recording: it is shown in Privacy instead."""
 
     kind, module, status_name = "clipboard", "collector.clipboard", STATUS_NAME
+    also = ""  # a second switch that must be on
     problem = "Reading the clipboard stopped unexpectedly. Trying again."
 
     def __init__(self, data_dir: Path, *, root: Path, env: dict[str, str], clock=time.monotonic, popen=subprocess.Popen):
@@ -29,7 +31,7 @@ class ClipboardSupervisor:
     def wanted(self) -> bool:
         try:
             chosen = json.loads(self._policy.read_text(encoding="utf-8"))[self.kind]
-            return chosen["enabled"] is True and chosen["acknowledged"] is True
+            return chosen["enabled"] is True and chosen["acknowledged"] is True and chosen.get(self.also, True) is True
         except (OSError, ValueError, KeyError, TypeError):
             return False
 
@@ -84,6 +86,11 @@ class ClipboardSupervisor:
 class WindowTextSupervisor(ClipboardSupervisor):
     kind, module, status_name = "window_text", "collector.window_text", WINDOW_STATUS_NAME
     problem = "Reading desktop apps stopped unexpectedly. Trying again."
+
+
+class CallsSupervisor(ClipboardSupervisor):
+    kind, module, status_name, also = "transcript", "collector.meeting.calls", CALLS_STATUS_NAME, "ask_on_calls"
+    problem = "Noticing calls stopped unexpectedly. Trying again."
 
 
 def write_status(path: Path, state: str, detail: str = "") -> None:

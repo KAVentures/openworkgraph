@@ -150,6 +150,11 @@ def validate_session(db: GatewayDB, token: str) -> dict[str, Any] | None:
         row = _one(db, conn, "SELECT * FROM gateway_me_sessions WHERE session_hash = ?", (token_hash(token),))
         if not row or row.get("revoked_at") or row["expires_at"] < _ts(now) or row["last_seen_at"] < _ts(now - timedelta(minutes=SESSION_IDLE_MINUTES)):
             return None
+        # Offboarding ends the page at once, and rehiring needs a new sign-in. People without a roster row are not affected.
+        if _one(db, conn, "SELECT employee_id FROM gateway_employees WHERE organization_id = ? AND actor_id = ? AND status = 'offboarded'",
+                (row["organization_id"], row["actor_id"])):
+            db._execute(conn, "UPDATE gateway_me_sessions SET revoked_at = ? WHERE session_hash = ?", (_ts(now), row["session_hash"]))
+            return None
         db._execute(conn, "UPDATE gateway_me_sessions SET last_seen_at = ? WHERE session_hash = ?", (_ts(now), row["session_hash"]))
     return {"organization_id": row["organization_id"], "actor_id": row["actor_id"], "auth_method": row["auth_method"]}
 

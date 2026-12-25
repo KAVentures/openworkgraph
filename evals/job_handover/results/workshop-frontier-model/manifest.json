@@ -1,0 +1,8 @@
+{
+  "model": "Claude subagents",
+  "office": "workshop",
+  "runtime": "Claude Code subagents, one fresh agent per job",
+  "owg_commit": "0d72a051b6c7281fe5929e8e9320b06e128d1590",
+  "max_tool_calls": 6,
+  "max_result_chars": 14000
+}

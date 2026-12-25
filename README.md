@@ -120,8 +120,10 @@ Other apps that support MCP can connect too. See [Connecting AI apps](docs/CONNE
 | **If you turn it on** | Visible messages in your AI agent sessions |
 | **If you turn it on** (experimental) | [Text you copy](docs/CAPTURED_CONTENT.md), encrypted on your computer |
 | **If you turn it on, and only in desktop apps you tick** (experimental, Mac and Windows) | [Text shown in their windows](docs/CAPTURED_CONTENT.md#how-desktop-apps-are-read), including what is typed in fields, encrypted on your computer |
-| **If you turn it on, and only during meetings you start** (experimental) | [Written transcripts of meetings](docs/MEETING_TRANSCRIPTION.md), never the sound, encrypted on your computer |
+| **If you turn it on, and only for calls and meetings you say yes to, each time** (experimental) | [Written transcripts of meetings](docs/MEETING_TRANSCRIPTION.md), never the sound, encrypted on your computer |
 | **Never** | Individual keystrokes and password fields. Full screen capture still saves whatever is visible, and saving copied text can include a password that is not marked or recognized as one |
+
+You can also ask your AI app to pause recording or change these settings. Turning something off happens at once, except where that deletes saved text. Turning something on opens a yes/no page that only you answer.
 
 In the **Privacy** tab you can also pause recording, list apps and sites that are never recorded, set how long history is kept (7 days until you choose, or 90 if you let your AI learn how you work) and delete past activity.
 
@@ -141,7 +143,7 @@ See [Self-hosting](docs/SELF_HOSTING.md), the [Enterprise Deployment Kit](platfo
 
 ## Status and limits
 
-- **Its benefit is not proven yet.** The only check of whether AI answers get better is a [small synthetic one](evals/local_value/README.md), too small to settle it. No study with real users has been done.
+- **Its benefit is shown only in small tests.** On invented workplaces, fresh Claude agents planned 10 of 10 jobs fully right with OWG, and none of the 10 without it, where they had only the task. A small local model failed with OWG too. Asked where AI would save the most time, 7 of 8 were right with OWG and 0 of 8 without. See [the tests and their limits](evals/job_handover/README.md). On [recordings of six real workers](evals/real_recordings/README.md), Claude knew where a project was left off for 21 of 23 projects with OWG and 4 without, and picked its windows 97% right against 80%. A plain text file of the same recording did as well as OWG there. No study with real users has been done.
 - **OWG records what happened, not why.** Your explanations still matter. Two things done close together may be unrelated, and workflows it finds are suggestions to review. A past action is never permission to repeat it.
 - **Earned freedom is an agreement, not a lock.** The AI is told to follow it, but OWG does not block what an AI app does. Keep that app's own permission prompts on.
 - **The briefing, saved rules and earned freedom are personal.** They work on one person's computer. They are not shared through an organization's Gateway or available in the hosted ChatGPT and Claude connections.

@@ -52,6 +52,11 @@ class Client:
             raise ServerGone("OpenWorkGraph refused the sign-in. Check --auth-dir.")
         return reply
 
+    def ask_about_call(self, app: str) -> str:
+        """Have the meeting window ask about a call that started. Returns "asked" or a fixed word for why not."""
+        status, reply = self._call("/v1/captured-content/meeting/ask", {"app": app})
+        return "asked" if status == 200 else str(reply.get("reason") or "failed") if isinstance(reply, dict) else "failed"
+
     def save(self, item: dict[str, Any]) -> str:
         """Send one copy. Returns "saved" or a fixed word for why it was not."""
         status, reply = self._call("/v1/captured-content", item)

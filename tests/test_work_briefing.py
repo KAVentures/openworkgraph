@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from evals.job_handover.grade import OFFICES
 from evals.job_handover.office import PROPERTY
 from evals.job_handover.school import SCHOOL
 from evals.job_handover.wholesale import WHOLESALE
@@ -274,10 +275,48 @@ def test_where_the_time_goes_matches_the_recorded_work(brief, seed):
     found = {main[job["name"]]: job["about_total_minutes"] for job in jobs if job["name"] in main}
     assert len(found) == 3
     for name, minutes in found.items():
-        assert 0.7 * spent[name] <= minutes <= 1.3 * spent[name], (name, minutes, spent[name])
+        assert 0.8 * spent[name] <= minutes <= 1.1 * spent[name], (name, minutes, spent[name])
     told = where_time_goes(jobs, 20)
     assert len(told["most_time_first"]) == len(jobs)
     assert {main[name] for name in told["no_extra_steps_seen"] if name in main} <= {name for name in spent if not extra[name]}
+
+
+@pytest.mark.parametrize("office, name, job", [
+    ("museum", "Day report", "till"), ("museum", "Loan agreement …", "loan"), ("museum", "New order", "restock"),
+    ("workshop", "Goods in", "goods_in"), ("workshop", "Fleet", "fleet"), ("property", "Post invoice", "invoice")])
+def test_a_job_is_given_about_its_real_time(brief, office, name, job):
+    """The time in a job's last window counts too. Without it the till lost a fifth of its time."""
+    real = sum(minutes for done, minutes, _more in OFFICES[office].work()[1] if done == job)
+    told = {found["name"]: found["about_total_minutes"] for found in brief(OFFICES[office].build().events)["jobs"]}[name]
+    assert 0.9 * real <= told <= 1.05 * real
+
+
+@pytest.mark.parametrize("seed", [WHOLESALE.seed, 1, 3, 4, 6])
+def test_a_phone_call_in_the_middle_does_not_cut_a_job_in_two(brief, seed):
+    """The call leaves no trace, so the computer seems unused for minutes. What follows it still belongs to the job."""
+    office = dataclasses.replace(WHOLESALE, seed=seed)
+    jobs = brief(_as_stored(office.build().events))["jobs"]
+    job = next(job for job in jobs if any("Late delivery" in step["step"] for step in job["steps"]))
+    steps = " > ".join(step["step"] for step in job["steps"])
+    assert re.search("Late delivery.*Find van.*Save slot.*Send message", steps)
+    minutes = [minutes for name, minutes, _day in office.work()[1] if name == "late_delivery"]
+    truth = sum(minutes) / len(minutes)
+    assert abs(job["typical_minutes"] - truth) <= 0.15 * truth
+
+
+def test_a_short_job_keeps_its_place_in_where_the_time_goes(brief):
+    jobs = {job["name"]: job["about_total_minutes"] for job in brief(OFFICES["workshop"].build().events)["jobs"]}
+    assert jobs["Goods in"] > jobs["Fleet"]  # 71 and 63 minutes
+
+
+def test_one_run_left_open_over_lunch_does_not_decide_where_the_time_goes(brief):
+    events = PROPERTY.build().events
+    usual = {job["name"]: job for job in brief(events)["jobs"]}["Refund"]
+    last = max((event for event in events if "Paylane" in event["window_title"] and event["duration_seconds"]),
+               key=lambda event: event["observed_at"])
+    last["duration_seconds"] = 3 * 3600
+    after = {job["name"]: job for job in brief(events)["jobs"]}["Refund"]
+    assert usual["about_total_minutes"] < after["about_total_minutes"] <= usual["about_total_minutes"] + 3 * after["typical_minutes"]
 
 
 def test_time_is_said_in_words_and_the_largest_total_comes_first():

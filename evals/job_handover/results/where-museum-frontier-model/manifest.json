@@ -1,0 +1,8 @@
+{
+  "model": "frontier model (Claude)",
+  "office": "museum",
+  "runtime": "",
+  "owg_commit": "b360f09736e290f3c8dc96c2163faaa0f65601ae",
+  "max_tool_calls": 6,
+  "max_result_chars": 14000
+}

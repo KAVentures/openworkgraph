@@ -112,7 +112,19 @@ def _fetch(name: str) -> None:
         _download.update(running=False, error=error)
 
 
-def open_window(name: Any, port: int) -> dict[str, Any]:
+def ask_about_call(app: Any, port: int) -> dict[str, Any]:
+    """Open the window for a call that started, unless it is open already. It asks, and does nothing by itself."""
+    from collector.meeting import models
+    from collector.meeting.calls import APPS
+    if app not in APPS.values():
+        raise ValueError("Unknown meeting app")
+    if not get_policy()["transcript"]["ask_on_calls"]:
+        raise Declined("disabled", "Asking about calls is turned off")
+    open_window(next(filter(models.installed, models.MODELS), "small"), port, call=app)
+    return {"asked": True}
+
+
+def open_window(name: Any, port: int, *, call: str = "") -> dict[str, Any]:
     global _window, _errors
     from collector.meeting import models, parts
     name = _model(name)
@@ -131,6 +143,7 @@ def open_window(name: Any, port: int) -> dict[str, Any]:
             _errors = tempfile.TemporaryFile()
             env = {key: value for key, value in os.environ.items() if key != "WORKFLOW_OBSERVER_DASHBOARD_BOOTSTRAP"}
             _window = subprocess.Popen(
-                [sys.executable, "-m", "collector.meeting", "--model", name, "--server", f"http://127.0.0.1:{port}"],
+                [sys.executable, "-m", "collector.meeting", "--model", name, "--server", f"http://127.0.0.1:{port}",
+                 *(["--call", call] if call else [])],
                 cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=_errors)
     return status()

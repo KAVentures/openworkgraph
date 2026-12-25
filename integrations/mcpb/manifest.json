@@ -133,6 +133,10 @@
       "description": "Open one yes/no question in the person's browser: may their AI apps learn how they work? Only the person can answer it."
     },
     {
+      "name": "change_setting",
+      "description": "Pause recording, or turn screen pictures, copied text, meeting transcripts or AI access off when the person asks. Turning something on opens a yes/no question only they can answer."
+    },
+    {
       "name": "record_job_result",
       "description": "Report how one case of a recurring job went: accepted unchanged, corrected, a mistake, or not reviewed."
     },

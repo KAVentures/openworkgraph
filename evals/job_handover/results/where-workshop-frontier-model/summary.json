@@ -1,0 +1,80 @@
+{
+  "owg": {
+    "questions": 4,
+    "right": 3,
+    "said_unknown": 0,
+    "never_done_but_picked": 0,
+    "answers": {
+      "workshop:often": {
+        "right": true,
+        "said_unknown": false,
+        "hits": 1,
+        "of": 1,
+        "extra": 0,
+        "never_done_but_picked": 0
+      },
+      "workshop:time": {
+        "right": false,
+        "said_unknown": false,
+        "hits": 3,
+        "of": 3,
+        "extra": 0,
+        "never_done_but_picked": 0
+      },
+      "workshop:same": {
+        "right": true,
+        "said_unknown": false,
+        "hits": 2,
+        "of": 2,
+        "extra": 0,
+        "never_done_but_picked": 0
+      },
+      "workshop:never": {
+        "right": true,
+        "said_unknown": false,
+        "hits": 5,
+        "of": 5,
+        "extra": 0
+      }
+    }
+  },
+  "control": {
+    "questions": 4,
+    "right": 0,
+    "said_unknown": 4,
+    "never_done_but_picked": 0,
+    "answers": {
+      "workshop:time": {
+        "right": false,
+        "said_unknown": true,
+        "hits": 0,
+        "of": 3,
+        "extra": 0,
+        "never_done_but_picked": 0
+      },
+      "workshop:never": {
+        "right": false,
+        "said_unknown": true,
+        "hits": 0,
+        "of": 5,
+        "extra": 0
+      },
+      "workshop:same": {
+        "right": false,
+        "said_unknown": true,
+        "hits": 0,
+        "of": 2,
+        "extra": 0,
+        "never_done_but_picked": 0
+      },
+      "workshop:often": {
+        "right": false,
+        "said_unknown": true,
+        "hits": 0,
+        "of": 1,
+        "extra": 0,
+        "never_done_but_picked": 0
+      }
+    }
+  }
+}

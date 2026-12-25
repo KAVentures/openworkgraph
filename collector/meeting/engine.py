@@ -68,6 +68,17 @@ class Engine:
         return pieces
 
 
+class LaterEngine:
+    """Loads the model when a session starts, so that a question about a call appears at once and a "no" costs nothing."""
+
+    def __init__(self, *arguments):
+        self._arguments, self._engine = arguments, None
+
+    def chunker(self) -> Chunker:
+        self._engine = self._engine or Engine(*self._arguments)
+        return self._engine.chunker()
+
+
 class Chunker:
     """Collects one source's sound and cuts it at pauses, so words are not split between chunks."""
 
