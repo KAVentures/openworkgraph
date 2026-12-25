@@ -16,6 +16,7 @@ from .continuity import (
     build_continuity_context, continuity_agent_window, observed_resource_refs, supplement_reference_tail, _ts,
 )
 from .trace_folding import VISIT, fold_visits
+from gateway.goal_numbers import goal_numbers, numbers_in
 from gateway.name_check import TIME_WORDS, ascii_part, name_check, named_words
 from .day_timeline import day_timeline, days_summary
 from .goal_windows import goal_windows, related
@@ -556,7 +557,9 @@ def _timeline_for_goal(goal: str, result: dict[str, Any], since: str | None, unt
 
 def _best_match(result: dict[str, Any]) -> int:
     """How many of the goal's own words the best example's title holds."""
-    return max((len(example["relevance"]["matched_goal_words"]) for example in result.get("examples") or []), default=0)
+    # A number that names one thing, such as an order, says more than any number of common words.
+    return max((sum(10 if word.isdecimal() else 1 for word in example["relevance"]["matched_goal_words"])
+                for example in result.get("examples") or []), default=0)
 
 
 def _words_missing(result: dict[str, Any]) -> bool:
@@ -586,6 +589,8 @@ def _goal_name_check(goal: str, scope: str, since: str | None, until: str | None
 
     ``read`` holds the keyword pages goal search has already read, by scope and word."""
     words, each = named_words(goal)
+    if numbers := goal_numbers(goal)[1]:
+        words, each = [*numbers, *(words if each else [])], True
     check = None
     for where in (scope, "all") if scope == "current" and not since and not until else (scope,):
         matches: dict[str, Any] = {}
@@ -1314,6 +1319,8 @@ def get_goal_context(
     keywords = _goal_keywords(goal, terms, _terms(goal))
     specific = keywords[:_MAX_KEYWORDS]
     looked_for = terms | _terms(" ".join(others))
+    numbers = list(dict.fromkeys(goal_numbers(goal)[0] + [
+        number for word in others for number in ([word] if word.isdecimal() else goal_numbers(word)[0])]))
 
     read: dict[tuple[str, str], dict[str, Any]] = {}
 
@@ -1350,7 +1357,7 @@ def get_goal_context(
         if searched := isinstance(exceptions, dict):
             consider(exceptions)
         by_word = [lookup(bounded // 2, word) for word in specific]
-        for word in others:
+        for word in dict.fromkeys(numbers + others):
             lookup(bounded // 4, word)
         # A common word alone fills its page with recent rows; together with a second word it reaches far back.
         if by_word and by_word[0].get("has_more"):
@@ -1360,7 +1367,7 @@ def get_goal_context(
             found = build_goal_context(
                 goal, _visits_for_goal(evidence), max_examples=_bounded(max_examples, maximum=8),
                 source_limit_reached=incomplete, seen_event_ids=seen_event_ids,
-                related_words=others,
+                related_words=others, numbers=numbers,
             )
         except ValueError as exc:
             raise ToolError(str(exc)) from None
@@ -1375,7 +1382,7 @@ def get_goal_context(
                 "tool": "get_workflow_trace", "exceptions_only": True, "scope": selected_scope,
                 **{key: value for key, value in (("since", since), ("until", until)) if value}}
         found["windows"] = goal_windows(
-            evidence, lambda title: _match(looked_for, title),
+            evidence, lambda title: _match(looked_for, title) + 10 * len(numbers_in(numbers, title)),
             lambda start, end: list(secure_runtime.secure_get("/v1/workflow-trace", _trace_params(
                 limit=300, scope=selected_scope, since=start.isoformat(), until=end.isoformat(), order="oldest")).get("rows") or []))
         return found, len(evidence)
@@ -1415,7 +1422,7 @@ def get_goal_context(
                                               "history. If the answer is written in a document, read the document")
     result["retrieval_strategy"] = "newest_first_plus_authorized_keyword_windows"
     result["keyword_windows_tried"] = len(specific)
-    result["keywords_searched"] = [*specific, *others]
+    result["keywords_searched"] = list(dict.fromkeys([*numbers, *specific, *others]))
     result["keywords_not_searched"] = keywords[_MAX_KEYWORDS:]
     result["coverage"]["rows_considered"] = considered
     result["source"] = "authorized_local_canonical_workflow_trace"
