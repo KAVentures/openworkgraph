@@ -131,7 +131,8 @@ def test_one_search_finds_any_of_several_words(store, monkeypatch):
     assert ids("invoice|rechnung northwind") == ["a"] and ids('"price list"|kestrel') == ["b", "c"]
     assert ids("list | northwind") == ["c"] and ids('"go or no"') == ids('"go OR no"') == ["d"]
     assert ids('"invoice|rechnung"') == [], "quoted, it is that text"
-    assert not too_many_alternatives("|".join(["a"] * MAX_ALTERNATIVES)) and too_many_alternatives("|".join(["a"] * 99))
+    assert not too_many_alternatives("|".join(["a"] * MAX_ALTERNATIVES)) and too_many_alternatives("|".join(["a"] * 200))
+    assert ids("|".join([f"word{n}" for n in range(MAX_ALTERNATIVES - 1)] + ["kestrel"])) == ["b"]
     found = compact.search_work("invoice|rechnung", **WINDOW)
     assert found["completeness"]["total_matches"] == 2 and "name_check" not in found
     lines = compact.get_workflow_trace(**WINDOW, detail="plain", query="invoice|rechnung")["recording"]

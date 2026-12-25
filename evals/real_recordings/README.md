@@ -93,6 +93,27 @@ the work and where it stopped, not doing the work. Projects of one person are no
 too good. A check of all 30 transcripts found no worker that used anything but its own sheet and tool; three cut their tool's
 output short, and two calls timed out. Numbers per project: [`results/2026-12-25-takeover.jsonl`](results/2026-12-25-takeover.jsonl).
 
+### A second round, after making the search shorter
+
+The first round showed why the text file was quicker. OpenWorkGraph refused to search its own short lines (19 of 266 calls were lost
+that way), and could look for only one word at a time. Now `get_workflow_trace` with `detail='plain'` takes a query, and
+`invoice|bill` finds either word. Repeating the searches that workers had made for four people gave about 180,000 characters
+instead of 477,000, with every match instead of the first 25.
+
+Then 15 fresh workers got new, harder questions: each project's next eight windows, which were used less, and 2 calls per
+project instead of 4. 27 projects of five people; rules committed first.
+
+| The AI had | Right windows, of 216 | Where they left off, of 19 | Characters read |
+| --- | --- | --- | --- |
+| OpenWorkGraph before the change | 199 (92%) | 15 | 971,000 |
+| OpenWorkGraph after it | 205 (95%) | 14 | 736,000 |
+| The plain text file | 203 (94%) | 17 | 544,000 |
+
+After the change workers read 24% less. They were better on 7 projects and worse on 2, which can be chance (p = 0.18). **None of the
+three is shown to be better than another.** All used every call. Five calls after the change were refused for searching more than 24
+words at once; the limit is now 100, which this round did not test. Four workers were cut off by a usage limit and continued
+later with the calls they had left. Numbers: [`results/2026-12-25-takeover-round-2.jsonl`](results/2026-12-25-takeover-round-2.jsonl).
+
 ## Limits
 
 - The recorder was another program. Clicks, typing and away time are missing, so buttons that send something cannot be seen and

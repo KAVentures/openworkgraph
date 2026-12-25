@@ -36,7 +36,7 @@ def _decode_cursor(value: str) -> dict[str, Any]:
         return {}
 
 
-MAX_ALTERNATIVES = 24
+MAX_ALTERNATIVES = 100
 
 
 def _query_words(query: str | None) -> list[list[str]]:
@@ -66,8 +66,8 @@ def too_many_alternatives(query: str) -> bool:
 def _any_field_like(texts: Iterable[str]) -> tuple[str, list[str]]:
     """Plain text: a searched % or _ is that character, not a wildcard."""
     likes = ["%" + re.sub(r"([\\%_])", r"\\\1", text) + "%" for text in texts]
-    clause = " OR ".join(f"{field} LIKE ? ESCAPE '\\'" for _ in likes for field in _SEARCHED)
-    return f"({clause})", [like for like in likes for _ in _SEARCHED]
+    one = "(" + " OR ".join(f"{field} LIKE ? ESCAPE '\\'" for field in _SEARCHED) + ")"  # nested: SQLite limits the depth
+    return f"({' OR '.join(one for _ in likes)})", [like for like in likes for _ in _SEARCHED]
 
 
 def _filter_clauses(
