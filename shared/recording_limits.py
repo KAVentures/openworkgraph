@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from shared.config_file import replace_file
 from shared.settings_path import INSTALL_ROOT, settings_path
 
 FILE_NAME = "organization_recording_limits.json"
@@ -66,7 +67,7 @@ def save(folder: Path, policy: dict[str, Any]) -> None:
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as out:
             out.write(text)
-        os.replace(temporary, path)
+        replace_file(temporary, path)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
@@ -81,16 +82,18 @@ _READ: dict[str, tuple[Any, Any]] = {}
 
 def _json(path: Path) -> Any:
     """The file's content, {} when there is none, or None when it cannot be read. Reads again only when it changed."""
+    cached = _READ.get(str(path))
     try:
         info = path.stat()
         stamp = (info.st_ino, info.st_size, info.st_mtime_ns)
-        cached = _READ.get(str(path))
         if cached and cached[0] == stamp:
             return cached[1]
         found = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError):
+    except OSError:  # Windows can refuse this for a moment: what was read last still counts
+        return cached[1] if cached else None
+    except ValueError:
         return None
     _READ[str(path)] = (stamp, found)
     return found

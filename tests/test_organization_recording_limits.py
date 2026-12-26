@@ -223,3 +223,15 @@ def test_from_the_admin_to_the_computer(computer, store, tmp_path, monkeypatch, 
         SyncState(tmp_path / "gateway_sync_state.db").set("policy_refreshed_at", "")
         assert sync.run(config, once=True) == 0
         assert limits.current() == limits.OPEN, "no longer a member"
+
+
+def test_a_file_that_cannot_be_read_for_a_moment_changes_no_limit(computer, tmp_path, monkeypatch):
+    """Otherwise the strictest limits would count, be written down, and delete text that may be kept."""
+    computer(recording_max_level="detailed")
+    before = limits.current()
+
+    def refused(*_args, **_kwargs):
+        raise PermissionError(13, "being used by another process")
+
+    monkeypatch.setattr(type(tmp_path), "stat", refused)
+    assert limits.current() == before != limits.OPEN

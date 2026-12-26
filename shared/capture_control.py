@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from .config_file import replace_file
 from .evidence_deletion import prepare_recordable_event as prepare_not_deleted
 from .history_policy import prepare_recordable_event as prepare_retained
 
@@ -88,7 +89,7 @@ def _write_unlocked(value: dict[str, Any]) -> dict[str, Any]:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp_name, path)
+        replace_file(tmp_name, path)
         try:
             os.chmod(path, 0o600)
         except Exception:

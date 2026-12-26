@@ -5,6 +5,7 @@ listening all the time are never part of a level: each is its own choice.
 """
 from __future__ import annotations
 
+from threading import RLock
 from typing import Any
 
 from shared.recording_limits import allows
@@ -13,6 +14,7 @@ from shared.recording_limits import current as organization_limits
 from . import captured_content, screen_capture_settings, work_text_capture
 from .organization_limits import MESSAGE, describe
 
+_ONE_AT_A_TIME = RLock()  # a level sets several switches: two choices at once would leave a mix of both
 LEVELS = ("standard", "detailed", "everything")
 ALWAYS_SECONDS, SOMETIMES_SECONDS = 2.0, 20.0
 _NAMES = {"clipboard": "copied text", "window_text": "text from desktop apps", "screen_text": "text read from your screens",
@@ -76,13 +78,14 @@ def choose(payload: Any) -> dict[str, Any]:
     agreed = payload.get("acknowledged") is True
     if not agreed and (level in {"detailed", "everything"} or always):
         raise captured_content.Declined("not_acknowledged", "Read and accept what will be saved first")
-    if level:
-        _apply(level, payload.get("ai_may_read"))
-    if always is not None:
-        if always and screen_capture_settings.current()["mode"] != "full":
-            raise captured_content.Declined("no_pictures", "Turn on pictures of your screens first")
-        screen_capture_settings.update({"interval_seconds": ALWAYS_SECONDS if always else SOMETIMES_SECONDS})
-    return current()
+    with _ONE_AT_A_TIME:
+        if level:
+            _apply(level, payload.get("ai_may_read"))
+        if always is not None:
+            if always and screen_capture_settings.current()["mode"] != "full":
+                raise captured_content.Declined("no_pictures", "Turn on pictures of your screens first")
+            screen_capture_settings.update({"interval_seconds": ALWAYS_SECONDS if always else SOMETIMES_SECONDS})
+        return current()
 
 
 def _apply(level: str, ai_may_read: bool | None) -> None:
