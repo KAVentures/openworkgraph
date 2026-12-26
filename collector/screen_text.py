@@ -57,9 +57,9 @@ class ScreenReader:
             return
         mark = hashlib.sha256(body.encode("utf-8", "replace")).digest()
         if mark != self._last:
-            self._last = mark
             self._save({"kind": "screen_text", "text": cut_at_word(body, MAX_CHARS), "started_at": manifest["captured_at"],
                         "source_app": app, "source_title": title})
+            self._last = mark  # only now: when it could not be sent, the next picture with the same text tries again
 
 
 def keep_text(manifest: dict[str, Any], status: str, body: str) -> bool:

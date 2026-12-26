@@ -22,6 +22,7 @@ from shared.history_policy import (
     read_policy,
     retention_for_kind,
 )
+from shared.recording_limits import current as organization_limits
 from . import analytics, db, run_memory
 from .agent_execution_traces import agent_execution_traces
 from .db import DATA_DIR, connect
@@ -564,6 +565,12 @@ def cleanup_expired_history(*, startup: bool = False) -> dict[str, Any]:
         work_text_pruned = prune_work_text(None)
     elif "human" in cutoffs:
         work_text_pruned = prune_work_text(cutoffs["human"])
+    # The organization's own limit on text and pictures. It never shortens the activity history itself.
+    longest = organization_limits()["recording_max_days"]
+    if longest:
+        limit = now - timedelta(days=longest)
+        work_text_pruned += prune_work_text(limit)
+        _remove_expired_capture_files(now, limit, False)
     from . import captured_content
     captured_content_pruned = captured_content.prune()
     if "human" in ephemeral:

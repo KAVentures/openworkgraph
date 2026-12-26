@@ -5,10 +5,16 @@ listening all the time are never part of a level: each is its own choice.
 """
 from __future__ import annotations
 
+from threading import RLock
 from typing import Any
 
-from . import captured_content, screen_capture_settings, work_text_capture
+from shared.recording_limits import allows
+from shared.recording_limits import current as organization_limits
 
+from . import captured_content, screen_capture_settings, work_text_capture
+from .organization_limits import MESSAGE, describe
+
+_ONE_AT_A_TIME = RLock()  # a level sets several switches: two choices at once would leave a mix of both
 LEVELS = ("standard", "detailed", "everything")
 ALWAYS_SECONDS, SOMETIMES_SECONDS = 2.0, 20.0
 _NAMES = {"clipboard": "copied text", "window_text": "text from desktop apps", "screen_text": "text read from your screens",
@@ -26,8 +32,11 @@ WARNING = ("Anything visible or typed can be saved, such as private messages, ot
 
 
 def _wanted(level: str) -> dict[str, bool]:
-    return {"work_text": level != "standard", "window_text": level != "standard", "every_app": level == "everything",
+    """The parts of a level, without what the organization turned off."""
+    limits = organization_limits()
+    parts = {"work_text": level != "standard", "window_text": level != "standard", "every_app": level == "everything",
             "screens": level == "everything", "screen_text": level == "everything", "clipboard": level == "everything"}
+    return {part: wanted and allows(limits, part) for part, wanted in parts.items()}
 
 
 def _parts(policy: dict[str, Any], screens: dict[str, Any]) -> dict[str, bool]:
@@ -45,6 +54,7 @@ def current() -> dict[str, Any]:
         "level": chosen, "parts": parts, "warning": WARNING, "saves": {"standard": [], **_NEW},
         "deletes": {level: [_NAMES[part] for part in _NAMES if parts[part] and not _wanted(level)[part]
                             and (part == "work_text" or counts.get(part))] for level in LEVELS},
+        "organization": describe(),
         "always_screen": parts["screens"] and screens["interval_seconds"] <= ALWAYS_SECONDS,
         "always_sound": policy["sound"]["enabled"], "listen_to": policy["sound"]["listen_to"],
         "sound_warning": captured_content.ACKNOWLEDGEMENTS["sound"],
@@ -63,16 +73,19 @@ def choose(payload: Any) -> dict[str, Any]:
     level, always = payload.get("level"), payload.get("always_screen")
     if level is not None and level not in LEVELS:
         raise ValueError("level must be " + ", ".join(LEVELS))
+    if level and level != "standard" and LEVELS.index(level) > LEVELS.index(organization_limits()["recording_max_level"]):
+        raise captured_content.Declined("organization", MESSAGE)
     agreed = payload.get("acknowledged") is True
     if not agreed and (level in {"detailed", "everything"} or always):
         raise captured_content.Declined("not_acknowledged", "Read and accept what will be saved first")
-    if level:
-        _apply(level, payload.get("ai_may_read"))
-    if always is not None:
-        if always and screen_capture_settings.current()["mode"] != "full":
-            raise captured_content.Declined("no_pictures", "Turn on pictures of your screens first")
-        screen_capture_settings.update({"interval_seconds": ALWAYS_SECONDS if always else SOMETIMES_SECONDS})
-    return current()
+    with _ONE_AT_A_TIME:
+        if level:
+            _apply(level, payload.get("ai_may_read"))
+        if always is not None:
+            if always and screen_capture_settings.current()["mode"] != "full":
+                raise captured_content.Declined("no_pictures", "Turn on pictures of your screens first")
+            screen_capture_settings.update({"interval_seconds": ALWAYS_SECONDS if always else SOMETIMES_SECONDS})
+        return current()
 
 
 def _apply(level: str, ai_may_read: bool | None) -> None:

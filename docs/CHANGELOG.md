@@ -3,6 +3,7 @@
 # Unreleased
 
 - **Choose how much is recorded:** Privacy starts with one choice. **Standard** is what OpenWorkGraph always did. **Detailed** adds the text in web pages and desktop apps you choose. **Everything** adds every app, pictures of your screens, the text in them, and text you copy. One question says what is saved before anything is turned on, and your AI apps read none of it unless you tick that too.
+- **Privacy-first mode for organizations:** an administrator can limit what enrolled computers record: the most detailed level, pictures, listening and transcripts, and how long text and pictures are kept. One step fills in strict settings built around EU data-protection principles. It can only take away, never turn recording on, and every employee sees what is limited. It does not make a deployment lawful by itself.
 - **Keep recording the screen, keep listening:** two extras, both off, for people who want a full record. The screen is saved whenever it changes. Listening writes down speech near the computer or played on it. The sound itself is never saved.
 - **Text in screen pictures:** Macs and Windows PCs now read it by themselves, without extra software, and your AI apps can search it if you allow that.
 - **Better screen pictures:** one is also taken when you stop typing, a screen that did not change is not saved again, and the oldest pictures go when the space you allow is full (10 GB unless you change it).

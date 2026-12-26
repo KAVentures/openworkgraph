@@ -22,7 +22,7 @@ Employees normally reach `/me` from their own OpenWorkGraph: **Organization → 
 2. Open `https://<your-gateway>/admin`. With no administrator yet, the console asks for the bootstrap token (`OWG_GATEWAY_ADMIN_TOKEN`) and your work email, and creates you as the first **owner**.
 3. Set up your account on the next screen: add the Gateway to an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password or similar), choose a password of at least 12 characters, and confirm with a code. You are signed in.
 4. Add other administrators under **Administrators** (next section).
-5. Open **Sharing policy** and set the organization's sharing ceiling.
+5. Open **Sharing policy** and set the organization's sharing ceiling and what computers may record. **Privacy-first mode** fills in strict settings in one step (see [the EU pack](compliance/sweden/README.md)).
 6. Once your administrators are set up, set `OWG_GATEWAY_ADMIN_TOKEN_API=disabled` and restart, so the shared token can no longer administer the Gateway.
 
 ## 2. Administrators

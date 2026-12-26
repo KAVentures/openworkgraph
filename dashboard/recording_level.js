@@ -33,12 +33,15 @@
         .lv-levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:12px 0}
         .lv-levels button{text-align:left;display:block;height:100%;padding:13px 14px;border:1px solid #dfe3da;border-radius:12px;background:#fff;color:inherit;font-weight:400;white-space:normal}
         .lv-levels button[aria-checked=true]{border-color:#1f6b45;box-shadow:inset 0 0 0 1px #1f6b45;background:#f3f8f5}
+        .lv-levels button[data-above]{opacity:.5;cursor:not-allowed;background:#f4f5f1}
+        #lvOrganization{margin:10px 0}
         .lv-levels strong{display:block;font-size:15px;margin-bottom:4px}.lv-levels span{display:block;line-height:1.45}
         #lvAsk{border:0;border-radius:14px;padding:22px;max-width:min(520px,calc(100vw - 32px));box-shadow:0 12px 40px rgba(20,32,24,.28)}
         #lvAsk h2{margin-top:0}#lvAsk li{margin:6px 0}#lvAsk label{display:block;margin:12px 0}
       </style>
       <h2 id="lvTitle">How much should OpenWorkGraph record?</h2>
       <div class="muted">You can change this or pause at any time. It is kept on this computer, and what you put under Never record is left out.</div>
+      <div class="note" id="lvOrganization" hidden></div>
       <div class="lv-levels" role="radiogroup" aria-labelledby="lvTitle"></div>
       <div class="muted" id="lvNow" role="status" aria-live="polite"></div>
       <div class="pv-row" id="lvSpaceRow" hidden><div><h3>Space for pictures</h3><div class="muted" id="lvSpaceText"></div></div>
@@ -61,7 +64,7 @@
     group.onkeydown = event => {
       const step = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[event.key];
       if (!step) return;
-      const all = [...group.children], at = all.indexOf(document.activeElement);
+      const all = [...group.children].filter(button => !button.disabled), at = all.indexOf(document.activeElement);
       event.preventDefault();
       all[(at + step + all.length) % all.length].focus();  // moving only shows a choice: Enter or Space makes it
     };
@@ -154,15 +157,33 @@
       : {enabled: true, acknowledged: true, ai_read_enabled: answer.option}})));
   }
 
+  const blocked = part => !!state?.organization.blocked.includes(part);
+  const above = level => LEVELS.findIndex(([name]) => name === level) > LEVELS.findIndex(([name]) => name === state.organization.max_level);
+
+  // Says what an organization turned off, so that nobody has to guess why a choice is missing.
+  function renderOrganization() {
+    const {limited, max_level: most, max_days: days} = state.organization, off = [];
+    if (blocked('screens') && most === 'everything') off.push('pictures of your screens');
+    if (blocked('sound')) off.push('listening and meeting transcripts');
+    $('#lvOrganization').hidden = !limited;
+    $('#lvOrganization').textContent = ['Your organization limits what this computer records.',
+      most === 'everything' ? '' : `The most you can choose is ${LEVELS.find(([name]) => name === most)[1]}.`,
+      off.length ? `Turned off: ${off.join(', and ')}.` : '',
+      days ? `Text and pictures are kept for at most ${days} ${days === 1 ? 'day' : 'days'}.` : '',
+      'It can never turn recording on or see more this way.'].filter(Boolean).join(' ');
+  }
+
   function render() {
     const known = !!state, picked = known && LEVELS.some(([name]) => name === state.level) ? state.level : null;
     document.querySelectorAll('#pvLevel [data-level]').forEach((button, at) => {
-      button.disabled = !known;
+      button.disabled = !known || above(button.dataset.level);
+      button.toggleAttribute('data-above', known && above(button.dataset.level));
       button.setAttribute('aria-checked', button.dataset.level === picked ? 'true' : 'false');
       button.tabIndex = button.dataset.level === picked || (!picked && !at) ? 0 : -1;
     });
     $('#lvScreen').disabled = $('#lvSound').disabled = !known;
     if (!known) return;
+    renderOrganization();
     const now = $('#lvNow');
     now.replaceChildren(picked ? '' : 'Your own mix: you changed single parts further down. Choosing a level replaces it.');
     if (state.parts.window_text && !state.parts.every_app) {
@@ -175,13 +196,15 @@
     space.replaceChildren(...[...new Set([...SPACE, gb])].sort((a, b) => a - b).map(size => new Option(`${size} GB`, size)));
     space.value = String(gb);
     $('#lvScreen').disabled = !screens;
+    $('#lvSound').disabled = blocked('sound');
     $('#lvScreen').setAttribute('aria-checked', state.always_screen ? 'true' : 'false');
     $('#lvScreenText').textContent = screens ? 'A picture whenever something on your screens changes, also when you only watch. Uses more battery and space. Pauses after five minutes without touching the computer.'
-      : 'A picture whenever something on your screens changes, also when you only watch. Choose Everything first.';
+      : 'A picture whenever something on your screens changes, also when you only watch. ' + (blocked('screens') ? 'Your organization has turned this off.' : 'Choose Everything first.');
     $('#lvSound').setAttribute('aria-checked', state.always_sound ? 'true' : 'false');
     $('#lvSource').hidden = !state.always_sound;
     $('#lvSource').value = state.listen_to;
-    $('#lvSoundText').textContent = state.always_sound ? [`On. ${Number(sound?.counts?.sound || 0)} pieces of text saved.`, sound?.sound_status?.detail].filter(Boolean).join(' ') : '';
+    $('#lvSoundText').textContent = state.always_sound ? [`On. ${Number(sound?.counts?.sound || 0)} pieces of text saved.`, sound?.sound_status?.detail].filter(Boolean).join(' ')
+      : blocked('sound') ? 'Your organization has turned this off.' : '';
   }
 
   async function refreshSpeech() {

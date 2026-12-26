@@ -40,6 +40,10 @@ endpoint sensors
 Document which modes are enabled:
 
 - Local-only capture:
+- Most detailed recording level employees may choose (Standard, Detailed or Everything):
+- Pictures of screens allowed:
+- Listening and meeting transcripts allowed (these also record other people):
+- Longest time text and pictures are kept on the computer:
 - Organization Gateway:
 - Browser sensor:
 - Human OIDC/SSO access:

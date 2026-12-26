@@ -16,6 +16,7 @@
 ## Data minimization
 
 - [ ] Only required endpoint sensors enabled.
+- [ ] Recording limits set (Privacy-first mode, or each exception documented), and computers updated to a version that follows them.
 - [ ] Private/sensitive applications and browser hosts excluded where feasible.
 - [ ] Standard boundary confirmed: no typed text, clipboard contents, ordinary key identities or screenshot bytes sent through the Gateway path.
 - [ ] Aggregate-only access used where individual traces are unnecessary.
