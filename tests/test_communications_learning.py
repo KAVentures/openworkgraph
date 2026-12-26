@@ -11,6 +11,7 @@ import pytest
 
 from shared import communications_learning as learning
 from shared.communications_mining import Message, analyze
+from token_text import plain
 
 ROOT = Path(__file__).resolve().parents[1]
 PHRASES = {
@@ -112,7 +113,8 @@ def test_review_examples_need_consent_are_redacted_and_deleted_when_turned_off(s
                                  "language": "en"}, {"text": "   "}])
     assert added == {"added": 1, "skipped_duplicates_or_empty": 1, "texts_redacted": True}
     [kept] = store.listing()["examples"]
-    assert "example.com" not in kept["text"] and "4111" not in kept["text"] and "123 45 67" not in kept["text"]
+    shown = plain(kept["text"])  # a token's random hex can contain "4111" by chance
+    assert "example.com" not in shown and "4111" not in shown and "123 45 67" not in shown
     assert kept["labels"] is None and kept["split"] in {"train", "holdout"}
     if os.name == "posix":
         assert (tmp_path / "communications_review.json").stat().st_mode & 0o777 == 0o600
