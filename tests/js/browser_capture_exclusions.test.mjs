@@ -322,3 +322,60 @@ test('host and title matching agree with entries written the ways people write t
   assert.equal(policy.matchesHost('a.contoso.example', ['*.contoso.example']), true);
   assert.equal(policy.matchesText('Quarterly', []), false);
 });
+
+
+test('a Never record title word also covers the address sent before the title is known', async () => {
+  const start = tab => {
+    const fixture = extensionHarness({openworkgraph_work_text_exclusions_v1: {hosts: [], titles: ['password']}});
+    const page = {current: tab};
+    fixture.ext.tabs.get = async () => {
+      if (!page.current) throw new Error('No tab with id');
+      return {id: 5, windowId: 1, ...page.current};
+    };
+    fixture.ext.tabs.query = async () => [];
+    const posted = [];
+    const context = vm.createContext({
+      browser: fixture.ext, URL, Date, Math, Promise, crypto: webcrypto, console, setTimeout, clearTimeout,
+      fetch: async (url, options = {}) => {
+        if (options.method !== 'POST') return {ok: true, json: async () => ({
+          excluded_browser_host_patterns: [], excluded_title_patterns: ['password']})};
+        if (new URL(url).pathname === '/v1/browser-events') posted.push(JSON.parse(options.body));
+        return {ok: true};
+      }
+    });
+    context.globalThis = context;
+    vm.runInContext(exclusions, context);
+    vm.runInContext(read('browser_extension/background.js'), context);
+    return {page, posted, listeners: fixture.listeners};
+  };
+  const old = {url: 'https://news.example/', title: 'News', status: 'complete'};
+  const url = 'https://docs.example/reset/anna';
+  const go = run => {
+    run.listeners.before({tabId: 5, frameId: 0, url});
+    run.page.current = {url, title: 'docs.example/reset/anna', status: 'loading'};
+    run.listeners.committed({tabId: 5, frameId: 0, url});
+    run.listeners.updated(5, {status: 'loading'}, {id: 5, windowId: 1, ...run.page.current});
+    run.listeners.message({type: 'workflow_observer_event', action: 'page_view', page: {url, title: ''}, metadata: {}},
+      {frameId: 0, tab: {id: 5, windowId: 1, ...run.page.current}}, () => {});
+  };
+  const [secret, late, normal, closed, download] = Array.from({length: 5}, () => start(old));
+  await delay(50);
+  for (const run of [secret, late, normal, closed]) go(run);
+  download.listeners.before({tabId: 5, frameId: 0, url: 'https://news.example/report.pdf'});
+  await delay(100);
+  assert.equal([secret, late, normal, closed].flatMap(run => run.posted).length, 0, 'nothing is sent before the title is known');
+  secret.page.current = {url, title: 'Password reset for Anna', status: 'complete'};
+  late.page.current = {url, title: 'Loading', status: 'complete'};
+  normal.page.current = {url, title: 'Handbook', status: 'complete'};
+  closed.page.current = null;
+  await delay(500);
+  late.page.current = {url, title: 'Password reset for Anna', status: 'complete'};
+  await delay(1400);
+  assert.deepEqual(secret.posted, []);
+  assert.deepEqual(late.posted, [], 'an app that sets its title just after loading');
+  assert.deepEqual(closed.posted, [], 'a page closed before it had a title');
+  assert.deepEqual(normal.posted.map(event => event.action).sort(),
+    ['navigation_committed', 'navigation_requested', 'navigation_started', 'page_view']);
+  await delay(8600);
+  assert.deepEqual(download.posted.map(event => event.action), ['navigation_requested'], 'a download opens no page');
+});

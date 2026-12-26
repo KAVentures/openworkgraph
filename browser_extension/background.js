@@ -414,11 +414,53 @@ async function flushBrowserQueueOnce(epoch) {
   });
 }
 
+// A page's address is known before its title. These events wait for the title,
+// so that a Never record title word also covers the address of that page.
+const TITLE_PENDING_ACTIONS = new Set([
+  "navigation_requested", "navigation_started", "navigation_committed", "navigation_completed",
+  "navigation", "page_view",
+]);
+const TITLE_POLL_MS = 250;
+const TITLE_SETTLE_MS = 1000; // Many apps set the real title just after loading.
+const TITLE_WAIT_MS = 10000;
+
+async function titleAllowsPage(body, epoch) {
+  const tabId = body.metadata?.tab_id;
+  if (!TITLE_PENDING_ACTIONS.has(body.action) || tabId === null || tabId === undefined || !body.page?.origin) return true;
+  const address = `${body.page.origin}${body.page.pathname || "/"}`;
+  const started = Date.now();
+  let arrived = false;
+  let titled = false;
+  let loadedAt = 0;
+  while (captureAllowed(epoch) && Date.now() - started < TITLE_WAIT_MS) {
+    let tab;
+    try { tab = await ext.tabs.get(tabId); } catch (_) { return titled; } // The tab was closed.
+    if (sanitizeUrlString(tab?.url || "") === address) {
+      arrived = true;
+      const title = String(tab.title || "");
+      if (excludedBrowserPage({...body.page, title})) return false;
+      // Until a page has a title, the browser shows its address there.
+      titled ||= Boolean(title) && !String(tab.url).includes(title);
+      if (tab.status !== "loading") {
+        titled = true;
+        loadedAt ||= Date.now();
+        if (Date.now() - loadedAt >= TITLE_SETTLE_MS) return true;
+      }
+    } else if (arrived) {
+      return titled; // The person, or a redirect, went on to another page.
+    }
+    await new Promise(resolve => setTimeout(resolve, TITLE_POLL_MS));
+  }
+  // An address that never opened a page, such as a download, has no title to wait for.
+  return captureAllowed(epoch) && (titled || !arrived);
+}
+
 async function sendBrowserEvent(body, epoch = browserCaptureEpoch) {
   await browserPauseReady;
   await globalThis.OWGBrowserExclusions?.ready;
   if (!captureAllowed(epoch) || excludedBrowserPage(body.page)) return false;
   const work = await captureWorkContext(epoch);
+  if (!captureAllowed(epoch) || !await titleAllowsPage(body, epoch)) return false;
   if (!captureAllowed(epoch) || excludedBrowserPage(body.page)) return false;
   const enriched = sanitizeBrowserEvent({
     ...body,
