@@ -67,13 +67,36 @@
       'On. Pause any time; nothing from a paused stretch is ever recorded.');
   }
 
-  return {captureHero, captureLimits, fmtDuration};
+  // Can the person's AI apps use their work, and if not, what is missing? null while that is unknown.
+  //   ask: never answered · off: does not work · finish: works, one thing left · on: nothing to do
+  function aiSetup({clients, access, setup, demo = false, noAppHidden = false} = {}) {
+    if (!clients || !access || !setup || demo) return null;
+    const apps = clients.filter(c => c.detected || c.mcp?.installed);
+    const connected = apps.filter(c => c.mcp?.on), names = list => list.map(c => c.label).join(', ');
+    const found = (state, text = '', action = '', extra = {}) => ({state, text, action, apps, connected, ...extra});
+    if (!access.enabled) {
+      if (!setup.answered) return found('ask');
+      if (access.resets_on_restart) return found('off', 'AI access went off when OpenWorkGraph restarted, as you chose under Privacy.', 'Turn on AI');
+      return found('off', connected.length ? `${names(connected)} can't use your work, because AI access is off.` : 'Your AI apps can\'t use your work yet.', 'Turn on AI');
+    }
+    // An app set up by hand is only seen once it reads something, so this never claims that nothing works.
+    if (!connected.length && !setup.read_this_run) return noAppHidden ? found('on') : found('finish',
+      apps.length ? 'AI access is on, but none of the AI apps found on this computer is connected.' : 'AI access is on, but no AI app was found on this computer. You can connect one yourself.', 'Connect an app', {skip: 'no-app'});
+    const restart = connected.filter(c => c.mcp.restart_needed);
+    if (restart.length) return found('finish', `Quit and reopen ${names(restart)} once to finish.`);
+    const fresh = apps.filter(c => c.detected && !c.mcp?.on && !setup.apps_asked_about.includes(c.id));
+    if (setup.answered && fresh.length) return found('finish', `${names(fresh)} ${fresh.length === 1 ? 'is' : 'are'} on this computer too, and can't use your work yet.`, 'Connect', {fresh, skip: true});
+    if (!setup.answered && setup.changes.length) return found('finish', 'Your AI apps only see part of your work: not everything is saved, or shared with them.', 'See what is missing', {skip: true});
+    return found('on');
+  }
+
+  return {captureHero, captureLimits, fmtDuration, aiSetup};
 });
 
 (() => {
   'use strict';
   if (typeof document === 'undefined') return;  // loaded by a test for the functions above
-  const {captureHero} = globalThis.OWGBasicCaptureStatus;
+  const {captureHero, aiSetup} = globalThis.OWGBasicCaptureStatus;
   // Basic / Advanced dashboard (v0.118).
   //
   // Basic shows four tabs (Today, Activity, AI apps, Privacy) and hides the
@@ -84,6 +107,7 @@
 
   const MODE_KEY = 'owg_view_mode_v1';
   const CHECKLIST_KEY = 'owg_setup_checklist_hidden_v1';
+  const NO_APP_KEY = 'owg_no_ai_app_hidden_v1';
   const HIDE = 'owg-basic-hide';
 
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -179,6 +203,9 @@
     mark(discovery, !discoveryActive);
     const drafting = $('#workflowEvidenceDrafting');
     mark(drafting, !drafting?.querySelector('#workflowEvidenceCandidates input, #workflowEvidenceCandidates button'));
+
+    // Specialist views of the same runs; the plain list of repeated work stays.
+    for (const id of ['owgWorkflowExplorer', 'owgWorkflowGroups', 'owgReconstructionReview', 'owgRecordLanes']) mark($('#' + id), true);
 
     // Activity: the event list and delete; loops/transitions analysis is advanced.
     mark($('#panel-evidence [role="group"][aria-label="Evidence view"]'), true);
@@ -1696,15 +1723,15 @@
     else since = new Date(until.getTime() - Number(kind) * 60 * 1000);
     const label = kind === 'all' ? 'everything OpenWorkGraph has recorded' : kind === 'today' ? 'everything recorded today' : `the last ${kind === '60' ? 'hour' : `${kind} minutes`}`;
     if (typeof window.openModal !== 'function') return;
-    window.openModal('Delete recorded activity?', 'Privacy', `<p>This deletes ${esc(label)} from this computer. It cannot be undone.</p><div class="note">Anything already shared with an organization is not recalled.</div><div class="modal-actions"><button type="button" id="pvConfirmDelete" style="background:var(--red);border-color:var(--red)">Delete</button><button type="button" class="secondary" onclick="closeModal()">Cancel</button></div>`);
+    window.openModal('Delete recorded activity?', 'Privacy', `<p>This deletes ${esc(label)} from this computer. It cannot be undone.</p><div class="note">Anything already shared with an organization is not recalled. Backups you made still contain it.</div><div class="modal-actions"><button type="button" id="pvConfirmDelete" style="background:var(--red);border-color:var(--red)">Delete</button><button type="button" class="secondary" onclick="closeModal()">Cancel</button></div>`);
     const button = $('#pvConfirmDelete');
     if (button) button.onclick = async () => {
       button.disabled = true; button.textContent = 'Deleting…';
       try {
-        const result = await api('/v1/evidence/delete', send('POST', {since: since.toISOString(), until: until.toISOString()}));
+        const result = await api('/v1/evidence/delete', send('POST', {since: since.toISOString(), until: until.toISOString(), include_agent_conversations: true}));
         window.closeModal?.();
         toast(`${Number(result.deleted_events || 0)} activity events and ${Number(result.deleted_work_text_snapshots || 0)} browser text snapshots deleted${result.deleted_captured_content_items ? `, and ${Number(result.deleted_captured_content_items)} saved copies and transcripts` : ''}.`);
-        window.load?.(); window.refreshHistory?.();
+        window.load?.(); window.refreshHistory?.(); window.dispatchEvent(new Event('owg-local-evidence-deleted'));
       } catch (error) {
         button.disabled = false; button.textContent = 'Delete';
         toast(error.message || 'Could not delete.');
@@ -1896,10 +1923,11 @@
     } finally { privacyLoading = false; }
   }
   window.refreshPrivacyTab = refreshPrivacy;
+  window.refreshTodayHero = () => renderHero();
 
   // ------------------------------------------------------------------ Today hero
 
-  const today = {connections: null, gateway: null};
+  const today = {connections: null, gateway: null, setup: null};
 
   function ensureHero() {
     const overview = $('#panel-overview');
@@ -1912,6 +1940,8 @@
         <div class="hero-status"><span class="hero-dot" id="heroDot"></span><div><h2 id="heroTitle">Checking…</h2><div class="muted" id="heroSub"></div></div></div>
         <div class="hero-actions" id="heroActions"></div>
       </div>
+      <section id="owgWelcome" class="welcome" aria-label="Introduction" hidden></section>
+      <section id="aiSetup" class="ai-setup" aria-label="Your AI apps" hidden></section>
       <div class="checklist" id="setupChecklist" hidden>
         <div class="checklist-head"><strong>Get set up</strong><button type="button" class="linkish" id="checklistHide">Hide</button></div>
         <ol id="setupSteps"></ol>
@@ -1943,18 +1973,142 @@
     $('#heroSee')?.addEventListener('click', () => window.firstValueReconstruction());
     $('#heroPrivacy').onclick = () => { window.activateTab?.('privacy'); refreshPrivacy(); };
 
-    // Setup checklist: three steps, hidden when done or dismissed.
+    // Setup checklist: two steps (AI apps have their own line above), hidden when done or dismissed.
     const sensor = summary.browser_sensor;
     const steps = [
       {done: !!privacy.policy?.onboarding_complete, title: 'Choose how long to keep your history', text: 'This session only, a few days, or longer so patterns across days show up.', action: 'Choose', run: () => { window.activateTab?.('privacy'); refreshPrivacy(); setTimeout(() => $('#pvRetention')?.focus(), 50); }},
       {done: !!(sensor && sensor.version_ok !== false), title: 'Add the browser sensor', text: 'Lets OpenWorkGraph tell Gmail from Salesforce instead of just "Chrome".', action: 'How', run: browserHelp},
-      {done: (today.connections?.clients || []).some(c => c.mcp?.on), title: 'Connect an AI app (optional)', text: 'Let Claude, ChatGPT or Cursor use your work context when you ask.', action: 'Connect', run: () => window.activateTab?.('connect')},
     ];
+    const ai = renderAiSetup();
+    window.owgWelcome?.render({ai: ai?.state, known: !!privacy.policy && !!today.setup, demo: !!privacy.capture?.demo,
+      fresh: privacy.policy?.onboarding_complete === false && today.setup?.answered === false});
     const box = $('#setupChecklist');
     const allDone = steps.every(s => s.done);
-    box.hidden = allDone || store.get(CHECKLIST_KEY) === '1' || !!window.__owgAuthLost;
+    box.hidden = allDone || ai?.state === 'ask' || store.get(CHECKLIST_KEY) === '1' || !!window.__owgAuthLost;
     $('#setupSteps').innerHTML = steps.map((s, i) => `<li class="${s.done ? 'done' : ''}"><span class="step-mark" aria-hidden="true">${s.done ? '✓' : i + 1}</span><div><strong>${esc(s.title)}</strong><div class="muted">${esc(s.text)}</div></div>${s.done ? '<span class="muted">Done</span>' : `<button type="button" class="secondary" data-step="${i}">${esc(s.action)}</button>`}</li>`).join('');
     box.querySelectorAll('[data-step]').forEach(button => button.onclick = () => steps[Number(button.dataset.step)].run());
+  }
+
+  // One question connects the person's AI apps and lets them read the work. After a no, one line stays here
+  // and the button at the top of every page keeps saying that it is off.
+  const aiCard = {drawn: '', open: false, done: null, error: ''};
+
+  function currentAiSetup() {
+    return aiSetup({clients: today.connections?.clients, access: privacy.access, setup: today.setup, demo: !!privacy.capture?.demo,
+      noAppHidden: store.get(NO_APP_KEY) === '1'});
+  }
+
+  function showAiSetup() {
+    const now = currentAiSetup();
+    if (now?.skip === 'no-app' && !now.apps.length) { window.activateTab?.('connect'); return; }
+    window.owgWelcome?.makeRoom();
+    aiCard.open = true; aiCard.done = null; aiCard.error = ''; aiCard.drawn = '';
+    window.activateTab?.('overview');
+    renderHero();
+    const card = $('#aiSetup');
+    card?.scrollIntoView({block: 'center'});
+    card?.querySelector('button')?.focus({preventScroll: true});
+  }
+
+  function renderAiSetup() {
+    const card = $('#aiSetup'), chip = $('#aiStatusChip'), now = currentAiSetup();
+    if (chip) {
+      const off = now && ['ask', 'off'].includes(now.state);
+      window.__owgAiOff = !!off;
+      if (off) { chip.textContent = `Your AI can't use your work · Turn on AI`; chip.classList.add('off'); chip.classList.remove('on'); }
+      chip.onclick = () => currentAiSetup()?.state === 'on' || !currentAiSetup() ? window.activateTab?.('connect') : showAiSetup();
+    }
+    if (!card) return now;
+    if (now?.state === 'on') aiCard.open = false;
+    const asking = !!now && (now.state === 'ask' || aiCard.open) && !aiCard.done;
+    card.hidden = !now || !!window.__owgAuthLost || (now.state === 'on' && !aiCard.open && !aiCard.done);
+    // Drawn again only when something changed, so ticks and focus stay while the page refreshes.
+    const drawn = JSON.stringify([asking, aiCard.done, aiCard.error, now && [now.state, now.text, now.apps.map(c => [c.id, c.mcp?.on])], today.setup?.changes]);
+    if (card.hidden) { aiCard.drawn = ''; return now; }
+    if (drawn === aiCard.drawn) return now;
+    // A redraw while someone is choosing (a setting changed elsewhere) keeps their ticks.
+    const ticks = new Map([...card.querySelectorAll('input')].map(box => [box.value, box.checked]));
+    aiCard.drawn = drawn;
+    if (aiCard.done) drawDone(card); else if (asking) drawQuestion(card, now); else drawLine(card, now);
+    card.querySelectorAll('input').forEach(box => { box.checked = ticks.get(box.value) ?? box.checked; });
+    return now;
+  }
+
+  function drawLine(card, now) {
+    card.className = 'ai-setup line';
+    card.innerHTML = `<div>${esc(now.text)}</div><div class="hero-actions">${now.action ? `<button type="button" data-ai="go">${esc(now.action)}</button>` : ''}${now.skip ? '<button type="button" class="secondary" data-ai="skip">Not now</button>' : ''}</div>`;
+    card.querySelector('[data-ai="go"]')?.addEventListener('click', event => now.fresh && !today.setup.changes.length
+      ? answerAi(event.target, true, [...now.connected, ...now.fresh].map(c => c.id)) : showAiSetup());
+    card.querySelector('[data-ai="skip"]')?.addEventListener('click', event => {
+      if (now.skip !== 'no-app') return answerAi(event.target, false, []);
+      store.set(NO_APP_KEY, '1'); renderHero();
+    });
+  }
+
+  function drawQuestion(card, now) {
+    const changes = today.setup.changes;
+    // An app that was left out before stays unticked.
+    const ticked = c => c.mcp?.on || !now.connected.length || !today.setup.apps_asked_about.includes(c.id);
+    card.className = 'ai-setup';
+    card.innerHTML = `<h3>Let your AI learn how you work?</h3>
+      <p>Then you don't have to explain your work to it.${now.apps.length ? ' Choose which apps may use it:' : ''}</p>
+      ${now.apps.length ? `<div class="ai-apps">${now.apps.map(c => `<label><input type="checkbox" value="${esc(c.id)}"${ticked(c) ? ' checked' : ''}> ${esc(c.label)}</label>`).join('')}</div>`
+    : '<p class="note">No AI app that OpenWorkGraph can connect by itself was found on this computer. You can say yes now and connect one later.</p>'}
+      ${changes.length ? `<p>If you say yes, OpenWorkGraph will:</p><ul>${now.apps.length ? '<li>Add itself to the settings of the apps you ticked.</li>' : ''}${changes.map(text => `<li>${esc(text)}</li>`).join('')}</ul>` : ''}
+      <p class="muted">Saying yes does not upload your recording. What an AI app reads goes to the company that runs that AI, like anything else you show it; only an AI model that runs on your own computer keeps it there. You can turn this off at any time.</p>
+      <div class="hero-actions"><button type="button" class="green" data-ai="yes">Yes, set it up</button><button type="button" class="secondary" data-ai="no">${now.state === 'ask' ? 'No' : 'Close'}</button><button type="button" class="linkish" data-ai="other">My AI app isn't listed</button></div>
+      <p role="status">${esc(aiCard.error)}</p>`;
+    const act = name => card.querySelector(`[data-ai="${name}"]`);
+    act('yes').onclick = event => answerAi(event.target, true, [...card.querySelectorAll('input:checked')].map(box => box.value));
+    act('no').onclick = event => {
+      if (now.state === 'ask') return answerAi(event.target, false, []);
+      aiCard.open = false; renderHero();
+    };
+    act('other').onclick = () => { window.activateTab?.('connect'); window.openConnect?.('other'); };
+  }
+
+  function drawDone(card) {
+    const {connected, failed} = aiCard.done, say = 'Learn how I work';
+    card.className = 'ai-setup';
+    card.innerHTML = `<h3>${connected.length || !failed.length ? 'Done' : 'Almost done'}</h3>
+      ${connected.length ? `<ul>${connected.map(app => `<li><strong>${esc(app.label)}</strong> can use your work ${esc(app.works)}.</li>`).join('')}</ul>
+      <p>Then tell it: <strong>&ldquo;${say}&rdquo;</strong></p>` : ''}
+      ${failed.length ? `<ul>${failed.map(app => `<li><strong>${esc(app.label)}</strong> could not be connected. ${esc(app.reason)}</li>`).join('')}</ul>` : ''}
+      ${!connected.length && !failed.length ? '<p>AI access is on. Connect an app to use it.</p>' : ''}
+      <div class="hero-actions">${connected.length ? '<button type="button" data-ai="copy">Copy the sentence</button>' : '<button type="button" data-ai="connect">Connect an app</button>'}<button type="button" class="secondary" data-ai="ok">OK</button></div>`;
+    card.querySelector('[data-ai="copy"]')?.addEventListener('click', async event => {
+      try { await navigator.clipboard.writeText(say); event.target.textContent = 'Copied'; } catch (_) { window.prompt('Copy this:', say); }
+    });
+    card.querySelector('[data-ai="connect"]')?.addEventListener('click', () => { aiCard.done = null; window.activateTab?.('connect'); });
+    card.querySelector('[data-ai="ok"]').onclick = () => { aiCard.done = null; renderHero(); };
+  }
+
+  async function refreshAiFacts() {
+    while (factsLoading) await new Promise(done => setTimeout(done, 50)); // a read that began before the answer
+    await Promise.all([refreshPrivacy(), refreshFacts()]);
+  }
+
+  async function answerAi(button, allow, apps) {
+    const buttons = [...$('#aiSetup').querySelectorAll('button')];
+    buttons.forEach(b => { b.disabled = true; });
+    aiCard.error = '';
+    try {
+      const result = await api('/v1/ai-setup', send('POST', {allow, apps, changes: today.setup.changes}));
+      if (result.status === 'not_saved') throw new Error(`${result.failed[0].label} could not be switched off, so nothing was turned on. ${result.failed[0].reason}`);
+      aiCard.open = false;
+      aiCard.done = allow ? result : null;
+      if (!allow && button.dataset.ai === 'no') toast('OK, nothing was changed. You can turn it on at the top of the page at any time.');
+      today.setup = {...today.setup, answered: true};
+      await refreshAiFacts();
+      window.refreshConnections?.(); window.refreshDashboardAiAccess?.(); window.refreshAiPanel?.(); window.refreshHistory?.();
+      renderHero();
+    } catch (error) {
+      buttons.forEach(b => { b.disabled = false; });
+      aiCard.error = error.message || 'That did not work. Please try again.';
+      await refreshAiFacts();
+      if ($('#aiSetup').classList.contains('line')) toast(aiCard.error);
+      renderHero();
+    }
   }
 
   function browserHelp() {
@@ -2019,11 +2173,12 @@
     if (factsLoading || window.__owgAuthLost) return;
     factsLoading = true;
     try {
-      const [connections, gateway, runs] = await Promise.all([
+      const [connections, gateway, runs, setup] = await Promise.all([
         api('/v1/connections').catch(() => null), api('/v1/gateway-status').catch(() => null),
         api('/v1/agent-execution-traces?limit=1&evidence_limit=3000&max_events_per_execution=1').catch(() => null),
+        api('/v1/ai-setup').catch(() => null),
       ]);
-      today.connections = connections; today.gateway = gateway;
+      today.connections = connections; today.gateway = gateway; today.setup = setup;
       const observeOn = (connections?.clients || []).some(c => c.observe?.supported && c.observe?.on);
       facts.agentsSeen = observeOn || (runs?.executions || []).length > 0;
       // A computer that was revoked or explicitly disconnected should still

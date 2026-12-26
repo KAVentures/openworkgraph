@@ -24,7 +24,7 @@
     $('yes').disabled=$('no').disabled=true;
     try{await send('/learning-access/answer',{allow});$('ask').hidden=true;
       $('title').textContent=allow?'Done':'Nothing was changed';
-      say(allow?'Go back to your AI and tell it to continue.':'You can close this page.');
+      say(allow?'Go back to your AI and tell it to continue.':'You can close this page. To turn it on later, open OpenWorkGraph and click Turn on AI at the top, or ask your AI to turn it on.');
     }catch(error){fail(error);}
   };
   $('yes').onclick=answer(true);$('no').onclick=answer(false);

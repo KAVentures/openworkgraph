@@ -54,6 +54,17 @@ def test_wayland_and_headless_are_unknown_without_x11_queries(monkeypatch):
     assert platform.system_idle_seconds() is None
 
 
+def test_gnome_tells_the_idle_time_without_an_extra_command(monkeypatch):
+    setup_x11(monkeypatch)
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")
+    monkeypatch.setattr(platform.shutil, "which", lambda name: None)
+    monkeypatch.setattr(platform, "_linux_command", lambda *args: "(uint64 4200,)" if args[0] == "gdbus" else "")
+    assert platform.system_idle_seconds() == 4.2
+    monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    assert platform.system_idle_seconds() == 4.2
+
+
 def test_switch_race_and_failed_idle_are_unknown(monkeypatch):
     setup_x11(monkeypatch)
     windows = iter(["10", "20"])

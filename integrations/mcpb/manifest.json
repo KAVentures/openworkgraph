@@ -137,6 +137,10 @@
       "description": "Pause recording, or turn screen pictures, copied text, meeting transcripts or AI access off when the person asks. Turning something on opens a yes/no question only they can answer."
     },
     {
+      "name": "how_openworkgraph_works",
+      "description": "Answers to common questions about OpenWorkGraph itself: what it records, privacy, setup, deleting and teams."
+    },
+    {
       "name": "record_job_result",
       "description": "Report how one case of a recurring job went: accepted unchanged, corrected, a mistake, or not reviewed."
     },

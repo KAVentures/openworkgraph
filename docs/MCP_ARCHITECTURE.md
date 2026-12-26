@@ -49,6 +49,7 @@ remember_rule
 get_work_briefing
 ask_to_learn_how_i_work
 change_setting
+how_openworkgraph_works
 record_job_result
 set_job_freedom
 get_task_context
@@ -403,8 +404,8 @@ historical process tools. The other fixed profiles are:
 | monitoring | 12 | Signal preview and process trends |
 | case-review | 11 | Authorized case review |
 
-With sharing off, the default has 30 tools; the starter profile
-adds only eight tools (37 total without other experimental groups).
+With sharing off, the default has 31 tools; the starter profile
+adds only eight tools (39 total without other experimental groups).
 `openworkgraph://index` links to `openworkgraph://process-tool-index`, which
 lists the actual advertised tools and available operator profile choices.
 Unadvertised tools are not registered or callable; switching profiles needs
