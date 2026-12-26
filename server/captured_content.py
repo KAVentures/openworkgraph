@@ -403,7 +403,11 @@ def delete_kind(kind: str) -> int:
             unused = not any(policy["enabled"] for policy in get_policy().values())
             if empty and (unused or key_storage() == "locked"):  # nothing left that needs the old key
                 _forget_key()
-                _DB.unlink(missing_ok=True)
+                try:
+                    _DB.unlink(missing_ok=True)
+                except PermissionError:  # Windows keeps a file that something is reading: leave it empty instead
+                    with _connect() as db:
+                        db.execute("DELETE FROM vault")
         return count
 
 
@@ -449,7 +453,7 @@ def prune() -> int:
 def counts() -> dict[str, int]:
     if not _DB.exists():
         return dict.fromkeys(KINDS, 0)
-    with _connect() as db:
+    with _LOCK, _connect() as db:
         found = dict(db.execute("SELECT kind, COUNT(*) FROM content GROUP BY kind").fetchall())
     return {kind: int(found.get(kind, 0)) for kind in KINDS}
 
