@@ -49,6 +49,12 @@ const path=require('node:path');
    await card.getByLabel('What to listen to').selectOption('microphone');await page.waitForFunction(async()=>(await (await fetch('/v1/recording-level')).json()).listen_to==='microphone');
    await card.getByLabel('Space for pictures').selectOption('25');await page.waitForFunction(async()=>(await (await fetch('/v1/recording-level')).json()).pictures.max_gb===25);
    await page.waitForFunction(()=>document.querySelector('#lvSpaceText').textContent.includes('of 25 GB'));
+   // Two changes right after each other, while the page is still loading the first: both count and both are shown.
+   await page.route('**/v1/history-policy',async route=>{await new Promise(r=>setTimeout(r,1200));await route.continue();});
+   await card.getByLabel('Space for pictures').selectOption('50');await page.waitForFunction(async()=>(await (await fetch('/v1/recording-level')).json()).pictures.max_gb===50);
+   await page.waitForTimeout(300);await card.getByLabel('Space for pictures').selectOption('100');await card.getByLabel('What to listen to').selectOption('computer');
+   await page.waitForFunction(()=>document.querySelector('#lvSpaceText').textContent.includes('of 100 GB')&&document.querySelector('#lvSource').value==='computer');
+   now=await current();assert.equal(now.pictures.max_gb,100);assert.equal(now.listen_to,'computer');await page.unrouteAll({behavior:'wait'});
    await audit('#pvLevel');await shot(card,'4');
    const copied=page.locator('#pvCaptured').getByRole('switch',{name:'Save text I copy'});page.once('dialog',d=>d.accept());await copied.click();
    await card.getByText(/Your own mix/).waitFor();assert.equal(await card.locator('[aria-checked=true][role=radio]').count(),0);

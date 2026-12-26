@@ -11,7 +11,7 @@
   const $ = selector => document.querySelector(selector);
   const toast = message => window.toast?.(message);
   const send = (method, body) => ({method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-  let state = null, sound = null, speech = null, timer = 0, working = false;
+  let state = null, sound = null, speech = null, timer = 0, working = null;
 
   async function api(path, options) {
     await window.__owgAuthReady;
@@ -69,8 +69,8 @@
       all[(at + step + all.length) % all.length].focus();  // moving only shows a choice: Enter or Space makes it
     };
     $('#lvSource').append(...SOURCES.map(([value, label]) => new Option(label, value)));
-    $('#lvSpace').onchange = event => change(() => api('/v1/screen-capture', send('PUT', {max_gb: Number(event.target.value)})));
-    $('#lvSource').onchange = event => change(() => api('/v1/captured-content/policy', send('POST', {sound: {listen_to: event.target.value}})));
+    $('#lvSpace').onchange = event => { const body = send('PUT', {max_gb: Number(event.target.value)}); change(() => api('/v1/screen-capture', body)); };
+    $('#lvSource').onchange = event => { const body = send('POST', {sound: {listen_to: event.target.value}}); change(() => api('/v1/captured-content/policy', body)); };
     $('#lvScreen').onclick = toggleScreen;
     $('#lvSound').onclick = toggleSound;
     $('#lvModel').onchange = renderSpeech;
@@ -101,10 +101,12 @@
   }
 
   async function change(work) {
-    if (working) return;
-    working = true;
+    while (working) await working;  // a second change waits for the first: it is never dropped
+    let done;
+    working = new Promise(resolve => { done = resolve; });
     try { await work(); toast('Saved.'); } catch (error) { toast(error.message || 'Could not change this setting.'); }
-    working = false;
+    working = null;
+    done();
     if (window.refreshPrivacyTab) await window.refreshPrivacyTab();
   }
 

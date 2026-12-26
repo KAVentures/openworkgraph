@@ -1923,24 +1923,29 @@
     panel.querySelector('#pvMeetingModel').onchange = renderMeeting;
   }
 
-  let privacyLoading = false;
-  async function refreshPrivacy() {
-    if (privacyLoading) return;
-    privacyLoading = true;
-    try {
-      const [capture, policy, access, history, detail, browser, lists, workText, screen, captured] = await Promise.all([
-        api('/v1/capture/status').catch(() => null), api('/v1/history-policy').catch(() => null), api('/v1/ai-access').catch(() => null),
-        api('/v1/history/ai-access').catch(() => null), api('/v1/ai-context').catch(() => null),
-        api('/v1/browser-signal-settings').catch(() => null), api('/v1/capture-exclusions').catch(() => null),
-        api('/v1/work-text/policy').catch(() => null), api('/v1/screen-capture').catch(() => null),
-        api('/v1/captured-content/policy').catch(() => null),
-      ]);
-      Object.assign(privacy, {capture, policy, access, history: history?.access || null, detail, browser, lists, workText, screen, captured});
-      renderPrivacy();
-      refreshMeeting();
-      renderHero();
-      window.OWGRecordingLevel?.refresh(captured);
-    } finally { privacyLoading = false; }
+  let privacyLoading = null, privacyAgain = false;
+  // Asked again while loading: load once more, or a change made meanwhile would stay shown as it was before.
+  function refreshPrivacy() {
+    if (privacyLoading) { privacyAgain = true; return privacyLoading; }
+    privacyLoading = (async () => {
+      do { privacyAgain = false; await loadPrivacy(); } while (privacyAgain);
+    })().finally(() => { privacyLoading = null; });
+    return privacyLoading;
+  }
+
+  async function loadPrivacy() {
+    const [capture, policy, access, history, detail, browser, lists, workText, screen, captured] = await Promise.all([
+      api('/v1/capture/status').catch(() => null), api('/v1/history-policy').catch(() => null), api('/v1/ai-access').catch(() => null),
+      api('/v1/history/ai-access').catch(() => null), api('/v1/ai-context').catch(() => null),
+      api('/v1/browser-signal-settings').catch(() => null), api('/v1/capture-exclusions').catch(() => null),
+      api('/v1/work-text/policy').catch(() => null), api('/v1/screen-capture').catch(() => null),
+      api('/v1/captured-content/policy').catch(() => null),
+    ]);
+    Object.assign(privacy, {capture, policy, access, history: history?.access || null, detail, browser, lists, workText, screen, captured});
+    renderPrivacy();
+    refreshMeeting();
+    renderHero();
+    await window.OWGRecordingLevel?.refresh(captured);
   }
   window.refreshPrivacyTab = refreshPrivacy;
   window.refreshTodayHero = () => renderHero();
