@@ -32,7 +32,7 @@ from server.local_auth import (
     write_browser_pairing_bundle,
 )
 
-from collector.clipboard.supervise import CallsSupervisor, ClipboardSupervisor, WindowTextSupervisor
+from collector.clipboard.supervise import CallsSupervisor, ClipboardSupervisor, SoundSupervisor, WindowTextSupervisor
 from shared.settings_path import SETTINGS_ENV, settings_path
 
 # The same settings file the server, browser routes and recorder use.
@@ -106,6 +106,7 @@ def supervise_runtime(
     clipboard: ClipboardSupervisor | None = None,
     window_text: WindowTextSupervisor | None = None,
     calls: CallsSupervisor | None = None,
+    sound: SoundSupervisor | None = None,
     poll_interval: float = 0.25,
 ) -> None:
     """Keep the parent alive only while the runtime children are healthy.
@@ -130,7 +131,7 @@ def supervise_runtime(
                     f"OpenWorkGraph collector exited unexpectedly (code {collector_code})."
                 )
             return
-        for reader in (clipboard, window_text, calls):
+        for reader in (clipboard, window_text, calls, sound):
             if reader is not None:
                 reader.tick()
         time.sleep(max(0.05, float(poll_interval)))
@@ -298,7 +299,7 @@ def main() -> None:
         "--host", API_HOST, "--port", str(API_PORT)
     ], cwd=ROOT, env=env)
 
-    collector = clipboard = window_text = calls = None
+    collector = clipboard = window_text = calls = sound = None
     try:
         if not wait_for_api(api):
             raise RuntimeError(f"The authenticated local dashboard ({SECURE_API_APP}) could not start on port 8787.")
@@ -336,11 +337,12 @@ def main() -> None:
             clipboard = ClipboardSupervisor(Path(env["WORKFLOW_OBSERVER_DATA"]), root=ROOT, env=collector_env)
             window_text = WindowTextSupervisor(Path(env["WORKFLOW_OBSERVER_DATA"]), root=ROOT, env=collector_env)
             calls = CallsSupervisor(Path(env["WORKFLOW_OBSERVER_DATA"]), root=ROOT, env=collector_env)
-            supervise_runtime(api, collector, clipboard=clipboard, window_text=window_text, calls=calls)
+            sound = SoundSupervisor(Path(env["WORKFLOW_OBSERVER_DATA"]), root=ROOT, env=collector_env)
+            supervise_runtime(api, collector, clipboard=clipboard, window_text=window_text, calls=calls, sound=sound)
     except KeyboardInterrupt:
         print("\nStopping OpenWorkGraph…")
     finally:
-        for reader in (clipboard, window_text, calls):
+        for reader in (clipboard, window_text, calls, sound):
             if reader is not None:
                 reader.stop()
         stop_process(collector)

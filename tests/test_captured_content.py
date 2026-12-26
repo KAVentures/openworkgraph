@@ -66,10 +66,14 @@ def item(kind="clipboard", minutes_ago=1, **more):
             "source_app": "Notes", "source_title": "Launch plan", **more}
 
 
+def counted(**some):
+    return {**dict.fromkeys(cc.KINDS, 0), **some}
+
+
 def refused(store, payload):
     with pytest.raises(store.Declined) as caught:
         store.ingest(payload)
-    assert store.counts() == {"clipboard": 0, "transcript": 0, "window_text": 0}
+    assert store.counts() == counted(clipboard=0, transcript=0)
     return caught.value.reason
 
 
@@ -79,7 +83,10 @@ def test_everything_is_off_by_default_and_needs_an_acknowledgement(store):
         "transcript": {"enabled": False, "ai_read_enabled": False, "retention_hours": 168, "acknowledged": False,
                        "ask_on_calls": True},
         "window_text": {"enabled": False, "ai_read_enabled": False, "retention_hours": 24, "acknowledged": False,
-                        "apps": []},
+                        "apps": [], "every_app": False},
+        "screen_text": {"enabled": False, "ai_read_enabled": False, "retention_hours": 24, "acknowledged": False},
+        "sound": {"enabled": False, "ai_read_enabled": False, "retention_hours": 24, "acknowledged": False,
+                  "listen_to": "both"},
     }
     assert refused(store, item()) == "disabled"
     with pytest.raises(store.Declined):
@@ -93,7 +100,7 @@ def test_everything_is_off_by_default_and_needs_an_acknowledgement(store):
 
 @pytest.mark.parametrize("change", [
     {}, {"screen": {"enabled": True}}, {"clipboard": {"enabled": "yes"}}, {"clipboard": {"retention_hours": 0}},
-    {"clipboard": {"retention_hours": 721}}, {"clipboard": {"retention_hours": True}}, {"clipboard": {"other": 1}}])
+    {"clipboard": {"retention_hours": 721}}, {"clipboard": {"retention_hours": True}}, {"sound": {"listen_to": "phone"}}, {"clipboard": {"other": 1}}])
 def test_a_wrong_setting_changes_nothing(store, change):
     with pytest.raises(ValueError):
         store.set_policy(change)
@@ -176,7 +183,7 @@ def test_oversized_text_is_refused_not_cut(store):
         with pytest.raises(ValueError):
             store.ingest(item(kind, text=words[:limit] + "x"))
         store.ingest(item(kind, text=words[:limit - 1] + "x"))
-    assert store.counts() == {"clipboard": 1, "transcript": 1, "window_text": 0}
+    assert store.counts() == counted(clipboard=1, transcript=1)
 
 
 @pytest.mark.parametrize("change", [
@@ -249,7 +256,7 @@ def test_turning_a_kind_off_deletes_what_it_saved_and_only_that(store):
     on(store), on(store, "transcript")
     store.ingest(item()), store.ingest(item("transcript"))
     store.set_policy({"clipboard": {"enabled": False}})
-    assert store.counts() == {"clipboard": 0, "transcript": 1, "window_text": 0}
+    assert store.counts() == counted(clipboard=0, transcript=1)
     assert store.get_policy()["clipboard"]["acknowledged"] is False  # asked again next time
     store.set_policy({"transcript": {"enabled": False}})
     assert not store._DB.exists() and not key_files(store)
@@ -386,3 +393,23 @@ def test_the_uninstall_command_removes_content_and_key(tmp_path):
     assert not list((tmp_path / "auth").glob(".captured_content_key*"))
     assert not (tmp_path / "captured_content.db").exists()
     assert json.loads((tmp_path / "captured_content_policy.json").read_text())["clipboard"]["enabled"] is False
+
+
+def test_turning_off_finishes_while_something_reads_the_store(store, monkeypatch):
+    """Windows refuses to delete a file that is open elsewhere. Everything saved and its key must still be gone."""
+    store.set_policy({kind: {"enabled": True, "acknowledged": True} for kind in ("clipboard", "window_text")})
+    store.ingest(item())
+    unlink = type(store._DB).unlink
+
+    def refused(path, *args, **kwargs):
+        if path == store._DB:
+            raise PermissionError(13, "being used by another process")
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(type(store._DB), "unlink", refused)
+    policy = store.set_policy({"clipboard": {"enabled": False}, "window_text": {"enabled": False}})
+    assert not any(kind["enabled"] for kind in policy.values()) and not any(store.counts().values())
+    assert store.key_storage() == "none"
+    store.set_policy({"clipboard": {"enabled": True, "acknowledged": True}})
+    store.ingest(item(text="saved with a new key"))
+    assert [found["text"] for found in store.list_items()] == ["saved with a new key"]

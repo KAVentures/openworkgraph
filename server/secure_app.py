@@ -572,6 +572,7 @@ async def local_capability_guard(request: Request, call_next):
                           ("POST", "/v1/history/ai-access"), ("PUT", "/v1/history-policy"),
                           ("POST", "/v1/job-freedom/notes"),
                           ("PUT", "/v1/screen-capture"), ("PUT", "/v1/capture-exclusions"),
+                          ("PUT", "/v1/recording-level"),
                           ("POST", "/v1/browser-signal-settings"), ("PUT", "/v1/semantic-linker"),
                           ("POST", "/v1/capture/resume"), ("POST", "/v1/capture/start")}:
         if not _dashboard_authenticated(request):

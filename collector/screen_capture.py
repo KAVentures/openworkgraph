@@ -2,10 +2,12 @@
 
 Off by default. When the user sets ``screen_capture_mode`` to ``"full"`` the
 recorder captures every connected monitor at native resolution when a focus
-span starts, on each click/scroll and every ``screenshot_interval_seconds``
-while a span stays open. With ``screen_text_ocr_enabled`` it also runs on-device
-text recognition (Tesseract, when installed) and stores the recognized text in
-a local sidecar file.
+span starts, on each click/scroll, after each pause in typing or other input,
+and every ``screenshot_interval_seconds`` while a span stays open. A monitor
+that shows the same as in its last picture is not saved again. With
+``screen_text_ocr_enabled`` the text in the pictures is recognized on this
+computer (see ``collector/screen_text.py``) and kept in a local sidecar file.
+The oldest pictures go when they take more than ``screen_capture_max_gb``.
 
 Everything stays on this device: images, text and the per-capture manifest are
 written under the local screenshots folder and are never uploaded by this
@@ -16,13 +18,44 @@ from __future__ import annotations
 
 import glob
 import json
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 MODES = ("off", "full")
 FULL_QUALITY = 90
-MIN_INTERVAL_SECONDS = 5.0
+MIN_INTERVAL_SECONDS = 2.0
+PAUSE_SECONDS = 1.5  # input that stops this long is a finished word, click or scroll
+DEFAULT_MAX_GB = 10.0
+CURSOR_SHARE = 1 / 20_000  # a smaller part of the screen than this changed: a blinking cursor, not something new
+
+
+class Unchanged(Exception):
+    """Every monitor shows what its last picture shows, so nothing was saved."""
+
+
+class LastPictures:
+    """What each monitor showed last, in memory only."""
+
+    def __init__(self) -> None:
+        self._lock, self._shown = threading.Lock(), {}
+
+    def same(self, monitor: int, image: Any) -> bool:
+        from PIL import ImageChops
+        grey = image.convert("L")
+        with self._lock:
+            before = self._shown.get(monitor)
+            if before is not None and before.size == grey.size:
+                changed = sum(ImageChops.difference(before, grey).histogram()[16:])
+                if changed <= grey.width * grey.height * CURSOR_SHARE:
+                    return True  # still compared with the saved picture, so that small changes add up
+            self._shown[monitor] = grey
+            return False
+
+    def forget(self) -> None:
+        with self._lock:
+            self._shown.clear()
 
 
 def mode(cfg: dict[str, Any] | None) -> str:
@@ -42,16 +75,12 @@ def interval_seconds(cfg: dict[str, Any] | None) -> float:
     return max(MIN_INTERVAL_SECONDS, value)
 
 
-def _ocr(image: Any) -> tuple[str, str]:
-    """Return (status, text). Missing OCR support is reported, never faked."""
+def max_bytes(cfg: dict[str, Any] | None) -> int:
     try:
-        import pytesseract  # type: ignore[import-not-found]
-    except Exception:
-        return "unavailable", ""
-    try:
-        return "recognized", str(pytesseract.image_to_string(image) or "").strip()
-    except Exception:
-        return "failed", ""
+        value = float((cfg or {}).get("screen_capture_max_gb", DEFAULT_MAX_GB))
+    except (TypeError, ValueError):
+        value = DEFAULT_MAX_GB
+    return int(max(0.5, value) * 1e9)
 
 
 def mask_regions(image: Any, monitor: dict[str, Any], windows: Any) -> int:
@@ -82,15 +111,16 @@ def mask_regions(image: Any, monitor: dict[str, Any], windows: Any) -> int:
 
 
 def capture_all_monitors(
-    event_id: str, directory: Path, *, ocr: bool = False, grabber: Any = None,
-    mask_windows: Any = None, mask_status: str = "not_checked",
+    event_id: str, directory: Path, *, grabber: Any = None,
+    mask_windows: Any = None, mask_status: str = "not_checked", last: LastPictures | None = None,
 ) -> dict[str, Any] | None:
     """Capture every monitor; return the manifest, or None when nothing was captured.
 
     ``grabber`` is an ``mss``-compatible object for tests; normally ``mss.mss()``.
     ``mask_windows`` are never-record windows to black out before each image is
-    saved and before OCR reads it; ``mask_status`` says whether they could be
-    listed at all on this system.
+    saved or its text is read; ``mask_status`` says whether they could be
+    listed at all on this system. With ``last``, monitors that did not change are
+    left out, and ``Unchanged`` is raised when none did.
     """
     try:
         from PIL import Image
@@ -103,49 +133,45 @@ def capture_all_monitors(
             # monitors[0] is the union of all screens; 1..n are the real monitors.
             monitors = list(sct.monitors[1:]) or list(sct.monitors[:1])
             images: list[dict[str, Any]] = []
-            texts: list[str] = []
-            ocr_status = "disabled"
             masked = 0
             for index, monitor in enumerate(monitors, start=1):
                 shot = sct.grab(monitor)
                 image = Image.frombytes("RGB", shot.size, shot.rgb)
                 masked += mask_regions(image, monitor, mask_windows)
-                path = directory / f"{event_id}-m{index}.jpg"
+                if last is not None and last.same(index, image):
+                    continue
+                path = directory / f"{event_id}-m{len(images) + 1}.jpg"
                 image.save(path, format="JPEG", quality=FULL_QUALITY, optimize=True)
                 images.append({"path": str(path), "monitor": index,
                                "width": int(shot.size[0]), "height": int(shot.size[1])})
-                if ocr:
-                    ocr_status, text = _ocr(image)
-                    if text:
-                        texts.append(f"[monitor {index}]\n{text}")
     except Exception:
+        if last is not None:
+            last.forget()  # what was seen may not have been saved
         _discard_partial(event_id, directory)
         return None
     if not images:
+        if last is not None and monitors:
+            raise Unchanged
         return None
     manifest: dict[str, Any] = {
         "mode": "full",
         "event_id": event_id,
         # Lets a span clipped by a later deletion drop the captures after its end.
         "captured_at": datetime.now(timezone.utc).isoformat(),
-        "monitor_count": len(images),
+        "monitor_count": len(monitors),
         "images": images,
-        "ocr_status": ocr_status,
+        "ocr_status": "disabled",
         "never_record_masking": {"status": mask_status, "masked_regions": masked},
         "text_path": None,
         "text_characters": 0,
         "stored": "local_only",
     }
     try:
-        if texts:
-            text_path = directory / f"{event_id}.txt"
-            body = "\n\n".join(texts)
-            text_path.write_text(body, encoding="utf-8")
-            manifest["text_path"] = str(text_path)
-            manifest["text_characters"] = len(body)
         (directory / f"{event_id}.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     except OSError:
         # A full disk must not stop the recorder or leave untracked files.
+        if last is not None:
+            last.forget()
         _discard_partial(event_id, directory)
         return None
     return manifest
@@ -182,4 +208,5 @@ def event_summary(manifest: dict[str, Any] | None) -> dict[str, Any]:
     }}
 
 
-__all__ = ["MODES", "capture_all_monitors", "event_summary", "full_mode", "interval_seconds", "mode"]
+__all__ = ["LastPictures", "MODES", "Unchanged", "capture_all_monitors", "event_summary", "full_mode", "interval_seconds", "max_bytes",
+           "mode"]

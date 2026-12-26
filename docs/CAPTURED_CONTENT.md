@@ -1,18 +1,20 @@
-# Copied text, meeting transcripts and desktop app text
+# Text from copies, meetings, apps, screens and sound
 
-OpenWorkGraph can keep the text you copy, written transcripts of your meetings, and the text shown in desktop apps you
-choose. Each is **off by default and optional**. It stays off until you turn it on in **Privacy → Copied text, meeting
-transcripts and desktop app text** and accept what will be saved.
+OpenWorkGraph can keep the text you copy, written transcripts of your meetings, the text shown in desktop apps, the text
+in pictures of your screens, and what is said near your computer. Each is **off by default and optional**. It stays off
+until you turn it on in **Privacy** and accept what will be saved. The levels at the top of Privacy turn on several at once.
 
 - **Copied text:** each copy is saved while the switch is on. Nothing else to start.
 - **Meetings:** the switch only allows it. You start and stop each meeting yourself. See
   [Meeting transcription](MEETING_TRANSCRIPTION.md).
 
-- **Desktop apps:** nothing is read until you also tick an app, and then only in that app. See
+- **Screen pictures:** needs full screen capture. The same text is not saved twice in a row.
+- **Listening:** see [Listening all the time](#listening-all-the-time).
+- **Desktop apps:** nothing is read until you also tick an app, and then only in that app, or tick **Every app**. See
   [How desktop apps are read](#how-desktop-apps-are-read).
 
 There is no keylogging. None of them records keystrokes. Text you typed is saved when it is part of what you copied,
-or when it shows in the window of a desktop app you ticked.
+or when it shows in the window of a desktop app you ticked or in a picture of your screen.
 
 ## What is saved
 
@@ -22,6 +24,9 @@ or when it shows in the window of a desktop app you ticked.
 | With it | The time, the app and the window title | The time, and the app and title if they are known | The time, the app and the window title |
 | Kept for | 24 hours unless you choose otherwise | 7 days unless you choose otherwise | 24 hours unless you choose otherwise |
 | Longest | 30 days | 30 days | 30 days |
+
+Text from screen pictures (up to 8,000 characters a picture) and from listening (up to 4,000 characters a piece) is kept
+for 24 hours unless you choose otherwise, 30 days at most.
 
 At most 5,000 items of each kind are kept. The oldest go first. Copied text and segments that are too long are
 refused, not cut. A long window is read up to the limit.
@@ -40,6 +45,22 @@ Every item is checked on your computer before it is saved:
   check fails, the text is dropped.
 
 These filters can miss things. All of this can hold other people's private information.
+
+## Listening all the time
+
+**Keep listening** writes down what is said near your computer, what is played on it, or both. It is meant for people who
+want a full record, and it is never part of a level.
+
+- You accept once, for as long as it is on. In many places you must tell the people around you, and in some they must agree.
+- Speech becomes text on this computer with the same speech model as meetings (a download, once). Sound stays in memory
+  and is thrown away once it is written down. No sound file is ever made.
+- It does not listen while recording is paused, the screen is locked, the meeting window is open, or something on your
+  **Never record** list is in front or uses the microphone. What was heard last before that is dropped. Which app uses
+  the microphone is known on Windows, on macOS 14.2 or newer, and on Linux with `pactl`.
+- Your system shows its own microphone sign while it listens, and Privacy says what it is doing.
+- It uses more battery while people talk (about a third of one processor core) and some 350 MB of memory. Silence is skipped
+  before the model hears it. A wrong word here and there is normal.
+- It does not tell speakers apart.
 
 ## Where it is stored
 

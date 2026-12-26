@@ -24,9 +24,18 @@ dependencies = [
   "pynput>=1.8,<2; platform_system == 'Darwin' or platform_system == 'Windows'",
   "pyobjc-framework-ApplicationServices>=11,<13; platform_system == 'Darwin'",
   "pyobjc-framework-ScreenCaptureKit>=11,<13; platform_system == 'Darwin'",
+  "pyobjc-framework-Vision>=11,<13; platform_system == 'Darwin'",  # reads text in screen pictures
   "uiautomation==2.0.29; platform_system == 'Windows'",
   "pywin32>=306,<312; platform_system == 'Windows'",
   "pystray>=0.19,<1; platform_system == 'Windows'",
+  # Windows' own text recognition, for text in screen pictures
+  "winrt-runtime>=3.2.1,<4; platform_system == 'Windows'",
+  "winrt-Windows.Foundation>=3.2.1,<4; platform_system == 'Windows'",
+  "winrt-Windows.Foundation.Collections>=3.2.1,<4; platform_system == 'Windows'",
+  "winrt-Windows.Globalization>=3.2.1,<4; platform_system == 'Windows'",
+  "winrt-Windows.Graphics.Imaging>=3.2.1,<4; platform_system == 'Windows'",
+  "winrt-Windows.Media.Ocr>=3.2.1,<4; platform_system == 'Windows'",
+  "winrt-Windows.Storage.Streams>=3.2.1,<4; platform_system == 'Windows'",
 ]
 
 [project.optional-dependencies]
