@@ -876,6 +876,7 @@ def get_work_briefing(since: str | None = None, until: str | None = None) -> dic
 
 class LearningAsk(BaseModel):
     client: str = Field(default="", max_length=80, pattern=r"^[a-zA-Z0-9_.-]*$")
+    person_asked: StrictBool = False
 
 
 class LearningCode(BaseModel):
@@ -889,7 +890,7 @@ class LearningAnswer(LearningCode):
 @router.post("/v1/learning-access/ask")
 def ask_for_learning_access(request: LearningAsk, http: Request) -> dict[str, Any]:
     """Opens the question in the person's browser. The caller never learns the code that answers it."""
-    return learning_access.ask(str(http.base_url), request.client)
+    return learning_access.ask(str(http.base_url), request.client, person_asked=request.person_asked)
 
 
 @router.post("/v1/setting-change/ask")

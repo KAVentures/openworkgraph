@@ -2,6 +2,8 @@
 
 # Unreleased
 
+- **Help and a short introduction:** a Help button on every page answers common questions and works offline. New users see a four-step introduction they can skip, and open again from Help. AI apps can read the same answers.
+- **One question sets up your AI:** the dashboard finds the AI apps on your computer and asks once if they may use your work. A yes connects them and turns on what they need. After a no, **Turn on AI** stays at the top, and Today says what is missing.
 - **Job drafts miss less:** a job that sends something twice, such as saving an order and then confirming it, was left out completely. A job done in the same programs as a more frequent one was filed under it.
 - **No more made-up browser jobs:** the desktop and the browser extension name the same page differently, and one page could be drafted as a job with two steps.
 - **When and what could be better:** job drafts say when an occasional step is needed, or that you have to be asked. They show checks done too late, cases that wait for days and the total time per job. See `evals/reasons` for a test.
@@ -10,6 +12,11 @@
 - **Finding a project's work:** AI apps can add related words, such as another language, and get a list of all matching windows and what was often open beside them. Words joined with underscores in file names are now found.
 - **Asking about one order:** a question that names an order, invoice, quote or ticket number now finds that one first. Goal search used to skip plain numbers and show the newest orders instead.
 - **A benchmark for what people forget to explain:** see `evals/job_handover`.
+- **Deleting really deletes:** deleted window titles could still be read from the database file with special tools. They are now overwritten. "Everything" in Privacy now also covers saved AI conversations, and the page updates right away.
+- **Work time on Linux:** engaged time was always 0, because Linux does not share key presses. It now uses the computer's own idle clock (GNOME, or X11 with `xprintidle`). macOS does the same while input permission is missing.
+- **A shorter Today page:** Basic hides the specialist workflow views. They are under Advanced.
+- **The session handover card works again:** it was stuck on "Checking", and Save and Import did nothing.
+- **Clearer names:** workflow views show Excel or Salesforce instead of "Work surface 2", and time no app could be read for is not shown as an app to your AI.
 - **A test on real work:** eight people's public recordings, see `evals/real_recordings`.
 
 ---

@@ -126,6 +126,20 @@ def test_idle_becomes_an_away_span_and_duration_keeps_wall_clock_meaning(tmp_pat
     assert any(h["app"] == "Away" and h["activity"]["away"] for h in heartbeats)
 
 
+def test_work_time_comes_from_the_os_input_clock_when_keys_are_not_counted(tmp_path, monkeypatch):
+    def world(t):
+        return "Calc", "Budget", 0.0 if t <= 100 else t - 100, False
+
+    events, _ = drive(tmp_path, monkeypatch, world, end=200)
+    totals = [e["metadata"]["activity"] for e in spans(events, "focus_span")]
+    # Input until 100 s, then reading time until the span is saved at 120 s, as with counted keys.
+    assert sum(a["engaged_seconds"] for a in totals) == pytest.approx(120, abs=3)
+    assert all(a["keypress_count"] == a["click_count"] == a["input_events"] == 0 for a in totals)
+
+    counted, _ = drive(tmp_path / "keys", monkeypatch, world, end=200, keyboard=True)
+    assert sum(e["metadata"]["activity"]["engaged_seconds"] for e in spans(counted, "focus_span")) == 0  # real sensor decides
+
+
 def test_screen_lock_is_away_immediately(tmp_path, monkeypatch):
     events, _ = drive(tmp_path, monkeypatch, lambda t: ("Mail", "Inbox", 0.0, 100 <= t < 200), end=300)
     away = spans(events, "away_span")

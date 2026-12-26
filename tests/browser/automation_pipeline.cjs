@@ -894,16 +894,20 @@ const path=require('node:path');
    await page.locator('#owgPipelineStatus').filter({hasText:'Moved to Approved.'}).waitFor();
    // A delayed journey from an earlier idea view must not populate a newly
    // opened detail view or re-enable its stale navigation controls.
-   let heldJourneyRoute,releaseJourney;
-   const journeyHeld=new Promise(resolve=>{releaseJourney=resolve;});
-   await page.route('**/v1/automation-pipeline/*/journey',route=>{heldJourneyRoute=route;releaseJourney();});
+   // The new view loads its own journey, so both requests are held and released in order.
+   const heldJourneys=[];let releaseJourney,releaseNewJourney;
+   const journeyHeld=new Promise(resolve=>{releaseJourney=resolve;}),newJourneyHeld=new Promise(resolve=>{releaseNewJourney=resolve;});
+   await page.route('**/v1/automation-pipeline/*/journey',route=>{heldJourneys.push(route);(heldJourneys.length===1?releaseJourney:releaseNewJourney)();});
    await page.evaluate(()=>{document.getElementById('owgPipelineJourney').dataset.oldView='yes';});
    await page.locator('#owgPipelineJourney').click();await journeyHeld;
    await page.evaluate(id=>window.dispatchEvent(new CustomEvent('owg-pipeline-open',{detail:{idea_id:id}})),linked.idea_id);
    await page.waitForFunction(()=>document.getElementById('owgPipelineJourney')?.dataset.oldView!=='yes');
+   await newJourneyHeld;
    const staleResponse=page.waitForResponse(r=>r.url().endsWith('/'+linked.idea_id+'/journey'));
-   await heldJourneyRoute.continue();await staleResponse;await page.unroute('**/v1/automation-pipeline/*/journey');
+   await heldJourneys[0].continue();await (await staleResponse).finished();await page.waitForTimeout(200);
    assert.equal(await page.locator('#owgPipelineJourneyGuide').count(),0,'superseded journey cannot restore controls');
+   await heldJourneys[1].continue();await page.unroute('**/v1/automation-pipeline/*/journey');
+   await guide.waitFor();
    const linkedBeforeExport=await page.evaluate(async id=>(await fetch('/v1/automation-pipeline/'+id)).json(),linked.idea_id);
    await page.locator('#owgPipelineJourney').click();
    await guide.locator('#owgPipelineJourneyExport').waitFor();

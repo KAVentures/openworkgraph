@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import tempfile
 from datetime import datetime, timezone
 from typing import Any
@@ -63,6 +64,8 @@ def delete_database_range(since: str, until: str) -> dict[str, Any]:
     from .run_memory import forget_range
 
     memory_deleted = forget_range(normalized_since, normalized_until)
+    if event_ids:
+        _clear_leftovers()
     return {
         "deleted_events": len(event_ids),
         "run_memory_deleted": memory_deleted,
@@ -72,6 +75,19 @@ def delete_database_range(since: str, until: str) -> dict[str, Any]:
         "since": normalized_since,
         "until": normalized_until,
     }
+
+
+def _clear_leftovers() -> None:
+    """Best effort: drop deleted text from the write-ahead log and, once nothing is left, from old free pages."""
+    try:
+        with connect() as conn:
+            empty = conn.execute("SELECT 1 FROM events LIMIT 1").fetchone() is None
+            conn.commit()
+            if empty:  # versions before 0.125 did not overwrite what they deleted
+                conn.execute("VACUUM")
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+    except sqlite3.Error:
+        pass  # another reader is busy; the rows themselves are deleted
 
 
 def rewrite_jsonl_range(since: str, until: str) -> int:

@@ -1,6 +1,6 @@
 # Analyze complete case cohorts
 
-Open or explicitly save a local event-log snapshot in the Evidence tab. Under
+Open or explicitly save a local event-log snapshot in the Activity tab. Under
 **Filter complete retained cases**, optionally supply:
 
 - **Case first event from**: an inclusive offset-aware ISO timestamp.

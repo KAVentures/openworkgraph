@@ -1,6 +1,6 @@
 # Process documentation with screenshots
 
-**Process documentation with screenshots** (Evidence tab) packages a saved
+**Process documentation with screenshots** (Activity tab) packages a saved
 process revision or an exported proposed design with optional illustrations.
 Proposed-design files (`openworkgraph-proposed-process.json`) keep the existing
 agent-starter input contract: reviewed, non-executing, without source identifiers.

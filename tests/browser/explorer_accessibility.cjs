@@ -27,7 +27,7 @@ const path=require('node:path');
      await new Promise(resolve=>setTimeout(resolve,200));
    }if(!ready)throw new Error('Synthetic explorer server not ready: '+logs);
    browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{}),headless:true,args:['--no-sandbox']});
-   const page=await browser.newPage(),errors=[];let writes=0,evidenceReads=0;
+   const page=await browser.newPage(),errors=[];await page.addInitScript(()=>localStorage.setItem('owg_view_mode_v1','advanced'));let writes=0,evidenceReads=0;
    page.on('pageerror',error=>errors.push(error.message));
    page.on('request',request=>{const pathname=new URL(request.url()).pathname;if(request.method()!=='GET'&&pathname.startsWith('/v1/workflow'))writes++;if(pathname==='/v1/workflow-evidence')evidenceReads++;});
    const session=(await fs.readFile(path.join(scratch,'session.txt'),'utf8')).trim();
@@ -1051,7 +1051,7 @@ const path=require('node:path');
    assert.deepEqual(savedCatalog.evidence_refs,['execution:design_B'],
      'alternative lane evidence is never borrowed');
    assert.equal(savedCatalog.process_model.execution_authorized,false);
-   const reopened=await browser.newPage();
+   const reopened=await browser.newPage();await reopened.addInitScript(()=>localStorage.setItem('owg_view_mode_v1','advanced'));
    reopened.on('pageerror',error=>errors.push(error.message));
    await reopened.route('**/v1/process-catalog/revision?*',route=>{
      const q=new URL(route.request().url()).searchParams;
@@ -1070,7 +1070,7 @@ const path=require('node:path');
      await reopened.locator('[role=tab][data-tab=evidence]').click();
      await audit(reopened,'#owgCatalogDifferenceReview','Reopened human clarification');
    }finally{await reopened.close();}
-   const overflow=await browser.newPage();
+   const overflow=await browser.newPage();await overflow.addInitScript(()=>localStorage.setItem('owg_view_mode_v1','advanced'));
    overflow.on('pageerror',error=>errors.push(error.message));
    try{
      await overflow.goto(base+'/#session='+session);
@@ -1116,7 +1116,7 @@ const path=require('node:path');
    assert.equal(writes,0);
    // Separate synthetic snapshot acceptance: storage is explicit and
    // the exact retained log opens without retargeting another dataset.
-   const snapshots=await browser.newPage();
+   const snapshots=await browser.newPage();await snapshots.addInitScript(()=>localStorage.setItem('owg_view_mode_v1','advanced'));
    snapshots.on('pageerror',error=>errors.push(error.message));
    const execution='execution:aaaaaaaaaaaaaaaa',logId='log_bbbbbbbbbbbbbbbb',digest='a'.repeat(64);
    const originalScope={execution_ids:[execution],since:'2026-11-01T00:00:00Z'};

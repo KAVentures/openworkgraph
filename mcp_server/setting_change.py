@@ -16,7 +16,7 @@ _NEXT = {
     "the_person_said_no": "The person said no to this within the last hour. Do not press them. They can change it under Privacy.",
     "could_not_open_a_browser": "No browser could be opened. Ask the person to open OpenWorkGraph and change it under Privacy.",
     "use_ask_to_learn_how_i_work": "Call ask_to_learn_how_i_work instead: it asks them about AI access and history together.",
-    "app_switched_off": "The person switched OpenWorkGraph off for this app. Only they can turn it on, on the Connect AI page.",
+    "app_switched_off": "The person switched OpenWorkGraph off for this app. Only they can turn it on, on the AI apps tab.",
 }
 
 
@@ -36,6 +36,17 @@ def register_setting_change(mcp: Any, runtime_module: Any) -> None:
         found = runtime_module.secure_post("/v1/setting-change/ask", {
             "setting": setting, "on": on, "client": runtime_module._client_id() or ""})
         return {**found, "what_to_do": _NEXT.get(found.get("status"), "Ask the person to open OpenWorkGraph.")}
+
+    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True,
+                                          openWorldHint=False))
+    def how_openworkgraph_works() -> dict[str, Any]:
+        """Answers to common questions about OpenWorkGraph itself: what it records, privacy, setup, deleting, teams.
+
+        Call it when the person asks how OpenWorkGraph works or why something in it does not. It is the same text as
+        Help in the dashboard, and contains nothing about their work. Works while AI access is OFF.
+        """
+        # No access check: this is fixed product text.
+        return runtime_module.secure_get("/v1/help", {})
 
 
 __all__ = ["register_setting_change"]

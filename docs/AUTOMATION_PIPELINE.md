@@ -3,7 +3,7 @@
 Roadmap #326 F4: a local counterpart to UiPath Automation Hub. It is a reviewable list of
 candidate automations with explicit states, an ease questionnaire, an impact estimate based
 only on your own assumptions, and a recorded history. It appears as the "Automation
-pipeline" card on the Evidence tab.
+pipeline" card on the Activity tab.
 
 ## States
 
