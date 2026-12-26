@@ -358,7 +358,7 @@ async def _taught(agent: _Agent, correction: str, check: Any) -> None:
     check("a withdrawn rule is gone", correction not in json.dumps(after), after.get("saved_knowledge"))
 
 
-async def _earn_freedom(agent: _Agent, check: Any) -> None:
+async def _earn_freedom(app: _App, agent: _Agent, check: Any) -> None:
     """The invoice job from draft to trusted: confirmed steps, accepted cases, and one correction."""
     async def job() -> dict[str, Any]:
         answer = await agent.ask("get_goal_context", goal="Post the supplier invoice from Fabrikam")
@@ -367,6 +367,15 @@ async def _earn_freedom(agent: _Agent, check: Any) -> None:
     draft = await job()
     check("a new job starts at ask first", draft["freedom"]["level"] == "ask_first", draft["freedom"])
     mine = {"workflow_id": draft["draft_id"]}
+    bare = await agent.ask("record_job_result", **mine, case="INV-A", result="unchanged")
+    noted = await agent.ask("record_job_result", **mine, case="INV-A", result="unchanged", delivered="1,250.00 due 14 December",
+                            where="Invoice INV-A")
+    early = await agent.ask("record_job_result", **mine, case="INV-A", result="held_up")
+    later = await agent.ask("look_at_earlier_results", **mine)
+    check("an accepted case counts only after a later look", not bare["counted"] and "delivered" in bare["counts_after"]
+          and not noted["counted"] and noted["unchanged_in_a_row"] == 0 and "error" in early and later["cases"] == [],
+          (bare, noted, early, later))
+    app.call("POST", "/v1/job-freedom/notes", {"on": False}, app.dashboard)
     for number in range(5):
         state = await agent.ask("record_job_result", **mine, case=f"INV-{number}", result="unchanged")
     early = await agent.ask("set_job_freedom", **mine, may_do_alone=True, user_confirmed=True)
@@ -403,7 +412,7 @@ async def _score(app: _App, now: datetime, save: Path | None) -> list[dict[str, 
             await _work_history(agent, truth, check)
             await _process_analyses(agent, app, check)
             await _teach(agent, correction, check)
-            await _earn_freedom(agent, check)
+            await _earn_freedom(app, agent, check)
         # A new conversation, as another day or another AI app would have it.
         async with stdio_client(server, errlog=log) as (read, write), ClientSession(read, write) as session:
             await session.initialize()

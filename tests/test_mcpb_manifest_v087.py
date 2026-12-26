@@ -29,6 +29,7 @@ EXPECTED_COMPACT_TOOLS = {
     "change_setting",
     "how_openworkgraph_works",
     "record_job_result",
+    "look_at_earlier_results",
     "set_job_freedom",
     "get_task_context",
     "how_did_similar_runs_go",

@@ -570,6 +570,7 @@ async def local_capability_guard(request: Request, call_next):
     if (method, path) in {("POST", "/v1/work-text/policy"), ("POST", "/v1/captured-content/policy"),
                           ("POST", "/v1/ai-access"), ("POST", "/v1/ai-context"),
                           ("POST", "/v1/history/ai-access"), ("PUT", "/v1/history-policy"),
+                          ("POST", "/v1/job-freedom/notes"),
                           ("PUT", "/v1/screen-capture"), ("PUT", "/v1/capture-exclusions"),
                           ("POST", "/v1/browser-signal-settings"), ("PUT", "/v1/semantic-linker"),
                           ("POST", "/v1/capture/resume"), ("POST", "/v1/capture/start")}:
