@@ -53,7 +53,7 @@ const path=require('node:path');
    assert.deepEqual((await page.evaluate(async()=>window.axe.run(document.querySelector('#pvMeeting'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}))).violations.map(v=>v.id),[]);
    const windows=card.getByRole('switch',{name:'Save text in desktop apps'}),apps=page.locator('#pvWindowApps');assert(await apps.isHidden(),'no app list while it is off');
    await windows.click();assert.match(asked.pop(),/what is typed in fields/);await apps.getByText('Nothing is read until you tick an app.').waitFor();
-   assert.deepEqual(await apps.getByRole('checkbox').count(),1,'no browser and no never-recorded app is offered');
+   assert.deepEqual(await apps.getByRole('checkbox').count(),2,'every app and the one used: no browser and no never-recorded app is offered');
    assert.equal((await save('Order 4711','window_text')).status,403);
    await apps.getByLabel('Ledger Desktop').check();await page.waitForFunction(async()=>(await (await fetch('/v1/captured-content/policy')).json()).window_text.apps.length===1);
    now=await policy();assert.deepEqual([now.window_text.apps,now.window_text.ai_read_enabled],[['Ledger Desktop'],false]);

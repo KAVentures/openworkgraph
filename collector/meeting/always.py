@@ -30,6 +30,10 @@ STATES = {
 }
 
 
+class Listening(Session):
+    save_every = 20.0  # a private window in between costs little of what was said before it
+
+
 class SoundClient(Client):
     kind = "sound"
 
@@ -146,7 +150,7 @@ def main() -> int:
             engine = Engine(models.installed(name), models.MODELS[name].language)
         sources = [*([Microphone()] if listen_to != "computer" else []),
                    *(computer_sound.find() if listen_to != "microphone" else [])]
-        return Session(client, engine, sources, minutes=MAX_MINUTES)
+        return Listening(client, engine, sources, minutes=MAX_MINUTES)
 
     lock, code = CollectorLock(args.auth_dir), 0
     lock.path = args.auth_dir / ".sound.lock"

@@ -58,7 +58,8 @@ want a full record, and it is never part of a level.
   **Never record** list is in front or uses the microphone. What was heard last before that is dropped. Which app uses
   the microphone is known on Windows, on macOS 14.2 or newer, and on Linux with `pactl`.
 - Your system shows its own microphone sign while it listens, and Privacy says what it is doing.
-- It uses more battery while people talk. Silence is skipped before the model hears it.
+- It uses more battery while people talk (about a third of one processor core) and some 350 MB of memory. Silence is skipped
+  before the model hears it. A wrong word here and there is normal.
 - It does not tell speakers apart.
 
 ## Where it is stored

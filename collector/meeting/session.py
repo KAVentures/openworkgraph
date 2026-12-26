@@ -16,6 +16,7 @@ SAVE_EVERY_SECONDS = 60.0
 CHECK_EVERY_SECONDS = 2.0
 CHECKS_BEFORE_GONE = 2
 INDICATOR_SECONDS = 3.0  # the indicator must have been seen on screen this recently
+PRIVATE_SECONDS = 5.0    # how long something private may have been open before it was noticed, and more
 SLEEP_SECONDS = 15.0     # a jump in the clock this large means the computer slept
 
 
@@ -54,6 +55,8 @@ class Session:
     The window calls seen() while the indicator is on screen. If those calls end, for
     whatever reason, so does the session.
     """
+
+    save_every: float | None = None  # SAVE_EVERY_SECONDS unless set
 
     def __init__(self, client, engine, sources, *, title: str = "", minutes: int = DEFAULT_MINUTES,
                  call_ended=lambda: False):
@@ -112,7 +115,7 @@ class Session:
         with self._lock:
             if self.reason is not None:
                 return
-            self.reason = reason
+            self.reason, self._stopped_at = reason, time.time()
         self._close()
         if not reason.finishes:
             for source in self._sources:
@@ -182,13 +185,17 @@ class Session:
             while True:
                 ended = self._ended.wait(0.5)
                 if ended and not self.reason.finishes:
+                    if self.reason is Stop.PRIVATE:  # what was written down well before it is not about it
+                        self._save([piece for piece in waiting if piece.ended_at <= self._stopped_at - PRIVATE_SECONDS])
                     return
                 for source, chunker in zip(self._sources, chunkers, strict=True):
                     sound = source.buffer.take()
                     waiting += chunker.feed(sound, time.time(), flush=ended)
                 if self._ended.is_set() and not self.reason.finishes:
+                    if self.reason is Stop.PRIVATE:
+                        continue
                     return  # stopped for a reason that also covers what was just heard
-                if waiting and (ended or time.monotonic() - last_save >= SAVE_EVERY_SECONDS):
+                if waiting and (ended or time.monotonic() - last_save >= (self.save_every or SAVE_EVERY_SECONDS)):
                     self._save(waiting)
                     last_save = time.monotonic()
                 if ended:
