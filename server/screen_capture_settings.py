@@ -14,9 +14,11 @@ from typing import Any
 
 from collector.screen_capture import DEFAULT_MAX_GB, MIN_INTERVAL_SECONDS, MODES, max_bytes
 from shared.capture_files import used_bytes
-from shared.config_file import update_config
+from shared.config_file import read_config, update_config
+from shared.recording_limits import screens_allowed
 
 from .capture_exclusions import _config_path, _read
+from .organization_limits import MESSAGE
 
 ACK_VERSION = "full-screen-capture-v1"
 MAX_INTERVAL_SECONDS = 3600
@@ -36,14 +38,16 @@ def _pictures():
 def current() -> dict[str, Any]:
     cfg = _read(_config_path())
     mode = cfg.get("screen_capture_mode") if cfg.get("screen_capture_mode") in MODES else "off"
+    allowed = screens_allowed()
     try:
         interval = float(cfg.get("screenshot_interval_seconds", 20))
     except (TypeError, ValueError):
         interval = 20.0
     return {
-        "mode": mode,
+        "mode": mode if allowed else "off",
+        "locked_by_organization": not allowed,
         "modes": list(MODES),
-        "ocr_enabled": cfg.get("screen_text_ocr_enabled") is True,
+        "ocr_enabled": allowed and cfg.get("screen_text_ocr_enabled") is True,
         "ocr_available": ocr_available(),
         "interval_seconds": max(MIN_INTERVAL_SECONDS, min(interval, MAX_INTERVAL_SECONDS)),
         "max_gb": max_bytes(cfg) / 1e9,
@@ -65,6 +69,8 @@ def current() -> dict[str, Any]:
 def update(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("expected an object")
+    if (payload.get("mode") == "full" or payload.get("ocr_enabled") is True) and not screens_allowed():
+        raise PermissionError(MESSAGE)
 
     def apply(cfg: dict[str, Any]) -> None:
         if "mode" in payload:
@@ -99,4 +105,9 @@ def update(payload: dict[str, Any]) -> dict[str, Any]:
     return current()
 
 
-__all__ = ["ACK_VERSION", "current", "update"]
+def settle() -> None:
+    if not screens_allowed() and read_config(_config_path()).get("screen_capture_mode") == "full":
+        update({"mode": "off", "ocr_enabled": False})
+
+
+__all__ = ["ACK_VERSION", "current", "settle", "update"]

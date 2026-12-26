@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 import httpx
 
+from shared import recording_limits
 from shared.discovery_scope import read_state as read_discovery_state
 from shared.evidence_deletion import (
     DeletionStateUnavailable, event_intersects_deleted_range,
@@ -514,6 +515,7 @@ def run(config_path: Path, *, once: bool = False) -> int:
                     # Read by the local server (server.ai_context) to lock AI
                     # context detail to Redacted when the organization requires it.
                     state.set_bool("org_force_redacted_ai_context", bool(policy.get("force_redacted_ai_context")))
+                    recording_limits.save(data_dir, policy)
 
                 # This is separate from evidence synchronization and carries no
                 # work content. One failure must not block normal data delivery.
@@ -635,6 +637,7 @@ def run(config_path: Path, *, once: bool = False) -> int:
                     state.set("last_error", "Organization access removed or device credential invalid")
                     state.set("revoked_at", _now())
                     state.set("org_force_redacted_ai_context", "")
+                    recording_limits.forget(data_dir)
                     # No more network requests using the revoked credential.
                     # Local capture remains untouched; no failed batch cursor
                     # advances, so nothing accidentally uploads on reconnect.

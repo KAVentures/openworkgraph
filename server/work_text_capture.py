@@ -19,9 +19,12 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from shared.recording_limits import allows
+from shared.recording_limits import current as organization_limits
 from shared.work_text_context import bounded_context, cut_at_word
 
 from .db import DATA_DIR
+from .organization_limits import MESSAGE
 
 _POLICY = DATA_DIR / "work_text_policy.json"
 _DB = DATA_DIR / "work_text_local.db"
@@ -103,7 +106,18 @@ def get_policy() -> dict[str, Any]:
         data = json.loads(_POLICY.read_text(encoding="utf-8"))
     except Exception:
         data = {}
-    return _policy(data)
+    chosen, limits = _policy(data), organization_limits()
+    if not allows(limits, "work_text"):
+        chosen = _policy({**chosen, "capture_enabled": False})
+    return {**chosen, "retention_days": min(chosen["retention_days"], limits["recording_max_days"] or MAX_RETENTION_DAYS)}
+
+
+def settle() -> None:
+    """Write down what the organization's limits leave. What was saved stays until its own time is up."""
+    with _LOCK:
+        text = json.dumps(get_policy(), indent=2) + "\n"
+        if _POLICY.exists() and _POLICY.read_text(encoding="utf-8", errors="replace") != text:
+            _save_atomic(_POLICY, text)
 
 
 def _save_atomic(path: Path, content: str) -> None:
@@ -224,6 +238,11 @@ def set_policy(payload: Any) -> dict[str, Any]:
     with _LOCK:
         previous = get_policy()
         merged = {**previous, **payload}
+        limits = organization_limits()
+        if payload.get("capture_enabled") and not allows(limits, "work_text"):
+            raise PermissionError(MESSAGE)
+        if limits["recording_max_days"] and merged["retention_days"] != previous["retention_days"]:
+            merged["retention_days"] = min(int(merged["retention_days"]), limits["recording_max_days"])
         if payload.get("cloud_read_enabled") is True and not previous["cloud_read_enabled"]:
             if payload.get("cloud_ack_version") != CLOUD_ACK_VERSION:
                 raise PermissionError("Current cloud sharing notice must be acknowledged")

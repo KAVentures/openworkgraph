@@ -10,6 +10,7 @@ from .browser_signal_settings import SETTING_KEYS, apply_profile, public_setting
 from .main import ROOT
 from shared.config_file import EXCLUDE_EVERYTHING
 from . import work_text_capture as work_text
+from .organization_limits import describe
 from .secure_app import app
 
 
@@ -120,6 +121,7 @@ def get_work_text_policy() -> dict[str, Any]:
     return {
         **work_text.get_policy(),
         "gateway_content_sync_opted_in": bool(work_text.get_policy().get("cloud_read_enabled")),
+        "locked_by_organization": "work_text" in describe()["blocked"],
         "browser_only": True,
         "content_capture_is_separate_from_ai_access": True,
     }

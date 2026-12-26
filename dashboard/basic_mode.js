@@ -604,6 +604,7 @@
     // Full screen capture is a separate, explicit choice; default OFF.
     const screenOn = p.screen?.mode === 'full';
     setSwitch('#pvScreenCaptureSwitch', screenOn);
+    lockSwitch('#pvScreenCaptureSwitch', p.screen?.locked_by_organization);
     setSwitch('#pvScreenOcrSwitch', !!p.screen?.ocr_enabled);
     const screenOcr = $('#pvScreenOcrSwitch');
     if (screenOcr) screenOcr.disabled = !screenOn;
@@ -613,6 +614,7 @@
     if (screenInterval && p.screen?.interval_seconds) screenInterval.textContent = String(Math.round(p.screen.interval_seconds));
     // Separate work-text capture and AI read grants; both default OFF.
     setSwitch('#pvWorkTextSwitch', !!p.workText?.capture_enabled);
+    lockSwitch('#pvWorkTextSwitch', p.workText?.locked_by_organization);
     setSwitch('#pvWorkTextAiSwitch', !!p.workText?.ai_read_enabled);
     setSwitch('#pvWorkTextCloudSwitch', !!p.workText?.cloud_read_enabled);
     const aiWorkText = $('#pvWorkTextAiSwitch');
@@ -634,6 +636,13 @@
   function setSwitch(selector, on) {
     const el = $(selector);
     if (el) el.setAttribute('aria-checked', on ? 'true' : 'false');
+  }
+
+  function lockSwitch(selector, locked) {
+    const el = $(selector);
+    if (!el) return;
+    el.disabled = !!locked;
+    el.title = locked ? 'Your organization has turned this off.' : '';
   }
 
   function renderLists() {
@@ -1762,10 +1771,10 @@
   function renderCaptured() {
     const state = privacy.captured;
     document.querySelectorAll('#pvCaptured [data-captured]').forEach(row => {
-      const kind = row.dataset.captured, chosen = state?.[kind];
+      const kind = row.dataset.captured, chosen = state?.[kind], locked = !!state?.organization_blocked?.includes(kind);
       row.querySelectorAll('[data-captured-switch]').forEach(button => {
         button.setAttribute('aria-checked', chosen?.enabled && chosen[button.dataset.capturedSwitch] ? 'true' : 'false');
-        button.disabled = !chosen || (button.dataset.capturedSwitch !== 'enabled' && !chosen.enabled);
+        button.disabled = !chosen || locked || (button.dataset.capturedSwitch !== 'enabled' && !chosen.enabled);
       });
       const keep = row.querySelector('[data-captured-keep]');
       if (keep && chosen) {
@@ -1774,7 +1783,8 @@
         keep.value = hours;
       }
       const count = row.querySelector('[data-captured-count]');
-      if (count) count.textContent = chosen?.enabled ? [`On. ${Number(state.counts?.[kind] || 0)} saved.`, state[`${kind}_status`]?.detail].filter(Boolean).join(' ') : '';
+      if (count) count.textContent = chosen?.enabled ? [`On. ${Number(state.counts?.[kind] || 0)} saved.`, state[`${kind}_status`]?.detail].filter(Boolean).join(' ')
+        : locked ? 'Your organization has turned this off.' : '';
     });
     renderWindowApps(state);
     const key = $('#pvCapturedKey');
@@ -1791,6 +1801,7 @@
     const names = chosen.every_app ? [] : [...new Set([...chosen.apps, ...(state.app_choices || [])])];
     const every = document.createElement('label'), all = document.createElement('input');
     every.style.cssText = 'display:block;margin:6px 0'; all.type = 'checkbox'; all.checked = chosen.every_app;
+    all.disabled = !!state.organization_blocked?.includes('every_app');
     all.onchange = () => saveCaptured('window_text', {every_app: all.checked});
     every.append(all, ' Every app, except browsers and what you never record');
     $('#pvWindowAppList').replaceChildren(every, ...names.map(name => {

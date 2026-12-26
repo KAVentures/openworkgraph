@@ -16,8 +16,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from collector.clipboard.supervise import CALLS_STATUS_NAME, SOUND_STATUS_NAME, STATUS_NAME, WINDOW_STATUS_NAME
+from shared.recording_limits import allows
+from shared.recording_limits import current as organization_limits
 
 from .db import DATA_DIR
+from .organization_limits import MESSAGE, describe
 from .work_text_capture import _SECRETS, _SENSITIVE_TITLE, _mask_urls, _save_atomic
 
 _DB = DATA_DIR / "captured_content.db"
@@ -126,13 +129,32 @@ def get_policy() -> dict[str, dict[str, Any]]:
     except (OSError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
-    return {kind: _kind_policy(kind, data.get(kind)) for kind in KINDS}
+    limits = organization_limits()
+    return {kind: _within(limits, kind, _kind_policy(kind, data.get(kind))) for kind in KINDS}
+
+
+def _within(limits: dict[str, Any], kind: str, chosen: dict[str, Any]) -> dict[str, Any]:
+    if not allows(limits, kind):
+        chosen = _kind_policy(kind, {**chosen, "enabled": False})
+    if chosen.get("every_app") and not allows(limits, "every_app"):
+        chosen = {**chosen, "every_app": False}
+    longest = limits["recording_max_days"] * 24
+    return {**chosen, "retention_hours": min(chosen["retention_hours"], longest or MAX_HOURS)}
+
+
+def settle() -> None:
+    """Write down what the organization's limits leave. What was saved stays until its own time is up."""
+    with _LOCK:
+        text = json.dumps(get_policy(), indent=2) + "\n"
+        if _POLICY.exists() and _POLICY.read_text(encoding="utf-8", errors="replace") != text:
+            _save_atomic(_POLICY, text)
 
 
 def set_policy(payload: Any) -> dict[str, dict[str, Any]]:
     """Change one or more kinds. Turning a kind off deletes everything it saved."""
     if not isinstance(payload, dict) or not payload or set(payload) - set(KINDS):
         raise ValueError("Expected settings for " + ", ".join(KINDS))
+    limits = organization_limits()
     with _LOCK:
         previous = get_policy()
         chosen = dict(previous)
@@ -156,13 +178,16 @@ def set_policy(payload: Any) -> dict[str, dict[str, Any]]:
                 if change.get("ai_read_enabled"):
                     raise Declined("disabled", "Turn on saving first")
             chosen[kind] = _kind_policy(kind, merged)
+            if _within(limits, kind, chosen[kind]) != chosen[kind]:
+                raise Declined("organization", f"{MESSAGE}." if not allows(limits, kind) or not change.get("retention_hours")
+                               else f"Your organization keeps this for at most {limits['recording_max_days']} days")
         for kind in KINDS:
             if chosen[kind]["enabled"] and not previous[kind]["enabled"]:
                 _key(create=True)  # fail now, not at the first copy, if no key can be kept
                 break
         _save_atomic(_POLICY, json.dumps(chosen, indent=2) + "\n")
         for kind in KINDS:
-            if not chosen[kind]["enabled"]:
+            if not chosen[kind]["enabled"] and (kind in payload or allows(limits, kind)):
                 delete_kind(kind)
         prune()
         return chosen
@@ -188,7 +213,7 @@ def policy_reply(*, choices: bool = False) -> dict[str, Any]:
             "key_storage": storage, "key_protection": protection,
             "clipboard_status": _reader_status(STATUS_NAME), "window_text_status": _reader_status(WINDOW_STATUS_NAME),
             "transcript_status": _reader_status(CALLS_STATUS_NAME), "sound_status": _reader_status(SOUND_STATUS_NAME),
-            "meeting_window_open": window_open(),
+            "meeting_window_open": window_open(), "organization_blocked": describe()["blocked"],
             **({"app_choices": app_choices()} if choices else {}), "shared_with_gateway": False}
 
 

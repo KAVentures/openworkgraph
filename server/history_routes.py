@@ -14,6 +14,7 @@ from .continuity_history_response import history_state_fingerprint
 from shared.lifespan import extend_lifespan
 from .db import connect
 from . import run_memory
+from .organization_limits import settle as settle_organization_limits
 from .open_work_reviews import clear_review_intentions
 from .reconstruction_review_store import clear_saved_reconstruction_review, read_saved_reconstruction_review, save_reconstruction_review
 from .open_work_dispatch import clear as clear_dispatch_offers
@@ -64,6 +65,18 @@ def _retention_loop() -> None:
             logging.getLogger(__name__).exception("hourly local retention cleanup failed")
 
 
+def _limits_loop() -> None:
+    # Every minute, so that recording stopped by an organization's limit stays off if the limit is lifted soon after.
+    while True:
+        try:
+            settle_organization_limits()
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("organization limits could not be written down")
+        if _retention_stop.wait(60):
+            return
+
+
 def _history_startup() -> None:
     global _retention_thread
     initialize_history_retention()
@@ -72,6 +85,7 @@ def _history_startup() -> None:
         target=_retention_loop, name="openworkgraph-retention", daemon=True
     )
     _retention_thread.start()
+    threading.Thread(target=_limits_loop, name="openworkgraph-organization-limits", daemon=True).start()
 
 
 def _history_shutdown() -> None:

@@ -200,3 +200,10 @@ off. Only the dashboard can change the policy, list items (`GET /v1/captured-con
 
 The code is in `collector/clipboard/`, `collector/meeting/` and `collector/window_text/`. Each runs as its own process, so a fault there cannot
 stop recording.
+
+## When an organization sets limits
+
+An organization can limit what its enrolled computers record: the highest level, pictures, listening and transcripts, and how
+long text and pictures are kept. Privacy then says what is turned off. It can never turn recording on or see what stays on your
+computer. When a limit is lifted, nothing starts again until you choose it. See
+[Privacy-first mode](compliance/sweden/README.md#privacy-first-mode).

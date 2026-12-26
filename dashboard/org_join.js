@@ -103,6 +103,17 @@
     return data;
   }
 
+  function recordingLimits(limits) {
+    if (!limits) return '';
+    const off = [];
+    if (limits.recording_max_level === 'standard') off.push('text and pictures of your work');
+    else if (limits.recording_max_level === 'detailed') off.push('copied text, text in every app and pictures of your screens');
+    if (limits.recording_block_screens && limits.recording_max_level === 'everything') off.push('pictures of your screens');
+    if (limits.recording_block_sound) off.push('listening and meeting transcripts');
+    return (off.length ? `<li>🔒 Recording turned off by the organization: ${esc(off.join(', '))}</li>` : '') +
+      (limits.recording_max_days ? `<li>🔒 Text and pictures are kept for at most ${esc(limits.recording_max_days)} days</li>` : '');
+  }
+
   function sharingList(s) {
     if (!s) return '';
     const yes = (on, text) => `<li>${on ? '✓' : '✗'} ${esc(text)}</li>`;
@@ -118,6 +129,7 @@
       '<li>🔒 ' + esc(s.forces_redacted_ai_context
         ? 'Organization policy requires Redacted AI context on this computer'
         : 'Organization does not require Redacted AI context') + '</li>' +
+      recordingLimits(s.recording_limits) +
       '</ul>';
   }
 

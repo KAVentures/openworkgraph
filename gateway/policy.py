@@ -3,6 +3,9 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from shared.recording_limits import OPEN as OPEN_RECORDING_LIMITS
+from shared.recording_limits import valid as valid_recording_limit
+
 DEFAULT_ORGANIZATION_POLICY: dict[str, Any] = {
     # Explicit rollout after device compatibility review. Legacy ingestion
     # remains unchanged until the organization opts into server enforcement.
@@ -21,6 +24,22 @@ DEFAULT_ORGANIZATION_POLICY: dict[str, Any] = {
     # Visible agent session messages are a separate, higher-sensitivity channel.
     # They remain disabled unless both endpoint and organization opt in.
     "allow_agent_session_messages": False,
+    # What enrolled computers may record. These only take away: none can turn recording on.
+    **OPEN_RECORDING_LIMITS,
+}
+
+# One choice in the admin console, built around the data-protection principles European workplaces have to follow:
+# collect little, keep it briefly, and do not show it to managers per person. It does not make a deployment lawful.
+PRIVACY_FIRST: dict[str, Any] = {
+    "recording_max_level": "standard",
+    "recording_block_screens": True,
+    "recording_block_sound": True,
+    "recording_max_days": 7,
+    "share_excluded": False,
+    "share_window_titles": False,
+    "allow_agent_session_messages": False,
+    "force_redacted_ai_context": True,
+    "aggregate_min_contributors": 5,
 }
 
 FORBIDDEN_CONTENT_KEYS = {
@@ -82,6 +101,11 @@ def normalize_policy(value: dict[str, Any] | None) -> dict[str, Any]:
         if type(floor) is not int or not 3 <= floor <= 1000:
             raise ValueError("aggregate_min_contributors must be an integer from 3 to 1000")
         result["aggregate_min_contributors"] = floor
+    for key in OPEN_RECORDING_LIMITS:
+        if key in source:
+            if not valid_recording_limit(key, source[key]):
+                raise ValueError(f"{key} is not valid")
+            result[key] = source[key]
     for key in ("allowed_event_types", "strip_metadata_keys"):
         raw = source.get(key)
         if isinstance(raw, list):

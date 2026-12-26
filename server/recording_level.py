@@ -7,7 +7,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from shared.recording_limits import allows
+from shared.recording_limits import current as organization_limits
+
 from . import captured_content, screen_capture_settings, work_text_capture
+from .organization_limits import MESSAGE, describe
 
 LEVELS = ("standard", "detailed", "everything")
 ALWAYS_SECONDS, SOMETIMES_SECONDS = 2.0, 20.0
@@ -26,8 +30,11 @@ WARNING = ("Anything visible or typed can be saved, such as private messages, ot
 
 
 def _wanted(level: str) -> dict[str, bool]:
-    return {"work_text": level != "standard", "window_text": level != "standard", "every_app": level == "everything",
+    """The parts of a level, without what the organization turned off."""
+    limits = organization_limits()
+    parts = {"work_text": level != "standard", "window_text": level != "standard", "every_app": level == "everything",
             "screens": level == "everything", "screen_text": level == "everything", "clipboard": level == "everything"}
+    return {part: wanted and allows(limits, part) for part, wanted in parts.items()}
 
 
 def _parts(policy: dict[str, Any], screens: dict[str, Any]) -> dict[str, bool]:
@@ -45,6 +52,7 @@ def current() -> dict[str, Any]:
         "level": chosen, "parts": parts, "warning": WARNING, "saves": {"standard": [], **_NEW},
         "deletes": {level: [_NAMES[part] for part in _NAMES if parts[part] and not _wanted(level)[part]
                             and (part == "work_text" or counts.get(part))] for level in LEVELS},
+        "organization": describe(),
         "always_screen": parts["screens"] and screens["interval_seconds"] <= ALWAYS_SECONDS,
         "always_sound": policy["sound"]["enabled"], "listen_to": policy["sound"]["listen_to"],
         "sound_warning": captured_content.ACKNOWLEDGEMENTS["sound"],
@@ -63,6 +71,8 @@ def choose(payload: Any) -> dict[str, Any]:
     level, always = payload.get("level"), payload.get("always_screen")
     if level is not None and level not in LEVELS:
         raise ValueError("level must be " + ", ".join(LEVELS))
+    if level and level != "standard" and LEVELS.index(level) > LEVELS.index(organization_limits()["recording_max_level"]):
+        raise captured_content.Declined("organization", MESSAGE)
     agreed = payload.get("acknowledged") is True
     if not agreed and (level in {"detailed", "everything"} or always):
         raise captured_content.Declined("not_acknowledged", "Read and accept what will be saved first")
