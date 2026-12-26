@@ -16,7 +16,7 @@ from connector import sync
 from connector.policy import merge_policies
 from connector.state import SyncState
 from gateway.policy import DEFAULT_ORGANIZATION_POLICY, PRIVACY_FIRST, normalize_policy
-from server import history_retention, organization_limits, work_text_capture
+from server import history_retention, history_routes, organization_limits, work_text_capture
 from server import recording_level as level
 from server import screen_capture_settings as screens
 from shared import recording_limits as limits
@@ -84,7 +84,6 @@ def test_lifting_a_limit_never_turns_recording_on_by_itself(computer, store, con
 
 
 def test_limits_are_written_down_right_away_and_a_failure_does_not_end_it(monkeypatch):
-    from server import history_routes
     calls = []
 
     def settle():
