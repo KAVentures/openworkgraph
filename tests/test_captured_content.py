@@ -393,3 +393,23 @@ def test_the_uninstall_command_removes_content_and_key(tmp_path):
     assert not list((tmp_path / "auth").glob(".captured_content_key*"))
     assert not (tmp_path / "captured_content.db").exists()
     assert json.loads((tmp_path / "captured_content_policy.json").read_text())["clipboard"]["enabled"] is False
+
+
+def test_turning_off_finishes_while_something_reads_the_store(store, monkeypatch):
+    """Windows refuses to delete a file that is open elsewhere. Everything saved and its key must still be gone."""
+    store.set_policy({kind: {"enabled": True, "acknowledged": True} for kind in ("clipboard", "window_text")})
+    store.ingest(item())
+    unlink = type(store._DB).unlink
+
+    def refused(path, *args, **kwargs):
+        if path == store._DB:
+            raise PermissionError(13, "being used by another process")
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(type(store._DB), "unlink", refused)
+    policy = store.set_policy({"clipboard": {"enabled": False}, "window_text": {"enabled": False}})
+    assert not any(kind["enabled"] for kind in policy.values()) and not any(store.counts().values())
+    assert store.key_storage() == "none"
+    store.set_policy({"clipboard": {"enabled": True, "acknowledged": True}})
+    store.ingest(item(text="saved with a new key"))
+    assert [found["text"] for found in store.list_items()] == ["saved with a new key"]
