@@ -246,7 +246,7 @@ async def _inject_basic_mode_script(request: Request, call_next):
         text = body.decode("utf-8")
     except Exception:
         return response
-    marker = '<script src="/help.js"></script>\n<script src="/basic-mode.js"></script>\n<script src="/analysis-handoff.js"></script>'
+    marker = '<script src="/help.js"></script>\n<script src="/recording-level.js"></script>\n<script src="/basic-mode.js"></script>\n<script src="/analysis-handoff.js"></script>'
     if marker not in text:
         text = text.replace("</body>", marker + "\n</body>")
     headers = dict(response.headers)
@@ -272,6 +272,8 @@ if not getattr(app.state, "owg_basic_mode_installed", False):
     app.add_api_route("/v1/capture-depth/delete", delete_capture_detail, methods=["POST"])
     app.add_api_route("/basic-mode.js", basic_mode_script, methods=["GET"])
     app.add_api_route("/v1/help", get_help, methods=["GET"])
+    app.add_api_route("/recording-level.js", lambda: FileResponse(ROOT / "dashboard" / "recording_level.js", media_type="application/javascript"),
+                      methods=["GET"])
     app.add_api_route("/help.js", lambda: FileResponse(ROOT / "dashboard" / "help.js", media_type="application/javascript"),
                       methods=["GET"])
     app.add_api_route("/v1/update-status", update_status, methods=["GET"])

@@ -12,20 +12,25 @@ captures at the next poll. The never-record lists keep applying.
 
 from typing import Any
 
-from collector.screen_capture import MODES, MIN_INTERVAL_SECONDS
+from collector.screen_capture import DEFAULT_MAX_GB, MIN_INTERVAL_SECONDS, MODES, max_bytes
+from shared.capture_files import used_bytes
 from shared.config_file import update_config
 
 from .capture_exclusions import _config_path, _read
 
 ACK_VERSION = "full-screen-capture-v1"
 MAX_INTERVAL_SECONDS = 3600
+MIN_GB, MAX_GB = 1, 1000
 
 
 def ocr_available() -> bool:
-    import importlib.util
-    import shutil
+    from collector.text_recognition import engine
+    return bool(engine())
 
-    return importlib.util.find_spec("pytesseract") is not None and shutil.which("tesseract") is not None
+
+def _pictures():
+    from .db import DATA_DIR
+    return DATA_DIR / "screenshots"
 
 
 def current() -> dict[str, Any]:
@@ -41,9 +46,12 @@ def current() -> dict[str, Any]:
         "ocr_enabled": cfg.get("screen_text_ocr_enabled") is True,
         "ocr_available": ocr_available(),
         "interval_seconds": max(MIN_INTERVAL_SECONDS, min(interval, MAX_INTERVAL_SECONDS)),
+        "max_gb": max_bytes(cfg) / 1e9,
+        "default_max_gb": DEFAULT_MAX_GB,
+        "used_bytes": used_bytes(_pictures()),
         "acknowledgement_version": ACK_VERSION,
         "acknowledged": cfg.get("screen_capture_ack_version") == ACK_VERSION,
-        "captures": "every monitor at native resolution: on focus change, each click/scroll and on the interval",
+        "captures": "every monitor at native resolution: on focus change, each click/scroll, after a pause in typing and on the interval",
         "stored": "local_only",
         "never_record_lists_apply": True,
         "never_record_masking": ("nothing is captured while a never-record window is focused; where the system "
@@ -80,6 +88,11 @@ def update(payload: dict[str, Any]) -> dict[str, Any]:
                     MIN_INTERVAL_SECONDS <= value <= MAX_INTERVAL_SECONDS):
                 raise ValueError(f"interval_seconds must be {MIN_INTERVAL_SECONDS:g}-{MAX_INTERVAL_SECONDS}")
             cfg["screenshot_interval_seconds"] = float(value)
+        if "max_gb" in payload:
+            value = payload["max_gb"]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not MIN_GB <= value <= MAX_GB:
+                raise ValueError(f"max_gb must be {MIN_GB}-{MAX_GB}")
+            cfg["screen_capture_max_gb"] = float(value)
 
     # Shared lock with every other config.json writer; refuses a damaged file.
     update_config(_config_path(), apply)

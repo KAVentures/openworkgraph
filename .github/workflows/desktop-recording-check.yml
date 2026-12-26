@@ -5,7 +5,7 @@ name: desktop-recording-check
 on:
   workflow_dispatch:
   pull_request:
-    paths: [".github/workflows/desktop-recording-check.yml", "scripts/desktop_recording_check.py", "collector/**"]
+    paths: [".github/workflows/desktop-recording-check.yml", "scripts/desktop_recording_check.py", "collector/**", "server/recording_level.py"]
 
 permissions:
   contents: read

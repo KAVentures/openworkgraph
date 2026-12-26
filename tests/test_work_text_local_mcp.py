@@ -39,7 +39,7 @@ def test_captured_content_tool_uses_its_own_route_and_keeps_the_warning(monkeypa
     monkeypatch.setattr(mcp.secure_runtime, "secure_get", lambda path, params: (calls.append((path, params)), reply)[1])
     assert mcp.get_captured_content("clipboard", limit=500) == reply
     assert calls == [("/v1/captured-content/ai", {"kind": "clipboard", "limit": 50})]
-    with pytest.raises(Exception, match="clipboard, transcript or window_text"):
+    with pytest.raises(Exception, match="screen_text or sound"):
         mcp.get_captured_content("screen")
     monkeypatch.setattr(mcp.secure_runtime, "secure_get", lambda path, params: (_ for _ in ()).throw(PermissionError()))
     with pytest.raises(Exception, match="turn on saving and AI reading"):

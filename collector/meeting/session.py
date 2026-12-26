@@ -29,6 +29,7 @@ class Stop(enum.Enum):
     SLEEP = "Stopped: the computer slept.", False
     PAUSED = "Stopped: OpenWorkGraph is paused or transcripts are turned off.", False
     GONE = "Stopped: OpenWorkGraph is not answering.", False
+    PRIVATE = "Stopped: something on a never-record list is in use.", False
     REFUSED = "Stopped: this meeting name is on a never-record list, or OpenWorkGraph refused it.", False
     LOCKED = "Stopped: OpenWorkGraph cannot open its encrypted store. Unlock the system keychain.", False
     INDICATOR = "Stopped: the recording indicator was not visible.", False
@@ -63,6 +64,8 @@ class Session:
         self._lock = threading.Lock()
         self._ended = threading.Event()
         self._threads: list[threading.Thread] = []
+        if not sources:
+            raise DeviceLost
         self.reason: Stop | None = None
         self.started_at = 0.0
         self.saved = 0

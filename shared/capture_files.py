@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import glob
 import json
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -183,7 +184,43 @@ def remove_captures_before(capture_dir: Path, before: datetime) -> int:
     return removed
 
 
+def used_bytes(capture_dir: Path) -> int:
+    return sum(size for _when, size, _path in _pictures(capture_dir))
+
+
+def _pictures(capture_dir: Path) -> list[tuple[float, int, str]]:
+    found = []
+    try:
+        with os.scandir(capture_dir) as entries:
+            for entry in entries:
+                if entry.name.endswith(".jpg") and entry.is_file(follow_symlinks=False):
+                    try:
+                        about = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    found.append((about.st_mtime, about.st_size, entry.path))
+    except OSError:
+        pass
+    return found
+
+
+def trim_pictures(capture_dir: Path, max_bytes: int) -> int:
+    """Delete the oldest captures, with their text, until the pictures fit. Returns how many images went."""
+    found = sorted(_pictures(capture_dir))
+    total = sum(size for _when, size, _path in found)
+    if total <= max_bytes:
+        return 0
+    chosen, target = [], int(max_bytes * 0.95)  # a little more, so that this does not run for each new picture
+    for _when, size, path in found:
+        if total <= target:
+            break
+        chosen.append(path)
+        total -= size
+    return remove_capture_files(chosen, capture_dir)
+
+
 __all__ = [
     "CAPTURE_ID_RE", "FULL_CAPTURE_IMAGE_RE", "capture_ids", "capture_set", "captured_at",
     "event_capture_paths", "remove_capture_files", "remove_captures_before",
+    "trim_pictures", "used_bytes",
 ]

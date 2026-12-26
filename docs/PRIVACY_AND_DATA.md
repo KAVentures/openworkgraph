@@ -311,15 +311,35 @@ When you turn on "Did agent work hold up?" in History:
 
 Screenshots are off until you choose them. OpenWorkGraph aims to keep the most useful evidence locally under your control: structural interaction detail is recorded at Enhanced by default (see [Interaction detail](CAPTURE_DEPTH.md)), and full screen capture with local OCR is one explicit choice away. Recording something locally never shares it: AI access, MCP, Gateway sync and exports keep their own settings.
 
+### How much is recorded
+
+**Privacy → How much should OpenWorkGraph record?** sets the separate switches below it together:
+
+| | Standard | Detailed | Everything |
+| --- | --- | --- | --- |
+| Apps, windows, pages, files, clicks, time | yes | yes | yes |
+| Text in web pages (browser extension) | | yes | yes |
+| Text in desktop apps | | apps you tick | every app except browsers |
+| Pictures of all screens, and the text in them | | | yes |
+| Text you copy | | | yes |
+
+- Standard is the default. Going up needs your yes to one page that lists what is saved. Going down deletes the text that is no longer allowed; pictures stay until they are too old or you delete them.
+- You can still turn off single parts. Privacy then says that it is your own mix.
+- AI apps read none of the added text unless you tick that in the question, or later per kind.
+- Two extras are never part of a level: **Keep recording my screens** (looks about every two seconds and saves what changed, until five minutes pass without input; needs pictures on) and **Keep listening** (see [Captured content](CAPTURED_CONTENT.md#listening-all-the-time)).
+- `PUT /v1/recording-level` needs a signed-in dashboard. The key that AI apps use cannot call it.
+- Keystrokes are never logged and password fields are never read, at any level. A password or key that is **shown as readable text** can still be in a picture or in saved text. Filters stop many of these, not all.
+
 ### Full screen capture (opt-in)
 
 How much to capture is the user's choice. In **Privacy → Full screen capture** (or
 `PUT /v1/screen-capture` with `{"mode": "full", "acknowledge": "full-screen-capture-v1"}` from a signed-in dashboard)
 the desktop recorder saves every connected monitor at native resolution when a window
-or document span starts, on each click and scroll, and every `screenshot_interval_seconds`
-(default 20, minimum 5) while the span stays open. **Also read text on screen**
-(`ocr_enabled`) runs Tesseract on this computer, when installed, and saves the text next to
-each image.
+or document span starts, on each click and scroll, when typing or other input pauses, and every `screenshot_interval_seconds`
+(default 20, minimum 2) while the span stays open. A monitor that shows the same as in its last picture is not saved again.
+When the pictures take more than `screen_capture_max_gb` (default 10), the oldest go first, with their text. **Also read text on screen**
+(`ocr_enabled`) reads the text on this computer, with macOS or Windows itself or with Tesseract on Linux, and saves it next to
+each image. **Save text from screen pictures** also keeps it, filtered and encrypted, where AI apps can search it if you allow that.
 
 - Off by default; turning it on needs the explicit acknowledgement above.
 - Deleting a time range, history retention, Discovery purge and a server-side never-record match remove the whole capture: every monitor's image, the manifest and the recognized-text file, not only the first monitor's image stored on the event. They also remove every interval capture taken while the span was open, which the event lists by id in `screen_capture.capture_ids`. Evidence that never reached the database goes the same way: captures of events still queued for delivery are removed when a range or session is deleted, a span that began inside a deleted range is dropped with its captures, and a span clipped at a deleted range loses the captures taken after its new end (each manifest records `captured_at`).
@@ -1153,10 +1173,10 @@ provider masking to rows that carry no profile marker.
 
 ## Changing settings through an AI app
 
-An AI app can call `change_setting` for recording, full screen capture, copied text, meeting transcripts and AI access.
+An AI app can call `change_setting` for recording, full screen capture, copied text, meeting transcripts, AI access, the detailed and everything levels, always recording the screen, and listening.
 
-- **Off at once:** pausing recording, full screen capture and AI access.
-- **Your yes first:** turning anything on, and stopping copied text or transcripts, because that deletes what was saved. OpenWorkGraph opens a page in your browser. The app never receives its one-time code. After a no, it cannot open the same question again for an hour.
+- **Off at once:** pausing recording, full screen capture, always recording the screen and AI access.
+- **Your yes first:** turning anything on, and stopping anything that saved text, because that deletes it. OpenWorkGraph opens a page in your browser. The app never receives its one-time code. After a no, it cannot open the same question again for an hour.
 - **Dashboard only:** the local key that AI apps use cannot turn on full screen capture, change the never-record lists, browser detail or AI help with grouping work, or resume recording by itself.
 
 This cannot stop a program that already controls your computer or browser as you, or that edits OpenWorkGraph's files.

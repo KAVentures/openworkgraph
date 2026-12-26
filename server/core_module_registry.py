@@ -275,6 +275,8 @@ CAPTURED_CONTENT_MODULES = (
     CoreRouterManifest("captured-content", "server.captured_content_routes", (
         ("GET", "/v1/captured-content/policy"),
         ("POST", "/v1/captured-content/policy"),
+        ("GET", "/v1/recording-level"),
+        ("PUT", "/v1/recording-level"),
         ("POST", "/v1/captured-content"),
         ("GET", "/v1/captured-content/meeting"),
         ("POST", "/v1/captured-content/meeting/model"),

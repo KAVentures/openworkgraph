@@ -54,6 +54,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Client:
+    kind = "transcript"
+
     def __init__(self, server: str = DEFAULT_SERVER, token: str | None = None):
         parts = urlsplit(server)
         if parts.scheme != "http" or parts.hostname != "127.0.0.1" or parts.path not in {"", "/"}:
@@ -108,7 +110,7 @@ class Client:
         return policy.get("enabled") is True and policy["recording"]
 
     def save(self, text: str, started_at: str, ended_at: str, title: str = "") -> None:
-        body = {"kind": "transcript", "text": text[:MAX_CHARS], "started_at": started_at, "ended_at": ended_at}
+        body = {"kind": self.kind, "text": text[:MAX_CHARS], "started_at": started_at, "ended_at": ended_at}
         if title:
             body["source_title"] = title
         self._call("/v1/captured-content", body)

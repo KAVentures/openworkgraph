@@ -28,6 +28,7 @@ from .interactions import (
     capture_depth_signals,
     interactive_target,
 )
+from .screen_text import ScreenReader
 from .privacy import should_exclude, title_for_mode
 from .identity import load_or_create_identity
 from .outbox import EventOutbox
@@ -35,6 +36,7 @@ from .boundaries import document_key, document_boundary_candidate
 from .business_context import capture_business_context
 from .instance_lock import EXIT_ALREADY_RUNNING, CollectorLock
 from .permissions import missing as missing_permissions, sensor_permissions
+from shared.capture_files import trim_pictures
 from shared.config_file import EXCLUDE_EVERYTHING, ConfigRead, read_config_fail_closed
 from shared.core.browser_utils import is_browser_app, normalized_browser_title
 from shared.core.browser_privacy import host_is_excluded
@@ -53,6 +55,7 @@ S_SCREEN.mkdir(parents=True, exist_ok=True)
 MAX_JSONL_BYTES = 32 * 1024 * 1024
 STOP = False
 CONFIRM_SECONDS = 1.0
+TRIM_SECONDS = 120.0
 
 
 def utcnow() -> str:
@@ -147,7 +150,7 @@ def _set_settings_file_state(cfg: dict, read: ConfigRead) -> None:
 _LIVE_EXCLUSION_KEYS = ("excluded_apps", "excluded_title_patterns", "excluded_browser_host_patterns")
 # Full screen capture is a user choice that must also stop immediately when
 # turned off, so it hot-reloads with the exclusions.
-_LIVE_CAPTURE_KEYS = ("screen_capture_mode", "screen_text_ocr_enabled")
+_LIVE_CAPTURE_KEYS = ("screen_capture_mode", "screen_text_ocr_enabled", "screenshot_interval_seconds", "screen_capture_max_gb")
 
 
 def _privacy_config_stamp(path: Path) -> tuple[int, int, int, int, int]:
@@ -189,6 +192,8 @@ def refresh_live_exclusions(config_path: Path, cfg: dict, cache: dict) -> bool:
             cfg[key] = list(raw)
     cfg["screen_capture_mode"] = screen_capture.mode(value)
     cfg["screen_text_ocr_enabled"] = value.get("screen_text_ocr_enabled") is True
+    cfg["screenshot_interval_seconds"] = screen_capture.interval_seconds(value)
+    cfg["screen_capture_max_gb"] = screen_capture.max_bytes(value) / 1e9
     if EXCLUDE_EVERYTHING in (cfg.get("excluded_title_patterns") or []):
         # Repaired after starting without any readable lists: lists the file
         # does not set go back to their defaults.
@@ -206,15 +211,32 @@ def _live_public_window(config_path: Path, cfg: dict, cache: dict, window=None) 
 
 
 _SCREEN_MANIFESTS: dict[str, dict] = {}
+_LAST_PICTURES = screen_capture.LastPictures()
+
+
+def _save_screen_text(item: dict) -> None:
+    from .clipboard.client import Client
+    folder = Path(os.getenv("WORKFLOW_OBSERVER_AUTH_DIR", ROOT / "data" / "auth"))
+    # Refused by the server unless saving screen text is on in Privacy.
+    Client(os.getenv("WORKFLOW_OBSERVER_API", "http://127.0.0.1:8787"), folder).save(item)
+
+
+_SCREEN_READER = ScreenReader(_save_screen_text)
 
 
 def take_screen_manifest(event_id: str) -> dict | None:
     return _SCREEN_MANIFESTS.pop(event_id, None)
 
 
-def _capture(event_id: str, cfg: dict) -> str | None:
+def _capture(event_id: str, cfg: dict, state: dict | None = None) -> str | None:
     """Full mode passes the config; the legacy call shape is kept otherwise."""
-    return screenshot(event_id, cfg) if screen_capture.full_mode(cfg) else screenshot(event_id)
+    if not screen_capture.full_mode(cfg):
+        return screenshot(event_id)
+    path = screenshot(event_id, cfg)
+    manifest = _SCREEN_MANIFESTS.get(event_id)
+    if path and manifest and state and cfg.get("screen_text_ocr_enabled"):
+        _SCREEN_READER.add(manifest, str(state.get("app") or ""), str(state.get("window_title") or ""))
+    return path
 
 
 def _never_record_masks(cfg: dict | None) -> tuple[list, str]:
@@ -234,10 +256,11 @@ def screenshot(event_id: str, cfg: dict | None = None) -> str | None:
     masks, mask_status = _never_record_masks(cfg)
     if screen_capture.full_mode(cfg):
         manifest = screen_capture.capture_all_monitors(
-            event_id, S_SCREEN, ocr=bool((cfg or {}).get("screen_text_ocr_enabled")),
-            mask_windows=masks, mask_status=mask_status)
+            event_id, S_SCREEN, mask_windows=masks, mask_status=mask_status, last=_LAST_PICTURES)
         if manifest is None:
             return None
+        if (cfg or {}).get("screen_text_ocr_enabled"):
+            manifest["ocr_status"] = "queued"
         _SCREEN_MANIFESTS[event_id] = manifest
         return manifest["images"][0]["path"]
     try:
@@ -894,8 +917,10 @@ def _interaction_event(*, raw: RawInteraction, cfg: dict, session_id: str) -> di
         # The same guard applies before the optional screen capture; it is
         # not proof of an atomic window/screen snapshot.
         try:
-            shot = _capture(event_id, cfg)
+            shot = _capture(event_id, cfg, state)
             metadata["screenshot_observation_status"] = "retained" if shot else "unavailable"
+        except screen_capture.Unchanged:
+            metadata["screenshot_observation_status"] = "unchanged"
         except Exception:
             metadata["screenshot_observation_status"] = "failed"
         try:
@@ -1116,7 +1141,7 @@ def _run_locked(config_path: Path) -> None:
     current_started_mono = 0.0
     current_screenshot: str | None = None
     current_captures: list[dict] = []
-    last_capture_mono = 0.0
+    last_capture_mono = last_trim_mono = 0.0
     # A same-app document or reference-coverage change is debounced.
     pending_doc = None
     pending_count = 0
@@ -1316,10 +1341,12 @@ def _run_locked(config_path: Path) -> None:
             boundary_reason=reason,
         ), outbox, health=capture_health)
 
-    def capture_screen(capture_id: str) -> str | None:
+    def capture_screen(capture_id: str, state: dict) -> str | None:
         # A full disk or unavailable display must not stop the recorder.
         try:
-            path = _capture(capture_id, cfg)
+            path = _capture(capture_id, cfg, state)
+        except screen_capture.Unchanged:
+            return None
         except Exception:
             path = None
         if not path:
@@ -1341,7 +1368,7 @@ def _run_locked(config_path: Path) -> None:
         current_captures = []
         if (cfg.get("screenshots_enabled") or screen_capture.full_mode(cfg)) and not state["excluded"]:
             capture_id = str(uuid.uuid4())
-            current_screenshot = capture_screen(capture_id)
+            current_screenshot = capture_screen(capture_id, state)
             manifest = take_screen_manifest(capture_id)
             if manifest:
                 current_captures.append(manifest)
@@ -1362,6 +1389,8 @@ def _run_locked(config_path: Path) -> None:
         now_wall = now_dt.isoformat()
         now_wall_epoch = now_dt.timestamp()
         expected_poll = max(0.5, float(cfg.get("poll_seconds", 2)))
+        if screen_capture.full_mode(cfg):
+            expected_poll = 0.5  # everything was asked for, so visits of a second count too
         # Privacy exclusions are the only capture settings that hot-reload. Do
         # this before any new foreground state can trigger UI-label lookup or a
         # screenshot for a newly excluded app/title.
@@ -1398,6 +1427,7 @@ def _run_locked(config_path: Path) -> None:
         checkpoint_seconds = max(30.0, float(cfg.get("focus_checkpoint_seconds", 120)))
 
         # ---- away / back ---------------------------------------------------------------
+        idle = None
         if cfg.get("away_detection_enabled", True):
             away_after = max(60.0, float(cfg.get("away_after_seconds", 300)))
             locked = screen_locked()
@@ -1484,11 +1514,18 @@ def _run_locked(config_path: Path) -> None:
                 open_span(checkpoint_state, current_key, now_wall, now_mono)
                 pending_doc, pending_count, pending_wall, pending_mono, pending_state = pending
 
+        if not screen_capture.full_mode(cfg):
+            _LAST_PICTURES.forget()
+        elif now_mono - last_trim_mono >= TRIM_SECONDS:
+            trim_pictures(S_SCREEN, screen_capture.max_bytes(cfg))
+            last_trim_mono = now_mono
+        # A pause after typing, a click or a scroll: what the person just did is on screen now.
+        paused = idle is not None and idle >= screen_capture.PAUSE_SECONDS and now_mono - idle > last_capture_mono
         if (current_state is not None and not away and not current_state["excluded"]
                 and screen_capture.full_mode(cfg)
-                and now_mono - last_capture_mono >= screen_capture.interval_seconds(cfg)):
+                and (paused or now_mono - last_capture_mono >= screen_capture.interval_seconds(cfg))):
             capture_id = str(uuid.uuid4())
-            if capture_screen(capture_id):
+            if capture_screen(capture_id, current_state):
                 manifest = take_screen_manifest(capture_id)
                 if manifest:
                     current_captures.append(manifest)

@@ -42,13 +42,12 @@ def known(name: str) -> str | None:
 
 def on_microphone() -> set[str]:
     """The meeting apps and browsers that use a microphone now."""
-    if sys.platform == "win32":
-        names = _windows()
-    elif sys.platform == "darwin":
-        names = _mac()
-    else:
-        names = _linux()
-    return {label for name in names if (label := known(name))}
+    return {label for name in names_on_microphone() if (label := known(name))}
+
+
+def names_on_microphone() -> list[str]:
+    """Every program that uses a microphone now, by the system's own name for it."""
+    return _windows() if sys.platform == "win32" else _mac() if sys.platform == "darwin" else _linux()
 
 
 def _linux() -> list[str]:

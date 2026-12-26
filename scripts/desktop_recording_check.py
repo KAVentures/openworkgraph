@@ -88,7 +88,8 @@ def processes() -> list:
     ours = []
     for process in psutil.process_iter(["cmdline"]):
         line = " ".join(process.info["cmdline"] or [])
-        if any(name in line for name in ("server.enterprise_runner", "collector.secure", "collector.window_text")):
+        if any(name in line for name in ("server.enterprise_runner", "collector.secure", "collector.window_text", "collector.clipboard",
+                                         "collector.meeting")):
             ours.append((next(p for p in line.split() if p.startswith(("server.", "collector."))), process))
     return ours
 
@@ -174,39 +175,75 @@ def main() -> int:
             report["work"] = {"clicks_made": len(clicked), "from": clicked[0], "to": time.time()}
         report["use_while_idle"] = used(15)
 
-        # 3. Text in the chosen app, then full screen capture, each switched on the way Privacy does it.
-        from server import captured_content, screen_capture_settings
-        captured_content.set_policy({"window_text": {"enabled": True, "acknowledged": True,
-                                                     "apps": [APP, "Notepad.exe", "notepad.exe"][: 1 if MAC else 2]}})
-        time.sleep(8)
+        # 3. The detailed level with one app chosen, then everything, chosen the way Privacy does it.
+        from server import captured_content, recording_level
+        from shared.capture_files import used_bytes
+        pictures = DATA / "screenshots"
+
+        def texts(kind: str) -> list[str]:
+            try:
+                return [f"{item['source_title']} {item['text']}" for item in captured_content.list_items(kind=kind, limit=200)]
+            except Exception as exc:
+                return [f"could not be read: {type(exc).__name__}"]
+
+        recording_level.choose({"level": "detailed", "acknowledged": True})
+        captured_content.set_policy({"window_text": {"apps": [APP, "Notepad.exe"][: 1 if MAC else 2]}})
+        time.sleep(6)
         for doc in docs[:3]:
             bring_forward(doc)
             time.sleep(8)
-        try:
-            saved = captured_content.list_items()
-            report["app_text"] = {
-                "documents_read": sorted({name for name in names[:3] for item in saved if name in str(item["text"])}),
-                "typed_word_in_it": any(SECRET_WORD in str(item["text"]) for item in saved), "items": len(saved)}
-        except Exception as exc:
-            report["app_text"] = {"error": f"{type(exc).__name__}: {exc}"}
-        screen_capture_settings.update({"mode": "full", "acknowledge": screen_capture_settings.ACK_VERSION})
+        saved = texts("window_text")
+        report["detailed"] = {"documents_read": sorted({name for name in names[:3] for text in saved if name in text}),
+                              "typed_word_in_it": any(SECRET_WORD in text for text in saved), "items": len(saved)}
+        level = recording_level.choose({"level": "everything", "acknowledged": True})
+        report["everything"] = {"level": level["level"], "can_read_pictures": level["pictures"]["ocr_available"]}
         time.sleep(4)
-        folder_before = {p: p.stat().st_size for p in DATA.rglob("*.jpg")}
-        for doc in docs[:3]:
+        for doc in docs[3:]:
             bring_forward(doc)
             time.sleep(6)
-        report["use_with_screen_capture"] = used(20)
-        pictures = [p for p in DATA.rglob("*.jpg") if p not in folder_before]
-        report["screen_capture"] = {"pictures": len(pictures),
-                                    "average_kb": round(sum(p.stat().st_size for p in pictures) / 1000 / max(1, len(pictures)))}
-        if pictures:
+        keys.type(" Quokkaberry")
+        time.sleep(6)
+        for doc in docs:  # again one second each, now that the recorder looks more often
+            began = bring_forward(doc)
+            if began:
+                time.sleep(1)
+                visits.append({"document": doc.stem, "began": began, "seconds": "1_everything", "ended": time.time()})
+        time.sleep(4)
+        report["use_with_everything"] = used(15)
+        read = texts("screen_text")
+        report["everything"].update(
+            pictures=len(list(pictures.glob("*.jpg"))), megabytes=round(used_bytes(pictures) / 1e6, 1),
+            documents_in_picture_text=sorted({name for name in names for text in read if name in text}),
+            word_typed_before_a_pause_in_picture_text=any("Quokkaberry" in text for text in read), texts_read=len(read))
+        newest = max(pictures.glob("*.jpg"), key=lambda path: path.stat().st_mtime, default=None)
+        if newest:
             from PIL import Image
-            colours = Image.open(pictures[-1]).convert("L").getextrema()
-            report["screen_capture"]["not_blank"] = colours[1] - colours[0] > 40
-            (args.out.parent / "example.jpg").write_bytes(pictures[-1].read_bytes())
-        screen_capture_settings.update({"mode": "off"})
+            colours = Image.open(newest).convert("L").getextrema()
+            report["everything"]["not_blank"] = colours[1] - colours[0] > 40
+            (args.out.parent / "example.jpg").write_bytes(newest.read_bytes())
+
+        # 4. Always recording the screen: nothing new while it stands still, a picture for each change.
+        recording_level.choose({"always_screen": True, "acknowledged": True})
+        time.sleep(6)
+        before = len(list(pictures.glob("*.jpg")))
+        report["use_with_screen_always_recorded"] = used(15)
+        still = len(list(pictures.glob("*.jpg"))) - before
+        for step in range(5):
+            keys.type(f"\nline {step} of the green room plan")
+            time.sleep(3)
+        report["screen_always_recorded"] = {"pictures_while_still": still,
+                                            "pictures_for_5_changes": len(list(pictures.glob("*.jpg"))) - before - still}
+        # 5. Listening needs a speech model and a microphone. Test machines have neither, so only what it says is checked.
+        captured_content.set_policy({"sound": {"enabled": True, "acknowledged": True}})
+        time.sleep(8)
+        report["listening"] = captured_content.policy_reply()["sound_status"]
+        captured_content.set_policy({"sound": {"enabled": False}})
+        report["back_to_standard"] = recording_level.choose({"level": "standard"})["level"]
+        time.sleep(3)
+        before = len(list(pictures.glob("*.jpg")))
         bring_forward(docs[5])
         time.sleep(6)
+        report["pictures_after_going_back"] = len(list(pictures.glob("*.jpg"))) - before
     finally:
         app.terminate()
         try:
@@ -224,7 +261,7 @@ def main() -> int:
         report["events"][row["event_type"]] = report["events"].get(row["event_type"], 0) + 1
     report["apps_seen"] = sorted({str(r["app"]) for r in rows})[:20]
     report["visits"] = {}
-    for seconds in (6, 3, 1):
+    for seconds in (6, 3, 1, "1_everything"):
         mine = [v for v in visits if v["seconds"] == seconds]
         caught, late = 0, []
         for visit in mine:
@@ -238,7 +275,7 @@ def main() -> int:
             if near:
                 caught += 1
                 late.append(round(min(near) - visit["began"], 1))
-        report["visits"][f"{seconds}_seconds"] = {"made": len(mine), "caught": caught, "seconds_late": late}
+        report["visits"][f"{seconds}" if isinstance(seconds, str) else f"{seconds}_seconds"] = {"made": len(mine), "caught": caught, "seconds_late": late}
     span = report["work"]
     if span:
         inside = [r for r in rows if stamp(span["from"] - 1) <= str(r["observed_at"]).replace("Z", "+00:00") <= stamp(span["to"])]

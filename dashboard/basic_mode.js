@@ -289,6 +289,8 @@
         <div><h2>Your privacy</h2><div class="muted">Your evidence is stored locally by default. If you connect an organization, permitted structural evidence can be shared with its Gateway. Optional cloud work-text sharing below is a separate personal-account choice that uploads redacted excerpts. Names, email addresses, phone numbers and personal numbers are filtered before storage. Typing is not captured by default; optional browser work-text capture can save visible drafts after you turn it on below. Password fields are excluded. Copied text, meeting transcripts and desktop app text are saved only if you turn them on below.</div></div>
       </div>
 
+      <div class="card" id="pvLevel"></div>
+
       <div class="card">
         <div class="pv-row" id="pvRecordingRow">
           <div><h3>Recording</h3><div class="muted" id="pvRecordingText">Checking…</div></div>
@@ -335,11 +337,11 @@
           <div class="pv-control"><button type="button" role="switch" class="sw" aria-label="Experimental Open Work AI tools" id="pvOpenWorkMcpSwitch" aria-checked="false"></button></div>
         </div>
         <div class="pv-row" id="pvScreenCaptureRow">
-          <div><h3>Full screen capture</h3><div class="muted">Off by default. When on, the desktop recorder saves every monitor at full resolution when you switch windows, on each click or scroll, and every <span id="pvScreenInterval">20</span> seconds. Everything visible is captured, including other people's messages and personal content. Images stay on this computer. Never record still applies: nothing is captured while a never-record app, site or title is focused, and on macOS, Windows and X11 never-record app and title windows elsewhere on screen are blacked out before saving and text recognition (Wayland cannot list other windows). Pause stops capture.</div></div>
+          <div><h3>Full screen capture</h3><div class="muted">Off by default. When on, the desktop recorder saves every monitor at full resolution when you switch windows, on each click or scroll, after a pause in typing, and every <span id="pvScreenInterval">20</span> seconds. Screens that did not change are not saved again. Everything visible is captured, including other people's messages and personal content. Images stay on this computer. Never record still applies: nothing is captured while a never-record app, site or title is focused, and on macOS, Windows and X11 never-record app and title windows elsewhere on screen are blacked out before saving and text recognition (Wayland cannot list other windows). Pause stops capture.</div></div>
           <div class="pv-control"><button type="button" class="sw" role="switch" id="pvScreenCaptureSwitch" aria-checked="false" aria-label="Full screen capture"></button></div>
         </div>
         <div class="pv-row pv-sub" id="pvScreenOcrRow">
-          <div><h3>Also read text on screen</h3><div class="muted">Recognizes the text in each capture on this computer (needs Tesseract installed) and saves it next to the image.</div><div class="muted" id="pvScreenOcrStatus" role="status" aria-live="polite"></div></div>
+          <div><h3>Also read text on screen</h3><div class="muted">Recognizes the text in each capture on this computer and saves it next to the image. Mac and Windows can do this by themselves; Linux needs Tesseract.</div><div class="muted" id="pvScreenOcrStatus" role="status" aria-live="polite"></div></div>
           <div class="pv-control"><button type="button" class="sw" role="switch" id="pvScreenOcrSwitch" aria-checked="false" aria-label="Read text in screen captures"></button></div>
         </div>
         <div class="pv-row" id="pvWorkTextRow">
@@ -362,8 +364,8 @@
       </div>
 
       <div class="card" id="pvCaptured">
-        <h2>Copied text, meeting transcripts and desktop app text</h2>
-        <div class="muted">Off by default. OpenWorkGraph reads your clipboard only while the first switch is on, listens only during a call or meeting you say yes to, and reads the text in windows only in apps you choose. What it saves is encrypted, stays on this computer, is never sent to an organization or put in exports and backups, and stops when recording is paused. Apps and words under Never record are skipped, and text that looks like a password or key is refused, but filters can miss private information.</div>
+        <h2>Text from copies, meetings, apps, screens and sound</h2>
+        <div class="muted">Off by default. Each kind is saved only while its switch is on. What is saved is encrypted, stays on this computer, is never sent to an organization or put in exports and backups, and stops when recording is paused. Apps and words under Never record are skipped, and text that looks like a password or key is refused, but filters can miss private information.</div>
         ${capturedRows('clipboard', 'Save text I copy', 'Saves the text of each copy, with the app and window title. Copies marked private by a password manager are skipped before their text is read. Images and files are not saved.')}
         ${capturedRows('transcript', 'Save meeting transcripts', 'Saves written text from meetings you choose to transcribe, not sound. Speech becomes text on this computer. Tell everyone in the meeting first.')}
         <div class="pv-row pv-sub" data-captured="transcript">
@@ -376,11 +378,13 @@
         </div>
         ${capturedRows('window_text', 'Save text in desktop apps', 'Saves the text shown in windows of the apps you tick below, including what is typed in fields. Password fields and every other app are left alone. Mac and Windows only. Web pages have their own switch.')}
         <fieldset class="pv-row pv-sub" id="pvWindowApps" style="display:none;border:0;margin:0">
-          <div><legend style="font-weight:600;padding:0">Read only these apps</legend><div id="pvWindowAppList"></div></div>
+          <div><legend style="font-weight:600;padding:0">Read these apps</legend><div id="pvWindowAppList"></div></div>
         </fieldset>
+        ${capturedRows('screen_text', 'Save text from screen pictures', 'Saves the text that can be read in the pictures of your screens, so that it can be searched. Needs full screen capture above.')}
+        ${capturedRows('sound', 'Keep listening', 'Writes down what is said near this computer or played on it, all the time. The sound itself is never saved. Tell the people around you first.')}
         <div class="muted" id="pvCapturedKey" role="status" aria-live="polite"></div>
         <div style="margin-top:10px"><button type="button" class="secondary" id="pvCapturedShow">Show what is saved</button></div>
-        <div id="pvCapturedItems" role="region" aria-label="Saved copied text, transcripts and desktop app text"></div>
+        <div id="pvCapturedItems" role="region" aria-label="Saved text"></div>
       </div>
 
       <div class="card" id="pvNeverRecord">
@@ -604,7 +608,7 @@
     const screenOcr = $('#pvScreenOcrSwitch');
     if (screenOcr) screenOcr.disabled = !screenOn;
     const ocrStatus = $('#pvScreenOcrStatus');
-    if (ocrStatus) ocrStatus.textContent = p.screen && !p.screen.ocr_available ? 'Tesseract is not installed on this computer, so text is not recognized yet.' : '';
+    if (ocrStatus) ocrStatus.textContent = p.screen && !p.screen.ocr_available ? 'This computer cannot read text in pictures yet. On Linux, install Tesseract.' : '';
     const screenInterval = $('#pvScreenInterval');
     if (screenInterval && p.screen?.interval_seconds) screenInterval.textContent = String(Math.round(p.screen.interval_seconds));
     // Separate work-text capture and AI read grants; both default OFF.
@@ -1741,7 +1745,7 @@
 
   // ------------------------------------------------------ Copied text and transcripts
 
-  const CAPTURED = {clipboard: 'copied text', transcript: 'transcripts', window_text: 'desktop app text'};
+  const CAPTURED = {clipboard: 'copied text', transcript: 'transcripts', window_text: 'desktop app text', screen_text: 'text from screen pictures', sound: 'text from listening'};
   const KEEP_HOURS = [[1, '1 hour'], [24, '24 hours'], [72, '3 days'], [168, '7 days'], [720, '30 days']];
 
   function capturedRows(kind, title, text) {
@@ -1784,8 +1788,12 @@
     if (!box) return;
     box.style.display = chosen?.enabled ? '' : 'none';
     if (!chosen?.enabled) return;
-    const names = [...new Set([...chosen.apps, ...(state.app_choices || [])])];
-    $('#pvWindowAppList').replaceChildren(...names.map(name => {
+    const names = chosen.every_app ? [] : [...new Set([...chosen.apps, ...(state.app_choices || [])])];
+    const every = document.createElement('label'), all = document.createElement('input');
+    every.style.cssText = 'display:block;margin:6px 0'; all.type = 'checkbox'; all.checked = chosen.every_app;
+    all.onchange = () => saveCaptured('window_text', {every_app: all.checked});
+    every.append(all, ' Every app, except browsers and what you never record');
+    $('#pvWindowAppList').replaceChildren(every, ...names.map(name => {
       const label = document.createElement('label'), tick = document.createElement('input');
       label.style.cssText = 'display:block;margin:6px 0'; tick.type = 'checkbox'; tick.checked = chosen.apps.includes(name);
       tick.onchange = () => {
@@ -1795,8 +1803,8 @@
       label.append(tick, ' ' + name);
       return label;
     }));
-    if (!names.length) $('#pvWindowAppList').textContent = 'Apps appear here after you have used them while OpenWorkGraph records.';
-    else if (!chosen.apps.length) $('#pvWindowAppList').append('Nothing is read until you tick an app.');
+    if (!names.length && !chosen.every_app) $('#pvWindowAppList').append('Apps appear here after you have used them while OpenWorkGraph records.');
+    else if (!chosen.apps.length && !chosen.every_app) $('#pvWindowAppList').append('Nothing is read until you tick an app.');
   }
 
   let meetingTimer = 0;
@@ -1920,6 +1928,7 @@
       renderPrivacy();
       refreshMeeting();
       renderHero();
+      window.OWGRecordingLevel?.refresh(captured);
     } finally { privacyLoading = false; }
   }
   window.refreshPrivacyTab = refreshPrivacy;
