@@ -4139,7 +4139,7 @@ def test_birth_dates_and_surname_first_names_are_protected():
     ):
         for out in _both(text):
             assert "Habermehl" not in out and "Brennecke" not in out, (text, out)
-            assert "1985" not in out and "1990" not in out, (text, out)
+            assert "1985" not in _untokened(out) and "1990" not in _untokened(out), (text, out)
     local_a, hosted_a = _both("Habermehl, Quirin (geb. 12.03.1985)")
     local_b, hosted_b = _both("Quirin Habermehl (geb. 12.03.1985)")
     assert local_a == local_b and hosted_a == hosted_b
@@ -5577,8 +5577,7 @@ def test_pickup_codes_vaccination_cards_and_booked_venues():
         ("Bike lock code 1928", "1928"),
     ):
         for out in _both(title):
-            # Placeholder tokens are random hex and can contain the same digits.
-            assert raw not in re.sub(r"\b[A-Z]+_[0-9A-F]{6,}\b", "", out), (title, out)
+            assert raw not in _untokened(out), (title, out)
     for title in (
         "Booking confirmation - Hotel Sacher Wien",
         "Buchungsbestätigung - Restaurant Lindenhof",
