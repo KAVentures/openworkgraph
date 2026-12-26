@@ -62,6 +62,14 @@ _TITLE_SURFACES = (
     ("google slides", "Google Slides"),
 )
 
+# Public product names that may be shown in workflow views. Any other app or site there stays "Work surface N".
+PRODUCT_SURFACES = {name.casefold(): name for name in (
+    *(name for _, name in _DOMAIN_SURFACES), *(name for _, name in _TITLE_SURFACES),
+    "Google Forms", "Google Calendar", "Google Meet", "Jira", "Confluence", "Microsoft 365", "OneNote",
+    "Microsoft Excel", "Microsoft Word", "Microsoft PowerPoint", "Microsoft Outlook", "Microsoft OneNote", "Microsoft Access",
+    "Visual Studio Code", "Cursor", "Finder", "Notes", "Preview", "Numbers", "Pages", "Keynote", "Adobe Acrobat", "SAP Logon",
+)}
+
 
 def safe_surface(*, app: str = "", hostname: str = "", pathname: str = "", title: str = "") -> str:
     host = _clean(hostname).lower().strip(".")

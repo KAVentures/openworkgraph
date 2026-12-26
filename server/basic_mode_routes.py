@@ -11,7 +11,7 @@ from typing import Any
 from starlette.concurrency import run_in_threadpool
 
 from fastapi import HTTPException, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from shared.config_file import ConfigFileUnreadable
 
@@ -220,6 +220,12 @@ def get_friction_candidates(request: Request, hours: int = 24) -> dict[str, Any]
     return friction_report(max(1, min(int(hours), 24 * 31)))
 
 
+def get_help() -> dict[str, Any]:
+    """The help text people read in the dashboard and AI apps read through how_openworkgraph_works."""
+    import json
+    return {"sections": json.loads((ROOT / "dashboard" / "help.json").read_text(encoding="utf-8"))}
+
+
 def basic_mode_script() -> Response:
     path = ROOT / "dashboard" / "basic_mode.js"
     return Response(path.read_text(encoding="utf-8"), media_type="application/javascript")
@@ -240,7 +246,7 @@ async def _inject_basic_mode_script(request: Request, call_next):
         text = body.decode("utf-8")
     except Exception:
         return response
-    marker = '<script src="/basic-mode.js"></script>\n<script src="/analysis-handoff.js"></script>'
+    marker = '<script src="/help.js"></script>\n<script src="/basic-mode.js"></script>\n<script src="/analysis-handoff.js"></script>'
     if marker not in text:
         text = text.replace("</body>", marker + "\n</body>")
     headers = dict(response.headers)
@@ -265,6 +271,9 @@ if not getattr(app.state, "owg_basic_mode_installed", False):
     app.add_api_route("/v1/capture-coverage/playback", get_interaction_playback, methods=["GET"])
     app.add_api_route("/v1/capture-depth/delete", delete_capture_detail, methods=["POST"])
     app.add_api_route("/basic-mode.js", basic_mode_script, methods=["GET"])
+    app.add_api_route("/v1/help", get_help, methods=["GET"])
+    app.add_api_route("/help.js", lambda: FileResponse(ROOT / "dashboard" / "help.js", media_type="application/javascript"),
+                      methods=["GET"])
     app.add_api_route("/v1/update-status", update_status, methods=["GET"])
     from .analysis_handoff import analysis_preview
     app.add_api_route("/v1/analysis-preview", analysis_preview, methods=["GET"])

@@ -486,8 +486,10 @@ def _candidate_runs(
 
     # Structural keys must be labelled by the surface which *created* them,
     # not by whichever website happened to be open in a generic Chrome window.
+    from shared.core.normalizer import PRODUCT_SURFACES
     from .procedural_memory import _surface_key
     fixed = {
+        **PRODUCT_SURFACES,
         "chrome": "Browser", "google chrome": "Browser", "browser": "Browser",
         "safari": "Browser", "edge": "Browser", "microsoft edge": "Browser",
         "firefox": "Browser", "claude": "Claude", "chatgpt": "ChatGPT",

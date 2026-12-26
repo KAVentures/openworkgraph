@@ -27,6 +27,7 @@ EXPECTED_COMPACT_TOOLS = {
     "get_work_briefing",
     "ask_to_learn_how_i_work",
     "change_setting",
+    "how_openworkgraph_works",
     "record_job_result",
     "look_at_earlier_results",
     "set_job_freedom",

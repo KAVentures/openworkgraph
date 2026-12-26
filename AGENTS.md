@@ -108,6 +108,8 @@ The first time you help the person, call `get_work_briefing`. It drafts their re
 
 When the person asks to pause recording or change a setting, call `change_setting`. Pausing recording, screen pictures and AI access go off at once. Turning something on opens one yes/no question in their browser, and so does stopping copied text or transcripts, because that deletes what was saved. Never answer it for them. Your local key cannot change those settings any other way.
 
+When the person asks how OpenWorkGraph itself works, or why something in it does not, call `how_openworkgraph_works` and answer from it. It is the same text as **Help** in the dashboard (`dashboard/help.json`).
+
 `get_goal_context` and `get_current_work_context` return `saved_knowledge`: rules and procedures the person confirmed. Follow the ones that apply. When the person corrects you or says how they always want something done, show the exact wording and offer to keep it with `remember_rule`. Save it only after they agree. See `docs/REMEMBERED_RULES.md`.
 
 Each recurring job has a `freedom` level. At `ask_first`, show the person the prepared work before anything is sent, changed or paid. Report every case with `record_job_result`, truthfully: silence is not acceptance. Say in `delivered` and `where` what you handed over; when a job says that earlier cases wait for a look, call `look_at_earlier_results` first and compare your notes with the work as it is now. The job's `freedom` says when you may ask to do the job alone; save their answer with `set_job_freedom`. See `docs/JOB_FREEDOM.md`.

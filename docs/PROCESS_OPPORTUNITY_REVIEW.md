@@ -22,7 +22,7 @@ are inferred from these event timestamps.
 
 ## Opt-in scenario calculator
 
-After analyzing an event log in the Evidence tab, users can enter all financial
+After analyzing an event log in the Activity tab, users can enter all financial
 assumptions independently: cases per month, estimated minutes saved per eligible
 case, eligible percentage, loaded labor cost per hour, monthly running costs,
 one-time implementation cost, and the chosen currency (SEK/USD/EUR/GBP).

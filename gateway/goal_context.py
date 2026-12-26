@@ -16,6 +16,7 @@ from typing import Any
 from shared.exception_hint import looks_exceptional as _looks_exceptional
 from shared.work_text_context import cut_at_word
 
+from .goal_numbers import numbers_in
 from .name_check import name_check, named_words
 
 _STOP = frozenset({
@@ -140,11 +141,15 @@ def goal_names(goal: str) -> set[str]:
                            for word in re.findall(r"\w[\w-]*", sentence)[1:] if word[0].isupper()))
 
 
-def _own_words_named(row: dict[str, Any], own: set[str]) -> int:
+def _named_text(row: dict[str, Any]) -> str:
     meta = _metadata(row)
     target = meta.get("target") if isinstance(meta.get("target"), dict) else {}
-    return _match(own, " ".join(str(value or "") for value in (
-        row.get("window_title"), row.get("app"), row.get("target_label"), target.get("title"), target.get("label"))))
+    return " ".join(str(value or "") for value in (
+        row.get("window_title"), row.get("app"), row.get("target_label"), target.get("title"), target.get("label")))
+
+
+def _own_words_named(row: dict[str, Any], own: set[str]) -> int:
+    return _match(own, _named_text(row))
 
 
 def _representativeness(scored: list[tuple[int, int]], rows: list[dict[str, Any]],
@@ -176,14 +181,16 @@ def _more_examples(scored: list[tuple[int, int]], taken: set[int], rows: list[di
             "next_call": {"seen_event_ids_add": len(returned)} if left else None}
 
 
-def _relevance(row: dict[str, Any], terms: set[str], score: int, base_terms: set[str]) -> dict[str, Any]:
+def _relevance(row: dict[str, Any], terms: set[str], score: int, base_terms: set[str],
+               numbers: list[str]) -> dict[str, Any]:
     """Which of the goal's own words the anchor matched, so a client can judge the match instead of trusting
     a rank. Expanded terms (app hints, synonyms) count toward the score but are reported separately."""
     surfaces = " ".join(str(value) for value in _safe_event(row).values() if isinstance(value, str))
     matched = sorted(term for term in terms if _match({term}, surfaces))
-    return {"anchor_score": score, "matched_goal_words": [t for t in matched if t in base_terms],
+    return {"anchor_score": score, "matched_goal_words": [*(found := sorted(numbers_in(numbers, _named_text(row)))),
+                                                               *(t for t in matched if t in base_terms)],
             "matched_expanded_terms": [t for t in matched if t not in base_terms],
-            "unmatched_goal_words": sorted(base_terms - set(matched)),
+            "unmatched_goal_words": sorted((base_terms - set(matched)) | (set(numbers) - set(found))),
             "basis": "lexical_overlap_not_semantic_relevance"}
 
 
@@ -276,6 +283,7 @@ def build_goal_context(
     source_limit_reached: bool = False,
     seen_event_ids: list[str] | None = None,
     related_words: list[str] | None = None,
+    numbers: list[str] | None = None,
 ) -> dict[str, Any]:
     """Rank observed event neighborhoods, retaining query-free trace fallback.
 
@@ -283,7 +291,9 @@ def build_goal_context(
     anchored on a seen event, and seen events are left out of new examples, so repeated calls add evidence instead
     of repeating it. What was skipped is counted in ``deduplication``.
 
-    related_words are the caller's other names for the same work and count as much as the goal's own words."""
+    related_words are the caller's other names for the same work and count as much as the goal's own words.
+
+    numbers name one thing in the goal, such as an order: a row that names one comes before every other row."""
     if not isinstance(goal, str) or not 4 <= len(goal.strip()) <= 500:
         raise ValueError("goal must be 4-500 characters")
     seen = _validated_seen_ids(seen_event_ids)
@@ -301,9 +311,11 @@ def build_goal_context(
     # A row with more of the goal's own words comes first, and a name counts twice. Score alone counts a web page's title, address and app
     # hint again and again, so a page about contracts outranked the one document that also names the customer.
     own, names = _terms(goal) | also, goal_names(goal)
-    scored = [(-score, i) for i, row in enumerate(rows) if terms and (score := _score(row, terms)) >= 3]
+    numbers = list(numbers or [])
+    exact = {i: found for i, row in enumerate(rows) if numbers and (found := len(numbers_in(numbers, _named_text(row))))}
+    scored = [(-score, i) for i, row in enumerate(rows) if (terms or exact) and (score := _score(row, terms) + 8 * exact.get(i, 0)) >= 3]
     named = {i: _own_words_named(rows[i], own) + _own_words_named(rows[i], names) for _, i in scored}
-    scored.sort(key=lambda item: (-named[item[1]], item[0], -item[1]))
+    scored.sort(key=lambda item: (-exact.get(item[1], 0), -named[item[1]], item[0], -item[1]))
     # Spread examples over sessions: the best anchor of each session first (in score order), then the rest.
     first_in_session: list[tuple[int, int]] = []
     later: list[tuple[int, int]] = []
@@ -314,7 +326,9 @@ def build_goal_context(
         sessions_used.add(session)
     examples: list[dict[str, Any]] = []
     taken: set[int] = set()
-    for negative_score, index in first_in_session + later:
+    in_turn = first_in_session + later
+    in_turn.sort(key=lambda item: -exact.get(item[1], 0))  # another session is not worth more than the thing itself
+    for negative_score, index in in_turn:
         if len(examples) >= limit:
             break
         anchor = rows[index]
@@ -347,7 +361,7 @@ def build_goal_context(
             "anchor_observed_at": anchor.get("observed_at"),
             "match_basis": "lexical_overlap_in_observed_surfaces",
             "match_score_is_task_confidence": False,
-            "relevance": _relevance(anchor, terms, -negative_score, own),
+            "relevance": _relevance(anchor, terms, -negative_score, own, numbers),
             "events": [_safe_event(row) for row in selected],
             "app_transitions": _app_transitions(selected),
             "exception_like_event_ids": [row.get("event_id") for row in selected if _looks_exceptional(row)],
@@ -365,7 +379,7 @@ def build_goal_context(
     result = {
         "status": ("possible_matches" if examples else
                    "no_synced_evidence" if not rows else
-                   "insufficient_goal_terms" if not terms else "no_relevant_match"),
+                   "insufficient_goal_terms" if not terms and not numbers else "no_relevant_match"),
         "examples": examples,
         "returned": len(examples),
         "more_examples": _more_examples(scored, taken, rows, seen, examples),
