@@ -19,6 +19,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from .config_file import replace_file
+
 _LOCK = threading.RLock()
 _POLICY_VERSION = 2
 _MAX_SESSION_TOMBSTONES = 5000
@@ -233,7 +235,7 @@ def _write_unlocked(value: dict[str, Any]) -> dict[str, Any]:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp_name, path)
+        replace_file(tmp_name, path)
         try:
             os.chmod(path, 0o600)
         except Exception:

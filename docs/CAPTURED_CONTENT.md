@@ -28,7 +28,7 @@ or when it shows in the window of a desktop app you ticked or in a picture of yo
 Text from screen pictures (up to 8,000 characters a picture) and from listening (up to 4,000 characters a piece) is kept
 for 24 hours unless you choose otherwise, 30 days at most.
 
-At most 5,000 items of each kind are kept. The oldest go first. Copied text and segments that are too long are
+At most 20,000 items of each kind are kept. The oldest go first. Copied text and segments that are too long are
 refused, not cut. A long window is read up to the limit.
 
 ## What is refused

@@ -28,7 +28,7 @@ LISTEN_TO = ("microphone", "computer", "both")
 MAX_CHARS = {"clipboard": 20_000, "transcript": 4_000, "window_text": 8_000, "screen_text": 8_000, "sound": 4_000}
 DEFAULT_HOURS = {"clipboard": 24, "transcript": 7 * 24, "window_text": 24, "screen_text": 24, "sound": 24}
 MAX_HOURS = 30 * 24
-MAX_ITEMS = 5_000  # per kind
+MAX_ITEMS = 20_000  # per kind: more than a long day of everything, so that the chosen time decides
 MAX_APPS = 50
 MAX_SPAN = timedelta(hours=12)
 CLOCK_SKEW = timedelta(minutes=2)
@@ -122,8 +122,16 @@ def app_choices() -> list[str]:
 
 def get_policy() -> dict[str, dict[str, Any]]:
     try:
+        return _read_policy()
+    except OSError:
+        return {kind: _kind_policy(kind, None) for kind in KINDS}
+
+
+def _read_policy() -> dict[str, dict[str, Any]]:
+    """Raises OSError when the file is there but cannot be read: a change built on "everything off" deletes content."""
+    try:
         data = json.loads(_POLICY.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
     return {kind: _kind_policy(kind, data.get(kind)) for kind in KINDS}
@@ -134,7 +142,7 @@ def set_policy(payload: Any) -> dict[str, dict[str, Any]]:
     if not isinstance(payload, dict) or not payload or set(payload) - set(KINDS):
         raise ValueError("Expected settings for " + ", ".join(KINDS))
     with _LOCK:
-        previous = get_policy()
+        previous = _read_policy()
         chosen = dict(previous)
         for kind, change in payload.items():
             if not isinstance(change, dict) or set(change) - set(previous[kind]):
@@ -417,11 +425,15 @@ def delete_observed_before(cutoff: datetime | None) -> int:
 def prune() -> int:
     count = 0
     with _LOCK:
-        for kind, policy in get_policy().items():
+        try:
+            policies = _read_policy()
+        except OSError:
+            return 0  # the chosen times are not known now: the next save or read cleans up
+        for kind, policy in policies.items():
             count += _delete("kind = ? AND started_at < ?",
                              (kind, _text(_now() - timedelta(hours=policy["retention_hours"]))))
-            count += _delete("kind = ? AND id NOT IN (SELECT id FROM content WHERE kind = ? "
-                             "ORDER BY started_at DESC LIMIT ?)", (kind, kind, MAX_ITEMS))
+            count += _delete("rowid IN (SELECT rowid FROM content WHERE kind = ? "
+                             "ORDER BY started_at DESC LIMIT -1 OFFSET ?)", (kind, MAX_ITEMS))
     return count
 
 
@@ -510,6 +522,19 @@ def ingest(payload: Any) -> str:
     return item_id
 
 
+def _rows(numbers: list[int]):
+    """The rows in this order, a few at a time, so that a search does not hold everything saved in memory."""
+    for at in range(0, len(numbers), 200):
+        some = numbers[at:at + 200]
+        with _LOCK:
+            if not _DB.exists():
+                return
+            with _connect() as db:
+                rows = {row["number"]: row for row in db.execute(
+                    f"SELECT rowid AS number, * FROM content WHERE rowid IN ({','.join('?' * len(some))})", some)}
+        yield from (rows[number] for number in some if number in rows)
+
+
 def _read(kinds: list[str], limit: int, since: Any = None, until: Any = None,
           query: str = "") -> list[dict[str, Any]]:
     """Newest first. The text is encrypted, so a query opens each item in the period; every word must occur."""
@@ -530,10 +555,10 @@ def _read(kinds: list[str], limit: int, since: Any = None, until: Any = None,
         if key is None or not kinds:
             return []
         with _connect() as db:
-            rows = db.execute(f"SELECT * FROM content WHERE {' AND '.join(clauses)} "
+            found = db.execute(f"SELECT rowid FROM content WHERE {' AND '.join(clauses)} "
                               "ORDER BY started_at DESC, rowid DESC LIMIT ?", (*values, MAX_ITEMS * len(KINDS) if words else limit)).fetchall()
     deleted, items = deletion_state(), []
-    for row in rows:
+    for row in _rows([row[0] for row in found]):
         if len(items) >= limit:
             break
         start, end = _stamp(row["started_at"]), _stamp(row["ended_at"])

@@ -124,3 +124,39 @@ def test_an_ai_app_can_ask_for_it_but_the_person_sees_everything_it_does(config,
     assert "never saved" in setting_change.describe("always_listen", True)["changes"][0]
     setting_change.answered("always_listen", True, True)
     assert level.current()["always_sound"]
+
+
+def test_making_room_never_lists_the_folder_for_each_picture(tmp_path, monkeypatch):
+    """With a full folder of pictures that stopped the recorder for a long time."""
+    from pathlib import Path
+    from shared import capture_files
+    for number in range(40):
+        for end in ("-m1.jpg", "-m2.jpg", ".json", ".txt"):
+            (tmp_path / f"c{number:03}{end}").write_bytes(b"x" * 100)
+    monkeypatch.setattr(Path, "glob", lambda *_args: pytest.fail("listed the folder"))
+    assert capture_files.trim_pictures(tmp_path, 4_000) >= 40
+    left = {path.name[:4] for path in tmp_path.iterdir()}
+    assert len(list(tmp_path.iterdir())) == 4 * len(left)  # whole captures, never half of one
+
+
+def test_text_that_could_not_be_sent_is_tried_again_with_the_next_picture(tmp_path):
+    from PIL import Image
+    from collector.screen_text import ScreenReader
+    sent = []
+
+    def save(entry):
+        sent.append(entry["text"])
+        if len(sent) == 1:
+            raise OSError("not answering")
+
+    reader = ScreenReader(save, read=lambda _image: ("recognized", "Order 1001"))
+    for name in ("a", "b", "c"):
+        Image.new("RGB", (20, 20)).save(tmp_path / f"{name}-m1.jpg")
+        (tmp_path / f"{name}.json").write_text("{}")
+        manifest = {"event_id": name, "monitor_count": 1, "captured_at": "2026-12-26T10:00:00+00:00",
+                    "images": [{"path": str(tmp_path / f"{name}-m1.jpg"), "monitor": 1}]}
+        try:
+            reader.handle(manifest, "Editor", "Orders")
+        except OSError:
+            pass
+    assert sent == ["Order 1001", "Order 1001"]

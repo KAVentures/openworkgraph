@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from shared import capture_files
+from shared.config_file import replace_file
 from shared.evidence_deletion import (
     event_overlaps_range, event_intersects_deleted_range,
     local_evidence_write_lock, normalize_range,
@@ -119,7 +120,7 @@ def rewrite_jsonl_range(since: str, until: str) -> int:
                         target.write(line)
                     target.flush()
                     os.fsync(target.fileno())
-                os.replace(tmp_name, path)
+                replace_file(tmp_name, path)
                 try:
                     os.chmod(path, 0o600)
                 except OSError:

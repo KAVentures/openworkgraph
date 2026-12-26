@@ -143,8 +143,8 @@ def config_lock(path: Path, *, timeout: float = LOCK_TIMEOUT_SECONDS) -> Iterato
                 _HELD.depth = 0
 
 
-def _replace(source: str, target: Path) -> None:
-    # On Windows a reader that has the file open briefly blocks the replace.
+def replace_file(source: str, target: Path) -> None:
+    """``os.replace`` that waits up to a second on Windows, where a program that is reading the file blocks it."""
     attempts = 50 if os.name == "nt" else 1
     for attempt in range(attempts):
         try:
@@ -171,7 +171,7 @@ def write_config(path: Path, value: dict[str, Any]) -> None:
             os.chmod(tmp, 0o600)
         except OSError:
             pass
-        _replace(tmp, path)
+        replace_file(tmp, path)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
