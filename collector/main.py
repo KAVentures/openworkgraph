@@ -16,7 +16,7 @@ from pathlib import Path
 import httpx
 
 from . import screen_capture, visible_windows
-from .platform import active_window, foreground_capture_status, screen_locked, system_idle_seconds
+from .platform import active_window, foreground_capture_status, screen_locked, system_idle_seconds, wait
 from .accessibility import element_at_position
 from .interactions import (
     InteractionSensor,
@@ -52,6 +52,7 @@ S_SCREEN = LOCAL_DIR / "screenshots"
 S_SCREEN.mkdir(parents=True, exist_ok=True)
 MAX_JSONL_BYTES = 32 * 1024 * 1024
 STOP = False
+CONFIRM_SECONDS = 1.0
 
 
 def utcnow() -> str:
@@ -1575,7 +1576,8 @@ def _run_locked(config_path: Path) -> None:
 
         last_poll_mono = now_mono
         last_poll_wall_epoch = now_wall_epoch
-        time.sleep(expected_poll)
+        # A document that may have just opened is looked at again sooner, so a visit of three seconds is not missed.
+        wait(min(expected_poll, CONFIRM_SECONDS) if pending_count else expected_poll)
 
     if sensor is not None:
         sensor.stop()

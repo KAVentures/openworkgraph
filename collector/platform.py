@@ -8,6 +8,8 @@ import platform as _platform
 import re
 import shutil
 import subprocess
+import sys
+import time
 from dataclasses import dataclass
 
 from shared.work_text_context import cut_at_word
@@ -16,6 +18,17 @@ from shared.work_text_context import cut_at_word
 class ActiveWindow:
     app: str
     title: str
+
+
+def wait(seconds: float) -> None:
+    """Sleep. On a Mac this must be used between looks at the front app, from the main thread."""
+    if sys.platform == "darwin":
+        # macOS only updates which app is in front while the program's run loop runs.
+        from Foundation import NSDate, NSRunLoop  # type: ignore
+        until = time.monotonic() + seconds
+        NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(seconds))
+        seconds = until - time.monotonic()
+    time.sleep(max(0.0, seconds))
 
 
 def _macos_active_window() -> ActiveWindow:

@@ -34,7 +34,7 @@ class Clock:
         return 1000.0 + self.t
 
     def sleep(self, seconds: float) -> None:
-        self.t += seconds
+        self.t = min(self.t + seconds, self.end)
         if self.t >= self.end:
             cm.STOP = True
 
@@ -54,6 +54,7 @@ def drive(tmp_path, monkeypatch, world, *, end: float, permissions=None, config=
     heartbeats: list[dict] = []
     monkeypatch.setattr(cm, "LOCAL_DIR", tmp_path)
     monkeypatch.setattr(cm, "time", fake_time)
+    monkeypatch.setattr(cm, "wait", clock.sleep)
     monkeypatch.setattr(cm, "datetime", FakeDatetime)
     def persist_test_event(event, _outbox, *, health=None):
         events.append(event)
@@ -99,6 +100,35 @@ def assert_no_overlap_and_no_hole(events, end):
     for (a1, b1), (a2, b2) in zip(timed, timed[1:]):
         assert a2 == pytest.approx(b1), (a1, b1, a2, b2)
     assert timed[0][0] == 0 and timed[-1][1] == pytest.approx(end)
+
+
+# --- between looks at the front window ------------------------------------------------------------
+
+def test_the_recorder_waits_in_the_way_a_mac_needs():
+    """With a plain sleep macOS keeps naming the app that was in front when the recorder started."""
+    import inspect
+    from collector import platform
+    assert cm.wait is platform.wait and "time.sleep(" not in inspect.getsource(cm._run_locked)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="needs a Mac")
+def test_waiting_on_a_mac_runs_the_run_loop():
+    from Foundation import NSTimer
+    from collector.platform import wait
+    ran = []
+    NSTimer.scheduledTimerWithTimeInterval_repeats_block_(0.05, False, lambda _timer: ran.append(True))
+    wait(0.3)
+    assert ran
+
+
+@pytest.mark.parametrize("arrives", [10.1, 11.0, 11.9])
+def test_a_three_second_look_at_another_document_is_kept(tmp_path, monkeypatch, arrives):
+    def world(t):
+        return "Notepad", "Quote.txt - Notepad" if arrives <= t < arrives + 3 else "Order.txt - Notepad", 0.0, False
+
+    events, _ = drive(tmp_path, monkeypatch, world, end=30)
+    assert any("Quote" in e["window_title"] for e in spans(events, "focus_span"))
+    assert_no_overlap_and_no_hole(events, 30)
 
 
 # --- away ----------------------------------------------------------------------------------------
@@ -370,13 +400,13 @@ def test_collector_loop_distinguishes_same_title_file_identities_and_reference_g
     events, _ = drive(tmp_path, monkeypatch, lambda t: ("Word", "Report.docx", 0.0, False),
                       end=140, business_context=business)
     focus = spans(events, "focus_span")
-    assert [(seconds(e), e["duration_seconds"], e["metadata"].get("file_reference", {}).get("file_ref"),
-             e["metadata"]["focus_boundary"]) for e in focus] == [
-        (0, 40, first, "document_change"),
-        (40, 40, second, "document_reference_unavailable"),
-        (80, 20, None, "document_reference_observed"),
-        (100, 40, second, "shutdown"),
+    assert [(e["metadata"].get("file_reference", {}).get("file_ref"), e["metadata"]["focus_boundary"]) for e in focus] == [
+        (first, "document_change"),
+        (second, "document_reference_unavailable"),
+        (None, "document_reference_observed"),
+        (second, "shutdown"),
     ]
+    assert [seconds(e) for e in focus] == pytest.approx([0, 40, 80, 100], abs=1)  # a change is seen at the next look
     assert_no_overlap_and_no_hole(events, 140)
 
 
