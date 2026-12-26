@@ -4,8 +4,7 @@ name: desktop-recording-check
 # It reports; it does not gate. Hosted machines can withhold permissions that a person would grant.
 on:
   workflow_dispatch:
-  push:
-    branches: ["claude/zealous-cerf-6aiyjd"]
+  pull_request:
     paths: [".github/workflows/desktop-recording-check.yml", "scripts/desktop_recording_check.py", "collector/**"]
 
 permissions:
