@@ -196,7 +196,8 @@ def test_browser_event_hardening_keeps_opaque_reference_and_masks_path():
     context = harden_browser_event(event, {"business_object_references": True})
     ref = context["metadata"]["resource_reference"]
     assert ref["provider"] == "zendesk" and ref["resource_ref"].startswith("owg:r:")
-    assert "resolver_locator" not in ref and "4521" not in json.dumps(context["metadata"])
+    shown = json.dumps(context["metadata"]).replace(ref["resource_ref"], "")  # random hex, which can contain "4521"
+    assert "resolver_locator" not in ref and "4521" not in shown
     assert context["metadata"]["page"]["pathname"] == "/agent/tickets/:id"
     rich = harden_browser_event(event, {"business_object_references": True, "resource_reference_locators": True})
     assert rich["metadata"]["resource_reference"]["resolver_locator"] == "ticket:4521"
