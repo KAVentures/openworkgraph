@@ -15,6 +15,7 @@ from fastapi import FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel
 
 from shared.lifespan import extend_lifespan
+from shared.recording_limits import OPEN as OPEN_RECORDING_LIMITS
 
 from .app import EnrollmentRequest
 from .auth import env_token_matches
@@ -29,7 +30,7 @@ from .enrollment_links import (
     peek_enrollment_link,
     revoke_enrollment_link,
 )
-from .policy import aggregate_contributor_floor, deployment_contributor_floor
+from .policy import PRIVACY_FIRST, aggregate_contributor_floor, deployment_contributor_floor
 from .settings import GatewaySettings
 
 
@@ -269,6 +270,7 @@ def install_organization_admin(
                 "limited_to_event_types": list(policy.get("allowed_event_types") or []),
                 "forces_redacted_ai_context": bool(policy.get("force_redacted_ai_context", False)),
                 "server_enforces_structural_upload_ceiling": bool(policy.get("enforce_upload_ceiling", False)),
+                "recording_limits": {key: policy[key] for key in OPEN_RECORDING_LIMITS},
                 "aggregate_min_contributors": policy.get("aggregate_min_contributors", 3),
             },
             "never_shared": [
@@ -326,7 +328,7 @@ def install_organization_admin(
         org = str(organization_id or "").strip()
         if not org or len(org) > 512:
             raise HTTPException(status_code=400, detail="organization_id must be 1-512 characters")
-        return {"organization_id": org, "policy": db.get_policy(org)}
+        return {"organization_id": org, "policy": db.get_policy(org), "privacy_first": PRIVACY_FIRST}
 
     @app.get("/admin/qrcode.js", include_in_schema=False)
     def admin_qrcode_script() -> Response:

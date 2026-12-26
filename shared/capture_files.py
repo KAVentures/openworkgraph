@@ -9,7 +9,6 @@ deleted range) uses these helpers so none of those files outlives it.
 """
 from __future__ import annotations
 
-import glob
 import json
 import os
 import re
@@ -18,6 +17,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 FULL_CAPTURE_IMAGE_RE = re.compile(r"^(?P<capture>.+)-m\d+\.jpg$")
+MAX_MONITORS = 32
 CAPTURE_ID_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z_-]{0,63}$")
 
 
@@ -66,9 +66,10 @@ def capture_set(path: Path) -> list[Path]:
     if not match:
         return [path]
     capture = match.group("capture")
-    siblings = [p for p in path.parent.glob(f"{glob.escape(capture)}-m*.jpg") if FULL_CAPTURE_IMAGE_RE.match(p.name)
-                and FULL_CAPTURE_IMAGE_RE.match(p.name).group("capture") == capture]
-    return [path, *siblings, path.parent / f"{capture}.txt", path.parent / f"{capture}.json"]
+    # By name, never by listing the folder: it can hold hundreds of thousands of files.
+    others = [other for number in range(1, MAX_MONITORS + 1)
+              if (other := path.parent / f"{capture}-m{number}.jpg") != path and other.exists()]
+    return [path, *others, path.parent / f"{capture}.txt", path.parent / f"{capture}.json"]
 
 
 def remove_capture_files(paths: Iterable[str], root: Path) -> int:

@@ -28,6 +28,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from shared.lifespan import extend_lifespan
+from shared.recording_limits import OPEN as OPEN_RECORDING_LIMITS
 from . import admin_accounts as accounts
 from . import employees as roster
 from . import me_access
@@ -709,6 +710,7 @@ def _sharing(policy: dict[str, Any]) -> dict[str, Any]:
                 "shares_agent_session_messages": bool(policy.get("allow_agent_session_messages", False)),
         "limited_to_event_types": list(policy.get("allowed_event_types") or []),
         "forces_redacted_ai_context": bool(policy.get("force_redacted_ai_context", False)),
+        "recording_limits": {key: policy[key] for key in OPEN_RECORDING_LIMITS},
     }
 
 

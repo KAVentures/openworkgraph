@@ -42,6 +42,7 @@ from shared.core.browser_utils import is_browser_app, normalized_browser_title
 from shared.core.browser_privacy import host_is_excluded
 from shared.core.private_browsing import excluded_evidence_record, explicit_surface_exclusion_reason
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
+from shared.recording_limits import screens_allowed
 from shared.evidence_deletion import (
     DeletionStateUnavailable, event_intersects_deleted_range,
     local_evidence_write_lock, read_state as read_deletion_state,
@@ -251,7 +252,7 @@ def screenshot(event_id: str, cfg: dict | None = None) -> str | None:
     # A Wayland desktop cannot be grabbed through XWayland (frames are blank
     # or partial) and never-record windows cannot be located to black them
     # out, so no capture is taken. The capture status says so.
-    if foreground_capture_status().get("session_type") == "wayland":
+    if foreground_capture_status().get("session_type") == "wayland" or not screens_allowed():
         return None
     masks, mask_status = _never_record_masks(cfg)
     if screen_capture.full_mode(cfg):

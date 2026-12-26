@@ -413,3 +413,39 @@ def test_turning_off_finishes_while_something_reads_the_store(store, monkeypatch
     store.set_policy({"clipboard": {"enabled": True, "acknowledged": True}})
     store.ingest(item(text="saved with a new key"))
     assert [found["text"] for found in store.list_items()] == ["saved with a new key"]
+
+
+def test_settings_that_cannot_be_read_now_change_and_delete_nothing(store, monkeypatch):
+    """Windows can refuse a read for a moment. Taking that as "everything off" would delete what was saved."""
+    store.set_policy({kind: {"enabled": True, "acknowledged": True, "retention_hours": 72} for kind in ("clipboard", "sound")})
+    store.ingest(item(started_at=(datetime.now(timezone.utc) - timedelta(hours=48)).isoformat()))
+    before = store._POLICY.read_bytes()
+    read = type(store._POLICY).read_text
+
+    def refused(path, *args, **kwargs):
+        if path == store._POLICY:
+            raise PermissionError(13, "being used by another process")
+        return read(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(store._POLICY), "read_text", refused)
+        with pytest.raises(PermissionError):
+            store.set_policy({"sound": {"listen_to": "microphone"}})
+        assert store.prune() == 0
+    assert store._POLICY.read_bytes() == before and store.counts()["clipboard"] == 1
+
+
+def test_only_the_newest_items_are_kept_and_a_search_reads_them_in_order(store, monkeypatch):
+    monkeypatch.setattr(store, "MAX_ITEMS", 230)
+    store.set_policy({"clipboard": {"enabled": True, "acknowledged": True}})
+    store.ingest(item(text="first"))
+    key, now = store._key(), datetime.now(timezone.utc)
+    with store._connect() as db:
+        for number in range(240):
+            name, at = f"n{number}", store._text(now - timedelta(minutes=5) + timedelta(seconds=number))
+            db.execute("INSERT INTO content VALUES (?, 'clipboard', ?, ?, ?)",
+                       (name, at, at, store._seal(key, {"text": f"note {number}", "app": "", "title": ""}, f"{name}|clipboard")))
+    store.prune()
+    assert store.counts()["clipboard"] == 230
+    found = [entry["text"] for entry in store._read(["clipboard"], 300, query="note")]
+    assert found == [f"note {number}" for number in range(239, 239 - len(found), -1)] and len(found) >= 229

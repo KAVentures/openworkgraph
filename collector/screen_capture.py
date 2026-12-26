@@ -23,6 +23,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from shared.recording_limits import screens_allowed
+
 MODES = ("off", "full")
 FULL_QUALITY = 90
 MIN_INTERVAL_SECONDS = 2.0
@@ -64,7 +66,7 @@ def mode(cfg: dict[str, Any] | None) -> str:
 
 
 def full_mode(cfg: dict[str, Any] | None) -> bool:
-    return mode(cfg) == "full"
+    return mode(cfg) == "full" and screens_allowed()
 
 
 def interval_seconds(cfg: dict[str, Any] | None) -> float:
