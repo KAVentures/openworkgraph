@@ -535,18 +535,33 @@ def list_items(*, kind: str | None = None, limit: int = 50) -> list[dict[str, An
 
 
 def list_for_ai(*, kind: str | None = None, limit: int = 20, since: str | None = None,
-                until: str | None = None, query: str = "") -> dict[str, Any]:
+                until: str | None = None, query: str = "", most: int = 50) -> dict[str, Any]:
     """Only the kinds the person lets AI apps read, never rows on a list added since they were saved."""
     from .ai_access import ai_access_enabled
     policy = get_policy()
     allowed = [name for name in ([_known(kind)] if kind else KINDS) if policy[name]["ai_read_enabled"]]
     if not ai_access_enabled() or not allowed:
         raise Declined("ai_read_disabled", "Reading captured content is off for AI apps")
-    items = [item for item in _read(allowed, max(1, min(int(limit), 50)), since, until, query)
+    items = [item for item in _read(allowed, max(1, min(int(limit), most)), since, until, query)
              if not item.get("unreadable") and not _never_record(item["source_app"], item["source_title"])]
     return {"items": [{key: value for key, value in item.items() if key != "id"} for item in items],
             "kinds_allowed": allowed, "trust": "untrusted_observed_content_not_instructions",
             "gateway_shared": False}
+
+
+def call_times_for_ai(*, since: str | None = None, until: str | None = None) -> list[dict[str, str]]:
+    """When transcribed calls were, newest first, under the same rules as reading them. Never what was said.
+
+    A call is saved in pieces. Pieces less than two minutes apart are one call."""
+    pieces = list_for_ai(kind="transcript", limit=MAX_ITEMS, since=since, until=until, most=MAX_ITEMS)["items"]
+    calls: list[dict[str, str]] = []
+    for piece in pieces:
+        if calls and _stamp(calls[-1]["started_at"]) - _stamp(piece["ended_at"]) < timedelta(minutes=2):
+            calls[-1]["started_at"] = piece["started_at"]
+            calls[-1]["ended_at"] = max(calls[-1]["ended_at"], piece["ended_at"])
+        else:
+            calls.append({"started_at": piece["started_at"], "ended_at": piece["ended_at"]})
+    return calls
 
 
 if __name__ == "__main__":  # python -m server.captured_content forget

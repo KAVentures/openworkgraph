@@ -22,6 +22,7 @@ from .day_timeline import day_timeline, days_summary
 from .goal_windows import goal_windows, related
 from .goal_period import EMPTY_PERIOD_HINT, day_words, days_covered, named_period, period_hint
 from .local_time import bound, on_local_clock, parse
+from .nearby_calls import calls_between, calls_near
 from .plain_recording import ENOUGH_CHARS, READS, PlainRecording
 from .saved_knowledge import relevant_knowledge
 from .work_briefing import drafts_for
@@ -460,7 +461,7 @@ def _whole_period(first_page: dict[str, Any], **filters: Any) -> tuple[list[dict
 
 def _plain_trace(*, cursor: str | None = None, **where: Any) -> dict[str, Any]:
     """The recording as text, read until it is long enough for one reply or the period ends."""
-    recording, reads, rows_read = PlainRecording(), 0, 0
+    recording, reads, rows_read, first_page = PlainRecording(), 0, 0, not cursor
     page: dict[str, Any] = {}
     while reads < READS and recording.chars < ENOUGH_CHARS:
         page = secure_runtime.secure_get("/v1/workflow-trace", _trace_params(
@@ -470,7 +471,11 @@ def _plain_trace(*, cursor: str | None = None, **where: Any) -> dict[str, Any]:
         reads, rows_read, cursor = reads + 1, rows_read + len(rows), page.get("next_cursor")
         if not page.get("has_more") or not cursor:
             break
-    return {**recording.reply(only_matches=bool(where.get("query"))), "recorded_rows_read": rows_read, "has_more": bool(page.get("has_more")),
+    searched = bool(where.get("query"))
+    # A search shows only the lines that match. The calls are there when the same dates are read without a query.
+    if not searched and (period := recording.period()):
+        recording.add_calls(calls_between(*period, first_page=first_page))
+    return {**recording.reply(only_matches=searched), "recorded_rows_read": rows_read, "has_more": bool(page.get("has_more")),
             "next_cursor": page.get("next_cursor"),
             **{key: page.get(key) for key in ("scope", "since", "until") if key in page}, **_late_rows(page)}
 
@@ -1527,6 +1532,7 @@ def search_work(
             output = {"name_check": check, **output}
         if query and not cursor and (text := _captured_text_hint([query], since, until)):
             output = {"captured_text": text, **output}
+        output = {**calls_near(result.get("rows") or []), **output}
         return core._finish(name, on_local_clock(output))
     if selected == "semantic":
         if since or until:
@@ -1663,6 +1669,7 @@ def get_workflow_trace(
     if since and until and not cursor and not session_id and (
             text := _captured_text_hint([query or ""], since, until)):
         output = {"captured_text": text, **output}
+    output = {**calls_near(output.get("rows") or []), **output}
     if covered:
         hint = {} if result.get("rows") or cursor else {"empty_period_hint": EMPTY_PERIOD_HINT}
         output = {"days_covered": covered, **hint, **output}

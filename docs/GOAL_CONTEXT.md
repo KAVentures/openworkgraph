@@ -269,7 +269,8 @@ shows what was open just before and after the best match, which often answers "w
 read only what the saved-history setting allows. The hosted Gateway does not do this yet.
 
 When the person lets local AI apps read [copied text, meeting transcripts or desktop app text](CAPTURED_CONTENT.md) and some match,
-`captured_text` says how many and how to read them. It never quotes them.
+`captured_text` says how many and how to read them. It never quotes them. `search_work` and `get_workflow_trace` also give
+`calls_near_this_work`: when a call was transcribed during or up to 10 minutes before the work shown, and how to read it.
 
 A number that names one thing, such as "order 7139", "invoices 455 and 456" or "ticket #4412", is looked up by itself, and
 work whose title or button names it comes before everything else. Years, dates, amounts and quantities are left out. The number
