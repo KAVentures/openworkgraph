@@ -1,16 +1,21 @@
 # OpenWorkGraph changelog
 
-# Unreleased
+# OpenWorkGraph v0.125.0
+
+This release is about choice: how much is recorded, and what an organization may record at all. Standard recording stays the default.
 
 - **Choose how much is recorded:** Privacy starts with one choice. **Standard** is what OpenWorkGraph always did. **Detailed** adds the text in web pages and desktop apps you choose. **Everything** adds every app, pictures of your screens, the text in them, and text you copy. One question says what is saved before anything is turned on, and your AI apps read none of it unless you tick that too.
 - **Privacy-first mode for organizations:** an administrator can limit what enrolled computers record: the most detailed level, pictures, listening and transcripts, and how long text and pictures are kept. One step fills in strict settings built around EU data-protection principles. It can only take away, never turn recording on, and every employee sees what is limited. It does not make a deployment lawful by itself.
 - **Keep recording the screen, keep listening:** two extras, both off, for people who want a full record. The screen is saved whenever it changes. Listening writes down speech near the computer or played on it. The sound itself is never saved.
 - **Text in screen pictures:** Macs and Windows PCs now read it by themselves, without extra software, and your AI apps can search it if you allow that.
 - **Better screen pictures:** one is also taken when you stop typing, a screen that did not change is not saved again, and the oldest pictures go when the space you allow is full (10 GB unless you change it).
+- **Recording stays smooth when the space for pictures is full:** deleting old pictures no longer stops the recorder.
+- **Settings always take effect:** two changes right after each other both count, and on Windows Pause and the switches under Privacy no longer fail while another part of OpenWorkGraph reads the same file.
+- **A longer day of text:** up to 20,000 items of each kind are kept instead of 5,000, for as long as you chose.
 - **Text in apps is fresher:** it is read again soon after you stop typing instead of once a minute.
 - **Mac recording follows the app you use:** on a Mac the recorder kept naming the app that was in front when it started, so work was filed under the wrong app and a never-record app could be missed. Found by testing on a real Mac.
 - **Shorter visits are kept:** a three-second look at another document in the same app is no longer lost.
-- **Never record covers the address too:** the address of a page whose title holds a never-record word was still saved, because the browser reports it before the title. Those visits now wait for the title.
+- **Never record covers the address too:** the address of a page whose title holds a never-record word was still saved, because the browser reports it before the title. Those visits now wait for the title. This is in the browser extension (1.16.1): the app tells you to reload it.
 - **Help and a short introduction:** a Help button on every page answers common questions and works offline. New users see a four-step introduction they can skip, and open again from Help. AI apps can read the same answers.
 - **One question sets up your AI:** the dashboard finds the AI apps on your computer and asks once if they may use your work. A yes connects them and turns on what they need. After a no, **Turn on AI** stays at the top, and Today says what is missing.
 - **Job drafts miss less:** a job that sends something twice, such as saving an order and then confirming it, was left out completely. A job done in the same programs as a more frequent one was filed under it.
@@ -27,6 +32,7 @@
 - **The session handover card works again:** it was stuck on "Checking", and Save and Import did nothing.
 - **Clearer names:** workflow views show Excel or Salesforce instead of "Work surface 2", and time no app could be read for is not shown as an app to your AI.
 - **A test on real work:** eight people's public recordings, see `evals/real_recordings`.
+- **Known limits:** installers are not signed yet. Listening has been tried on Linux, not with a real microphone on macOS or Windows.
 
 ---
 

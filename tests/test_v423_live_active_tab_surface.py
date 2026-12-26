@@ -12,8 +12,8 @@ def test_browser_heartbeat_source_reports_sanitized_active_tab():
     assert 'page,' in background
     assert 'safeUrl(tab.url || "")' in background
     assert 'if (safe && !tab.incognito && !excludedBrowserPage({...safe, title}))' in background
-    assert '"version": "1.16.0"' in manifest
-    assert '"version_name": "1.16.0-opt-in-work-text"' in manifest
+    assert '"version": "1.16.1"' in manifest
+    assert '"version_name": "1.16.1-opt-in-work-text"' in manifest
 
 
 def test_browser_heartbeat_keeps_safe_active_page_and_surface():

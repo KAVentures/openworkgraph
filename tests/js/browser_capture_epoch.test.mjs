@@ -39,7 +39,7 @@ async function setup({paused = false, resource = false, exclusions = [], signals
     excluded_browser_host_patterns: exclusions, excluded_title_patterns: [],
     signal_settings: {business_object_references: resource, performance_timing: true, file_upload_category: false}};
   const extension = {
-    runtime: {getManifest: () => ({version: '1.16.0'}), getURL: name => 'chrome-extension://owg/'+name,
+    runtime: {getManifest: () => ({version: '1.16.1'}), getURL: name => 'chrome-extension://owg/'+name,
       onMessage: event('message'), onInstalled: event('installed'), onStartup: event('startup')},
     storage: {local: {
       async get(key) {
