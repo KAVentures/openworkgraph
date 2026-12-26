@@ -972,7 +972,25 @@ def get_job_freedom(client: str | None = Query(default=None, max_length=80)) -> 
 
 @router.post("/v1/job-freedom/result")
 def record_job_result(request: job_freedom.JobResult) -> dict[str, Any]:
-    return job_freedom.record_result(request)
+    try:
+        return job_freedom.record_result(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/v1/job-freedom/look-again")
+def job_results_to_look_at(workflow_id: str = Query(pattern=job_freedom._ID),
+                           client: str = Query(default="", pattern=job_freedom._CLIENT)) -> dict[str, Any]:
+    return job_freedom.to_look_at(workflow_id, client)
+
+
+class NotesChange(BaseModel):
+    on: StrictBool
+
+
+@router.post("/v1/job-freedom/notes")
+def keep_job_notes(request: NotesChange) -> dict[str, Any]:
+    return job_freedom.keep_notes(request.on)
 
 
 @router.post("/v1/job-freedom/level")
