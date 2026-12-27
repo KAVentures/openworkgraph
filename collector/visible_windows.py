@@ -112,6 +112,8 @@ def _macos() -> list[VisibleWindow]:
 def _windows() -> list[VisibleWindow]:
     from ctypes import wintypes
 
+    from .platform import windows_store_app
+
     user32 = ctypes.windll.user32
     found: list[VisibleWindow] = []
     process_name = _names()
@@ -130,7 +132,12 @@ def _windows() -> list[VisibleWindow]:
         user32.GetWindowTextW(hwnd, buffer, length + 1)
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        item = _window(process_name(int(pid.value)), buffer.value, rect.left, rect.top,
+        app = process_name(int(pid.value))
+        try:
+            app = windows_store_app(hwnd, app, process_name)
+        except Exception:
+            pass
+        item = _window(app, buffer.value, rect.left, rect.top,
                        rect.right - rect.left, rect.bottom - rect.top)
         if item is not None:
             found.append(item)
