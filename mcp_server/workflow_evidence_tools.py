@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from .local_proposal import (
@@ -318,11 +319,14 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
         runtime_module.authorize_tool("get_workflow_knowledge")
         if query or summary_only or after is not None:
             if include_changes or include_freshness:
-                raise ValueError("Revision changes and freshness require an exact workflow read, not discovery")
+                raise ToolError("Revision changes and freshness require an exact workflow read, not discovery")
             from . import knowledge_discovery_page
 
             cursor = "" if after is None else after
-            params, terms = knowledge_discovery_page.request_args(workflow_id, limit, query, summary_only, cursor, scan_limit)
+            try:
+                params, terms = knowledge_discovery_page.request_args(workflow_id, limit, query, summary_only, cursor, scan_limit)
+            except ValueError as exc:
+                raise ToolError(str(exc)) from None
             result = knowledge_discovery_page.discover(runtime_module.secure_get("/v1/workflow-knowledge", params), terms, limit, cursor, scan_limit)
             return runtime_module.core._finish_reviewed_knowledge("get_workflow_knowledge", result)
         params: dict[str, Any] = {"workflow_id": workflow_id, "limit": limit}

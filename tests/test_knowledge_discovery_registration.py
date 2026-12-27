@@ -1,6 +1,7 @@
 """Exercise the existing tool registration and authorization/finish boundaries."""
 from types import SimpleNamespace
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_server.workflow_evidence_tools import register_workflow_evidence_tools
 from test_knowledge_discovery import rec, response
@@ -56,7 +57,7 @@ def test_discovery_uses_existing_authorized_read_and_legacy_path():
         ('get','/v1/workflow-knowledge',{'workflow_id':'process_1','limit':3}),
         ('finish','get_workflow_knowledge')]
     calls.clear()
-    with pytest.raises(ValueError):
+    with pytest.raises(ToolError, match='not both'):
         tool(workflow_id='process_1',query='invoices')
     assert calls == [('authorize','get_workflow_knowledge')]
     calls.clear()
@@ -66,7 +67,7 @@ def test_discovery_uses_existing_authorized_read_and_legacy_path():
             'include_changes':'true','include_freshness':'true'}),
         ('finish','get_workflow_knowledge')]
     calls.clear()
-    with pytest.raises(ValueError):
+    with pytest.raises(ToolError, match='exact workflow read'):
         tool(query='invoices', include_changes=True)
     assert calls == [('authorize','get_workflow_knowledge')]
     def deny(name):
