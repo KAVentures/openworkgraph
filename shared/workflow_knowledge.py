@@ -13,6 +13,8 @@ from pydantic import BaseModel, Field, StrictBool
 from .process_model import ProcessModel
 from .execution_grouping import ExecutionGrouping
 
+_LARGEST_REVISION = 2**63 - 1  # the largest whole number SQLite and PostgreSQL can hold
+
 
 class KnowledgeWrite(BaseModel):
     workflow_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
@@ -129,10 +131,10 @@ class KnowledgeStore:
             params: list[Any] = [owner, workflow_id]
             if revision is not None:
                 sql += " AND revision = ?"
-                params.append(revision)
+                params.append(min(revision, _LARGEST_REVISION))
             if before_revision is not None:
                 sql += " AND revision < ?"
-                params.append(before_revision)
+                params.append(min(before_revision, _LARGEST_REVISION))
             sql += " ORDER BY revision DESC LIMIT ?"
             rows = self.db._execute(conn, sql, tuple(params + [cap + 1])).fetchall()
         records = [json.loads(row[1]) | {"revision": int(row[0])} for row in rows[:cap]]
