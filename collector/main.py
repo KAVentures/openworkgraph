@@ -393,7 +393,8 @@ def persist_event(event: dict, outbox: EventOutbox, *, health: dict[str, int] | 
         if health is None:
             raise
         health["persistence_errors"] = health.get("persistence_errors", 0) + 1
-        if not persisted and isinstance(exc, (DeletionStateUnavailable, OSError, sqlite3.Error)):
+        # While the list of deleted periods cannot be read, nothing is kept, not even for later.
+        if not persisted and isinstance(exc, (OSError, sqlite3.Error)) and not isinstance(exc, DeletionStateUnavailable):
             with _UNSAVED_LOCK:
                 _UNSAVED.append(event)
     if persisted and not _retry and health is not None and _UNSAVED:

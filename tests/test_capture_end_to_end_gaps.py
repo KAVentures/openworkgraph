@@ -194,6 +194,18 @@ def test_waiting_work_the_person_deleted_meanwhile_is_not_saved(tmp_path, monkey
     assert [e["event_id"] for e in outbox.pending(10)] == ["e2"] and not cm._UNSAVED
 
 
+def test_nothing_is_kept_for_later_while_the_deleted_periods_cannot_be_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(cm, "LOCAL_DIR", tmp_path)
+    cm._UNSAVED.clear()
+
+    def unreadable(**_kwargs):
+        raise cm.DeletionStateUnavailable("damaged")
+
+    monkeypatch.setattr(cm, "read_deletion_state", unreadable)
+    assert cm.persist_event(_event(1), EventOutbox(tmp_path / "outbox.db"), health={}) is False
+    assert not cm._UNSAVED
+
+
 # --- Linux windows without a process id or with an old title encoding ------------------------------
 
 def test_an_x11_window_without_a_process_is_named_by_its_class(monkeypatch):
