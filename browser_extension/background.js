@@ -539,10 +539,12 @@ async function emitTab(tab, action, extra = {}, urlOverride = null, epoch = brow
   if (!captureAllowed(epoch) || tab?.incognito || (!tab && !urlOverride)) return;
   const page = safeUrl(urlOverride || tab?.url);
   if (!page) return;
+  // While a page is being opened, the tab still shows the title of the one before it.
+  const title = urlOverride && sanitizeUrlString(tab?.url || "") !== sanitizeUrlString(urlOverride) ? "" : tab?.title;
   await sendBrowserEvent({
     observed_at: new Date().toISOString(),
     action,
-    page: {...page, title: owgCutAtWord(String(tab?.title || ""), 240)},
+    page: {...page, title: owgCutAtWord(String(title || ""), 240)},
     target: {},
     metadata: {tab_id: tab?.id ?? extra.tab_id ?? null, window_id: tab?.windowId ?? null, ...extra}
   }, epoch);

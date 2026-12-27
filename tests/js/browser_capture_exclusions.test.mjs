@@ -358,11 +358,13 @@ test('a Never record title word also covers the address sent before the title is
     run.listeners.message({type: 'workflow_observer_event', action: 'page_view', page: {url, title: ''}, metadata: {}},
       {frameId: 0, tab: {id: 5, windowId: 1, ...run.page.current}}, () => {});
   };
-  const [secret, late, normal, closed, download] = Array.from({length: 5}, () => start(old));
+  const [secret, late, normal, closed, download, slow] = Array.from({length: 6}, () => start(old));
   await delay(50);
   for (const run of [secret, late, normal, closed]) go(run);
   download.listeners.before({tabId: 5, frameId: 0, url: 'https://news.example/report.pdf'});
+  slow.listeners.before({tabId: 5, frameId: 0, url}); // The tab still shows the news page at this point.
   await delay(100);
+  slow.page.current = {url, title: 'Handbook', status: 'complete'};
   assert.equal([secret, late, normal, closed].flatMap(run => run.posted).length, 0, 'nothing is sent before the title is known');
   secret.page.current = {url, title: 'Password reset for Anna', status: 'complete'};
   late.page.current = {url, title: 'Loading', status: 'complete'};
@@ -376,6 +378,8 @@ test('a Never record title word also covers the address sent before the title is
   assert.deepEqual(closed.posted, [], 'a page closed before it had a title');
   assert.deepEqual(normal.posted.map(event => event.action).sort(),
     ['navigation_committed', 'navigation_requested', 'navigation_started', 'page_view']);
+  assert.equal(slow.posted.find(event => event.action === 'navigation_requested').page.title, '',
+    'the page being opened does not carry the title of the page before it');
   await delay(8600);
   assert.deepEqual(download.posted.map(event => event.action), ['navigation_requested'], 'a download opens no page');
 });

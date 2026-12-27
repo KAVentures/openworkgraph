@@ -10,6 +10,7 @@ import uuid
 import queue
 import sys
 import threading
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -341,7 +342,28 @@ def append_local(event: dict) -> None:
         f.write(json.dumps(event, ensure_ascii=False) + "\n")
 
 
-def persist_event(event: dict, outbox: EventOutbox, *, health: dict[str, int] | None = None) -> bool:
+# Observations that could not be written (a full disk, a locked file). They wait in memory, newest kept,
+# and are written with the next one that succeeds. Each goes through the same checks again.
+_UNSAVED: "deque[dict]" = deque(maxlen=1000)
+_UNSAVED_LOCK = threading.Lock()
+
+
+def _save_waiting(outbox: EventOutbox, health: dict[str, int]) -> None:
+    with _UNSAVED_LOCK:
+        waiting = list(_UNSAVED)
+        _UNSAVED.clear()
+    for index, event in enumerate(waiting):
+        failures = health.get("persistence_errors", 0)
+        persist_event(event, outbox, health=health, _retry=True)
+        if health.get("persistence_errors", 0) != failures:  # still not possible: it queued itself again
+            health["persistence_errors"] = failures  # already counted once
+            with _UNSAVED_LOCK:
+                _UNSAVED.extend(waiting[index + 1:])
+            return
+
+
+def persist_event(event: dict, outbox: EventOutbox, *, health: dict[str, int] | None = None,
+                  _retry: bool = False) -> bool:
     """Return whether the observation reached the durable queue.
 
     A privacy-suppressed or failed enqueue cannot establish a clipboard
@@ -367,10 +389,16 @@ def persist_event(event: dict, outbox: EventOutbox, *, health: dict[str, int] | 
             outbox.enqueue(safe)
             persisted = True
             append_local(safe)
-    except (DeletionStateUnavailable, OSError, sqlite3.Error, ValueError, RecursionError, OverflowError):
+    except (DeletionStateUnavailable, OSError, sqlite3.Error, ValueError, RecursionError, OverflowError) as exc:
         if health is None:
             raise
         health["persistence_errors"] = health.get("persistence_errors", 0) + 1
+        # While the list of deleted periods cannot be read, nothing is kept, not even for later.
+        if not persisted and isinstance(exc, (OSError, sqlite3.Error)) and not isinstance(exc, DeletionStateUnavailable):
+            with _UNSAVED_LOCK:
+                _UNSAVED.append(event)
+    if persisted and not _retry and health is not None and _UNSAVED:
+        _save_waiting(outbox, health)
     return persisted
 
 
@@ -1149,6 +1177,12 @@ def _run_locked(config_path: Path) -> None:
     pending_wall = ""
     pending_mono = 0.0
     pending_state: dict | None = None
+    # A title that never holds still (a timer, a changing count) confirms no
+    # candidate, yet it is no longer the document of the open span either.
+    restless_count = 0
+    restless_wall = ""
+    restless_mono = 0.0
+    restless = False  # the open span already follows such a title
     # Away: no input for away_after_seconds, or the screen is locked.
     away = False
     away_started_wall = ""
@@ -1356,11 +1390,14 @@ def _run_locked(config_path: Path) -> None:
 
     def clear_pending() -> None:
         nonlocal pending_doc, pending_count, pending_wall, pending_mono, pending_state
+        nonlocal restless_count, restless_wall, restless_mono
         pending_doc, pending_count, pending_wall, pending_mono, pending_state = None, 0, "", 0.0, None
+        restless_count, restless_wall, restless_mono = 0, "", 0.0
 
     def open_span(state: dict, key, wall: str, mono: float) -> None:
         nonlocal current_state, current_key, current_started_wall, current_started_mono, current_screenshot
-        nonlocal current_captures, last_capture_mono
+        nonlocal current_captures, last_capture_mono, restless
+        restless = False
         current_state = state
         current_key = key
         current_started_wall = wall
@@ -1475,6 +1512,9 @@ def _run_locked(config_path: Path) -> None:
             transition = document_boundary_candidate(current_state, state) if _document_tracking(state, cfg) else None
             if transition is not None:
                 candidate, boundary_reason = transition
+                if not restless_count:
+                    restless_wall, restless_mono = now_wall, now_mono
+                restless_count += 1
                 if candidate == pending_doc:
                     pending_count += 1
                 else:
@@ -1502,6 +1542,16 @@ def _run_locked(config_path: Path) -> None:
                     # empty span for the old document.
                     diagnostics["document_boundary_count"] += 1
                     open_span(first_state, key, boundary_wall, boundary_mono)
+                elif restless_count > needed + 1 and not restless:
+                    # Every look saw another title, so none was confirmed. Leave the old document where its
+                    # title was last seen; the new span then follows the title once per checkpoint, not per look.
+                    boundary_mono = max(restless_mono, current_started_mono)
+                    boundary_wall = restless_wall if restless_mono >= current_started_mono else current_started_wall
+                    if boundary_mono > current_started_mono:
+                        emit_focus(boundary_mono, boundary_reason)
+                    diagnostics["document_boundary_count"] += 1
+                    open_span(state, key, boundary_wall, boundary_mono)
+                    restless = True
             else:
                 clear_pending()
 
@@ -1511,8 +1561,10 @@ def _run_locked(config_path: Path) -> None:
                 pending = (pending_doc, pending_count, pending_wall, pending_mono, pending_state)
                 # A checkpoint may refresh the observed file version without
                 # rewriting the evidence attached to the preceding interval.
-                checkpoint_state = state if _document_tracking(state, cfg) and not pending_count else current_state
+                followed = restless
+                checkpoint_state = state if _document_tracking(state, cfg) and (followed or not pending_count) else current_state
                 open_span(checkpoint_state, current_key, now_wall, now_mono)
+                restless = followed
                 pending_doc, pending_count, pending_wall, pending_mono, pending_state = pending
 
         if not screen_capture.full_mode(cfg):
