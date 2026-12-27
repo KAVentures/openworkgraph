@@ -173,7 +173,26 @@ def main() -> int:
             keys.type(f" {SECRET_WORD} is ready")
             time.sleep(4)
             report["work"] = {"clicks_made": len(clicked), "from": clicked[0], "to": time.time()}
+            # Copy and paste shortcuts, as a person presses them.
+            held = keyboard.Key.cmd if MAC else keyboard.Key.ctrl_l
+            began = time.time()
+            for letter in "acvcv":
+                with keys.pressed(held):
+                    time.sleep(0.1)
+                    keys.press(letter)
+                    time.sleep(0.05)
+                    keys.release(letter)
+                time.sleep(1.5)
+            keys.type("cxv")  # ordinary letters are not shortcuts
+            time.sleep(3)
+            report["shortcuts"] = {"copies_made": 2, "pastes_made": 2, "from": began, "to": time.time()}
         report["use_while_idle"] = used(15)
+        from collector.platform import screen_locked
+        report["screen_locked"] = {"at_work": screen_locked()}
+        if not MAC:  # a Store app: Windows shows it in a frame that belongs to a shared program
+            os.startfile("ms-settings:")
+            time.sleep(12)
+            report["store_app"] = {"in_front": front()[1], "from": time.time() - 8, "to": time.time()}
 
         # 3. The detailed level with one app chosen, then everything, chosen the way Privacy does it.
         from server import captured_content, recording_level
@@ -244,6 +263,12 @@ def main() -> int:
         bring_forward(docs[5])
         time.sleep(6)
         report["pictures_after_going_back"] = len(list(pictures.glob("*.jpg"))) - before
+        if not MAC:
+            import ctypes
+            report["screen_locked"]["asked_to_lock"] = bool(ctypes.windll.user32.LockWorkStation())
+            time.sleep(8)
+            report["screen_locked"]["when_locked"] = screen_locked()
+            time.sleep(4)
     finally:
         app.terminate()
         try:
@@ -282,6 +307,20 @@ def main() -> int:
         report["work"]["clicks_caught"] = sum(r["event_type"] == "screen_click" for r in inside)
         report["work"]["clicks_with_a_target"] = sum(
             '"target": {' in str(r.get("metadata") or r.get("metadata_json")) for r in inside if r["event_type"] == "screen_click")
+    def during(part: str) -> list[dict]:
+        window = report.get(part) or {"from": 0, "to": 0}
+        return [r for r in rows if stamp(window["from"] - 1) <= str(r["observed_at"]).replace("Z", "+00:00") <= stamp(window["to"])]
+
+    if report.get("shortcuts"):
+        kinds = [r["event_type"] for r in during("shortcuts")]
+        report["shortcuts"].update({kind: kinds.count(kind) for kind in ("clipboard_copy", "clipboard_cut", "clipboard_paste", "clipboard_write")})
+        report["shortcuts"]["pastes_linked_to_a_copy"] = sum(
+            "linked_copy_event_id" in str(r.get("metadata_json")) for r in during("shortcuts") if r["event_type"] == "clipboard_paste")
+    if report.get("store_app"):
+        report["store_app"]["recorded_as"] = sorted({(r["app"], r["window_title"]) for r in rows
+                                                     if r["event_type"] == "focus_span" and "Settings" in str(r["window_title"])})
+    report["last_events"] = [[r["event_type"], r["app"], r["window_title"], r["duration_seconds"], str(r.get("metadata_json"))[:300]]
+                             for r in sorted(rows, key=lambda r: str(r["observed_at"]))[-4:]]
     dump = json.dumps(rows, default=str)
     report["typed_word_in_activity"] = SECRET_WORD in dump
     report["example_span"] = {k: v for k, v in (spans[len(spans) // 2] if spans else {}).items() if v not in (None, "")}
