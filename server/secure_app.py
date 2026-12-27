@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from datetime import datetime
 from typing import Any
 
 from fastapi import Request
@@ -648,7 +649,7 @@ def get_workflow_trace(
     with_exceptions: int = 0,
     only: str | None = None,
 ):
-    from .mcp_trace import MAX_ALTERNATIVES, too_many_alternatives, workflow_trace
+    from .mcp_trace import MAX_ALTERNATIVES, DamagedCursor, too_many_alternatives, workflow_trace
     from .privacy_pipeline import redact_for_display
     if order not in {"oldest", "newest"}:
         return _json_error("order must be oldest or newest", 422)
@@ -656,7 +657,17 @@ def get_workflow_trace(
         return _json_error("only must be time or agents", 422)
     if query and too_many_alternatives(query):
         return _json_error(f"search at most {MAX_ALTERNATIVES} alternatives at once", 422)
-    return redact_for_display(workflow_trace(only=only, since=since, until=until, cursor=cursor, limit=limit, scope=scope, query=query, app_name=app_name, session_id=session_id, order=order, exceptions_only=exceptions_only, with_exceptions=with_exceptions))
+    for name, value in (("since", since), ("until", until)):
+        try:
+            if value:
+                datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return _json_error(f"{name} must be a date or a date with a time, such as 2026-12-18T14:30:00Z", 422)
+    try:
+        trace = workflow_trace(only=only, since=since, until=until, cursor=cursor, limit=limit, scope=scope, query=query, app_name=app_name, session_id=session_id, order=order, exceptions_only=exceptions_only, with_exceptions=with_exceptions)
+    except DamagedCursor as exc:
+        return _json_error(str(exc), 422)
+    return redact_for_display(trace)
 
 
 @app.get("/v1/claude-mcpb")
@@ -774,6 +785,7 @@ async def change_mcp_http(request: Request):
         payload = await request.json()
     except Exception:
         payload = {}
+    payload = payload if isinstance(payload, dict) else {}
     action = str(payload.get("action") or "status").lower()
     if action == "start":
         # Starting takes seconds; on this thread it would block every other local request.
