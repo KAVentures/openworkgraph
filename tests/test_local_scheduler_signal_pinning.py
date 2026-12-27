@@ -161,8 +161,8 @@ def test_other_schedule_kinds_cannot_approve_signal_rules(monkeypatch):
 
 def test_schedule_dashboard_exposes_explicit_reapproval_and_no_silent_resume():
     root = Path(__file__).resolve().parents[1]
-    source = (root / "dashboard/basic_mode.js").read_text()
-    routes = (root / "server/local_scheduler_routes.py").read_text()
+    source = (root / "dashboard/basic_mode.js").read_text(encoding="utf-8")
+    routes = (root / "server/local_scheduler_routes.py").read_text(encoding="utf-8")
     assert "Review rules and resume" in source
     assert "confirm_current_signal_rules: true" in source
     assert "signal_rules_changed_requires_reapproval" in source

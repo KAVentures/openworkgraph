@@ -47,7 +47,7 @@ _DUCKDB_MAGIC = b"DUCK"
 # good, and would bring them back after they were deleted.
 _SKIP_NAMES = {".DS_Store", "captured_content.db", "captured_content_policy.json",
                "captured_content_status.json", "window_text_status.json",
-               "meeting_calls_status.json"}
+               "meeting_calls_status.json", "sound_status.json"}
 _SKIP_SUFFIXES = ("-wal", "-shm", "-journal", ".wal", ".tmp", ".lock")
 _SCRYPT = {"n": 2 ** 15, "r": 8, "p": 1}
 MAX_FILES = 20_000

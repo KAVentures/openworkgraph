@@ -11,7 +11,9 @@ collector additionally requires the new title to persist for a few polls.
 import re
 
 _BADGE = r"(?:[\(\[]\s*\d{1,5}\+?\s*(?:unread|new|olästa|nya)?\s*[\)\]])"
-_LEADING = re.compile(rf"^\s*(?:{_BADGE}|[•●◉∙*✱]+)\s*", re.I)
+# Programs that are busy turn one of these at the start of the title (terminals, build tools, AI agents).
+_SPINNER = r"(?:[\u2800-\u28ff✢✳✶✻✽◐◓◑◒⏳⌛]+(?=\s))"
+_LEADING = re.compile(rf"^\s*(?:{_BADGE}|[•●◉∙*✱]+|{_SPINNER})\s*", re.I)
 _INNER_BADGE = re.compile(rf"\s*{_BADGE}", re.I)
 _TRAILING = re.compile(
     r"\s*(?:"

@@ -275,6 +275,8 @@ CAPTURED_CONTENT_MODULES = (
     CoreRouterManifest("captured-content", "server.captured_content_routes", (
         ("GET", "/v1/captured-content/policy"),
         ("POST", "/v1/captured-content/policy"),
+        ("GET", "/v1/recording-level"),
+        ("PUT", "/v1/recording-level"),
         ("POST", "/v1/captured-content"),
         ("GET", "/v1/captured-content/meeting"),
         ("POST", "/v1/captured-content/meeting/model"),
@@ -333,6 +335,8 @@ EVIDENCE_MODULES = (
         ("POST", "/v1/workflow-knowledge/forget"),
         ("GET", "/v1/job-freedom"),
         ("POST", "/v1/job-freedom/result"),
+        ("GET", "/v1/job-freedom/look-again"),
+        ("POST", "/v1/job-freedom/notes"),
         ("POST", "/v1/job-freedom/level"),
         ("GET", "/v1/workflow-evidence/event-log/source"),
         ("POST", "/v1/workflow-evidence/event-log/observations"),

@@ -24,6 +24,10 @@ Depending on configuration, OpenWorkGraph can record privacy-hardened workplace 
 
 The standard Gateway path does **not** send typed text, clipboard contents, ordinary key identities or screenshot bytes.
 
+You can choose to record more on your own computer, such as text, pictures of your screens or speech. That stays on your
+computer. Our organization allows at most: [Standard / Detailed / Everything; pictures yes/no; listening and transcripts yes/no;
+kept for at most … days]. We cannot turn any of it on for you.
+
 Excluded/private applications, sites or contexts: [describe].
 
 ## Where the data is stored

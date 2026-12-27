@@ -526,6 +526,18 @@ jobs:
 
           OpenWorkGraph is local-first, open-source context infrastructure for how human and AI-agent work actually happens.
 
+          ### v0.125: choose how much is recorded
+
+          - **Choose how much is recorded:** Standard, Detailed or Everything, with one question that says what is saved. Standard stays the default, and your AI apps read none of the extra text unless you allow it.
+          - **Keep recording the screen, keep listening:** two extras, both off. Listening writes down speech, and the sound itself is never saved.
+          - **Privacy-first mode for organizations:** an administrator can limit what enrolled computers record. It can only take away, and every employee sees what is limited. It does not make a deployment lawful by itself.
+          - **Mac recording follows the app you use:** work is no longer filed under the app that was in front when recording started.
+          - **Reload the browser extension after updating:** version 1.16.1 also keeps the address of a never-record page out, not only its title.
+          - **Easier start:** one question sets up your AI, and a Help button on every page answers common questions.
+          - **Better answers for your AI:** plain-text recordings to search, order and invoice numbers that are found, and job drafts that miss less.
+          - **Deleting really deletes:** deleted window titles are now overwritten in the database file.
+          - **Known limits:** installers are not signed yet. Listening has not been tried with a real microphone on macOS or Windows.
+
           ### v0.124: your AI learns how you work
 
           - **Your AI learns how you work:** a newly connected AI can ask one question in your browser. If you say yes, it gets a short briefing on your apps, routines and unfinished work. AI access stays off until you do.

@@ -3,6 +3,9 @@ from __future__ import annotations
 from typing import Any
 
 from shared.core.private_browsing import browser_or_explicit_exclusion_reason, excluded_evidence_record
+from shared.recording_limits import OPEN as OPEN_RECORDING_LIMITS
+from shared.recording_limits import normalize as normalize_recording_limits
+from shared.recording_limits import strictest
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
 
 DEFAULT_LOCAL_POLICY: dict[str, Any] = {
@@ -15,6 +18,8 @@ DEFAULT_LOCAL_POLICY: dict[str, Any] = {
     "strip_metadata_keys": [],
     # Organization can require that AI context (MCP) is always Redacted.
     "force_redacted_ai_context": False,
+    # What the organization lets this computer record. They only take away.
+    **OPEN_RECORDING_LIMITS,
 }
 
 
@@ -28,6 +33,7 @@ def normalize_policy(value: dict[str, Any] | None) -> dict[str, Any]:
         raw = source.get(key)
         if isinstance(raw, list):
             result[key] = sorted({str(x).strip() for x in raw if str(x).strip()})
+    result.update(normalize_recording_limits(source))
     return result
 
 
@@ -91,6 +97,7 @@ def merge_policies(local_policy: dict[str, Any] | None, organization_policy: dic
         "strip_metadata_keys": sorted(set(local["strip_metadata_keys"]) | set(remote["strip_metadata_keys"])),
         # Restrictive direction: either side can force Redacted AI context.
         "force_redacted_ai_context": bool(local["force_redacted_ai_context"] or remote["force_redacted_ai_context"]),
+        **strictest(normalize_recording_limits(local), normalize_recording_limits(remote)),
     }
 
 

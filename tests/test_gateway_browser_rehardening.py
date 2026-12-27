@@ -12,6 +12,7 @@ import pytest
 
 from gateway.auth import Principal
 from gateway.db import GatewayDB
+from token_text import plain
 
 LEAKY_TITLE = "acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan?focusedCommentId=9"
 
@@ -527,7 +528,7 @@ def test_gateway_retokenizes_desktop_titles_missed_by_older_devices(tmp_path):
     _start(path)
     rows = {r[0]: r for r in _rows(path)}
     for leak in ("Иван", "203.0.113.42", "45670", "priya"):
-        assert leak not in "".join(r[1] for r in rows.values()), leak
+        assert leak not in plain("".join(f"{r[1]}\n" for r in rows.values())), leak
     assert rows["plain"][1] == "Budget.xlsx"
     assert all(r[2] == '{"k": 1}' for r in rows.values())  # device metadata untouched
     before = _rows(path)

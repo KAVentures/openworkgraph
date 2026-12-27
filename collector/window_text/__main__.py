@@ -11,7 +11,7 @@ from collector.clipboard.supervise import UNSUPPORTED, write_status
 from collector.clipboard.systems import Unsupported, wait
 
 from . import systems
-from .watch import MESSAGES, run
+from .watch import MESSAGES, never_record, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -41,7 +41,7 @@ def main() -> int:
             status("running")
 
     from collector.instance_lock import CollectorLock
-    from collector.platform import active_window
+    from collector.platform import active_window, system_idle_seconds
     lock = CollectorLock(args.auth_dir)
     lock.path = args.auth_dir / ".window_text.lock"
     code = 0
@@ -52,7 +52,7 @@ def main() -> int:
             return 1
         tree = systems.open_tree()
         print("The desktop text reader has started.", flush=True)
-        reason = run(lambda: systems.collect(tree), client, active_window, report=report, sleep=wait)
+        reason = run(lambda: systems.collect(tree), client, active_window, idle=system_idle_seconds, private=never_record, report=report, sleep=wait)
     except Unsupported as exc:
         reason, code = str(exc), UNSUPPORTED
         status("unsupported", reason)

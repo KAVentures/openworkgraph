@@ -1,6 +1,6 @@
 # Map an authorized business-system event-log export
 
-The Evidence tab can minimize a CSV with different header names or additional
+The Activity tab can minimize a CSV with different header names or additional
 columns before local analysis. Select the file, open **Map columns from another
 event-log export**, choose Comma, Semicolon or Tab, and select **Inspect columns
 on this device**. Inspection reads headers and validates row structure entirely

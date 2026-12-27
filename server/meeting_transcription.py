@@ -56,6 +56,10 @@ def status() -> dict[str, Any]:
             "download": dict(_download) or None}
 
 
+def window_open() -> bool:
+    return _window is not None and _window.poll() is None
+
+
 def _problem() -> str:
     """The window's own last words when it could not open. They never hold what was said."""
     if _window is None or _window.poll() in (None, 0) or _errors is None:
@@ -79,8 +83,8 @@ def _model(name: Any) -> str:
 def start_download(name: Any) -> dict[str, Any]:
     name = _model(name)
     with _LOCK:
-        if not get_policy()["transcript"]["enabled"]:
-            raise Declined("disabled", "Turn on meeting transcripts first")
+        if not any(get_policy()[kind]["enabled"] for kind in ("transcript", "sound")):
+            raise Declined("disabled", "Turn on meeting transcripts or listening first")
         if not _download.get("running"):
             _download.clear()
             _download.update(name=name, running=True, done=0, total=0, error="")

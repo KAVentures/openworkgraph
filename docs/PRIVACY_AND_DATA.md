@@ -311,15 +311,35 @@ When you turn on "Did agent work hold up?" in History:
 
 Screenshots are off until you choose them. OpenWorkGraph aims to keep the most useful evidence locally under your control: structural interaction detail is recorded at Enhanced by default (see [Interaction detail](CAPTURE_DEPTH.md)), and full screen capture with local OCR is one explicit choice away. Recording something locally never shares it: AI access, MCP, Gateway sync and exports keep their own settings.
 
+### How much is recorded
+
+**Privacy → How much should OpenWorkGraph record?** sets the separate switches below it together:
+
+| | Standard | Detailed | Everything |
+| --- | --- | --- | --- |
+| Apps, windows, pages, files, clicks, time | yes | yes | yes |
+| Text in web pages (browser extension) | | yes | yes |
+| Text in desktop apps | | apps you tick | every app except browsers |
+| Pictures of all screens, and the text in them | | | yes |
+| Text you copy | | | yes |
+
+- Standard is the default. Going up needs your yes to one page that lists what is saved. Going down deletes the text that is no longer allowed; pictures stay until they are too old or you delete them.
+- You can still turn off single parts. Privacy then says that it is your own mix.
+- AI apps read none of the added text unless you tick that in the question, or later per kind.
+- Two extras are never part of a level: **Keep recording my screens** (looks about every two seconds and saves what changed, until five minutes pass without input; needs pictures on) and **Keep listening** (see [Captured content](CAPTURED_CONTENT.md#listening-all-the-time)).
+- `PUT /v1/recording-level` needs a signed-in dashboard. The key that AI apps use cannot call it.
+- Keystrokes are never logged and password fields are never read, at any level. A password or key that is **shown as readable text** can still be in a picture or in saved text. Filters stop many of these, not all.
+
 ### Full screen capture (opt-in)
 
 How much to capture is the user's choice. In **Privacy → Full screen capture** (or
 `PUT /v1/screen-capture` with `{"mode": "full", "acknowledge": "full-screen-capture-v1"}` from a signed-in dashboard)
 the desktop recorder saves every connected monitor at native resolution when a window
-or document span starts, on each click and scroll, and every `screenshot_interval_seconds`
-(default 20, minimum 5) while the span stays open. **Also read text on screen**
-(`ocr_enabled`) runs Tesseract on this computer, when installed, and saves the text next to
-each image.
+or document span starts, on each click and scroll, when typing or other input pauses, and every `screenshot_interval_seconds`
+(default 20, minimum 2) while the span stays open. A monitor that shows the same as in its last picture is not saved again.
+When the pictures take more than `screen_capture_max_gb` (default 10), the oldest go first, with their text. **Also read text on screen**
+(`ocr_enabled`) reads the text on this computer, with macOS or Windows itself or with Tesseract on Linux, and saves it next to
+each image. **Save text from screen pictures** also keeps it, filtered and encrypted, where AI apps can search it if you allow that.
 
 - Off by default; turning it on needs the explicit acknowledgement above.
 - Deleting a time range, history retention, Discovery purge and a server-side never-record match remove the whole capture: every monitor's image, the manifest and the recognized-text file, not only the first monitor's image stored on the event. They also remove every interval capture taken while the span was open, which the event lists by id in `screen_capture.capture_ids`. Evidence that never reached the database goes the same way: captures of events still queued for delivery are removed when a range or session is deleted, a span that began inside a deleted range is dropped with its captures, and a span clipped at a deleted range loses the captures taken after its new end (each manifest records `captured_at`).
@@ -1052,7 +1072,7 @@ For old rows that were already irreversibly pseudonymized as payment cards in an
 | **Redacted** | The original text with only sensitive spans replaced by typed stable tokens (`PERSON_…`, `EMAIL_…`, `PHONE_…`, `PERSONNUMMER_…`, `ID_…`): `Re: Contract for PERSON_1A2B3C - Gmail`. | **Default for every Context MCP tool**, exports (**Redacted**, on by default), and since v0.117 the page/window title in the dashboard **Evidence** table. The dashboard runs this pass again for display and fails closed (shows only the tool name) if it cannot. |
 | **Safe allowlist** | Only known safe phrases; everything else dropped. | Dashboard glance views (summary, repeated-workflow steps, work profile, Evidence actions; URL paths and raw button labels are never sent to the dashboard) and organization (Gateway) sharing. |
 
-The **AI context detail** setting (Connect tab → Connections) chooses what AI apps get: **Redacted** (default) or **Full** (labels and titles as stored). Since v0.108, stored titles already have detected names and contact details tokenized, so Full mostly differs from Redacted by skipping a second redaction pass. Detection is best effort, so Redacted remains the recommended setting. An organization can force Redacted. Every MCP response carries `detail_level` so the AI knows which it received. The AI setting never modifies the database. See [OWNER_REDACTION.md](OWNER_REDACTION.md#contextual-redaction-for-ai-context).
+The **AI context detail** setting (AI apps tab → Connections) chooses what AI apps get: **Redacted** (default) or **Full** (labels and titles as stored). Since v0.108, stored titles already have detected names and contact details tokenized, so Full mostly differs from Redacted by skipping a second redaction pass. Detection is best effort, so Redacted remains the recommended setting. An organization can force Redacted. Every MCP response carries `detail_level` so the AI knows which it received. The AI setting never modifies the database. See [OWNER_REDACTION.md](OWNER_REDACTION.md#contextual-redaction-for-ai-context).
 
 ## Person/owner presentation redaction
 
@@ -1093,7 +1113,7 @@ This is a deliberate utility/privacy tradeoff. A rich export should be reviewed 
 
 Configured excluded applications/title patterns and excluded browser contexts are handled specially. Excluded rows can retain timing/activity evidence while omitting sensitive content labels/titles.
 
-Since v0.118 the lists are visible and editable in the dashboard (**Privacy → Never record**: apps, websites, and words in a window title). They are stored in the local `config.json` (`excluded_apps`, `excluded_browser_host_patterns`, `excluded_title_patterns`). The desktop recorder re-reads all three lists while it runs, and the server applies them again when desktop activity arrives. The websites list also covers browser windows that the desktop recorder observes directly (on Windows it reads the active page address), not only the browser extension: a window on a listed website is recorded as excluded, without its title or page. A website entry such as `example.com`, `.example.com` or `*.example.com` covers that site and its subdomains. Entries written as a regular expression or a word keep matching as before. The same rule decides for browser activity, desktop browser windows and work text, so a page cannot be excluded from one and kept by another. The browser extension checks the same rule, including words in page titles, before it builds or queues anything, so listed activity does not wait in its offline queue for the server to drop it. Activity captured or queued just before a change, or sent by an older recorder, is therefore blanked too. An excluded event keeps only its time, duration, interaction counts and other structural fields. Its title, UI labels (including a drag's drop target), file and message references, page details and screen-capture summary are not stored. Changes apply to new activity; already recorded activity is not rewritten (use **Delete recorded activity**). The default list (1Password, Bitwarden, KeePass, Keychain Access; titles containing password, private, incognito or bank) can be restored at any time.
+Since v0.118 the lists are visible and editable in the dashboard (**Privacy → Never record**: apps, websites, and words in a window title). They are stored in the local `config.json` (`excluded_apps`, `excluded_browser_host_patterns`, `excluded_title_patterns`). The desktop recorder re-reads all three lists while it runs, and the server applies them again when desktop activity arrives. The websites list also covers browser windows that the desktop recorder observes directly (on Windows it reads the active page address), not only the browser extension: a window on a listed website is recorded as excluded, without its title or page. A website entry such as `example.com`, `.example.com` or `*.example.com` covers that site and its subdomains. Entries written as a regular expression or a word keep matching as before. The same rule decides for browser activity, desktop browser windows and work text, so a page cannot be excluded from one and kept by another. The browser extension checks the same rule, including words in page titles, before it builds or queues anything, so listed activity does not wait in its offline queue for the server to drop it. A page's address is known before its title, so the extension holds a page visit until the page has its title (about a second after loading, ten seconds at most) and drops it, address included, when the title holds a listed word. A page that changes its title later than that is excluded from then on. Activity captured or queued just before a change, or sent by an older recorder, is therefore blanked too. An excluded event keeps only its time, duration, interaction counts and other structural fields. Its title, UI labels (including a drag's drop target), file and message references, page details and screen-capture summary are not stored. Changes apply to new activity; already recorded activity is not rewritten (use **Delete recorded activity**). The default list (1Password, Bitwarden, KeePass, Keychain Access; titles containing password, private, incognito or bank) can be restored at any time.
 
 Personal chat is excluded without being on any list: the WhatsApp, Signal, Telegram, Messages and iMessage apps, their web versions (`web.whatsapp.com`, `web.telegram.org`, `messages.google.com`, `messenger.com`, `web.signal.org`) and a window titled after one of these apps, also with an unread counter in front (`(3) WhatsApp`). This holds for browser activity, desktop windows and opt-in work text alike: the visible text of a personal chat page is never saved as work text.
 
@@ -1153,10 +1173,10 @@ provider masking to rows that carry no profile marker.
 
 ## Changing settings through an AI app
 
-An AI app can call `change_setting` for recording, full screen capture, copied text, meeting transcripts and AI access.
+An AI app can call `change_setting` for recording, full screen capture, copied text, meeting transcripts, AI access, the detailed and everything levels, always recording the screen, and listening.
 
-- **Off at once:** pausing recording, full screen capture and AI access.
-- **Your yes first:** turning anything on, and stopping copied text or transcripts, because that deletes what was saved. OpenWorkGraph opens a page in your browser. The app never receives its one-time code. After a no, it cannot open the same question again for an hour.
+- **Off at once:** pausing recording, full screen capture, always recording the screen and AI access.
+- **Your yes first:** turning anything on, and stopping anything that saved text, because that deletes it. OpenWorkGraph opens a page in your browser. The app never receives its one-time code. After a no, it cannot open the same question again for an hour.
 - **Dashboard only:** the local key that AI apps use cannot turn on full screen capture, change the never-record lists, browser detail or AI help with grouping work, or resume recording by itself.
 
 This cannot stop a program that already controls your computer or browser as you, or that edits OpenWorkGraph's files.

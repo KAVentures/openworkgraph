@@ -27,13 +27,22 @@ def _encode_cursor(payload: dict[str, Any]) -> str:
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
+class DamagedCursor(ValueError):
+    """A cursor that no longer says where the caller was; starting over would repeat a page as if it were new."""
+
+
 def _decode_cursor(value: str) -> dict[str, Any]:
     try:
         padded = value + "=" * (-len(value) % 4)
         data = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+        for moment in (data["snapshot_until"], data["after_at"], data.get("since"), data.get("until")):
+            if moment:
+                datetime.fromisoformat(str(moment).replace("Z", "+00:00"))
+        int(data["after_id"])
+    except (ValueError, TypeError, KeyError, RecursionError) as exc:
+        raise DamagedCursor("cursor is damaged. Copy next_cursor exactly as it was returned, "
+                            "or leave cursor out to start from the first page") from exc
+    return data
 
 
 MAX_ALTERNATIVES = 100
@@ -198,7 +207,7 @@ def workflow_trace(
         # Cursor records its direction. An old cursor remains oldest-first.
         effective_order = str(state.get("order") or "oldest")
         if effective_order not in {"oldest", "newest"}:
-            raise ValueError("invalid workflow-trace order cursor")
+            raise DamagedCursor("cursor is damaged. Leave cursor out to start from the first page")
     else:
         snapshot_until = until or datetime.now(timezone.utc).isoformat()
         effective_since = since
@@ -217,7 +226,9 @@ def workflow_trace(
     # Cursor filters are bookmarks, not authorization. Intersect explicit bounds
     # on every page so a narrower/revoked MCP history grant cannot be bypassed.
     def instant(value):
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        # SQLite reads a bound without a zone as UTC; compare it the same way.
+        return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
     if since:
         effective_since = max(filter(None, [effective_since, since]), key=instant)
     if until:

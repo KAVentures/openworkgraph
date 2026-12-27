@@ -15,19 +15,23 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from collector.clipboard.supervise import CALLS_STATUS_NAME, STATUS_NAME, WINDOW_STATUS_NAME
+from collector.clipboard.supervise import CALLS_STATUS_NAME, SOUND_STATUS_NAME, STATUS_NAME, WINDOW_STATUS_NAME
+from shared.recording_limits import allows
+from shared.recording_limits import current as organization_limits
 
 from .db import DATA_DIR
+from .organization_limits import MESSAGE, describe
 from .work_text_capture import _SECRETS, _SENSITIVE_TITLE, _mask_urls, _save_atomic
 
 _DB = DATA_DIR / "captured_content.db"
 _POLICY = DATA_DIR / "captured_content_policy.json"
 _LOCK = threading.RLock()
-KINDS = ("clipboard", "transcript", "window_text")
-MAX_CHARS = {"clipboard": 20_000, "transcript": 4_000, "window_text": 8_000}
-DEFAULT_HOURS = {"clipboard": 24, "transcript": 7 * 24, "window_text": 24}
+KINDS = ("clipboard", "transcript", "window_text", "screen_text", "sound")
+LISTEN_TO = ("microphone", "computer", "both")
+MAX_CHARS = {"clipboard": 20_000, "transcript": 4_000, "window_text": 8_000, "screen_text": 8_000, "sound": 4_000}
+DEFAULT_HOURS = {"clipboard": 24, "transcript": 7 * 24, "window_text": 24, "screen_text": 24, "sound": 24}
 MAX_HOURS = 30 * 24
-MAX_ITEMS = 5_000  # per kind
+MAX_ITEMS = 20_000  # per kind: more than a long day of everything, so that the chosen time decides
 MAX_APPS = 50
 MAX_SPAN = timedelta(hours=12)
 CLOCK_SKEW = timedelta(minutes=2)
@@ -42,6 +46,11 @@ ACKNOWLEDGEMENTS = {
     "window_text": ("Save the text shown in the windows of apps I choose, encrypted on this computer. That includes what "
                     "is typed in fields and other people's information, such as customers or patients. Filters can miss "
                     "some of it. I am allowed to save this."),
+    "screen_text": ("Save the text that can be read in pictures of my screens, encrypted on this computer. That is everything "
+                    "visible, including other people's information. Filters can miss some of it. I am allowed to save this."),
+    "sound": ("Keep listening, and save what is said as text, encrypted on this computer. That can include people who "
+              "are only nearby. I will tell them, and get their agreement where the law requires it. The sound itself is "
+              "never saved."),
 }
 
 
@@ -92,7 +101,9 @@ def _kind_policy(kind: str, value: Any) -> dict[str, Any]:
             "retention_hours": hours, "acknowledged": enabled,
             # Only asks. Each session still needs the person's own agreement in the meeting window.
             **({"ask_on_calls": value.get("ask_on_calls") is not False} if kind == "transcript" else {}),
-            **({"apps": _apps(value.get("apps")) if enabled else []} if kind == "window_text" else {})}
+            **({"apps": _apps(value.get("apps")) if enabled else [], "every_app": enabled and value.get("every_app") is True}
+               if kind == "window_text" else {}),
+            **({"listen_to": value.get("listen_to") if value.get("listen_to") in LISTEN_TO else "both"} if kind == "sound" else {})}
 
 
 def _apps(value: Any) -> list[str]:
@@ -114,24 +125,51 @@ def app_choices() -> list[str]:
 
 def get_policy() -> dict[str, dict[str, Any]]:
     try:
+        return _read_policy()
+    except OSError:
+        return {kind: _kind_policy(kind, None) for kind in KINDS}
+
+
+def _read_policy() -> dict[str, dict[str, Any]]:
+    """Raises OSError when the file is there but cannot be read: a change built on "everything off" deletes content."""
+    try:
         data = json.loads(_POLICY.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
-    return {kind: _kind_policy(kind, data.get(kind)) for kind in KINDS}
+    limits = organization_limits()
+    return {kind: _within(limits, kind, _kind_policy(kind, data.get(kind))) for kind in KINDS}
+
+
+def _within(limits: dict[str, Any], kind: str, chosen: dict[str, Any]) -> dict[str, Any]:
+    if not allows(limits, kind):
+        chosen = _kind_policy(kind, {**chosen, "enabled": False})
+    if chosen.get("every_app") and not allows(limits, "every_app"):
+        chosen = {**chosen, "every_app": False}
+    longest = limits["recording_max_days"] * 24
+    return {**chosen, "retention_hours": min(chosen["retention_hours"], longest or MAX_HOURS)}
+
+
+def settle() -> None:
+    """Write down what the organization's limits leave. What was saved stays until its own time is up."""
+    with _LOCK:
+        text = json.dumps(_read_policy(), indent=2) + "\n"
+        if _POLICY.exists() and _POLICY.read_text(encoding="utf-8", errors="replace") != text:
+            _save_atomic(_POLICY, text)
 
 
 def set_policy(payload: Any) -> dict[str, dict[str, Any]]:
     """Change one or more kinds. Turning a kind off deletes everything it saved."""
     if not isinstance(payload, dict) or not payload or set(payload) - set(KINDS):
         raise ValueError("Expected settings for " + ", ".join(KINDS))
+    limits = organization_limits()
     with _LOCK:
-        previous = get_policy()
+        previous = _read_policy()
         chosen = dict(previous)
         for kind, change in payload.items():
             if not isinstance(change, dict) or set(change) - set(previous[kind]):
                 raise ValueError("Unknown captured-content setting")
-            if any(not isinstance(change[key], bool) for key in set(change) - {"retention_hours", "apps"}):
+            if any(not isinstance(change[key], bool) for key in set(change) - {"retention_hours", "apps", "listen_to"}):
                 raise ValueError("Expected true or false")
             hours = change.get("retention_hours", 1)
             if not isinstance(hours, int) or isinstance(hours, bool) or not 1 <= hours <= MAX_HOURS:
@@ -139,6 +177,8 @@ def set_policy(payload: Any) -> dict[str, dict[str, Any]]:
             apps = change.get("apps", [])
             if not isinstance(apps, list) or len(_apps(apps)) != len(apps):
                 raise ValueError(f"apps must be at most {MAX_APPS} different desktop apps. Browsers cannot be chosen")
+            if change.get("listen_to", "both") not in LISTEN_TO:
+                raise ValueError("listen_to must be " + ", ".join(LISTEN_TO))
             merged = {**previous[kind], **change}
             if merged["enabled"] and not merged["acknowledged"]:
                 raise Declined("not_acknowledged", "Read and accept what will be saved first")
@@ -146,13 +186,16 @@ def set_policy(payload: Any) -> dict[str, dict[str, Any]]:
                 if change.get("ai_read_enabled"):
                     raise Declined("disabled", "Turn on saving first")
             chosen[kind] = _kind_policy(kind, merged)
+            if _within(limits, kind, chosen[kind]) != chosen[kind]:
+                raise Declined("organization", f"{MESSAGE}." if not allows(limits, kind) or not change.get("retention_hours")
+                               else f"Your organization keeps this for at most {limits['recording_max_days']} days")
         for kind in KINDS:
             if chosen[kind]["enabled"] and not previous[kind]["enabled"]:
                 _key(create=True)  # fail now, not at the first copy, if no key can be kept
                 break
         _save_atomic(_POLICY, json.dumps(chosen, indent=2) + "\n")
         for kind in KINDS:
-            if not chosen[kind]["enabled"]:
+            if not chosen[kind]["enabled"] and (kind in payload or allows(limits, kind)):
                 delete_kind(kind)
         prune()
         return chosen
@@ -164,6 +207,7 @@ def recording() -> bool:
 
 
 def policy_reply(*, choices: bool = False) -> dict[str, Any]:
+    from .meeting_transcription import window_open
     storage = key_storage()
     protection = {
         "keychain": "The encryption key is in your system's credential store.",
@@ -176,7 +220,8 @@ def policy_reply(*, choices: bool = False) -> dict[str, Any]:
             "max_retention_hours": MAX_HOURS, "recording": recording(), "counts": counts(),
             "key_storage": storage, "key_protection": protection,
             "clipboard_status": _reader_status(STATUS_NAME), "window_text_status": _reader_status(WINDOW_STATUS_NAME),
-            "transcript_status": _reader_status(CALLS_STATUS_NAME),
+            "transcript_status": _reader_status(CALLS_STATUS_NAME), "sound_status": _reader_status(SOUND_STATUS_NAME),
+            "meeting_window_open": window_open(), "organization_blocked": describe()["blocked"],
             **({"app_choices": app_choices()} if choices else {}), "shared_with_gateway": False}
 
 
@@ -366,7 +411,11 @@ def delete_kind(kind: str) -> int:
             unused = not any(policy["enabled"] for policy in get_policy().values())
             if empty and (unused or key_storage() == "locked"):  # nothing left that needs the old key
                 _forget_key()
-                _DB.unlink(missing_ok=True)
+                try:
+                    _DB.unlink(missing_ok=True)
+                except PermissionError:  # Windows keeps a file that something is reading: leave it empty instead
+                    with _connect() as db:
+                        db.execute("DELETE FROM vault")
         return count
 
 
@@ -401,18 +450,22 @@ def delete_observed_before(cutoff: datetime | None) -> int:
 def prune() -> int:
     count = 0
     with _LOCK:
-        for kind, policy in get_policy().items():
+        try:
+            policies = _read_policy()
+        except OSError:
+            return 0  # the chosen times are not known now: the next save or read cleans up
+        for kind, policy in policies.items():
             count += _delete("kind = ? AND started_at < ?",
                              (kind, _text(_now() - timedelta(hours=policy["retention_hours"]))))
-            count += _delete("kind = ? AND id NOT IN (SELECT id FROM content WHERE kind = ? "
-                             "ORDER BY started_at DESC LIMIT ?)", (kind, kind, MAX_ITEMS))
+            count += _delete("rowid IN (SELECT rowid FROM content WHERE kind = ? "
+                             "ORDER BY started_at DESC LIMIT -1 OFFSET ?)", (kind, MAX_ITEMS))
     return count
 
 
 def counts() -> dict[str, int]:
     if not _DB.exists():
         return dict.fromkeys(KINDS, 0)
-    with _connect() as db:
+    with _LOCK, _connect() as db:
         found = dict(db.execute("SELECT kind, COUNT(*) FROM content GROUP BY kind").fetchall())
     return {kind: int(found.get(kind, 0)) for kind in KINDS}
 
@@ -432,7 +485,7 @@ def _check_allowed(kind: str, app: str, title: str, start: datetime, end: dateti
     from shared.history_policy import prepare_recordable_event
     if not get_policy()[kind]["enabled"]:
         raise Declined("disabled", f"Saving {kind} content is off")
-    if kind == "window_text" and app.casefold() not in {name.casefold() for name in get_policy()[kind]["apps"]}:
+    if kind == "window_text" and not _window_chosen(app):
         raise Declined("app_not_chosen", "This app was not chosen")
     state = read_state()
     if state.get("state") != "recording" or any(timestamp_is_skipped(_text(t), state=state) for t in (start, end)):
@@ -442,6 +495,12 @@ def _check_allowed(kind: str, app: str, title: str, start: datetime, end: dateti
     event = {"observed_at": _text(start), "duration_seconds": (end - start).total_seconds()}
     if event_intersects_deleted_range(event, state=deletion_state()) or prepare_recordable_event(event) is None:
         raise Declined("deleted_period", "This falls in a period you deleted or no longer keep")
+
+
+def _window_chosen(app: str) -> bool:
+    from shared.core.browser_utils import is_browser_app
+    chosen = get_policy()["window_text"]
+    return not is_browser_app(app) if chosen["every_app"] else app.casefold() in {name.casefold() for name in chosen["apps"]}
 
 
 def ingest(payload: Any) -> str:
@@ -488,6 +547,19 @@ def ingest(payload: Any) -> str:
     return item_id
 
 
+def _rows(numbers: list[int]):
+    """The rows in this order, a few at a time, so that a search does not hold everything saved in memory."""
+    for at in range(0, len(numbers), 200):
+        some = numbers[at:at + 200]
+        with _LOCK:
+            if not _DB.exists():
+                return
+            with _connect() as db:
+                rows = {row["number"]: row for row in db.execute(
+                    f"SELECT rowid AS number, * FROM content WHERE rowid IN ({','.join('?' * len(some))})", some)}
+        yield from (rows[number] for number in some if number in rows)
+
+
 def _read(kinds: list[str], limit: int, since: Any = None, until: Any = None,
           query: str = "") -> list[dict[str, Any]]:
     """Newest first. The text is encrypted, so a query opens each item in the period; every word must occur."""
@@ -508,10 +580,10 @@ def _read(kinds: list[str], limit: int, since: Any = None, until: Any = None,
         if key is None or not kinds:
             return []
         with _connect() as db:
-            rows = db.execute(f"SELECT * FROM content WHERE {' AND '.join(clauses)} "
+            found = db.execute(f"SELECT rowid FROM content WHERE {' AND '.join(clauses)} "
                               "ORDER BY started_at DESC, rowid DESC LIMIT ?", (*values, MAX_ITEMS * len(KINDS) if words else limit)).fetchall()
     deleted, items = deletion_state(), []
-    for row in rows:
+    for row in _rows([row[0] for row in found]):
         if len(items) >= limit:
             break
         start, end = _stamp(row["started_at"]), _stamp(row["ended_at"])

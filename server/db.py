@@ -145,6 +145,8 @@ def connect():
             except OSError:
                 pass
     conn.row_factory = sqlite3.Row
+    # Overwrite deleted rows; otherwise their text stays readable in the file.
+    conn.execute("PRAGMA secure_delete=ON")
     try:
         yield conn
         conn.commit()

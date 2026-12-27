@@ -48,7 +48,7 @@ def test_a_yes_changes_exactly_what_the_page_said(opened, web):
     # The code is only in the address given to the browser, in the part that is never sent to a server.
     assert opened == [f"http://127.0.0.1:8787/learning-access#code={_code(opened)}"] and _code(opened) not in asked.text
     shown = web.post("/learning-access/question", json={"code": _code(opened)}).json()
-    assert shown["app"] == "claude_code" and len(shown["changes"]) == 4 and "now: 7 days" in shown["changes"][0]
+    assert shown["app"] == "Claude Code" and len(shown["changes"]) == 4 and "now: 7 days" in shown["changes"][0]
     assert _state() == before  # Looking at the question changes nothing.
     assert web.post("/learning-access/answer", json={"code": _code(opened), "allow": True}).status_code == 200
     kept = {"mode": "days", "days": 90}

@@ -211,6 +211,48 @@ def clipboard_change_token() -> int | None:
     return None
 
 
+# With Control held, Windows reports C, X and V as control characters, and other keyboard layouts report their
+# own letters (Cyrillic "с" is not "c"). The key itself says which shortcut the app receives.
+_SHORTCUT_KEYS = {"Windows": {0x43: "c", 0x58: "x", 0x56: "v"}, "Darwin": {8: "c", 7: "x", 9: "v"}}
+
+
+def shortcut_letter(char: str | None, vk: int | None, *, platform_name: str | None = None) -> str | None:
+    """The letter a copy, cut or paste shortcut is made of, or None for every other key."""
+    system = platform_name or platform.system()
+    letter = str(char or "").lower()
+    # Windows gives the key its letter in the active layout. A Mac gives its position, so a Latin letter goes first.
+    if system != "Windows" and len(letter) == 1 and letter.isascii() and letter.isalpha():
+        return letter if letter in {"c", "x", "v"} else None
+    if type(vk) is int:
+        return _SHORTCUT_KEYS.get(system, {}).get(vk)
+    return letter if letter in {"c", "x", "v"} else None
+
+
+MODIFIER_TRUST_SECONDS = 5.0
+
+
+def modifier_is_down(name: str) -> bool | None:
+    """Ask the system whether Control (Windows) or Command (Mac) is really held. None when it cannot say."""
+    try:
+        if platform.system() == "Windows":
+            return bool(ctypes.windll.user32.GetAsyncKeyState(0x11) & 0x8000)
+        if platform.system() == "Darwin" and name == "command":
+            import Quartz
+            flags = Quartz.CGEventSourceFlagsState(Quartz.kCGEventSourceStateCombinedSessionState)
+            return bool(flags & Quartz.kCGEventFlagMaskCommand)
+    except Exception:
+        pass
+    return None
+
+
+def alt_is_down() -> bool:
+    """Whether Alt is really held on Windows; a swallowed release must not hide later shortcuts."""
+    try:
+        return bool(ctypes.windll.user32.GetAsyncKeyState(0x12) & 0x8000)
+    except Exception:
+        return True
+
+
 def classify_clipboard_shortcut(
     key_char: str | None,
     *,
@@ -335,6 +377,8 @@ class KeyboardActivitySensor:
         self._listener = None
         self._command_down = False
         self._control_down = False
+        self._alt_down = False
+        self._modifier_since = 0.0
         self._last_clipboard_action: tuple[str, float] | None = None
 
     def start(self) -> bool:
@@ -362,6 +406,20 @@ class KeyboardActivitySensor:
             if value is not None
         }
 
+        alt_keys = {value for value in (getattr(keyboard.Key, name, None) for name in ("alt", "alt_l", "alt_r", "alt_gr"))
+                    if value is not None}
+        windows = platform.system() == "Windows"
+
+        def modifier_held(now: float) -> bool:
+            """The lock screen and permission prompts swallow a release, so an old press is checked first."""
+            if now - self._modifier_since < MODIFIER_TRUST_SECONDS:
+                return True
+            if modifier_is_down("control" if windows else "command") is False:
+                self._command_down = self._control_down = False
+                return False
+            self._modifier_since = now
+            return True
+
         def on_press(key):
             now = time.monotonic()
             try:
@@ -374,17 +432,28 @@ class KeyboardActivitySensor:
 
             try:
                 if key in command_keys:
+                    if not self._command_down:
+                        self._modifier_since = now
                     self._command_down = True
                     return
                 if key in control_keys:
+                    if not self._control_down:
+                        self._modifier_since = now
                     self._control_down = True
+                    return
+                if key in alt_keys:
+                    self._alt_down = True
                     return
             except Exception:
                 pass
 
-            char = getattr(key, "char", None)
+            letter = shortcut_letter(getattr(key, "char", None), getattr(key, "vk", None))
+            if letter is None or not (self._command_down or self._control_down) or not modifier_held(now):
+                return
+            if windows and self._alt_down and alt_is_down():
+                return  # AltGr is Control and Alt together, and types a character
             action = classify_clipboard_shortcut(
-                char,
+                letter,
                 command_down=self._command_down,
                 control_down=self._control_down,
             )
@@ -415,6 +484,8 @@ class KeyboardActivitySensor:
                     self._command_down = False
                 if key in control_keys:
                     self._control_down = False
+                if key in alt_keys:
+                    self._alt_down = False
             except Exception:
                 pass
 

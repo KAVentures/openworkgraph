@@ -206,9 +206,9 @@
       const [access, activity] = await Promise.all([gwCall('/v1/ai-access'), gwCall('/v1/mcp-activity?limit=20')]);
       const reads=(activity.items||[]).filter(x=>x.status!=='denied').length;
       if (chip) {
-        chip.textContent=access.enabled ? `AI access: on · ${reads} ${reads===1?'read':'reads'}` : 'AI access: off · Enable';
-        chip.title=access.enabled ? 'Connected AI apps can read your recent work, with names shown as tokens. Change it in Privacy or AI apps.' : 'Connected AI apps cannot read anything. Turn it on in Privacy or AI apps.';
-        chip.classList.toggle('on',!!access.enabled); chip.classList.toggle('off',!access.enabled);
+        chip.textContent=access.enabled && !window.__owgAiOff ? `AI access: on · ${reads} ${reads===1?'read':'reads'}` : `Your AI can't use your work · Turn on AI`;
+        chip.title=access.enabled ? 'Connected AI apps can read your recent work, with names shown as tokens. Change it in Privacy or AI apps.' : 'Connected AI apps cannot read anything. Click to turn it on.';
+        const on=access.enabled&&!window.__owgAiOff;chip.classList.toggle('on',on); chip.classList.toggle('off',!on);
       }
     } catch (_) {
       if (chip) chip.textContent='AI access: unavailable';

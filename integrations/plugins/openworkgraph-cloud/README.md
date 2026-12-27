@@ -12,7 +12,7 @@ This cloud integration is different from `../openworkgraph`, the existing local 
 
 The remote server advertises OAuth protected-resource metadata and uses the configured OWG Supabase OAuth issuer. Use Claude's published OAuth identity if compatible, otherwise automatic registration when enabled by the OWG authorization server. If registration is unavailable, a separately registered Claude OAuth client may be required. The callback URL for a registered Claude client is `https://claude.ai/api/mcp/auth_callback`. Never paste a bearer token or service-role key into the plugin files.
 
-Sign in to the same OWG account linked by the desktop **Connect AI → Link and share new evidence** flow. Reconnect after changing OAuth settings. The cloud server only returns evidence explicitly synchronized under that account's scope; work text requires a separate opt-in.
+Sign in to the same OWG account linked by the desktop **AI apps → Link and share new evidence** flow. Reconnect after changing OAuth settings. The cloud server only returns evidence explicitly synchronized under that account's scope; work text requires a separate opt-in.
 
 ## Smoke test
 

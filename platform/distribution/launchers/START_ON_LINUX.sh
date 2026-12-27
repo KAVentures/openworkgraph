@@ -174,6 +174,10 @@ fi
 if [ "$MODE" = "observe" ] && ! command -v xdotool >/dev/null 2>&1; then
   echo "Note: install xdotool to record the active window on X11 desktops."
 fi
+if [ "$MODE" = "observe" ] && ! command -v xprintidle >/dev/null 2>&1 &&
+   [[ "${XDG_CURRENT_DESKTOP:-}" != *GNOME* ]] && [ "${XDG_SESSION_TYPE:-}" != "wayland" ]; then
+  echo "Note: install xprintidle too. Without it, work time shows as 0 and time away is not noticed."
+fi
 if [ "$MODE" = "demo" ]; then
   echo "Starting OpenWorkGraph demo…"
 else

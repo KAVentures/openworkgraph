@@ -13,6 +13,7 @@ UNSUPPORTED = 3  # exit code: this computer cannot do it, so trying again would 
 STATUS_NAME = "captured_content_status.json"
 WINDOW_STATUS_NAME = "window_text_status.json"
 CALLS_STATUS_NAME = "meeting_calls_status.json"
+SOUND_STATUS_NAME = "sound_status.json"
 
 
 class ClipboardSupervisor:
@@ -91,6 +92,11 @@ class WindowTextSupervisor(ClipboardSupervisor):
 class CallsSupervisor(ClipboardSupervisor):
     kind, module, status_name, also = "transcript", "collector.meeting.calls", CALLS_STATUS_NAME, "ask_on_calls"
     problem = "Noticing calls stopped unexpectedly. Trying again."
+
+
+class SoundSupervisor(ClipboardSupervisor):
+    kind, module, status_name = "sound", "collector.meeting.always", SOUND_STATUS_NAME
+    problem = "Listening stopped unexpectedly. Trying again."
 
 
 def write_status(path: Path, state: str, detail: str = "") -> None:

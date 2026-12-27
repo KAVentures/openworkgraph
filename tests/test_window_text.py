@@ -92,6 +92,44 @@ def test_the_same_text_is_saved_once_and_slow_apps_are_left_alone():
     assert any("same text" in line for line in lines) and not any("one" in line or "two" in line for line in lines)
 
 
+def test_an_app_is_read_again_soon_after_typing_stops():
+    # Typing at 10 to 20 seconds, then a pause: one read at 2 s and one soon after 20 s, not at 62 s.
+    now, times = [0.0], []
+    client = Client(rules("Books"))
+
+    def sleep(length):
+        now[0] += length
+        if now[0] > 50:
+            client.policies = [None]
+
+    def read():
+        times.append(now[0])
+        return f"text {len(times)}", True
+
+    with pytest.raises(ServerGone):
+        watch.run(read, client, lambda: BOOKS, sleep=sleep, clock=lambda: now[0], report=lambda _line: None,
+                  idle=lambda: 0.1 if 10 <= now[0] <= 20 else now[0] - 20 if now[0] > 20 else now[0])
+    assert len(times) == 2 and 21 < times[1] < 23
+
+
+def test_every_app_leaves_out_browsers_and_what_is_never_recorded():
+    browser = SimpleNamespace(app="Google Chrome", title="A page")
+    every = {"window_text": {"enabled": True, "apps": [], "every_app": True}, "recording": True}
+    assert watched(Client(every), [NOTES], [("a", True)])[0] == 1
+    assert watched(Client(every), [browser], [("a", True)])[0] == 0
+    private = Client(every)
+    now = [0.0]
+
+    def sleep(length):
+        now[0] += length
+        if now[0] > 6:
+            private.policies = [None]
+
+    with pytest.raises(ServerGone):
+        watch.run(lambda: pytest.fail("was read"), private, lambda: NOTES, sleep=sleep, clock=lambda: now[0],
+                  private=lambda app, title: title == "Diary")
+
+
 def test_text_is_dropped_when_the_window_changed_during_the_read():
     client = Client(rules("Books", "Notes"))
     # Five looks at Books, the read, then the check finds Notes.

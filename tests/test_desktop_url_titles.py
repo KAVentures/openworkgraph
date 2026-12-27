@@ -503,7 +503,7 @@ def test_health_and_vehicle_words_without_a_number_stay_readable(title):
 ])
 def test_accented_names_and_labelled_passcodes_are_tokenized(app, title, leaked):
     out = btp.protect_titles_at_rest({"app": app, "window_title": title})["window_title"]
-    assert not [v for v in leaked if v in out], out
+    assert not [v for v in leaked if v in _untok(out)], out
 
 
 @pytest.mark.parametrize("title", ["Pin 2024 roadmap", "access code review notes", "Security code review for PR 42", "Café opening hours"])
@@ -735,7 +735,7 @@ def test_username_and_cvv_rules_leave_ordinary_text(text):
 ])
 def test_form_fields_employee_ids_and_particle_names_are_tokenized(text, gone):
     out = _body(text)
-    assert not [w for w in gone if w in out], out
+    assert not [w for w in gone if w in _untok(out)], out
 
 
 @pytest.mark.parametrize("text", ["Last name: required", "Customer name: Acme Holdings", "Rio de Janeiro trip",

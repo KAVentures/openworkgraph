@@ -14,6 +14,7 @@ from PIL import Image
 
 from collector import main as collector
 from collector import screen_capture, visible_windows
+from collector.screen_text import ScreenReader
 from collector.visible_windows import VisibleWindow
 
 RED = (200, 30, 30)
@@ -80,17 +81,20 @@ def test_windows_are_masked_on_the_monitor_they_appear_on_with_retina_scaling(tm
     assert summary["never_record_masking"] == {"status": "listed", "masked_regions": 3}
 
 
-def test_ocr_reads_the_masked_image(tmp_path, monkeypatch):
+def test_text_is_read_from_the_masked_image(tmp_path):
     def read(image):
         # Pretend the never-record window's text is legible wherever it is not masked.
-        return "Signal: meet at 6" if image.size == (100, 50) and not _dark(image.getpixel((70, 20))) else ""
+        return "recognized", "Signal: meet at 6" if image.size == (100, 50) and not _dark(image.getpixel((70, 20))) else ""
 
-    monkeypatch.setitem(sys.modules, "pytesseract", types.SimpleNamespace(image_to_string=read))
+    saved = []
+    reader = ScreenReader(saved.append, read=read)
     masked = screen_capture.capture_all_monitors(
-        "cap-o", tmp_path, ocr=True, grabber=_Grabber(), mask_windows=[SIGNAL], mask_status="listed")
-    assert masked["text_path"] is None and masked["text_characters"] == 0
-    unmasked = screen_capture.capture_all_monitors("cap-u", tmp_path, ocr=True, grabber=_Grabber())
-    assert "meet at 6" in open(unmasked["text_path"], encoding="utf-8").read()
+        "cap-o", tmp_path, grabber=_Grabber(), mask_windows=[SIGNAL], mask_status="listed")
+    reader.handle(masked, "Excel", "Q3 plan.xlsx")
+    assert masked["text_path"] is None and masked["text_characters"] == 0 and saved == []
+    unmasked = screen_capture.capture_all_monitors("cap-u", tmp_path, grabber=_Grabber())
+    reader.handle(unmasked, "Excel", "Q3 plan.xlsx")
+    assert "meet at 6" in open(unmasked["text_path"], encoding="utf-8").read() and "meet at 6" in saved[0]["text"]
     assert unmasked["never_record_masking"] == {"status": "not_checked", "masked_regions": 0}
 
 

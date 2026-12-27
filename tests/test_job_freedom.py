@@ -19,6 +19,7 @@ def days(monkeypatch, tmp_path):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "work.db")
     now = {"day": date(2026, 12, 1)}
     monkeypatch.setattr(freedom, "_today", lambda: now["day"].isoformat())
+    freedom.keep_notes(False)  # looking again at finished work has its own tests, in test_job_notes.py
     return now
 
 
@@ -128,7 +129,7 @@ def test_over_http_and_gone_with_the_job(days):
     assert b"ller" not in (db.DB_PATH.read_bytes()) and web.post("/v1/job-freedom/result", json={**sent, "result": "fine"}).status_code == 422
     assert web.post("/v1/job-freedom/level", json={"workflow_id": JOB, "client": "codex", "may_do_alone": True}).status_code == 409
     assert web.post("/v1/workflow-knowledge/forget", json={"workflow_id": JOB}).status_code == 200
-    assert web.get("/v1/job-freedom").json() == {"jobs": []}
+    assert web.get("/v1/job-freedom").json()["jobs"] == []
 
 
 def test_what_is_unknown_or_unreadable_means_ask_first():
@@ -160,7 +161,8 @@ def test_the_local_key_alone_cannot_widen_what_ai_apps_see():
             "server": ("127.0.0.1", 8787), "headers": [(b"host", b"127.0.0.1:8787"),
                                                        (b"authorization", authorization.encode())]}), reached))
 
-    for method, path in (("PUT", "/v1/history-policy"), ("POST", "/v1/history/ai-access"), ("POST", "/v1/ai-context")):
+    for method, path in (("PUT", "/v1/history-policy"), ("POST", "/v1/history/ai-access"), ("POST", "/v1/ai-context"),
+                         ("POST", "/v1/job-freedom/notes")):
         assert ask(method, path).status_code == 401
         assert ask(method, path, f"Bearer {ensure_api_token()}").status_code == 403
         assert ask(method, path, f"OWG-Session {create_dashboard_session()}") == "reached"

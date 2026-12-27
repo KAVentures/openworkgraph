@@ -8,6 +8,8 @@ import platform as _platform
 import re
 import shutil
 import subprocess
+import sys
+import time
 from dataclasses import dataclass
 
 from shared.work_text_context import cut_at_word
@@ -16,6 +18,17 @@ from shared.work_text_context import cut_at_word
 class ActiveWindow:
     app: str
     title: str
+
+
+def wait(seconds: float) -> None:
+    """Sleep. On a Mac this must be used between looks at the front app, from the main thread."""
+    if sys.platform == "darwin":
+        # macOS only updates which app is in front while the program's run loop runs.
+        from Foundation import NSDate, NSRunLoop  # type: ignore
+        until = time.monotonic() + seconds
+        NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(seconds))
+        seconds = until - time.monotonic()
+    time.sleep(max(0.0, seconds))
 
 
 def _macos_active_window() -> ActiveWindow:
@@ -52,20 +65,55 @@ def _macos_active_window() -> ActiveWindow:
     return ActiveWindow(app, "")
 
 
+_STORE_APP_FRAME = "applicationframehost.exe"
+
+
+def windows_store_app(hwnd: int, app: str, process_name) -> str:
+    """The app inside a Store app window. Windows shows every one of them in a frame owned by one shared program."""
+    if app.lower() != _STORE_APP_FRAME:
+        return app
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    found: list[str] = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+    def visit(child, _lparam):
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(child, ctypes.byref(pid))
+        name = process_name(int(pid.value)) if pid.value else ""
+        if name and name.lower() != _STORE_APP_FRAME and not name.startswith("pid:"):
+            found.append(name)
+            return False
+        return True
+
+    user32.EnumChildWindows(hwnd, visit, 0)
+    return found[0] if found else app
+
+
+def _windows_process_name(pid: int) -> str:
+    try:
+        import psutil  # optional
+        return str(psutil.Process(pid).name() or "") or f"pid:{pid}"
+    except Exception:
+        return f"pid:{pid}"
+
+
 def _windows_active_window() -> ActiveWindow:
     try:
         user32 = ctypes.windll.user32
         hwnd = user32.GetForegroundWindow()
+        if not hwnd:  # between two windows, or behind the lock screen or a permission prompt
+            return ActiveWindow("Unknown", "")
         length = user32.GetWindowTextLengthW(hwnd)
         buf = ctypes.create_unicode_buffer(length + 1)
         user32.GetWindowTextW(hwnd, buf, length + 1)
         title = buf.value
         pid = ctypes.c_ulong()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        app = f"pid:{pid.value}"
+        app = _windows_process_name(int(pid.value))
         try:
-            import psutil  # optional
-            app = psutil.Process(pid.value).name()
+            app = windows_store_app(hwnd, app, _windows_process_name)
         except Exception:
             pass
         return ActiveWindow(app, title)
@@ -288,6 +336,32 @@ def _selected_wayland_backend() -> tuple[str, tuple | None, str]:
     return name, entry, ""
 
 
+def _x11_app(wid: str) -> str:
+    """The program's name, or the window's class when it states no process here (older apps, remote or boxed ones)."""
+    pid = ""
+    try:
+        pid = _linux_command("xdotool", "getwindowpid", wid)
+        if pid.isascii() and pid.isdecimal() and 0 < int(pid) <= 2**31 - 1:
+            import psutil
+            name = psutil.Process(int(pid)).name()
+            if name:
+                return name
+    except Exception:
+        pass
+    try:
+        name = _linux_command("xdotool", "getwindowclassname", wid)
+        if name:
+            return name
+    except Exception:
+        pass
+    return f"pid:{pid}" if pid.isascii() and pid.isdecimal() and 0 < int(pid) <= 2**31 - 1 else ""
+
+
+def _x11_title(title: str) -> str:
+    """Older apps wrap letters outside Latin-1 in switches to and from UTF-8 (COMPOUND_TEXT)."""
+    return title.replace("\x1b%G", "").replace("\x1b%@", "")
+
+
 def _linux_active_window() -> ActiveWindow:
     if not _linux_x11_session():
         # XWayland is never queried on Wayland: it sees only some windows.
@@ -297,16 +371,10 @@ def _linux_active_window() -> ActiveWindow:
         wid = _linux_command("xdotool", "getactivewindow")
         if not wid.isascii() or not wid.isdecimal() or not 0 < int(wid) <= 2**32 - 1:
             return ActiveWindow("Unknown", "")
-        pid = _linux_command("xdotool", "getwindowpid", wid)
-        if not pid.isascii() or not pid.isdecimal() or not 0 < int(pid) <= 2**31 - 1:
+        app = _x11_app(wid)
+        if not app:
             return ActiveWindow("Unknown", "")
-        app = f"pid:{pid}"
-        try:
-            import psutil
-            app = psutil.Process(int(pid)).name() or app
-        except Exception:
-            pass
-        title = cut_at_word(_linux_command("xdotool", "getwindowname", wid), 240)
+        title = cut_at_word(_x11_title(_linux_command("xdotool", "getwindowname", wid)), 240)
         # Foreground may have changed between the independent X11 queries.
         if _linux_command("xdotool", "getactivewindow") != wid:
             return ActiveWindow("Unknown", "")
@@ -365,10 +433,18 @@ def foreground_capture_status() -> dict:
 
 
 def _linux_idle_seconds() -> float | None:
-    if not _linux_x11_session():
-        return None
+    x11 = _linux_x11_session()
+    value = _idle_from("xprintidle") if x11 else None
+    if value is None and _desktop_family() == "gnome" and (x11 or _linux_session_type() == "wayland"):
+        # GNOME says it on both X11 and Wayland, with nothing to install.
+        return _idle_from("gdbus", "call", "--session", "--dest", "org.gnome.Mutter.IdleMonitor", "--object-path",
+                          "/org/gnome/Mutter/IdleMonitor/Core", "--method", "org.gnome.Mutter.IdleMonitor.GetIdletime")
+    return value
+
+
+def _idle_from(*command: str) -> float | None:
     try:
-        raw = _linux_command("xprintidle")
+        raw = _linux_command(*command).removeprefix("(uint64 ").removesuffix(",)")
         if not raw.isascii() or not raw.isdecimal() or len(raw) > 15:
             return None
         value = int(raw) / 1000
@@ -419,7 +495,7 @@ def system_idle_seconds() -> float | None:
     Read from the OS input clock, so it needs no Input Monitoring permission and
     never sees which keys were pressed. ``None`` when the platform cannot say
     (including unsupported Wayland/headless sessions); callers must not guess
-    that the user is away. Linux X11 uses optional xprintidle.
+    that the user is away. Linux uses GNOME's own clock, or xprintidle on X11.
     """
     system = _platform.system()
     if system == "Darwin":
@@ -431,8 +507,37 @@ def system_idle_seconds() -> float | None:
     return None
 
 
+class _SessionInfo(ctypes.Structure):
+    """The start of Windows' WTSINFOEX, up to its lock flag."""
+    _fields_ = [("level", ctypes.c_uint32), ("_padding", ctypes.c_uint32), ("session", ctypes.c_uint32),
+                ("state", ctypes.c_int32), ("flags", ctypes.c_int32)]
+
+
+def _windows_locked() -> bool | None:
+    try:
+        api = ctypes.windll.wtsapi32
+        api.WTSQuerySessionInformationW.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int,
+                                                    ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_uint32)]
+        api.WTSFreeMemory.argtypes = [ctypes.c_void_p]
+        data, size = ctypes.c_void_p(), ctypes.c_uint32()
+        current_session, session_info_ex = 0xFFFFFFFF, 25
+        if not api.WTSQuerySessionInformationW(None, current_session, session_info_ex, ctypes.byref(data), ctypes.byref(size)):
+            return None
+        try:
+            if not data.value or size.value < ctypes.sizeof(_SessionInfo):
+                return None
+            info = _SessionInfo.from_address(data.value)
+            return {0: True, 1: False}.get(info.flags) if info.level == 1 else None
+        finally:
+            api.WTSFreeMemory(data)
+    except Exception:
+        return None
+
+
 def screen_locked() -> bool | None:
     """True while the session is locked or switched away from the console."""
+    if _platform.system() == "Windows":
+        return _windows_locked()
     if _platform.system() == "Linux":
         return _linux_locked()
     if _platform.system() != "Darwin":

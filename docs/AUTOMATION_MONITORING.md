@@ -2,7 +2,7 @@
 
 Agent starters, n8n exports and the AI SDK target are deliberately
 non-executing: you map tools, deploy and run the automation in your own
-runtime. **Automation monitoring** (Evidence tab) closes the loop. Your
+runtime. **Automation monitoring** (Activity tab) closes the loop. Your
 automation exports run reports and you import them; OWG shows how runs went
 as the automation reported them, flags changes, and compares executed steps
 with the reviewed design.

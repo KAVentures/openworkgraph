@@ -130,7 +130,8 @@ to skip it offline.
 ## Capture support on Linux
 
 Foreground-window capture uses `xdotool` on X11 sessions; install it from
-your distribution. On Wayland, window titles need a desktop-specific reader
+your distribution, together with `xprintidle`, which measures work time (GNOME
+does not need it). On Wayland, window titles need a desktop-specific reader
 that you choose with `OWG_WAYLAND_BACKEND` (Hyprland, Sway, KDE Plasma or
 GNOME with the Window Calls extension), and screenshots are not taken. See
 `docs/LINUX_CAPTURE.md`. The dashboard says "window titles unavailable" when

@@ -1,7 +1,7 @@
 # Communications mining
 
 Find out what customers and colleagues write about, without keeping what they
-wrote. **Communications** (Evidence tab) analyses an email or ticket export
+wrote. **Communications** (Activity tab) analyses an email or ticket export
 you choose:
 
 | Format | Notes |

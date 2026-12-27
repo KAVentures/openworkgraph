@@ -150,6 +150,20 @@ def test_pausing_turning_off_or_closing_openworkgraph_discards_the_sound(running
     assert running.server.notes == []
 
 
+def test_something_private_drops_what_was_just_heard_and_keeps_what_was_said_before(running, monkeypatch):
+    monkeypatch.setattr(sessions, "PRIVATE_SECONDS", 2.0)
+    running.source.buffer.add(PAUSE * 6)  # six words, one a second, the last one just now
+    limit = time.monotonic() + 5
+    while not running.engine.chunkers[0].heard and time.monotonic() < limit:
+        time.sleep(0.02)
+    time.sleep(0.1)
+    running.source.buffer.add(PAUSE)
+    running.session.stop(Stop.PRIVATE)
+    _ends(running, Stop.PRIVATE)
+    [(text, _start, end, _title)] = running.server.notes
+    assert 3 <= text.count("word") <= 4  # not the last ones
+
+
 def test_a_single_unanswered_question_does_not_end_the_session(running):
     running.server.misses = 1
     time.sleep(1)

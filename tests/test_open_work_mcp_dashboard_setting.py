@@ -126,7 +126,7 @@ for method in ('get', 'post'):
 
 
 def test_local_dashboard_toggle_is_advanced_only():
-    script = (Path(__file__).resolve().parents[1] / "dashboard/basic_mode.js").read_text()
+    script = (Path(__file__).resolve().parents[1] / "dashboard/basic_mode.js").read_text(encoding="utf-8")
     assert "mark($('#pvOpenWorkMcpRow'), true)" in script
     assert "experimentalToggle.onclick" in script
     assert "get_case_context and verify_case_operation" in script

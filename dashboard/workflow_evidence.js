@@ -43,7 +43,7 @@
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="ghost" type="button" id="refreshWorkflowEvidence">Refresh examples</button><span class="badge">Evidence → external AI</span></div>
       </div>
-      <div style="border-top:1px solid #eceee8;padding-top:13px;margin-top:13px">
+      <div id="owgReconstructionReview" style="border-top:1px solid #eceee8;padding-top:13px;margin-top:13px">
         <h3>Review event-to-case evidence</h3>
         <p class="muted">Read-only reconstruction. Requires a separately enabled, unexpired all-saved AI history grant; dashboard sign-in alone is insufficient. No event is a confirmed business case.</p>
         <button class="secondary" type="button" id="loadReconstructionReview">Inspect permitted event assignments</button>
@@ -51,7 +51,7 @@
         <div id="reconstructionReviewResults" role="status" aria-live="polite" style="margin-top:10px"></div>
       </div>
       <div id="workflowEvidenceCandidates" style="margin-top:10px"><div class="muted">Loading observed examples…</div></div>
-      <div style="border-top:1px solid #eceee8;padding-top:13px;margin-top:13px">
+      <div id="owgRecordLanes" style="border-top:1px solid #eceee8;padding-top:13px;margin-top:13px">
         <h3>Record-linked observations</h3>
         <div class="muted">Separate records stay separate even when work is interleaved. Only exact, opted-in OWG record references are matched; this is not a verified business process, handoff or outcome.</div>
         <div id="workflowRecordCaseLanes" style="margin-top:10px"></div>
@@ -75,7 +75,8 @@
   }
 
   function candidateTitle(item){
-    const steps=(item.high_support_structural_steps||[]).map(stepLabel).filter(Boolean);
+    let steps=(item.high_support_display_steps||item.high_support_structural_steps||[]).map(stepLabel).filter(Boolean);
+    if(steps.some(step=>step!=='Browser')) steps=steps.filter(step=>step!=='Browser');
     return steps.length ? steps.slice(0,4).join(' → ') : 'Observed repeated work';
   }
 

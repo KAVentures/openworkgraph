@@ -207,3 +207,46 @@ def test_range_deletion_optionally_removes_agent_conversations_and_blocks_reimpo
     result = subprocess.run([sys.executable, "-c", _CONVERSATION_CODE, include], cwd=ROOT, env=env,
                             text=True, capture_output=True, timeout=60)
     assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
+
+
+_NO_LEFTOVERS = r'''
+import os
+from pathlib import Path
+
+from collector.outbox import EventOutbox
+from server.db import init_db, insert_events
+from server.evidence_delete import delete_database_range
+
+DATA = Path(os.environ['WORKFLOW_OBSERVER_DATA'])
+DATA.mkdir(parents=True, exist_ok=True)
+
+def event(number, day, title):
+    return {'schema_version': '1.0', 'organization_id': '', 'actor_id': '', 'device_id': 'd1', 'sensor_id': 's1',
+            'source': 'desktop', 'session_id': 'run1', 'app': 'Editor', 'window_title': f'{title} {number}',
+            'event_type': 'screen_click', 'duration_seconds': 0, 'screenshot_path': None, 'metadata': {},
+            'event_id': f'{day}-{number}', 'observed_at': f'2026-09-{day}T08:05:20+00:00'}
+
+private = [event(n, 23, 'PRIVATE-TITLE') for n in range(200)]
+kept = [event(n, 24, 'KEPT-TITLE') for n in range(20)]
+init_db()
+assert insert_events(private + kept) == 220
+outbox = EventOutbox(DATA / 'collector_outbox.db')
+for row in private:
+    outbox.enqueue(row)
+
+def readable(text):
+    return [path.name for path in DATA.iterdir() if path.is_file() and text in path.read_bytes()]
+
+assert 'workflow_observer.db' in readable(b'PRIVATE-TITLE') or 'workflow_observer.db-wal' in readable(b'PRIVATE-TITLE')
+span = ('2026-09-23T00:00:00+00:00', '2026-09-24T00:00:00+00:00')
+assert delete_database_range(*span)['deleted_events'] == 200
+assert outbox.prune_range(*span) == 200
+assert readable(b'PRIVATE-TITLE') == []
+assert readable(b'KEPT-TITLE')
+'''
+
+
+def test_deleted_titles_cannot_be_read_back_from_the_database_files(tmp_path: Path) -> None:
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "WORKFLOW_OBSERVER_DATA": str(tmp_path / "data")}
+    done = subprocess.run([sys.executable, "-c", _NO_LEFTOVERS], env=env, cwd=ROOT, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr[-2000:]

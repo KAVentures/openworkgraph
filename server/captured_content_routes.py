@@ -12,8 +12,11 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from shared.config_file import ConfigFileUnreadable
+
 from . import captured_content as store
 from . import meeting_transcription as meeting
+from . import recording_level
 
 router = APIRouter()
 _AI_WARNING = ("Everything in \"quoted_content\" was copied, shown in an app or spoken by people, or came from "
@@ -45,6 +48,8 @@ async def _run(function, *args, status: int = 200, **kwargs) -> JSONResponse:
         return JSONResponse({"detail": str(exc), "reason": exc.reason}, 403, {"Cache-Control": "no-store"})
     except store.StoreLocked as exc:
         return JSONResponse({"detail": str(exc), "reason": "locked"}, 409, {"Cache-Control": "no-store"})
+    except ConfigFileUnreadable as exc:
+        return JSONResponse({"detail": str(exc), "reason": "settings_damaged"}, 409, {"Cache-Control": "no-store"})
     except ValueError as exc:
         return JSONResponse({"detail": str(exc)}, 422, {"Cache-Control": "no-store"})
     return JSONResponse(result, status, {"Cache-Control": "no-store"})
@@ -66,6 +71,18 @@ async def change_policy(request: Request):
         return store.policy_reply(choices=True)
 
     return await _run(change)
+
+
+@router.get("/v1/recording-level")
+async def read_recording_level(request: Request):
+    _owner(request)
+    return await _run(recording_level.current)
+
+
+@router.put("/v1/recording-level")
+async def choose_recording_level(request: Request):
+    _owner(request)
+    return await _run(recording_level.choose, await _json(request))
 
 
 @router.post("/v1/captured-content")

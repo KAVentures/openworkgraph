@@ -684,7 +684,7 @@ Agents with access to a shared log read the same findings with `get_process_insi
 
 ## Analytics
 
-The dashboard card **Large event logs** (Evidence tab) offers all of the
+The dashboard card **Large event logs** (Activity tab) offers all of the
 following after **Analyse**.
 
 ### Attribute profile

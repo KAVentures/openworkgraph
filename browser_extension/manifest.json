@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "OpenWorkGraph Browser Sensor",
-  "version": "1.16.0",
-  "version_name": "1.16.0-opt-in-work-text",
+  "version": "1.16.1",
+  "version_name": "1.16.1-opt-in-work-text",
   "description": "Local-first structural browser telemetry. Optional work text capture requires a separate explicit local privacy setting; sensitive fields and sites are excluded. No Gateway text sync.",
   "incognito": "not_allowed",
   "permissions": [

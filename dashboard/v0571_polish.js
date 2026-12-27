@@ -300,7 +300,9 @@
 
   function restyleVisibleSurfaces() {
     document.querySelectorAll('.surface-dot').forEach(dot=>{
-      const text=(dot.parentElement?.textContent||'').replace(/^[·\s]+/,'').trim();
+      // Only the name: with "Gmail · 12" or "Gmail6 periods" one app got a different colour in every place.
+      const named=dot.nextElementSibling?.tagName==='STRONG'?dot.nextElementSibling:dot.parentElement;
+      const text=(named?.textContent||'').replace(/^[·\s]+/,'').split(/\s+·\s+/)[0].trim();
       if (text) dot.style.setProperty('--surface',unifiedSurfaceColor(text));
     });
   }

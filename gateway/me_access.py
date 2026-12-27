@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from shared.time_utils import normalize_timestamp
+from shared.recording_limits import OPEN as OPEN_RECORDING_LIMITS
 from .auth import token_hash
 from .db import GatewayDB
 
@@ -259,6 +260,7 @@ def overview(db: GatewayDB, *, organization_id: str, actor_id: str) -> dict[str,
             "ai_agent_session_messages_permitted": bool(policy.get("allow_agent_session_messages", False)),
             "limited_to_event_types": list(policy.get("allowed_event_types") or []),
         },
+        "recording_limits": {key: policy[key] for key in OPEN_RECORDING_LIMITS},
         "never_shared": ["typed text", "clipboard contents", "screenshots", "passwords"],
         "who_can_read": {
             "you": True,

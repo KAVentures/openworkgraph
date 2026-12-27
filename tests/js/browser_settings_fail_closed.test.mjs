@@ -58,7 +58,7 @@ async function background(policy) {
     url: 'https://github.com/acme/project/pull/42', title: 'Fix login timeout'};
   const requests = [];
   const extension = {
-    runtime: {getManifest: () => ({version: '1.16.0'}), getURL: name => 'chrome-extension://owg/' + name,
+    runtime: {getManifest: () => ({version: '1.16.1'}), getURL: name => 'chrome-extension://owg/' + name,
       onMessage: event('message'), onInstalled: event('installed'), onStartup: event('startup')},
     storage: {local: {
       async get(key) { return typeof key === 'string' ? {[key]: stored[key]} : {...stored}; },

@@ -131,7 +131,7 @@
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
         <label>Server <select id="owgSetupRuntime"><option value="ollama">Ollama (recommended)</option><option value="llama.cpp">llama.cpp (running llama-server)</option></select></label>
         <label>Port <input type="number" id="owgSetupPort" min="1" max="65535" inputmode="numeric" placeholder="11434" style="width:7em"></label>
-        <label>Model <input id="owgSetupModel" spellcheck="false" autocomplete="off" style="width:12em"><select id="owgSetupModelChoice" hidden></select></label>
+        <label>Model <input id="owgSetupModel" spellcheck="false" autocomplete="off" style="width:12em"><select id="owgSetupModelChoice" aria-label="Model" hidden></select></label>
         <button type="button" class="secondary" id="owgSetupStart">Set up</button>
         <button type="button" class="ghost" id="owgSetupCancel" hidden>Cancel</button>
       </div>

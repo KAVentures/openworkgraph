@@ -18,7 +18,7 @@ const path=require('node:path');
      await new Promise(resolve=>setTimeout(resolve,200));
    }if(!ready)throw new Error('Synthetic grouping server not ready: '+logs);
    browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{}),headless:true,args:['--no-sandbox']});
-   const page=await browser.newPage(),errors=[];let writes=0;
+   const page=await browser.newPage(),errors=[];await page.addInitScript(()=>localStorage.setItem('owg_view_mode_v1','advanced'));let writes=0;
    page.on('pageerror',error=>errors.push(error.message));
    page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname.startsWith('/v1/workflow-groupings'))writes++;});
    const session=(await fs.readFile(path.join(scratch,'session.txt'),'utf8')).trim();
