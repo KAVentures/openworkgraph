@@ -140,6 +140,8 @@ def test_a_reply_says_that_saved_text_exists_without_quoting_it(day, monkeypatch
     def server(path, params=None):
         if path != "/v1/captured-content/ai":
             return trace(path, params)
+        if params.get("times_only"):  # see test_nearby_calls.py
+            return {"calls": []}
         asked.append(params)
         return {"counts": {"transcript": 2}, "at_most": 50}
 
@@ -245,6 +247,8 @@ def test_an_empty_plain_recording_looks_in_shared_history_and_says_so(monkeypatc
     asked = []
 
     def server(path, params=None):
+        if path != "/v1/workflow-trace":
+            return {}
         asked.append(params)
         return {"rows": [_row(1, 0)] if params["scope"] == "all" else [], "has_more": False}
 
