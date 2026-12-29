@@ -63,7 +63,7 @@ Nothing is uploaded, approved or run for you. Details: **[First workflow](docs/A
 
 ### macOS and Windows
 
-- **[macOS installer (.pkg)](https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-macOS.pkg)**: open it, then start **OpenWorkGraph** from Applications. Approve Accessibility and Input Monitoring when macOS asks.
+- **[macOS installer (.pkg)](https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-macOS.pkg)**: open it, then start **OpenWorkGraph** from Applications. Approve Accessibility and Input Monitoring when macOS asks. Needs a Mac with Apple silicon (M1 or newer) and macOS 13 or newer.
 - **[Windows installer (.exe)](https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-Windows-Setup.exe)**: run it, then start **OpenWorkGraph** from the Start menu.
 
 The installers are not code-signed yet, so macOS or Windows may warn about an unknown developer. They include their own Python. OWG starts when you sign in, which you can turn off. To upgrade, run the newer installer; your data and settings are kept.

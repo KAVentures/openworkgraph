@@ -9,6 +9,7 @@ CONTENTS="$APP/Contents"
 MACOS="$CONTENTS/MacOS"
 RESOURCES="$CONTENTS/Resources"
 PAYLOAD="$RESOURCES/openworkgraph"
+MINIMUM_MACOS="13.0"
 
 command -v uv >/dev/null 2>&1 || {
   echo "uv is required at build time. Use astral-sh/setup-uv in CI." >&2
@@ -70,6 +71,8 @@ find "$RUNTIME_ROOT" -maxdepth 1 -type l -delete
 
 pushd "$PAYLOAD" >/dev/null
 uv pip install --python "$PYTHON" --system --break-system-packages --link-mode copy .
+# The install leaves a second copy of the code behind. It is not used, and every download would carry it.
+rm -rf "$PAYLOAD/build" "$PAYLOAD/openworkgraph.egg-info"
 "$PYTHON" - <<'PY'
 import fastapi, mcp
 import server.secure_app, collector.main
@@ -93,7 +96,7 @@ cat > "$CONTENTS/Info.plist" <<EOF
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
-  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSMinimumSystemVersion</key><string>$MINIMUM_MACOS</string>
   <key>LSUIElement</key><true/>
   <key>NSAccessibilityUsageDescription</key><string>OpenWorkGraph needs Accessibility permission for foreground window names. It does not read typed text or passwords.</string>
   <key>NSInputMonitoringUsageDescription</key><string>OpenWorkGraph counts keyboard interactions without recording keys or typed text. You can decline this permission.</string>
@@ -567,8 +570,14 @@ app.setActivationPolicy(.accessory)
 app.run()
 SWIFT
 
-swiftc -O -framework Cocoa -framework ServiceManagement "$SWIFT_SOURCE" -o "$MACOS/OpenWorkGraph"
+# Without a target, swiftc requires the macOS of the build machine, and older Macs refuse to open the app.
+swiftc -O -target "$(uname -m)-apple-macosx$MINIMUM_MACOS" -framework Cocoa -framework ServiceManagement "$SWIFT_SOURCE" -o "$MACOS/OpenWorkGraph"
 chmod +x "$MACOS/OpenWorkGraph"
+BUILT_FOR="$(xcrun vtool -show-build "$MACOS/OpenWorkGraph" | awk '$1 == "minos" {print $2}')"
+if [[ "$BUILT_FOR" != "$MINIMUM_MACOS" ]]; then
+  echo "The launcher needs macOS ${BUILT_FOR:-unknown}, but the app promises $MINIMUM_MACOS." >&2
+  exit 2
+fi
 rm -f "$SWIFT_SOURCE"
 
 plutil -lint "$CONTENTS/Info.plist"
