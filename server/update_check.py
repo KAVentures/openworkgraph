@@ -25,7 +25,8 @@ _CACHE: tuple[float, dict[str, Any]] | None = None
 
 
 def _version_parts(value: str) -> tuple[int, ...]:
-    text = str(value or "").strip().lstrip("vV")
+    # Automatic builds are named build-v0.125.0-<commit>, and one of them is usually the latest release.
+    text = str(value or "").strip().removeprefix("build-").lstrip("vV")
     match = re.fullmatch(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+].*)?", text)
     if not match:
         return ()
@@ -45,10 +46,20 @@ def current_version() -> str:
         return ""
 
 
+def _installed_by_package(app: Path = Path("/Applications/OpenWorkGraph.app")) -> bool:
+    """The Mac installer package makes the app belong to the system. An app dragged to Applications belongs to the person."""
+    try:
+        return app.stat().st_uid == 0
+    except OSError:
+        return False
+
+
 def installer_url() -> str:
     system = platform.system()
     if system == "Darwin":
-        return "https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-macOS.pkg"
+        if _installed_by_package():
+            return "https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-macOS.pkg"
+        return "https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-macOS.dmg"
     if system == "Windows":
         return "https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-Windows-Setup.exe"
     return "https://github.com/KAVentures/openworkgraph/releases/latest"
@@ -74,7 +85,7 @@ def _fetch() -> dict[str, Any]:
         return {
             "checked": True,
             "current_version": current,
-            "latest_version": tag.lstrip("vV"),
+            "latest_version": ".".join(map(str, _version_parts(tag))) or tag,
             "update_available": is_newer_version(tag, current),
             "release_url": url,
             "installer_url": installer_url(),

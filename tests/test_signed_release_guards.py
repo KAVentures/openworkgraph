@@ -82,7 +82,7 @@ def test_publish_step(tmp_path, case):
     (tmp_path / "VERSION").write_text("1.2.3\n")
     assets = tmp_path / "signed-assets"
     assets.mkdir()
-    for name in ("macOS-v1.2.3.pkg", "Windows-Setup-v1.2.3.exe", "Windows-Enterprise-Setup-v1.2.3.exe"):
+    for name in ("macOS.dmg", "macOS-v1.2.3.pkg", "Windows-Setup-v1.2.3.exe", "Windows-Enterprise-Setup-v1.2.3.exe"):
         asset = assets / ("OpenWorkGraph-" + name)
         asset.write_bytes(b"signed")
         digest = hashlib.sha256(asset.read_bytes()).hexdigest()

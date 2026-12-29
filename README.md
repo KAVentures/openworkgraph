@@ -63,10 +63,13 @@ Nothing is uploaded, approved or run for you. Details: **[First workflow](docs/A
 
 ### macOS and Windows
 
-- **[macOS installer (.pkg)](https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-macOS.pkg)**: open it, then start **OpenWorkGraph** from Applications. Approve Accessibility and Input Monitoring when macOS asks. Needs a Mac with Apple silicon (M1 or newer) and macOS 13 or newer.
+- **[Download for Mac (.dmg)](https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-macOS.dmg)**: open it, drag **OpenWorkGraph** to Applications, then start it from there. Approve Accessibility and Input Monitoring when macOS asks.
+- **[Mac installer for companies (.pkg)](https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-macOS.pkg)**: the same app, for installing on many Macs with Jamf or a similar tool. See [organization deployment](platform/enterprise/README.md).
 - **[Windows installer (.exe)](https://github.com/KAVentures/openworkgraph/releases/latest/download/OpenWorkGraph-Windows-Setup.exe)**: run it, then start **OpenWorkGraph** from the Start menu.
 
-The installers are not code-signed yet, so macOS or Windows may warn about an unknown developer. They include their own Python. OWG starts when you sign in, which you can turn off. To upgrade, run the newer installer; your data and settings are kept.
+Both Mac downloads need Apple silicon (M1 or newer) and macOS 13 or newer.
+
+The downloads are not code-signed yet, so Windows may warn about an unknown publisher. A Mac blocks OpenWorkGraph the first time: open **System Settings → Privacy & Security** and choose **Open Anyway**. They include their own Python. OWG can start when you sign in, which you can turn off. To upgrade, quit OpenWorkGraph and install the newer download the same way; your data and settings are kept.
 
 The dashboard opens in your browser. If you close it, open it again from OpenWorkGraph rather than from a bookmark: the address alone (`http://127.0.0.1:8787`) is not signed in. To tell web apps apart (Gmail from Google Sheets, for example), also add the optional [browser sensor](docs/testing/nontechnical.md#2-add-or-update-the-browser-sensor-recommended). It is not in the browser stores yet, so you load it by hand.
 
