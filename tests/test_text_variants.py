@@ -1,6 +1,8 @@
 """Unicode spacing, dash, width and digit variants must not hide names, emails or numbers."""
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from shared.core.text_variants import detect_on_plain, plain_for_detection
@@ -56,6 +58,19 @@ VARIANTS = [
 ]
 
 
+def without_codes(text, token):
+    """Codes come from a random key, so one can happen to contain the digits looked for (PHONE_914070).
+
+    Digits left behind right after a code make it too long, so they stay visible here."""
+    return re.sub(rf"{token}(?:[0-9A-F]{{10}}|[0-9A-F]{{6}})(?![0-9A-Za-z])", token, text)
+
+
+def test_a_code_that_contains_the_digits_is_not_a_leak_but_digits_beside_it_are():
+    assert "070" not in without_codes("Call PHONE_914070 re invoice", "PHONE_")
+    for left in ("Call PHONE_914070070 re", "Call PHONE_914A2C 070 re", "Call 070 PHONE_914A2C re"):
+        assert "070" in without_codes(left, "PHONE_")
+
+
 @pytest.mark.parametrize(("typed", "token", "leak"), VARIANTS)
 def test_identifier_variants_are_tokenised_in_every_pipeline(typed, token, leak, tmp_path, monkeypatch):
     monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
@@ -69,7 +84,7 @@ def test_identifier_variants_are_tokenised_in_every_pipeline(typed, token, leak,
         protect_titles_at_rest({"app": "Notes", "window_title": typed})["window_title"],
     )
     for out in outputs:
-        assert token in out and leak not in out, (typed, out)
+        assert token in out and leak not in without_codes(out, token), (typed, out)
 
 
 def test_a_variant_spelling_gets_the_same_token_as_the_plain_one(tmp_path, monkeypatch):
