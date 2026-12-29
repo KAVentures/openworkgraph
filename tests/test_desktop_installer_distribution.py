@@ -19,6 +19,19 @@ def test_macos_desktop_app_keeps_mutable_state_outside_signed_bundle():
     assert 'bundlePayload.appendingPathComponent(relative)' in text
 
 
+def test_macos_app_opens_on_the_oldest_macos_it_promises():
+    """Installers up to December 2026 needed the macOS of the build machine, which was the newest one."""
+    text = (ROOT / "scripts" / "build_macos_app_bundle.sh").read_text(encoding="utf-8")
+
+    assert 'MINIMUM_MACOS="13.0"' in text
+    assert '<key>LSMinimumSystemVersion</key><string>$MINIMUM_MACOS</string>' in text
+    compiled = [line for line in text.splitlines() if line.startswith("swiftc ")]
+    assert compiled and all('-target "$(uname -m)-apple-macosx$MINIMUM_MACOS"' in line for line in compiled)
+    # The build stops when the finished launcher needs something newer.
+    assert 'vtool -show-build "$MACOS/OpenWorkGraph"' in text
+    assert '"$BUILT_FOR" != "$MINIMUM_MACOS"' in text
+
+
 def test_macos_clickable_pkg_wraps_the_offline_app():
     text = (ROOT / "scripts" / "build_macos_installer_pkg.sh").read_text(encoding="utf-8")
 
