@@ -51,6 +51,24 @@ jobs:
           plutil -lint dist/OpenWorkGraph.app/Contents/Info.plist
       - name: Build clickable macOS installer
         run: bash scripts/build_macos_installer_pkg.sh
+      - name: Build drag-to-Applications download
+        run: bash scripts/build_macos_dmg.sh
+      - name: Check that the app copied out of the download is whole
+        run: |
+          set -euo pipefail
+          MOUNT="$RUNNER_TEMP/owg-dmg"
+          COPIED="$RUNNER_TEMP/owg-applications/OpenWorkGraph.app"
+          mkdir -p "$MOUNT" "$(dirname "$COPIED")"
+          hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT" dist/OpenWorkGraph-macOS.dmg
+          test "$(readlink "$MOUNT/Applications")" = "/Applications"
+          /usr/bin/ditto "$MOUNT/OpenWorkGraph.app" "$COPIED"
+          hdiutil detach "$MOUNT" || { sleep 5; hdiutil detach -force "$MOUNT"; }
+          diff -r --no-dereference dist/OpenWorkGraph.app "$COPIED"
+          codesign --verify --deep --strict --verbose=2 "$COPIED"
+          PAYLOAD="$COPIED/Contents/Resources/openworkgraph"
+          "$PAYLOAD/$(tr -d '\r\n' < "$PAYLOAD/EMBEDDED_PYTHON.txt")" -B -c "import fastapi, mcp; import server.secure_app, collector.main"
+          (cd dist && shasum -a 256 -c OpenWorkGraph-macOS.dmg.sha256)
+          ls -l dist/OpenWorkGraph-macOS.dmg dist/OpenWorkGraph-macOS-v*.pkg
       - name: Smoke-test embedded macOS runtime with stable user state
         run: |
           set -euo pipefail
@@ -130,6 +148,8 @@ jobs:
             dist/OpenWorkGraph-macOS.zip.sha256
             dist/OpenWorkGraph-macOS-v*.pkg
             dist/OpenWorkGraph-macOS-v*.pkg.sha256
+            dist/OpenWorkGraph-macOS.dmg
+            dist/OpenWorkGraph-macOS.dmg.sha256
           if-no-files-found: error
 
   windows-package:
@@ -501,6 +521,7 @@ jobs:
           BROWSER_VERSIONED="$(find release-assets -maxdepth 1 -type f -name 'OpenWorkGraph-Browser-Sensor-v*.zip' | head -n 1)"
           ENTERPRISE_KIT_VERSIONED="$(find release-assets -maxdepth 1 -type f -name 'OpenWorkGraph-Enterprise-Deployment-Kit-v*.zip' | head -n 1)"
           test -n "$MAC_VERSIONED" && test -f "$MAC_VERSIONED"
+          (cd release-assets && sha256sum -c OpenWorkGraph-macOS.dmg.sha256)
           test -n "$WIN_VERSIONED" && test -f "$WIN_VERSIONED"
           test -n "$WIN_ENTERPRISE_VERSIONED" && test -f "$WIN_ENTERPRISE_VERSIONED"
           test -n "$BROWSER_VERSIONED" && test -f "$BROWSER_VERSIONED"
@@ -740,7 +761,7 @@ jobs:
           JSON, CSV ZIP and XLSX exports include a **dedicated privacy-safe agent-run table** derived from canonical agent evidence. It uses opaque OpenWorkGraph references and does not expose native run/trace/span identifiers or agent content payloads.
 
           ### macOS / Windows installation
-          Normal users should download **OpenWorkGraph-macOS.pkg** or **OpenWorkGraph-Windows-Setup.exe**. These include the offline runtime and install into the normal OS application locations. The ZIPs and shell installers remain available as advanced/tester fallbacks. **OpenWorkGraph-Claude.mcpb** provides the compact Claude Desktop MCP surface for an existing local installation.
+          Normal users should download **OpenWorkGraph-macOS.dmg** or **OpenWorkGraph-Windows-Setup.exe**. Organizations install **OpenWorkGraph-macOS.pkg** with their own tools. These include the offline runtime and install into the normal OS application locations. The ZIPs and shell installers remain available as advanced/tester fallbacks. **OpenWorkGraph-Claude.mcpb** provides the compact Claude Desktop MCP surface for an existing local installation.
 
           ### Security note
           Production/self-hosted deployments should still use customer-controlled TLS/network access, secret management, retention/backups, identity infrastructure and endpoint controls appropriate to their environment.
@@ -774,6 +795,8 @@ jobs:
           gh release create "$TAG" \
             release-assets/OpenWorkGraph-macOS.pkg \
             release-assets/OpenWorkGraph-macOS.pkg.sha256 \
+            release-assets/OpenWorkGraph-macOS.dmg \
+            release-assets/OpenWorkGraph-macOS.dmg.sha256 \
             "$MAC_VERSIONED" \
             "$MAC_VERSIONED.sha256" \
             release-assets/OpenWorkGraph-macOS.zip \

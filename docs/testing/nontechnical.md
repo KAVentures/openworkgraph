@@ -10,8 +10,8 @@ The recommended tester path is now the desktop installer. A nontechnical tester 
 
 ### macOS
 
-1. Download **OpenWorkGraph-macOS.pkg** from the latest GitHub Release.
-2. Double-click the package and complete the macOS Installer.
+1. Download **OpenWorkGraph-macOS.dmg** from the latest GitHub Release. (Organizations use **OpenWorkGraph-macOS.pkg**, which has the same app.)
+2. Open it and drag **OpenWorkGraph** to **Applications**.
 3. Open **OpenWorkGraph** from Applications.
 4. Approve **Accessibility** and **Input Monitoring** when asked.
 5. The dashboard opens at `http://127.0.0.1:8787`.

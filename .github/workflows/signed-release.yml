@@ -85,6 +85,9 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: bash scripts/build_macos_signed_pkg.sh
 
+      - name: Build drag-to-Applications download from the signed and stapled app
+        run: bash scripts/build_macos_dmg.sh
+
       - name: Upload signed macOS installer
         uses: actions/upload-artifact@v4
         with:
@@ -92,6 +95,8 @@ jobs:
           path: |
             dist/OpenWorkGraph-macOS-v*.pkg
             dist/OpenWorkGraph-macOS-v*.pkg.sha256
+            dist/OpenWorkGraph-macOS.dmg
+            dist/OpenWorkGraph-macOS.dmg.sha256
           if-no-files-found: error
 
       - name: Remove temporary keychain
@@ -217,9 +222,10 @@ jobs:
           gh release view "$TAG" >/dev/null
 
           MAC_VERSIONED="signed-assets/OpenWorkGraph-macOS-v$VERSION.pkg"
+          MAC_DMG="signed-assets/OpenWorkGraph-macOS.dmg"
           WIN_VERSIONED="signed-assets/OpenWorkGraph-Windows-Setup-v$VERSION.exe"
           WIN_ENTERPRISE_VERSIONED="signed-assets/OpenWorkGraph-Windows-Enterprise-Setup-v$VERSION.exe"
-          for asset in "$MAC_VERSIONED" "$WIN_VERSIONED" "$WIN_ENTERPRISE_VERSIONED"; do
+          for asset in "$MAC_VERSIONED" "$MAC_DMG" "$WIN_VERSIONED" "$WIN_ENTERPRISE_VERSIONED"; do
             test -s "$asset"
             expected="$(sha256sum "$asset" | cut -d' ' -f1)"
             test "$(tr -d '\r' < "$asset.sha256")" = "$expected  $(basename "$asset")"
@@ -245,6 +251,8 @@ jobs:
             "$WIN_ENTERPRISE_VERSIONED.sha256" \
             signed-assets/OpenWorkGraph-macOS.pkg \
             signed-assets/OpenWorkGraph-macOS.pkg.sha256 \
+            "$MAC_DMG" \
+            "$MAC_DMG.sha256" \
             signed-assets/OpenWorkGraph-Windows-Setup.exe \
             signed-assets/OpenWorkGraph-Windows-Setup.exe.sha256 \
             signed-assets/OpenWorkGraph-Windows-Enterprise-Setup.exe \

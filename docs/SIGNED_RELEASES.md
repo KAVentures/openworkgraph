@@ -16,7 +16,8 @@ The signed workflow:
 6. packages the app into a `.pkg`;
 7. signs, notarizes and staples the installer;
 8. verifies both app execution and installer assessments with `spctl`;
-9. uploads the signed `.pkg` and SHA-256 checksum as workflow artifacts.
+9. puts the same signed and stapled app in the drag-to-Applications `.dmg`;
+10. uploads the signed `.pkg`, the `.dmg` and their SHA-256 checksums as workflow artifacts.
 
 Required GitHub Actions secrets:
 

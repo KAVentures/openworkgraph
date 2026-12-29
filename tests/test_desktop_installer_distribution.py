@@ -185,3 +185,31 @@ def test_macos_menu_reopens_authenticated_dashboard_without_restarting_observer(
     assert 'path == "/v1/dashboard-session/reopen"' in secure
     assert "create_dashboard_session()" in secure
     assert "const directSession = fragment.get('session') || '';" in secure
+
+
+def test_mac_download_for_one_person_is_the_app_beside_applications():
+    text = (ROOT / "scripts" / "build_macos_dmg.sh").read_text(encoding="utf-8")
+    assert 'ditto "$APP" "$STAGE/OpenWorkGraph.app"' in text and 'ln -s /Applications "$STAGE/Applications"' in text
+
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    built, published = workflow.split("  publish-release:")
+    assert built.index("build_macos_installer_pkg.sh") < built.index("build_macos_dmg.sh")
+    for name in ("OpenWorkGraph-macOS.dmg", "OpenWorkGraph-macOS.dmg.sha256"):
+        assert f"dist/{name}\n" in built and f"release-assets/{name} \\\n" in published
+
+
+def test_app_opened_inside_the_download_asks_to_be_moved_and_starts_nothing():
+    text = (ROOT / "scripts" / "build_macos_app_bundle.sh").read_text(encoding="utf-8")
+    launched = text.split("func applicationDidFinishLaunching")[1]
+    stop = launched.index("if runsFromTheDownload() {")
+    assert stop < launched.index("return\n") < launched.index("configureStartAtLogin()") < launched.index("startChild(")
+    # Only a mounted download or a copy macOS runs from a hidden place counts, never /Applications.
+    assert 'guard bundle.path.hasPrefix("/Volumes/") else { return false }' in text
+
+
+def test_readme_offers_both_mac_downloads_and_companies_keep_the_package():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    latest = "https://github.com/KAVentures/openworkgraph/releases/latest/download/"
+    assert readme.index(latest + "OpenWorkGraph-macOS.dmg") < readme.index(latest + "OpenWorkGraph-macOS.pkg")
+    managed = (ROOT / "platform" / "enterprise" / "macos" / "install-managed.sh").read_text(encoding="utf-8")
+    assert latest + "OpenWorkGraph-macOS.pkg" in managed

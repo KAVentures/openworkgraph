@@ -178,7 +178,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Opened inside the download instead of from Applications, OpenWorkGraph would lose its files once the download is ejected.
+    private func runsFromTheDownload() -> Bool {
+        let bundle = Bundle.main.bundleURL
+        if bundle.path.contains("/AppTranslocation/") { return true }
+        guard bundle.path.hasPrefix("/Volumes/") else { return false }
+        return (try? bundle.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly == true
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if runsFromTheDownload() {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "Move OpenWorkGraph to Applications first"
+            alert.informativeText = "Drag OpenWorkGraph to the Applications folder, then open it from there. Nothing has been started or recorded."
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
+
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let symbol = NSImage(systemSymbolName: "point.3.connected.trianglepath.dotted",
                                 accessibilityDescription: "OpenWorkGraph") {

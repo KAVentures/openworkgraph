@@ -34,6 +34,8 @@ This release is about choice: how much is recorded, and what an organization may
 - **Clearer names:** workflow views show Excel or Salesforce instead of "Work surface 2", and time no app could be read for is not shown as an app to your AI.
 - **A test on real work:** eight people's public recordings, see `evals/real_recordings`.
 - **Known limits:** installers are not signed yet. Listening has been tried on Linux, not with a real microphone on macOS or Windows.
+- **A simpler Mac download:** open it and drag OpenWorkGraph to Applications. The installer package stays for organizations. Both now open on macOS 13 and newer, not only on macOS 26.
+- **Told about updates again:** the dashboard could not read the names of automatic builds, so it never offered a newer version.
 
 ---
 
