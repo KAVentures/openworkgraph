@@ -69,6 +69,8 @@ jobs:
           "$PAYLOAD/$(tr -d '\r\n' < "$PAYLOAD/EMBEDDED_PYTHON.txt")" -B -c "import fastapi, mcp; import server.secure_app, collector.main"
           (cd dist && shasum -a 256 -c OpenWorkGraph-macOS.dmg.sha256)
           ls -l dist/OpenWorkGraph-macOS.dmg dist/OpenWorkGraph-macOS-v*.pkg
+          # The simple download must not be the big one: a disk format that compresses badly made it 128 MB instead of about 70.
+          test "$(stat -f %z dist/OpenWorkGraph-macOS.dmg)" -lt "$(( $(stat -f %z dist/OpenWorkGraph-macOS-v*.pkg) * 11 / 10 ))"
       - name: Smoke-test embedded macOS runtime with stable user state
         run: |
           set -euo pipefail

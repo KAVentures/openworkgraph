@@ -24,7 +24,7 @@ ln -s /Applications "$STAGE/Applications"
 
 # hdiutil can find the new disk busy for a moment, for example while Spotlight reads it.
 for attempt in 1 2 3 4 5; do
-  if hdiutil create -volname "OpenWorkGraph" -srcfolder "$STAGE" -fs APFS -format ULMO -ov "$DMG"; then break; fi
+  if hdiutil create -volname "OpenWorkGraph" -srcfolder "$STAGE" -fs HFS+ -format ULMO -ov "$DMG"; then break; fi
   if [[ "$attempt" == 5 ]]; then exit 1; fi
   sleep $((attempt * 5))
 done
