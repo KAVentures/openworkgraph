@@ -62,7 +62,7 @@
     const parts = [];
     if (tools) parts.push(`${tools} ${tools === 1 ? 'tool' : 'tools'}`);
     parts.push(aiOn ? 'AI apps can read it' : 'AI apps can\'t read it');
-    parts.push(shared ? 'shared with your organization' : 'nothing shared');
+    parts.push(shared === 'cloud' ? 'cloud is on' : shared ? 'shared with your organization' : 'nothing shared');
     return view(engaged >= 60 ? `${fmtDuration(engaged)} of work recorded so far` : 'Recording your work', parts.join(' · '), 'rec',
       'On. Pause any time; nothing from a paused stretch is ever recorded.');
   }
@@ -185,7 +185,6 @@
     for (const tab of ['history', 'export', 'settings']) mark($(`#tab-${tab}`), true);
     mark($('#tab-agents'), !facts.agentsSeen);
     mark($('#tab-organization'), !facts.orgConnected);
-    mark($('#gatewayStatusChip'), !facts.orgConnected);
 
     // Today: the status hero (with "See what happened" and the setup
     // checklist) supersedes the first-run reconstruction and retention cards in
@@ -286,7 +285,7 @@
     panel.innerHTML = `
       <div class="card pv-intro">
         <div class="pv-shield" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 2.5 4.5 5.5v5.7c0 4.6 3.1 8.7 7.5 10.3 4.4-1.6 7.5-5.7 7.5-10.3V5.5L12 2.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m8.6 12.1 2.3 2.3 4.6-4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-        <div><h2>Your privacy</h2><div class="muted">Your evidence is stored locally by default. If you connect an organization, permitted structural evidence can be shared with its Gateway. Optional cloud work-text sharing below is a separate personal-account choice that uploads redacted excerpts. Names, email addresses, phone numbers and personal numbers are filtered before storage. Typing is not captured by default; optional browser work-text capture can save visible drafts after you turn it on below. Password fields are excluded. Copied text, meeting transcripts and desktop app text are saved only if you turn them on below.</div></div>
+        <div><h2>Your privacy</h2><div class="muted">Your evidence is stored locally by default. If you turn on Cloud, new activity is also sent to your OWG account. If you connect an organization, permitted structural evidence can be shared with its Gateway. Optional cloud work-text sharing below is a separate personal-account choice that uploads redacted excerpts. Names, email addresses, phone numbers and personal numbers are filtered before storage. Typing is not captured by default; optional browser work-text capture can save visible drafts after you turn it on below. Password fields are excluded. Copied text, meeting transcripts and desktop app text are saved only if you turn them on below.</div></div>
       </div>
 
       <div class="card" id="pvLevel"></div>
@@ -295,6 +294,10 @@
         <div class="pv-row" id="pvRecordingRow">
           <div><h3>Recording</h3><div class="muted" id="pvRecordingText">Checking…</div></div>
           <div class="pv-control" id="pvRecordingControl"></div>
+        </div>
+        <div class="pv-row" id="pvCloudRow" data-cloud>
+          <div><h3 data-cloud-title>Cloud: checking…</h3><div class="muted" data-cloud-text></div></div>
+          <div class="pv-control"><button type="button" class="sw" role="switch" data-cloud-switch aria-checked="false" aria-label="Cloud: send new activity to your OWG account" disabled></button></div>
         </div>
         <div class="pv-row" id="pvRetentionRow">
           <div><h3>Keep my history</h3><div class="muted">Applies to everything OpenWorkGraph keeps, including the small run summaries it uses to spot repeated work.</div></div>
@@ -1949,6 +1952,7 @@
   }
   window.refreshPrivacyTab = refreshPrivacy;
   window.refreshTodayHero = () => renderHero();
+  window.refreshOwgFacts = () => refreshFacts();
 
   // ------------------------------------------------------------------ Today hero
 
@@ -1982,7 +1986,8 @@
     const engaged = Number(summary.total_engaged_seconds || 0);
     const events = Number(summary.events || (summary.recent_evidence || []).length || 0);
     const aiOn = !!privacy.access?.enabled;
-    const shared = !!today.gateway?.enrolled && !!today.gateway?.gateway_enabled && !today.gateway?.sharing_paused;
+    const shared = !!today.gateway?.enrolled && !!today.gateway?.gateway_enabled && !today.gateway?.sharing_paused
+      && (today.gateway.sharing_destination === 'owg_cloud' ? 'cloud' : true);
     const title = $('#heroTitle'), sub = $('#heroSub'), dot = $('#heroDot'), actions = $('#heroActions');
     if (!title) return;
     if (window.__owgAuthLost) {

@@ -101,10 +101,9 @@ def test_dashboard_data_first_layout_keeps_required_observer_controls():
     assert "Add to Cursor" in html
     assert "Connect Claude" in html
     assert 'id="chatgptPersonalConnect"' in html
-    assert 'onclick="openChatGPTPersonalLink()"' in html
-    assert "ChatGPT cloud sharing" in html
-    assert "Other AI connections and exports work independently" in html
-    assert "Link this computer to ChatGPT" in html
+    # The cloud switch is drawn off until the real status says otherwise.
+    assert 'data-cloud-switch aria-checked="false"' in html
+    assert "Off unless you turn it on" in html
     assert html.index('id="chatgptPersonalConnect"') < html.index('class="connect-grid"')
     assert "window.openChatGPTPersonalLink = function()" in _read("dashboard/gateway_panel.js")
     assert "Other MCP app" in html

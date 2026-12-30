@@ -153,6 +153,9 @@ def enroll_endpoint(
     state.delete("revoked_at")
     state.set("last_error", "")
     state.set("gateway_url", gateway_url)
+    # A personal OWG account is its own organization on the hosted Gateway.
+    personal = resolved_organization_id.startswith("oauth-sub:") and resolved_organization_id == resolved_actor_id
+    state.set("account_kind", "personal" if personal else "organization")
     state.set("history_sync_mode", "from_enrollment_forward")
 
     return {

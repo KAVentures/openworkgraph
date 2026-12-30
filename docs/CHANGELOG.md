@@ -35,6 +35,7 @@ This release is about choice: how much is recorded, and what an organization may
 - **A test on real work:** eight people's public recordings, see `evals/real_recordings`.
 - **Known limits:** installers are not signed yet. Listening has been tried on Linux, not with a real microphone on macOS or Windows.
 - **A simpler Mac download:** open it and drag OpenWorkGraph to Applications. The installer package stays for organizations. Both now open on macOS 13 and newer, not only on macOS 26.
+- **Cloud on or off at a glance:** a button at the top of every page says whether your work leaves this computer, with a switch under AI apps and Privacy. It is off until you switch it on, sign in and confirm.
 - **Told about updates again:** the dashboard could not read the names of automatic builds, so it never offered a newer version.
 
 ---
