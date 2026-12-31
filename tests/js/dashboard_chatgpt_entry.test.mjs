@@ -49,6 +49,6 @@ test('unknown setup values are never interpreted as actions or tab names',()=>{
     assert.deepEqual(x.activated,[search.startsWith('?setup=chatgpt&')?'connect':'overview']);
     assert.deepEqual(x.events,[]);
   }
-  assert.match(html,/onclick="openChatGPTPersonalLink\(\)"/);
+  assert.match(html,/data-cloud-switch aria-checked="false"/);
   assert.match(html,/id="chatgptPersonalConnect"/);
 });

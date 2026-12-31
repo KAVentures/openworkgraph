@@ -20,6 +20,8 @@ OpenWorkGraph has one list of AI apps, on the dashboard's **AI apps** tab (**Con
 | Kiro | ✓ | – | `~/.kiro/settings/mcp.json` |
 | Amazon Q Developer | ✓ | – | `~/.aws/amazonq/mcp.json` |
 
+**Local or cloud:** the button at the top of every dashboard page says **Cloud: off · local only** or **Cloud: on**. Cloud is off until you switch it on under **AI apps** or **Privacy**, sign in and confirm. Switching it off stops new uploads; what was sent before stays in your OWG account.
+
 **Cloud apps** (ChatGPT, Lovable, Microsoft 365 Copilot) run on their own servers and accept only remote HTTP MCP servers, so they cannot reach OpenWorkGraph on this computer directly. They need a secure tunnel to the optional local HTTP endpoint (or an organization Gateway). Other MCP apps and custom agents (OpenAI Agents SDK, OpenTelemetry, custom events) are under **More ways to connect**.
 
 ## How Copilot, Gemini CLI and Cursor are observed

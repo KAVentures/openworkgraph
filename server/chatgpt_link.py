@@ -23,6 +23,17 @@ RESOURCE = PLUGIN + '/mcp'
 TTL = 600
 
 
+def sharing_destination(status) -> str:
+    """Whose Gateway this computer is linked to: the person's own OWG account or an organization."""
+    if not status.get('gateway_enabled'):
+        return 'none'
+    kind = status.get('account_kind')
+    if kind:
+        return 'owg_cloud' if kind == 'personal' else 'organization'
+    # Linked before the kind was remembered: only the address tells.
+    return 'owg_cloud' if status.get('gateway_url') == GATEWAY else 'organization'
+
+
 class PersonalLink:
     def __init__(self):
         self.lock = asyncio.Lock()

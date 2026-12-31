@@ -56,21 +56,75 @@
     return revokedNotice+`<div style="display:flex;justify-content:space-between;gap:14px;align-items:flex-start;flex-wrap:wrap"><div><h2 style="margin:0 0 6px">Organization Gateway</h2><div><strong>${e(modeLabel(s))}</strong> · ${url}</div><div class="muted" style="margin-top:5px">${e(last)}${s.worker_running?' · sync worker running':''}</div></div><div class="modal-actions">${controls}</div></div>${rejoinHelp}${err}${quarantine}<div class="note" style="margin-top:10px">Local recording always continues independently. New connections share evidence captured <strong>after enrollment</strong>; earlier local history stays local by default unless you separately preview and confirm a specific older date range when that feature is enabled. While organization sharing is paused, local capture continues but that sharing-paused interval is <strong>never backfilled</strong> on resume. No OpenWorkGraph cloud account is required.</div><div class="note" style="margin-top:10px">Optional local source integrations: <button class="secondary" onclick="openLocalStripeSource()">Manage Stripe read-only source</button>. This is separate from organization evidence sharing.</div>`;
   }
 
-  function updateGatewayChip(s) {
+  // One answer to "is my work going to the cloud?", used by the button at the top of every page and by
+  // each cloud switch. Off is the default: nothing is uploaded until the person signs in and confirms.
+  function cloudView(s) {
+    const mode=String(s?.mode||'');
+    const org=s?.sharing_destination==='organization';
+    const last=s?.last_success_at?` Last sent: ${localDate(s.last_success_at)}.`:' Nothing has been sent yet.';
+    const local='None of your recorded work is uploaded. AI apps on this computer still work. An online AI sends what it reads to the company that runs it.';
+    if (mode==='demo_local_only') return {on:false,chip:'Cloud: off · demo',title:'Cloud is off',text:'This is demo data. Nothing is recorded or uploaded.',action:'demo'};
+    if (mode==='revoked') return {on:false,warn:true,chip:org?'Organization access removed':'Cloud: off · access removed',title:'Cloud is off',text:'This computer was removed, so nothing is uploaded.',action:'panel'};
+    if (mode==='configured_not_enrolled') return {on:false,chip:'Cloud: off · local only',title:'Cloud is off',text:local+' A connection was started but not finished.',action:'panel'};
+    if (mode==='connected_paused') return {on:false,chip:org?'Organization sharing: off · local only':'Cloud: off · local only',title:org?'Organization sharing is off':'Cloud is off',
+      text:org?'No new activity is sent to your organization. What was sent before stays there.'
+        :local+' What you sent before stays in your OWG account, and AI apps you connected to it can still read it. To stop that, disconnect OpenWorkGraph in those apps.',action:'resume'};
+    if (mode==='connected') {
+      const failing=!!s.last_error||s.sync_status==='error';
+      const name=org?'Organization sharing':'Cloud';
+      return {on:true,warn:failing,chip:failing?`${name}: on · not sending`:`${name}: on`,title:`${name} is on`,
+        text:(failing?'New activity cannot be sent right now. OpenWorkGraph keeps trying.'
+          :org?'New activity on this computer is sent to your organization, within the limits it set.'
+          :'New activity on this computer is sent to your OWG account, so AI apps such as ChatGPT and Claude on the web can use it. Names and personal details are filtered first. Older history stays here.')+last,action:'pause'};
+    }
+    return {on:false,chip:'Cloud: off · local only',title:'Cloud is off',text:local,action:'link'};
+  }
+  window.owgCloudView=cloudView;
+
+  let cloudStatus=null;
+  function renderCloud(s) {
+    cloudStatus=s;
+    const view=s?cloudView(s):{on:false,chip:'Cloud: status unavailable',title:'Cloud status unavailable',text:'OpenWorkGraph could not read whether sharing is on.'};
     const chip=document.querySelector('#gatewayStatusChip');
-    if (!chip) return;
-    if (s.mode==='revoked') {
-      chip.textContent='Organization access removed'; chip.classList.remove('on'); chip.classList.add('off');
-    } else if (s.mode==='connected_paused') {
-      chip.textContent='Organization sharing: paused'; chip.classList.remove('on'); chip.classList.add('off');
-    } else if (s.mode==='connected' && !s.last_error) {
-      chip.textContent='Organization sharing: on'; chip.classList.add('on'); chip.classList.remove('off');
-    } else if (s.mode==='connected' && s.last_error) {
-      chip.textContent='Organization sharing: sync error'; chip.classList.add('off'); chip.classList.remove('on');
-    } else {
-      chip.textContent='Organization sharing: off'; chip.classList.remove('on','off');
+    if (chip) {
+      chip.textContent=view.chip;
+      chip.classList.toggle('on',view.on&&!view.warn);
+      chip.classList.toggle('off',!!view.warn||!s);
+    }
+    for (const node of document.querySelectorAll?.('[data-cloud]')||[]) {
+      const button=node.querySelector('[data-cloud-switch]');
+      node.querySelector('[data-cloud-title]').textContent=view.title;
+      node.querySelector('[data-cloud-text]').textContent=view.text;
+      if (button.dataset.busy) continue;
+      button.disabled=!s;
+      button.setAttribute('aria-checked',view.on?'true':'false');
+      button.onclick=()=>switchCloud(button);
+    }
+    // The line at the top right says that everything stays here. Do not say it while work is being sent.
+    const line=document.querySelector('.privacy-line');
+    if (line&&s) {
+      if (view.on) { line.dataset.local??=line.textContent; line.textContent=s.sharing_destination==='organization'?'New activity is shared with your organization':'New activity is also sent to your OWG cloud account'; }
+      else if (line.dataset.local) { line.textContent=line.dataset.local; delete line.dataset.local; }
     }
   }
+
+  async function switchCloud(button) {
+    const action=cloudStatus?cloudView(cloudStatus).action:'';
+    if (action==='demo') { window.toast?.('Cloud is not available in the demo.'); return; }
+    if (action==='panel') { window.activateTab?.('organization'); return; }
+    if (action==='link') { window.openChatGPTPersonalLink(); return; }
+    button.dataset.busy='1'; button.disabled=true;
+    try { await window.setGatewaySharing(action==='resume'); }
+    finally { delete button.dataset.busy; renderCloud(cloudStatus); }
+  }
+
+  window.openCloudSettings=function() {
+    if (cloudStatus&&(cloudStatus.sharing_destination==='organization'||cloudView(cloudStatus).action==='panel')) { window.activateTab?.('organization'); return; }
+    window.activateTab?.('connect');
+    const card=document.querySelector('#chatgptPersonalConnect');
+    card?.scrollIntoView({block:'center'});
+    card?.querySelector('[data-cloud-switch]')?.focus({preventScroll:true});
+  };
 
   window.openLocalStripeSource = async function() {
     try {
@@ -189,11 +243,10 @@
     const panel=document.querySelector('#gatewayPanel');
     try {
       const status=await gwCall('/v1/gateway-status');
-      updateGatewayChip(status);
+      renderCloud(status);
       if (panel) panel.innerHTML=statusHtml(status);
     } catch (err) {
-      const chip=document.querySelector('#gatewayStatusChip');
-      if (chip) chip.textContent='Organization sharing: unavailable';
+      renderCloud(null);
       if (panel) panel.innerHTML=`<h2>Organization Gateway</h2><div class="off">Status unavailable: ${e(err.message)}</div>`;
     }
   };
@@ -368,8 +421,12 @@
   };
 
   window.setGatewaySharing = async function(enabled) {
-    if (!enabled && !confirm('Pause organization sharing? Local capture will continue, but evidence captured while sharing is paused will stay local permanently and will not be uploaded when you resume.')) return;
-    try { await gwCall('/v1/gateway-sharing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:!!enabled})}); await refreshGatewayPanel(); }
+    const cloud=cloudStatus?.sharing_destination==='owg_cloud';
+    if (!enabled && !confirm(cloud
+      ? 'Turn cloud off? New work stays only on this computer, also if you turn cloud on again later. What was already sent stays in your OWG account. Web page text you chose to share is removed from the cloud.'
+      : 'Pause organization sharing? Local capture will continue, but evidence captured while sharing is paused will stay local permanently and will not be uploaded when you resume.')) return;
+    if (enabled && cloud && !confirm('Turn cloud on? New activity from now on is sent to your OWG account. Work recorded while it was off stays on this computer.')) return;
+    try { await gwCall('/v1/gateway-sharing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:!!enabled})}); await refreshGatewayPanel(); window.refreshOwgFacts?.(); }
     catch(err) { alert(err.message); }
   };
 
@@ -393,7 +450,7 @@
   let personalLinkGeneration = 0;
   window.openChatGPTPersonalLink = function() {
     const generation = ++personalLinkGeneration;
-    openModal('Link this computer','Optional ChatGPT sharing',`<p>Sign in with the <strong>same OWG account</strong> as your ChatGPT plugin connection. If you have not added the plugin yet, you can do that separately. Sign-in alone does not upload evidence or affect standalone AI use.</p><div class="note">After sign-in, you can explicitly share privacy-hardened <strong>new evidence</strong> with the OWG cloud Gateway. Earlier history stays local. Typed text, clipboard values, passwords and screenshots are never sent through this path. Your Observe and AI-access preferences remain unchanged.</div><div id="personalLinkMessage" role="status"></div><div class="modal-actions"><button id="personalLinkStart">Sign in to OWG</button><button id="personalLinkCancel" class="secondary">Cancel</button><button class="secondary" onclick="showAdvancedHttp('Local endpoint for a secure tunnel')">Advanced: local tunnel</button></div>`);
+    openModal('Turn on cloud','Off until you confirm',`<p>For AI apps on the web, such as ChatGPT and Claude. AI apps on this computer do not need it.</p><p>Sign in with the <strong>same OWG account</strong> you use in those apps. If you have not added OpenWorkGraph there yet, you can do that later. Sign-in alone does not upload evidence or affect standalone AI use.</p><div class="note">After sign-in, you can explicitly share privacy-hardened <strong>new evidence</strong> with the OWG cloud Gateway. Earlier history stays local. Typed text, clipboard values, passwords and screenshots are never sent through this path. Your Observe and AI-access preferences remain unchanged.</div><div id="personalLinkMessage" role="status"></div><div class="modal-actions"><button id="personalLinkStart">Sign in to OWG</button><button id="personalLinkCancel" class="secondary">Cancel</button><button class="secondary" onclick="showAdvancedHttp('Local endpoint for a secure tunnel')">Advanced: local tunnel</button></div>`);
     const message = document.querySelector('#personalLinkMessage');
     const start = document.querySelector('#personalLinkStart');
     document.querySelector('#personalLinkCancel').onclick = async () => {
@@ -427,8 +484,8 @@
                 try {
                   const connected = await gwCall('/v1/chatgpt-link/complete', {method:'POST'});
                   ++personalLinkGeneration;
-                  openModal('Computer linked','Optional ChatGPT connection',`<p>New privacy-hardened evidence can now sync. If you already connected the OpenWorkGraph plugin in ChatGPT, return there after some work has synced. Otherwise, you can add the plugin in ChatGPT and sign in with the same OWG account. For custom hosted MCP apps, use this URL:</p><div class="codebox">${e(connected.mcp_url)}</div><p>Choose OAuth and sign in with the same OWG account. You can pause sharing or disconnect in the Gateway panel.</p><div class="modal-actions"><button onclick="closeModal()">Done</button></div>`);
-                  await refreshGatewayPanel();
+                  openModal('Cloud is on','This computer is linked',`<p>New privacy-hardened evidence can now sync. If you already connected the OpenWorkGraph plugin in ChatGPT, return there after some work has synced. Otherwise, you can add the plugin in ChatGPT and sign in with the same OWG account. In Claude, add a custom connector with this address:</p><div class="codebox">${e(connected.mcp_url)}</div><p>Choose OAuth and sign in with the same OWG account. Turn cloud off any time with the <strong>Cloud</strong> button at the top.</p><div class="modal-actions"><button onclick="closeModal()">Done</button></div>`);
+                  await refreshGatewayPanel(); window.refreshOwgFacts?.();
                 } catch (err) { message.textContent = err.message; start.textContent = 'Restart linking'; start.disabled = false; start.onclick = window.openChatGPTPersonalLink; }
               };
               return;

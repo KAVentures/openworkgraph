@@ -45,7 +45,7 @@ test('rejoin, copy and fresh sync wording are accurate', () => {
   const connect = fs.readFileSync('dashboard/connections.js', 'utf8');
   const gateway = fs.readFileSync('dashboard/gateway_panel.js', 'utf8');
   assert.doesNotMatch(connect, /OWG sign-in above/);
-  assert.match(connect, /ChatGPT cloud-sharing section below/);
+  assert.match(connect, /Cloud section below/);
   assert.match(gateway, /Have a new invitation/);
   const basic = fs.readFileSync('dashboard/basic_mode.js', 'utf8');
   assert.match(basic, /gateway\?\.mode === 'local_only'/);

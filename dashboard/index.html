@@ -118,7 +118,7 @@
 <div class="shell">
   <div class="status-row">
     <button id="aiStatusChip" class="status-chip action off" type="button">AI access: checking…</button>
-    <button id="gatewayStatusChip" class="status-chip action" type="button" onclick="activateTab('organization')">Organization sharing: checking…</button>
+    <button id="gatewayStatusChip" class="status-chip action" type="button" onclick="openCloudSettings()">Cloud: checking…</button>
     <button id="browserStatusChip" class="status-chip action" type="button" style="display:none" onclick="activateTab('settings')">Browser sensor not connected · Fix</button>
     <span class="status-spacer"></span><span class="privacy-line">Stored only on this computer · typed and copied text are saved only if you turn that on</span>
   </div>
@@ -217,10 +217,12 @@
 
     <section class="tabpanel" role="tabpanel" id="panel-connect" aria-labelledby="tab-connect" data-panel="connect" hidden>
       <div id="aiAccessPanel" class="card"><h2>AI access</h2><div class="muted">Checking secure local AI access…</div></div>
-      <div id="chatgptPersonalConnect" class="card">
-        <h2>ChatGPT cloud sharing <span class="muted">(optional)</span></h2>
-        <p class="muted">OpenWorkGraph works locally without an account. If you connected the ChatGPT plugin first, link this computer using the same OWG account. Sharing starts only after you approve it and includes new privacy-hardened evidence; earlier history remains local. Other AI connections and exports work independently below.</p>
-        <button type="button" onclick="openChatGPTPersonalLink()">Link this computer to ChatGPT →</button>
+      <div id="chatgptPersonalConnect" class="card" data-cloud>
+        <div class="switch-row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start">
+          <div><h2 data-cloud-title>Cloud: checking…</h2><p class="muted" data-cloud-text role="status"></p></div>
+          <button type="button" class="sw" role="switch" data-cloud-switch aria-checked="false" aria-label="Cloud: send new activity to your OWG account" disabled></button>
+        </div>
+        <p class="muted">Off unless you turn it on. You only need it for AI apps on the web, such as ChatGPT and Claude. Turning it on asks you to sign in and confirm.</p>
       </div>
       <div class="connect-grid">
         <div class="connect-card"><div class="tag">Local stdio MCP</div><h3>Cursor</h3><p>Add the running OpenWorkGraph connector through Cursor's native confirmation flow.</p><button onclick="connectCursor()">Add to Cursor</button></div>

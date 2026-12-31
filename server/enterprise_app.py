@@ -50,11 +50,14 @@ def _demo_mode() -> bool:
 
 
 def _combined_status() -> dict[str, Any]:
+    from .chatgpt_link import sharing_destination
+
     value = gateway_status(CONFIG_PATH)
     value.update(worker_status())
     value["local_capture_continues_when_paused"] = True
     value["cloud_account_required"] = False
     value["raw_rich_evidence_canonical"] = True
+    value["sharing_destination"] = sharing_destination(value)
     if _demo_mode():
         value["mode"] = "demo_local_only"
         value["worker_running"] = False

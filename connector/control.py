@@ -123,6 +123,7 @@ def status(config_path: Path) -> dict[str, Any]:
         "gateway_url": settings.url,
         "enrolled": enrolled,
         "sharing_paused": paused,
+        "account_kind": state.get("account_kind", "") or None,
         "pause_semantics": "evidence captured while paused remains local and is never backfilled",
         "sync_status": state.get("status", "not_started"),
         "device_revoked": bool(settings.enabled and state.get("status") == "revoked"),

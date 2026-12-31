@@ -133,7 +133,7 @@ native installer. Keep the existing native launcher/dashboard bootstrap intact.
 Suggested rollout checks:
 1. Standalone home and both desktop download buttons still work without login.
 2. `/connect` is reachable over HTTPS on the public website and clearly
-   labels ChatGPT cloud sharing as optional.
+   labels cloud sharing as optional.
 3. A normal local dashboard launch still opens the last-used tab; using
    `?setup=chatgpt` only selects Connect AI, with no network enrollment.
 4. With zero Gateway evidence, ChatGPT can return the onboarding link, while

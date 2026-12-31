@@ -126,8 +126,10 @@ def test_basic_mode_layer_is_installed_last_and_covers_the_privacy_controls():
         assert endpoint in js, endpoint
     # Basic hides the power-user surfaces; nothing is deleted from the page.
     assert "for (const tab of ['history', 'export', 'settings']) mark(" in js
-    for hidden in ("#discoveryModeCard", "#workProfileCard", "#agentSessionContinuity", "#owgAiDetail", "#gatewayStatusChip"):
+    for hidden in ("#discoveryModeCard", "#workProfileCard", "#agentSessionContinuity", "#owgAiDetail"):
         assert hidden in js, hidden
+    # Whether work leaves this computer is said in both views.
+    assert "#gatewayStatusChip" not in js
     assert "owg_view_mode_v1" in js and "'advanced'" in js
 
 

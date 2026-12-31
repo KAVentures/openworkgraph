@@ -15,7 +15,7 @@ The existing `integrations/plugins/openworkgraph` plugin launches a **local Clau
 1. Open Claude and go to **Customize → Connectors → Add → Custom → Web** (UI wording may vary).
 2. Name it **OpenWorkGraph**. Paste **`https://mcp.owg.kinvectum.com/mcp`**.
 3. Review detected OAuth authentication. Choose **Sign in now** and prefer **Use Claude's published identity** if the OWG OAuth server accepts it. Otherwise use **Register automatically** if dynamic client registration is enabled. If neither is accepted, register a dedicated Claude OAuth client with callback `https://claude.ai/api/mcp/auth_callback` at the OWG authorization server; do not weaken token validation or share a secret in the repository.
-4. Sign into the **same OWG account** used in desktop **Connect AI → Link and share new evidence**. Work recorded only locally is not visible until the user explicitly enables sync and links the device.
+4. Sign into the **same OWG account** used in desktop **AI apps → Cloud** (switch it on, sign in, then **Link and share new evidence**). Work recorded only locally is not visible until the user explicitly enables sync and links the device.
 5. In a Claude conversation, enable OWG under **Connectors**; tool access **Auto** is a sensible default. Check that the correct ten tools appear after connection. The user decides whether cloud work text is separately enabled.
 6. Test **"Based on my prior recorded work, what should I continue today?"** and observe an actual OWG tool call. A fluent answer without a tool call is **not** a successful routing test.
 
